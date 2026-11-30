@@ -18,14 +18,14 @@
       "expected": "docs/AGENTS.md"
     },
     {
-      "id": "eval_loader_overlay",
+      "id": "eval_loader_no_overlay",
       "path": "evals/open_ragbench/loader.py",
-      "expected": "evals/AGENTS.md"
+      "expected": null
     },
     {
-      "id": "eval_runner_overlay",
+      "id": "eval_runner_no_overlay",
       "path": "evals/multihoprag/runner.py",
-      "expected": "evals/AGENTS.md"
+      "expected": null
     },
     {
       "id": "source_no_overlay",
@@ -240,8 +240,8 @@
       "expected": "QLT"
     },
     {
-      "id": "qlt_golden_set",
-      "task": "语义决策变更如何设计 Golden Set 和 Real E2E 评测？",
+      "id": "qlt_public_dataset_replay",
+      "task": "公开数据集的真实 E2E 与 Offline Eval 回放各能证明什么，如何区分证据类别？",
       "expected": "QLT"
     },
     {

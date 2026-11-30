@@ -12,7 +12,17 @@ SQLite 在 `conversation_journal` 下初始化。既有文件归档原样保留�
 
 轮内变更在同一 SQLite 修订表追加增量，首个修订和首次终态保存完整快照。写入事实和消费补充指令仍在原事务内完成。会话锁内只复用与当前数据库身份一致的已提交对象，恢复读取同一日志中的基准快照和后续修订。已有完整修订仍可作为快照打开，旧程序回滚须使用改动前的数据库备份。延迟依据、取舍及验收见[轮内增量修订](../optimization/to_verify/conversation-loop-boundaries.md#轮内增量修订)。
 
-普通 MCP 写调用在派发前向同一个 Turn Journal 登记。恢复已保存的模型响应时，已有登记且尚无结果的原调用以未知结果进入原生工具消息。SQLite 保存登记，目标端仍拥有实际写入和回执。这项决定避免用模型响应是否已消费来猜测外部写入。依据、保守恢复边界和复验由 [MCP 进程恢复规格](../mcpDesign/README.md#普通-mcp-写调用的进程恢复)维护。
+会话存储以当前 Turn 修订返回冻结前驱。任务历史选择与资源投影由 Conversation 应用组件负责，基于同一已提交事实推导。涉及 Bash 的文件清单在接纳事务内按最新修订计算并冻结。 [职责拆分与验收](../optimization/to_verify/conversation-loop-boundaries.md#拆分-conversation-journal-的职责)
+
+工具准入、Bash 和检索实验的执行记录由各自应用组件写入原 Turn 修订。Journal 在同一事务中执行修订和领域校验。Goal 扩展与已接纳请求的不变量由所属规则维护。模型调用记录通过独立文件适配器访问原件，通过 Journal 提交引用和用量。正式装配同时提供相互配套的会话存储和原件存储。 [模型原件责任](0045-native-intent-loop-and-recorded-model-output.md#决定与责任) · [拆分回放](../optimization/to_verify/conversation-loop-boundaries.md#实施顺序与验收)
+
+普通 MCP 写调用由执行记录入口在派发前登记。恢复已保存的模型响应时，已有登记且尚无结果的原调用以未知结果进入原生工具消息。SQLite 保存登记，目标端仍拥有实际写入和回执。这项决定避免用模型响应是否已消费来猜测外部写入。依据、保守恢复边界和复验由 [MCP 进程恢复规格](../mcpDesign/README.md#普通-mcp-写调用的进程恢复)维护。
+
+## 作用域与存量绑定
+
+Conversation 的运行作用域使用 `session_id` 和 `turn_id`。直接工具、周期研究和离线复现分别使用自己的 `run_id`。Journal 和工具网关沿原来权限边界读取该作用域。审计工具和策略查询接受 `session_id` 或 `turn_id`，`run_id` 查询独立运行。
+
+本次切换从空 Journal、产物目录和 PostgreSQL 审计表启用当前字段。旧记录由原运行身份归档。实施依据及验收见[会话作用域的身份命名](../optimization/to_verify/conversation-loop-boundaries.md#会话作用域的身份命名)。
 
 ## 同轮补充指令
 

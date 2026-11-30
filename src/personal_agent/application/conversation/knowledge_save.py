@@ -48,7 +48,7 @@ class ConversationKnowledgeSaveUseCase:
     def decide(
         self,
         *,
-        interaction_run_ref: str,
+        turn_id: str,
         principal: AuthenticatedPrincipal,
         decision: str,
         confirmation_ref: str,
@@ -56,8 +56,8 @@ class ConversationKnowledgeSaveUseCase:
         if decision not in {"confirm", "reject"}:
             raise ConversationInputError("decision must be confirm or reject")
         owner = principal
-        with self._journal.exclusive_run(interaction_run_ref), self._confirmation_lock:
-            trace = self._journal.get(interaction_run_ref)
+        with self._journal.exclusive_run(turn_id), self._confirmation_lock:
+            trace = self._journal.get(turn_id)
             if trace is None or trace.knowledge_save_operation is None:
                 raise ConversationOperationNotFound(
                     "knowledge save operation not found"
@@ -202,7 +202,7 @@ class ConversationKnowledgeSaveUseCase:
         canonical = {
             "command_id": command_id,
             "action_id": action.action_id,
-            "interaction_run_ref": run_ref,
+            "turn_id": run_ref,
             "tenant_id": principal.tenant_id,
             "owner_id": owner.principal_id,
             "user_id": principal.user_id,
@@ -226,15 +226,15 @@ class ConversationKnowledgeSaveUseCase:
             status="awaiting_confirmation",
         )
 
-    def turn_view(self, conversation_id, run_ref, operation):
+    def turn_view(self, session_id, run_ref, operation):
         messages = {
             "awaiting_confirmation": self._prompts.render("conversation.knowledge_save.awaiting_confirmation"),
             "rejected": self._prompts.render("conversation.knowledge_save.rejected"),
             "executed": self._prompts.render("conversation.knowledge_save.executed"),
         }
         return ConversationTurnView(
-            interaction_run_ref=run_ref,
-            conversation_id=conversation_id,
+            turn_id=run_ref,
+            session_id=session_id,
             disposition=(
                 "confirmation_required"
                 if operation.status == "awaiting_confirmation"

@@ -5,11 +5,12 @@ from __future__ import annotations
 import argparse
 from collections.abc import Iterable, Iterator
 from contextlib import AbstractContextManager, contextmanager
-from hashlib import file_digest
+from hashlib import file_digest, sha256
 import json
 import mimetypes
 import os
 from pathlib import Path, PurePath
+from runpy import run_path
 import socket
 import subprocess
 import sys
@@ -34,6 +35,9 @@ from .web_process import ActualWebProcess, record_server_process
 
 if TYPE_CHECKING:
     from personal_agent.adapters.web.routes.conversation import ConversationTurnRequest, TurnId
+    from personal_agent.application.conversation import InteractionTrace
+    from personal_agent.kernel.contracts.scope import ExecutionScope
+    from personal_agent.orchestration.runtime import AgentRuntime
     from personal_agent.kernel.config import Settings
     from personal_agent.kernel.config_models import OpenAIConfig, StructuredConfig
     from personal_agent.kernel.contracts.resource import ResourceRef
@@ -45,7 +49,10 @@ TURNS_PATH = "/api/conversation/turns"
 
 
 def benchmark_feature_flags(flags: FeatureFlags) -> FeatureFlags:
-    return flags.model_copy(update={"goal_verification": False, "answer_verification": False})
+    return flags.model_copy(update={
+        "goal_verification": False,
+        "answer_verification": False,
+    })
 
 
 def request(base: str, path: str, payload: dict | None = None, *, timeout: float = 3) -> Any:
@@ -151,6 +158,12 @@ class WebModelSettings(BaseModel):
         )
 
 
+class WebSessionEventHook(BaseModel):
+    source: str
+    archived_file: str
+    sha256: str
+
+
 class WebSettingsSnapshot(BaseModel):
     structured: WebModelSettings
     openai: WebModelSettings
@@ -158,9 +171,52 @@ class WebSettingsSnapshot(BaseModel):
     feature_flags: FeatureFlags
     conversation_tools: ConversationToolProfile = ConversationToolProfile()
     conversation_goal_mode: ConversationGoalMode = ConversationGoalMode.ENABLED
+    session_event_hooks: tuple[WebSessionEventHook, ...] = ()
 
 
-def _record_web_settings(directory: Path, settings: Settings) -> None:
+def _install_session_event_hooks(
+    output: Path,
+    paths: tuple[Path, ...],
+    runtime: AgentRuntime,
+) -> tuple[WebSessionEventHook, ...]:
+    if not paths:
+        return ()
+    archive = output / "session-event-hooks"
+    archive.mkdir()
+
+    def read_trace(scope: ExecutionScope) -> InteractionTrace | None:
+        return runtime.conversation_trace(scope.turn_id, principal=scope.principal)
+
+    installed = []
+    for index, path in enumerate(paths, start=1):
+        source = path.resolve(strict=True)
+        if source.suffix.lower() != ".py" or not source.is_file():
+            raise ValueError(f"Session event hook must be a Python file: {source}")
+        content = source.read_bytes()
+        snapshot = archive / f"{index:02d}-{source.name}"
+        snapshot.write_bytes(content)
+        build_listener = run_path(str(snapshot)).get("build_listener")
+        if not callable(build_listener):
+            raise TypeError(f"Session event hook must define build_listener(output, read_trace): {source}")
+        listener = build_listener(output, read_trace)
+        if not callable(listener):
+            raise TypeError(f"Session event hook factory must return a listener: {source}")
+        feedback = getattr(listener, "loop_feedback", None)
+        if feedback is not None:
+            if not callable(feedback):
+                raise TypeError(f"Session event hook loop_feedback must be callable: {source}")
+            runtime.add_loop_feedback_provider(feedback)
+        runtime.add_session_event_listener(listener)
+        installed.append(WebSessionEventHook(
+            source=str(source), archived_file=snapshot.relative_to(output).as_posix(),
+            sha256=sha256(content).hexdigest(),
+        ))
+    return tuple(installed)
+
+
+def _record_web_settings(
+    directory: Path, settings: Settings, *, session_event_hooks: tuple[WebSessionEventHook, ...] = (),
+) -> None:
     snapshot = WebSettingsSnapshot(
         structured=WebModelSettings.from_config(settings.structured),
         openai=WebModelSettings.from_config(settings.openai),
@@ -168,8 +224,12 @@ def _record_web_settings(directory: Path, settings: Settings) -> None:
         feature_flags=settings.feature_flags,
         conversation_tools=settings.conversation_tools,
         conversation_goal_mode=settings.conversation_goal_mode,
+        session_event_hooks=session_event_hooks,
     )
-    (directory / "web-settings.json").write_text(snapshot.model_dump_json(indent=2) + "\n", encoding="utf-8")
+    exclude = None if session_event_hooks else {"session_event_hooks"}
+    (directory / "web-settings.json").write_text(
+        snapshot.model_dump_json(indent=2, exclude=exclude) + "\n", encoding="utf-8",
+    )
 
 
 def effective_structured_model(directory: Path) -> str:
@@ -184,6 +244,7 @@ def product(
     sdk_directory: Path | None = None,
     log_name: str = "web.log",
     turn_stopping_endpoint: str | None = None,
+    session_event_hooks: tuple[Path, ...] = (),
 ) -> Iterator[tuple[str, ActualWebProcess]]:
     log_path = output / log_name
     port_file = output / "web.port"
@@ -193,6 +254,8 @@ def product(
         command.extend(("--sdk-directory", str(sdk_directory)))
     if turn_stopping_endpoint is not None:
         command.extend(("--turn-stopping-endpoint", turn_stopping_endpoint))
+    for hook in session_event_hooks:
+        command.extend(("--session-event-hook", str(hook.resolve())))
     environment = {
         **env,
         "PYTHONUTF8": "1",
@@ -243,6 +306,7 @@ def main() -> None:
     parser.add_argument("output", type=Path)
     parser.add_argument("--sdk-directory", type=Path)
     parser.add_argument("--turn-stopping-endpoint")
+    parser.add_argument("--session-event-hook", action="append", type=Path, default=[])
     args = parser.parse_args()
     record_server_process(args.output / "server-process.json")
 
@@ -259,12 +323,14 @@ def main() -> None:
             install_acceptance_observer(args.sdk_directory)
         from personal_agent.adapters.web.api import app
 
+        context = app.state.context
+        hooks = _install_session_event_hooks(args.output, tuple(args.session_event_hook), context.service.runtime)
         if args.turn_stopping_endpoint is not None:
             def notify_turn_stopping() -> None:
                 httpx.post(args.turn_stopping_endpoint, timeout=15).raise_for_status()
 
-            app.state.context.on_turn_stopping = notify_turn_stopping
-        _record_web_settings(args.output, app.state.context.settings)
+            context.on_turn_stopping = notify_turn_stopping
+        _record_web_settings(args.output, context.settings, session_event_hooks=hooks)
         server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port))
 
         def shutdown() -> None:

@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from contextlib import contextmanager
 import errno
+from hashlib import file_digest
 import os
 from pathlib import Path
 import time
@@ -61,18 +63,31 @@ def install_immutable(path: Path, content: bytes) -> None:
             stream.write(content)
             stream.flush()
             os.fsync(stream.fileno())
-        try:
-            os.link(temporary, path)
-        except FileExistsError:
-            if path.read_bytes() != content:
-                raise RuntimeError(
-                    "InvariantViolation: immutable Artifact file differs"
-                )
-        if os.name != "nt":
-            descriptor = os.open(path.parent, os.O_RDONLY)
-            try:
-                os.fsync(descriptor)
-            finally:
-                os.close(descriptor)
+        _link_immutable(path, temporary, lambda: path.read_bytes() == content)
     finally:
         temporary.unlink(missing_ok=True)
+
+
+def install_staged_immutable(path: Path, staged: Path, *, size_bytes: int, content_digest: str) -> None:
+    """Install a closed staging file, streaming verification on an existing binding."""
+    def matches() -> bool:
+        if path.stat().st_size != size_bytes:
+            return False
+        with path.open("rb") as stream:
+            return file_digest(stream, "sha256").hexdigest() == content_digest
+
+    _link_immutable(path, staged, matches)
+
+
+def _link_immutable(path: Path, staged: Path, matches: Callable[[], bool]) -> None:
+    try:
+        os.link(staged, path)
+    except FileExistsError:
+        if not matches():
+            raise RuntimeError("InvariantViolation: immutable Artifact file differs")
+    if os.name != "nt":
+        descriptor = os.open(path.parent, os.O_RDONLY)
+        try:
+            os.fsync(descriptor)
+        finally:
+            os.close(descriptor)

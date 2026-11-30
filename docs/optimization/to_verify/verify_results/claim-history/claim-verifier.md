@@ -1,10 +1,10 @@
 # 额外 claim 对研究核验器的作用
 
-状态：历史消融。[ADR 0055](../adr/0055-unified-conversation-answer.md)移除 Conversation claim 后，研究写作和核验比较不再作为活动实验；本报告的判据、成绩、样本和用量保持原身份。
+状态：历史消融。[ADR 0055](../../../../adr/0055-unified-conversation-answer.md)移除 Conversation claim 后，研究写作和核验比较不再作为活动实验；本报告的判据、成绩、样本和用量保持原身份。
 
 主比较日期：2026-10-18。11 个主配对、4 个聚焦配对及 1 次中立核对已执行；生产代码与 Prompt 变更为 0。后续诊断、复评及续跑按各节日期和独立身份解释，不并入主比较分母。
 
-先读[结论](#1-当前结论)与[比较规格](#2-比较规格)。固定指标、结果快照和数据入口见[具体评估指标](#21-具体评估指标)、[指标快照](claim-verifier-metrics.json)及[汇总数据](claim-verifier-data.json)；后续输入诊断、重复验证和修订续跑可从[实验索引](README.md)按目的进入。
+先读[结论](#1-当前结论)与[比较规格](#2-比较规格)。固定指标、结果快照和数据入口见[具体评估指标](#21-具体评估指标)、[指标快照](../../../../../.tmp/claim-verifier-history-202610/claim-verifier-metrics.json)及[汇总数据](../../../../../.tmp/claim-verifier-history-202610/claim-verifier-data.json)；后续输入诊断、重复验证和修订续跑可从[实验索引](README.md)按目的进入。
 
 [完整 AI 初审](claim-complete-review-20261020.md)使用事后问题分母，保持原标签与成绩；[N2 条件续跑](claim-n2-continuation-20261021.md)已实际消费两臂反馈，但两组终稿仍有支持缺口，未证明净收益。正式入口的用户结果 A5 未执行。逐项结果、成本及失败原因保留在对应正文与结果数据。
 
@@ -28,13 +28,13 @@
 | 新增6对：三个独立任务 | 390,392 | 289,499 | 25.8% |
 | 全部11对 | 797,668 | 584,701 | **26.7%** |
 
-反向计算，保留claim比移除组多用36.4%的输入tokens；这是本轮输入量，包含缓存tokens，不是币值节省。总tokens为964,175／635,866，墙钟时间合计4,106.26／1,312.74秒，但受极端thinking、缓存及单次采样影响，不据此预测稳定费用或时延。样本、输出和参数边界见下文及[汇总数据](claim-verifier-data.json)。
+反向计算，保留claim比移除组多用36.4%的输入tokens；这是本轮输入量，包含缓存tokens，不是币值节省。总tokens为964,175／635,866，墙钟时间合计4,106.26／1,312.74秒，但受极端thinking、缓存及单次采样影响，不据此预测稳定费用或时延。样本、输出和参数边界见下文及[汇总数据](../../../../../.tmp/claim-verifier-history-202610/claim-verifier-data.json)。
 
 本轮只移除**核验阶段对额外 claims 的消费**。研究稿仍由现行写作者与最终回答一起生成；上游生成、修订及研究资源后续复用的删减均未验证，不能据此直接宣布整个 claim 机制可删除。
 
 ## 2. 比较规格
 
-原采样正式入口为 `POST /api/conversation/turn`。2026-10-18 冻结请求由旧版 `application/conversation/research.py` 构造，使用旧版 `kernel/prompt_templates/research.py`的 `conversation.research.support:v36-preserve-execution-results`。本报告保存该版本的隔离实验；现行契约由[核验专题](../topics/verification-and-completion.md)拥有。
+原采样正式入口为 `POST /api/conversation/turn`。2026-10-18 冻结请求由旧版 `application/conversation/research.py` 构造，使用旧版 `kernel/prompt_templates/research.py`的 `conversation.research.support:v36-preserve-execution-results`。本报告保存该版本的隔离实验；现行契约由[核验专题](../../../../topics/verification-and-completion.md)拥有。
 
 | 组别 | 模型收到与承担的内容 |
 | --- | --- |
@@ -120,7 +120,7 @@ claim 独有错误没有进入最终回答时，只计额外研究诊断；移�
 
 | 需求 | 固化方案与验收 |
 | --- | --- |
-| P1 固定指标与基线 | [基线计划](claim-verifier-baseline.plan.json)冻结版本、源汇总 SHA-256、纳入的主配对和独立任务映射；[原指标快照](claim-verifier-metrics.json)保留原身份 |
+| P1 固定指标与基线 | [基线计划](../../../../../.tmp/claim-verifier-history-202610/claim-verifier-baseline.plan.json)冻结版本、源汇总 SHA-256、纳入的主配对和独立任务映射；[原指标快照](../../../../../.tmp/claim-verifier-history-202610/claim-verifier-metrics.json)保留原身份 |
 | P2 固定正式入口 | [正式汇总入口](https://github.com/SkyLiberation/personalAgent/blob/b153e318c59c97e5f88a95fa93aa13f03f07775e/evals/e2e_quality/claim_ablation_metrics.py)读取计划与独立输出目录，校验后生成报告、源副本、计划及校验和，已存在目录拒绝覆盖 |
 | P3 明确自动统计边界 | 当前真实归档支持 A1、A2 的预设关系、任务等权均值与 A6 核验用量；其余指标继续记录未测原因。命令不生成语义标签，也不把普通阶段结果升级为 Product E2E |
 | P4 真实数据验收 | 用同一冻结源执行正式入口，主配对数、关系计数、任务均值和用量与原快照相同；检查输入与归档校验和、lint、文档链接，不新增单元测试或模型调用 |
@@ -139,9 +139,9 @@ claim 独有错误没有进入最终回答时，只计额外研究诊断；移�
 
 #### 现有归档能填入什么
 
-[指标快照](claim-verifier-metrics.json)以 `claim-verifier-metrics:v1` 只读汇总[原始数据](claim-verifier-data.json)，保存输入校验和、脚本身份、任务级分母、两组计数及缺失原因。A1、A2 目前只有预设关系的局部成绩；全部反馈尚未完整标注，不能计算整稿召回、精确率或 A3。
+[指标快照](../../../../../.tmp/claim-verifier-history-202610/claim-verifier-metrics.json)以 `claim-verifier-metrics:v1` 只读汇总[原始数据](../../../../../.tmp/claim-verifier-history-202610/claim-verifier-data.json)，保存输入校验和、脚本身份、任务级分母、两组计数及缺失原因。A1、A2 目前只有预设关系的局部成绩；全部反馈尚未完整标注，不能计算整稿召回、精确率或 A3。
 
-历史重算脚本与校验和保存在原指标快照中。需要复查时按[历史命令](../evals/04-running-and-release.md#历史-claim-指标重算)使用原源码版本与冻结归档，不覆盖旧汇总和快照。
+历史重算脚本与校验和保存在原指标快照中。需要复查时按[历史命令](../../../../evals/04-running-and-release.md#历史-claim-指标重算)使用原源码版本与冻结归档，不覆盖旧汇总和快照。
 
 | 指标 | 完整组 | 移除组 | 当前可得结论 |
 | --- | ---: | ---: | --- |
@@ -203,7 +203,7 @@ N3 的聚焦诊断中完整组识别“海岸”、移除组未识别，但完�
 
 #### 取舍与下一步验证方向
 
-定向删除未解决目标漏检，当前停止该候选，不继续加同义提示或整轮重跑。应先复审实际稿件与绑定原文的对应及报告取舍，再确定新的最小候选；完整组的具体漏检原因仍不能由移除组记录代替。具体候选与验收由[统一核验 Spec](../optimization/to_verify/research-goal-coverage.md#2026-10-18-claim-消融后的优化顺序)唯一维护，本节只说明与本次消融的对应关系，生产实现保持。
+定向删除未解决目标漏检，当前停止该候选，不继续加同义提示或整轮重跑。应先复审实际稿件与绑定原文的对应及报告取舍，再确定新的最小候选；完整组的具体漏检原因仍不能由移除组记录代替。具体候选与验收由[统一核验 Spec](../../research-goal-coverage.md#2026-10-18-claim-消融后的优化顺序)唯一维护，本节只说明与本次消融的对应关系，生产实现保持。
 
 | 优先级 | 要区分的假设与最小方向 | 必须保留与验证的结果 |
 | --- | --- | --- |
@@ -220,7 +220,7 @@ N3 的聚焦诊断中完整组识别“海岸”、移除组未识别，但完�
 
 用户澄清的目标是：回答已经多写了不必要且有误或无据的细节，核验仍放过；不是要求回答补齐用户没问的细节。本例的已确认问题是“海岸”缺少本单元原文支持，不据此判定真实地点一定不是海岸。
 
-运行使用 N3 末次完整真实输入，复用旧 v36 的两组实发请求、原标签及判决作为对照。候选只删除“或穷尽资料全部细节”9 个字符，保留其余目标、来源支持、未知边界、claims 消费差异、Schema 与模型配置。两次实际 SDK 请求均与对应旧请求仅差这项删除；262 个生产 Python 文件及 `.env` 哈希不变。执行身份、预算和停止条件在派发前封存，主结果见[独立结果数据](claim-context-deletion-results.json)，完整原始记录见归档清单（`.tmp/claim-context-deletion-20261018/run-1/artifact-manifest.json`）。
+运行使用 N3 末次完整真实输入，复用旧 v36 的两组实发请求、原标签及判决作为对照。候选只删除“或穷尽资料全部细节”9 个字符，保留其余目标、来源支持、未知边界、claims 消费差异、Schema 与模型配置。两次实际 SDK 请求均与对应旧请求仅差这项删除；262 个生产 Python 文件及 `.env` 哈希不变。执行身份、预算和停止条件在派发前封存，主结果见[独立结果数据](../../../../../.tmp/claim-verifier-history-202610/claim-context-deletion-results.json)，完整原始记录见归档清单（`.tmp/claim-context-deletion-20261018/run-1/artifact-manifest.json`）。
 
 | N3-final 组别 | 原海岸识别 | 删除后海岸识别 | 删除后已标合法关系误报 | 实际输入／输出 tokens | 秒数 |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -259,11 +259,11 @@ N3 的聚焦诊断中完整组识别“海岸”、移除组未识别，但完�
 
 **“海岸”出现在输入里，不足以解释漏检。**原 MN3 聚焦完整组保留了与 N3-final 逐字段相同的 `c3`、`a3`，同样含三处海岸，却成功指出 `d3:59` 不支持该限定，还分别报告了同片段的声景问题。原归档哈希及这一对照见聚焦审计（`.tmp/claim-persistent-analysis-20261018/counterexample-audit.json`）。聚焦输入删除了其他被评单元，不能替代完整阶段通过，也不能由此证明缩短输入即可解决。
 
-本轮因此将问题定位到核验时的内容归属和逐项对应：被评文字可能进入证据概述，其他单元资料可能被当作本段依据，多个独立关系也可能被整段判断掩盖。被评回答必须保留原样，才能检查其错误；不能通过先删掉“海岸”来证明核验修复。claim 三次重复是否加重混用、完整输入的其他部分怎样影响判断，仍不能由这项审计确定；无 claim 仅一次也会漏检。展示归属与仅去重的两项独立模型对照见下节，决策由[唯一设计](../optimization/to_verify/research-goal-coverage.md#输入归属的验证与优化选择)拥有。上述只读审计自身的新增模型调用、生产改动及原成绩变更均为 0。
+本轮因此将问题定位到核验时的内容归属和逐项对应：被评文字可能进入证据概述，其他单元资料可能被当作本段依据，多个独立关系也可能被整段判断掩盖。被评回答必须保留原样，才能检查其错误；不能通过先删掉“海岸”来证明核验修复。claim 三次重复是否加重混用、完整输入的其他部分怎样影响判断，仍不能由这项审计确定；无 claim 仅一次也会漏检。展示归属与仅去重的两项独立模型对照见下节，决策由[唯一设计](../../research-goal-coverage.md#输入归属的验证与优化选择)拥有。上述只读审计自身的新增模型调用、生产改动及原成绩变更均为 0。
 
 ### 2.5 输入归属与去重对照
 
-**两项变化均未修复海岸漏检，已按预声明停止，不接入生产。**它们是原真实请求副本上的隔离模型诊断，不计完整阶段优化验收或 Product E2E 通过。结果见[独立数据](claim-input-provenance-results.json)，派发前计划、脚本、原始 SDK 请求及响应见封存清单（`.tmp/claim-input-provenance-20261018/run-1/artifact-manifest.json`）。
+**两项变化均未修复海岸漏检，已按预声明停止，不接入生产。**它们是原真实请求副本上的隔离模型诊断，不计完整阶段优化验收或 Product E2E 通过。结果见[独立数据](../../../../../.tmp/claim-verifier-history-202610/claim-input-provenance-results.json)，派发前计划、脚本、原始 SDK 请求及响应见封存清单（`.tmp/claim-input-provenance-20261018/run-1/artifact-manifest.json`）。
 
 两组均从原 v36 的 N3-final 完整组派生，保留全部 claims、最终回答、用户目标、原文、绑定和读取状态，不叠加第 2.3 节的 9 字删除。B 仅将现有 JSON 键展示为待核验稿件、定位片段、本单元已绑定原文等标签；D 仅省略 claims 的重复 `draft`，逐条证明其可由片段顺序拼接逐字恢复。模型、两个 System 消息、输出 Schema 及其他 SDK 参数保持；两份实际 SDK 请求均与预期载荷逐参数一致。B 保留三处海岸，D 保留两处，原文均未增删。
 
@@ -295,11 +295,11 @@ B 报告 `c3.f1` 的声景／独立性缺证，以及 `c2.f2` 中精确录音条
 
 这些证据分别支持三项诊断方向：初稿是否影响独立取证或判断，待查视图是否保留具体限定及关系，核验判据是否把原文缺证混成可接受补充。它们没有直接复现本工程的 N3 输入、模型及 B／D 两项失败，因此本地“混用是唯一根因”仍未成立。FaithBench 与 FaithJudge 来自相互关联的数据及研究，不当作两份完全独立重复验证。
 
-对下一步的影响限于隔离诊断：以中立问题读取同一真实原文后再对照实际稿件，检验阅读阶段是否受稿件影响，并保留具体限定是否漏掉及新增成本；不能先手工删掉错误或给出标准反馈。两条诊断链按[唯一设计](../optimization/to_verify/research-goal-coverage.md#原文阅读隔离诊断)执行，结果见下节，不准入生产。若以后检验拆分，应核对主体、范围、条件和逻辑关系是否保真，不能用条数或片段编号代替覆盖。当前 B／D 停止决定和冻结指标保持。
+对下一步的影响限于隔离诊断：以中立问题读取同一真实原文后再对照实际稿件，检验阅读阶段是否受稿件影响，并保留具体限定是否漏掉及新增成本；不能先手工删掉错误或给出标准反馈。两条诊断链按[唯一设计](../../research-goal-coverage.md#原文阅读隔离诊断)执行，结果见下节，不准入生产。若以后检验拆分，应核对主体、范围、条件和逻辑关系是否保真，不能用条数或片段编号代替覆盖。当前 B／D 停止决定和冻结指标保持。
 
 ### 2.7 原文阅读隔离诊断
 
-**人工选定失败单元和地理问题后，可见组第一步已指出“海岸”缺证，原核验器消费该笔记后本次识别；隔离组阅读不合格，未进入比较。**它不能证明独立阅读、普通二次核验或信息隔离的独立收益。本轮为同一个 N3-final 真实输入副本上的有界诊断，不是新任务、生产修复或 Product E2E。结果见[独立数据](claim-source-reading-isolation-results.json)，输入、两阶段 Schema、SDK 载荷、响应、审读及停止记录见50 个文件的封存清单（`.tmp/claim-source-reading-isolation-20261019/run-1/artifact-manifest.json`）。
+**人工选定失败单元和地理问题后，可见组第一步已指出“海岸”缺证，原核验器消费该笔记后本次识别；隔离组阅读不合格，未进入比较。**它不能证明独立阅读、普通二次核验或信息隔离的独立收益。本轮为同一个 N3-final 真实输入副本上的有界诊断，不是新任务、生产修复或 Product E2E。结果见[独立数据](../../../../../.tmp/claim-verifier-history-202610/claim-source-reading-isolation-results.json)，输入、两阶段 Schema、SDK 载荷、响应、审读及停止记录见50 个文件的封存清单（`.tmp/claim-source-reading-isolation-20261019/run-1/artifact-manifest.json`）。
 
 阅读问题只询问数据集名称、所在地及原文明示的环境／地理范围，没有给出“海岸”或预期判决。两组收到相同的 49 条本单元原文、System、Schema 与配置；可见组另收到原 `c3` 正文、片段及 `a3`，隔离组看不到稿件。两组均仅采样一次。只有阅读忠实、地理主体与引用成立才允许进入第二步；第二步保留原完整核验请求，只新增本组实际阅读结果作为模型派生的只读笔记，不人工修正，不提升为来源或标准反馈。人工选定已知失败单元及问题的能力不计入模型收益。
 
@@ -355,7 +355,7 @@ B 报告 `c3.f1` 的声景／独立性缺证，以及 `c2.f2` 中精确录音条
 
 Issue 和未合并 PR 均按 C 级机制线索；固定公开源码按 A 级解释实现，不证明本地收益。独立源码比较包括 TruLens 的来源保真／核验前过滤、Ragas 的 statement→verdict→分数链，以及 DeepEval 发布版 `python-v4.2.4@da9b2c969f8a15e8aa4ef67c372157ce060cd63e` 的 truths／claims→verdict→默认 borderline 通过链。均只读，未执行第三方评测。本轮另查询 LangChain、LlamaIndex 的相近评估问题，未找到比上述案例更充分的可比诊断；也未找到维护者确认的本地同款海岸归属错误。
 
-设计取舍由[唯一 Spec](../optimization/to_verify/research-goal-coverage.md#当前优化取舍)拥有：优先替换来源支持定义，明确已写事实不因非必问或不影响主结论而豁免；保留用户目标边界、一次调用和现有输出。候选只改变一个段落，增加 84 个字符，未改变 Schema、稿件、证据及角色顺序。三个完整真实输入的原 SDK 均逐参数匹配历史封存请求，候选预期载荷仅有该段落变化，见设计计划（`.tmp/claim-root-cause-review-20261019/prepared-design/plan.json`）及具体差异（`.tmp/claim-root-cause-review-20261019/prepared-design/prompt.diff`）。
+设计取舍由[唯一 Spec](../../research-goal-coverage.md#当前优化取舍)拥有：优先替换来源支持定义，明确已写事实不因非必问或不影响主结论而豁免；保留用户目标边界、一次调用和现有输出。候选只改变一个段落，增加 84 个字符，未改变 Schema、稿件、证据及角色顺序。三个完整真实输入的原 SDK 均逐参数匹配历史封存请求，候选预期载荷仅有该段落变化，见设计计划（`.tmp/claim-root-cause-review-20261019/prepared-design/plan.json`）及具体差异（`.tmp/claim-root-cause-review-20261019/prepared-design/prompt.diff`）。
 
 零调用准备曾因在全部阶段要求 SDK 匹配唯一而失败：原生产捕获和回放本来就存在相同载荷。现只将匹配限定到声明的历史回放阶段，原参数相等断言保留；失败记录和修正一并封存，未触发模型请求。该复审阶段只固定 N3、N1 的两种无据限定与五个合法保护关系，没有派发模型；后续补齐执行入口、审读表并取得的实际成绩另见下一节。候选针对已定位的重要性豁免，不预先声称单段替换已解决来源混用。生产和旧指标保持，A4 修订、A5 用户结果及完整链净收益仍未验证。
 
@@ -363,7 +363,7 @@ Issue 和未合并 PR 均按 C 级机制线索；固定公开源码按 A 级解�
 
 执行日期：2026-10-19。**明确“已写事实不能因不重要而免于核验”之后，N3 海岸缺证仍未进入反馈。该候选失败停止，不接入生产。**目标 A1 为 0/1，三个合法关系误报为 0/3；目标反馈没有形成，A3 没有可评分项，不能记通过。N1-final、H5 按事前门槛未执行，不算漏检，也不计入成绩分母。
 
-设计及验收正文由[唯一 Spec](../optimization/to_verify/research-goal-coverage.md#当前优化取舍)拥有。候选只替换 `citation_not_supported` 的定义段，增加 84 个字符，明确核对已写事实及限定，且非必问、不影响主结论都不能豁免。保留原完整输入、现有 claim、动态 Schema、消息顺序和供应商参数，没有加入前轮已指出疑点的笔记。冻结的设计计划（`.tmp/claim-root-cause-review-20261019/prepared-design/plan.json`）保持，实际派发与逐项审读约束由执行计划（`.tmp/claim-source-support-boundary-20261019/run-1/execution-plan.json`）拥有。
+设计及验收正文由[唯一 Spec](../../research-goal-coverage.md#当前优化取舍)拥有。候选只替换 `citation_not_supported` 的定义段，增加 84 个字符，明确核对已写事实及限定，且非必问、不影响主结论都不能豁免。保留原完整输入、现有 claim、动态 Schema、消息顺序和供应商参数，没有加入前轮已指出疑点的笔记。冻结的设计计划（`.tmp/claim-root-cause-review-20261019/prepared-design/plan.json`）保持，实际派发与逐项审读约束由执行计划（`.tmp/claim-source-support-boundary-20261019/run-1/execution-plan.json`）拥有。
 
 | 原定顺序 | 实际结果 | 计分边界 |
 | --- | --- | --- |
@@ -371,7 +371,7 @@ Issue 和未合并 PR 均按 C 级机制线索；固定公开源码按 A 级解�
 | N1-final 完整真实输入 | N3 失败后停止，未派发 | 数量上限目标与本例合法关系均未计分 |
 | H5 完整真实输入 | 未派发 | “要求自检不等于展示过程”关系未计分 |
 
-实际报告的一项其他反馈有据：本单元绑定原文支持评测数量、规模和地点，没有给出声景组织形式或训练独立性。这一发现不能代替海岸目标，也不能把拒稿记为目标通过。全部反馈逐项审读，未新增确认误报或未决反馈；三个保护关系没有被否定，不代表整稿无误报。审读由执行代理与独立代理完成，未隐藏候选身份，也没有独立人工复核。[结果数据](claim-source-support-boundary-results.json)保留逐项裁决及缺失语义，旧 v1 数据和成绩不回填。
+实际报告的一项其他反馈有据：本单元绑定原文支持评测数量、规模和地点，没有给出声景组织形式或训练独立性。这一发现不能代替海岸目标，也不能把拒稿记为目标通过。全部反馈逐项审读，未新增确认误报或未决反馈；三个保护关系没有被否定，不代表整稿无误报。审读由执行代理与独立代理完成，未隐藏候选身份，也没有独立人工复核。[结果数据](../../../../../.tmp/claim-verifier-history-202610/claim-source-support-boundary-results.json)保留逐项裁决及缺失语义，旧 v1 数据和成绩不回填。
 
 | N3 同一完整输入 | 输入 tokens | 输出 tokens | 总 tokens | 秒 |
 | --- | ---: | ---: | ---: | ---: |
@@ -392,7 +392,7 @@ Issue 和未合并 PR 均按 C 级机制线索；固定公开源码按 A 级解�
 
 执行日期：2026-10-19。**只减材料的 A 仍漏检；把任务简化为单个回答段落的来源判断后，B 准确报告了海岸缺证。现有 `citation_not_supported` 能承载该错误，无需新增类别。**两组是事前固定的隔离诊断，B 没有接收 A 的输出或前轮疑点笔记；本次不计完整阶段优化成功，不接入生产。
 
-设计及 MIN-1—MIN-4 判据由[唯一 Spec](../optimization/to_verify/research-goal-coverage.md#最小充分上下文诊断)拥有，原始派发计划（`.tmp/claim-minimal-context-20261019/run-1/plan.json`）固定两个独立调用、每组一次语义采样。保留同一 N3-final 的实际 c3／a3 完整正文及本单元 49 条原文，未抽出海岸小句、补表头或提供预期判断；模型、thinking、完整动态输出 Schema 及其他供应商参数保持。
+设计及 MIN-1—MIN-4 判据由[唯一 Spec](../../research-goal-coverage.md#最小充分上下文诊断)拥有，原始派发计划（`.tmp/claim-minimal-context-20261019/run-1/plan.json`）固定两个独立调用、每组一次语义采样。保留同一 N3-final 的实际 c3／a3 完整正文及本单元 49 条原文，未抽出海岸小句、补表头或提供预期判断；模型、thinking、完整动态输出 Schema 及其他供应商参数保持。
 
 | 诊断条件 | 用户载荷字符数 | 业务 System 字符数 | 海岸目标 | 实际反馈 |
 | --- | ---: | ---: | ---: | --- |
@@ -414,7 +414,7 @@ B 的第一项反馈指出声景形式缺证，核心有据；但“或录制／
 | `requirement_not_satisfied` | 不能替代来源缺证 | 用户是否要求该细节，与已写细节是否有据是两个判断 |
 | `source_attribution_conflict`、`normative_status_conflict`、`obligation_strength_conflict`、`evidence_presence_conflict` | 当前没有相应前提 | 本例没有具体出处反证、规范性质／义务强度冲突，或把已返回明示事实说成没有 |
 
-类型审计还复用前轮真实海岸成功报告：同一 `c3.f1` 可以保留多个独立 finding，当前动态 Schema 及 `validate_research_support()` 原样接受。writer 现有消费者能按类别、位置、说明及引用获得修订对象；本轮未实际执行 writer，不把可表达当作修订已成功。旧[能力映射入口](../optimization/conversation-source-support.md#核验点反馈与能力用例映射)中“六类五字段／统一尚未接入”的过期说明已按当前代码修正，旧阶段成绩保持历史身份；本轮不修改当前类型或 Prompt。
+类型审计还复用前轮真实海岸成功报告：同一 `c3.f1` 可以保留多个独立 finding，当前动态 Schema 及 `validate_research_support()` 原样接受。writer 现有消费者能按类别、位置、说明及引用获得修订对象；本轮未实际执行 writer，不把可表达当作修订已成功。旧[能力映射入口](../../../conversation-source-support.md#核验点反馈与能力用例映射)中“六类五字段／统一尚未接入”的过期说明已按当前代码修正，旧阶段成绩保持历史身份；本轮不修改当前类型或 Prompt。
 
 | 实际调用 | 输入 tokens | 输出 tokens | 总 tokens | 秒 |
 | --- | ---: | ---: | ---: | ---: |
@@ -426,13 +426,13 @@ B 的第一项反馈指出声景形式缺证，核心有据；但“或录制／
 
 本次说明在单稿及来源判断的整体条件下，该模型能够识别并用现有类型报告此错误。A、B 同时存在任务说明、输入外壳、稿件数量及重复表示差异，且只有一次采样，不能将命中单独归因于短 Prompt、删除 claim 或输入变短。已有 MN3 聚焦成功仍保留，两份新载荷在派发前核对无历史精确匹配，没有重跑旧载荷。本次两组结束后不再采样，不新增生产阶段；完整输入问题仍保持未修复，A4、A5 及完整链净收益未执行。
 
-实际从仓库根以 `.venv\Scripts\python.exe -X utf8` 运行 `run_diagnostic.py prepare`、A／B 各一次 `run-one`、逐项 `review-one` 及同目录 `finish.py`；脚本位于 `.tmp/claim-minimal-context-20261019/`。数据见[结果投影](claim-minimal-context-results.json)，原始输入、SDK、输出、独立审读、类型审计及停止记录见封存清单（`.tmp/claim-minimal-context-20261019/run-1/artifact-manifest.json`）。生产 Python、配置和冻结 v1 数据／指标／计划／正式重算模块保持原身份。
+实际从仓库根以 `.venv\Scripts\python.exe -X utf8` 运行 `run_diagnostic.py prepare`、A／B 各一次 `run-one`、逐项 `review-one` 及同目录 `finish.py`；脚本位于 `.tmp/claim-minimal-context-20261019/`。数据见[结果投影](../../../../../.tmp/claim-verifier-history-202610/claim-minimal-context-results.json)，原始输入、SDK、输出、独立审读、类型审计及停止记录见封存清单（`.tmp/claim-minimal-context-20261019/run-1/artifact-manifest.json`）。生产 Python、配置和冻结 v1 数据／指标／计划／正式重算模块保持原身份。
 
 ### 2.11 最简输入逐组加回
 
 执行日期：2026-10-19。**尚未定位到可复现的误导 Context。第一组首次漏检，在完全相同的输入下重放又命中，不能把这次漏检归因于新增的原目标材料。**本轮按预声明的配对不一致规则停止，未继续加回后续组或拆查第一组。
 
-设计及 ADD-1—ADD-4 由[唯一 Spec](../optimization/to_verify/research-goal-coverage.md#最简输入的逐组加回诊断)拥有。计划（`.tmp/claim-context-addback-20261019/run-1/plan.json`）在首调用前固定全部 16 个载荷及自适应执行树：从历史成功 B 的新身份基准 B0 出发，累计加回原目标与身份、同单元 claim／回答投影、其他稿件、同文档返回资料、其他返回资料；首次退化后仅做预定 C／P 配对，复现后才进入预先划定的两个子条件。
+设计及 ADD-1—ADD-4 由[唯一 Spec](../../research-goal-coverage.md#最简输入的逐组加回诊断)拥有。计划（`.tmp/claim-context-addback-20261019/run-1/plan.json`）在首调用前固定全部 16 个载荷及自适应执行树：从历史成功 B 的新身份基准 B0 出发，累计加回原目标与身份、同单元 claim／回答投影、其他稿件、同文档返回资料、其他返回资料；首次退化后仅做预定 C／P 配对，复现后才进入预先划定的两个子条件。
 
 四次实发请求的来源任务说明均为原短说明 444 字符，完整动态 Schema、模型及供应商参数不变，`unit=a3` 及其 49 条完整绑定原文逐字段相同。G1 只新增原 `conversation`、八条 `requirements`、`research_ref` 和空 `source_reading_state`，没有加入 claim、其他稿件或新原文，也没有新增海岸表述。B0 与历史 B、两次子输入、两次父输入分别按 SDK 全参数精确相等核对。新增材料仍不扩大被评对象和合法引用范围。
 
@@ -449,7 +449,7 @@ B 的第一项反馈指出声景形式缺证，核心有据；但“或录制／
 
 第一次配对为父通过／子失败，第二次反向配对为子通过／父通过，故 `boundary_not_reproduced`。本轮不支持“原目标材料就是误导项”，也未排除该组影响命中概率；两份输入各两次不是独立任务样本，不估计稳定成功率。G2—G5 及 H1／H2 未到达，不记失败；因此 claim 重复、其他稿件或额外原文的影响仍未由本轮验证。保持当前来源任务的加回实验也不能单独裁定原统一 Prompt 的作用。
 
-四个逻辑／物理调用合计输入 33,388、输出 6,818、总计 40,206 tokens，调用累计 231.230 秒；结构恢复、服务重试、未知用量、可见范围越界均为零，均未触发单次成本复审。派发遵守 2,000,000 已知 tokens 硬限及首调用后 7,200 秒的新派发截止；该截止不是已发原子调用的整组墙钟硬限。数据见[结果投影](claim-context-addback-results.json)，预制输入、实发 SDK、原始报告、独立审读、停止事实及工程核对见封存清单（`.tmp/claim-context-addback-20261019/run-1/artifact-manifest.json`）。
+四个逻辑／物理调用合计输入 33,388、输出 6,818、总计 40,206 tokens，调用累计 231.230 秒；结构恢复、服务重试、未知用量、可见范围越界均为零，均未触发单次成本复审。派发遵守 2,000,000 已知 tokens 硬限及首调用后 7,200 秒的新派发截止；该截止不是已发原子调用的整组墙钟硬限。数据见[结果投影](../../../../../.tmp/claim-verifier-history-202610/claim-context-addback-results.json)，预制输入、实发 SDK、原始报告、独立审读、停止事实及工程核对见封存清单（`.tmp/claim-context-addback-20261019/run-1/artifact-manifest.json`）。
 
 实际从仓库根以 `.venv\Scripts\python.exe -X utf8` 运行 `.tmp/claim-context-addback-20261019/run_addback.py prepare`、四次 `run-next`、四次 `review-one` 和同目录 `finish.py`。本轮只增加隔离诊断及文档，生产代码、Prompt、配置与冻结 v1 指标身份保持；A4 修订、A5 用户结果、完整链净收益和 Product E2E 均未执行，不计生产优化验收或问题关闭。
 
@@ -457,7 +457,7 @@ B 的第一项反馈指出声景形式缺证，核心有据；但“或录制／
 
 执行日期：2026-10-19。**两次中性追问补齐了可核查依据说明，但仍未解释原同输入为什么一漏一中。**G1 对象现在指出海岸限定无据并承认旧报告没有单独覆盖；repeat-C 对象的解释与原命中报告一致。“原目标没有参与判断”只是事后自述，不能据此排除背景影响。
 
-设计及 BAS-1—BAS-3 由[唯一 Spec](../optimization/to_verify/research-goal-coverage.md#同输入异判的中性依据追问)拥有。计划（`.tmp/claim-context-neutral-20261019/run-1/plan.json`）在派发前固定两条轨迹各一次，G1 在先、repeat-C 在后；原加回组保持停止，不重跑核验。每次将完整原 SDK messages 与自己的实际 assistant content 作为待核对数据，原字符串及顺序保持。两次原 SDK messages 相同，新输入只在历史报告字段不同；新答复相互不可见，没有附加审读结论、成功／失败标签、原生 reasoning 或理想反馈。
+设计及 BAS-1—BAS-3 由[唯一 Spec](../../research-goal-coverage.md#同输入异判的中性依据追问)拥有。计划（`.tmp/claim-context-neutral-20261019/run-1/plan.json`）在派发前固定两条轨迹各一次，G1 在先、repeat-C 在后；原加回组保持停止，不重跑核验。每次将完整原 SDK messages 与自己的实际 assistant content 作为待核对数据，原字符串及顺序保持。两次原 SDK messages 相同，新输入只在历史报告字段不同；新答复相互不可见，没有附加审读结论、成功／失败标签、原生 reasoning 或理想反馈。
 
 问句只指定本例的 NES 地点表述，要求说明明示原文、推断、适用规则及目标材料如有参与时的作用；没有提示海岸应判缺证，允许维持、修正或无法确认。完整问句及运行前 critic 随计划封存。输出只有 `explanation` 一个字段，模型／thinking及供应商配置沿原值；新任务使用该单字段 Schema，输出上限32,768、零结构恢复、零新增服务重试。这是新请求中的事后解释，无法恢复旧调用内部状态，也不是原context的因果消融或生产核验验收。
 
@@ -470,17 +470,17 @@ B 的第一项反馈指出声景形式缺证，核心有据；但“或录制／
 
 **当前定位仍是模型未稳定单独核对实际断言的附加限定。**定向问到这一关系时能够说明支持缺口，但问句范围变小、任务变成解释且旧报告可见，不能将两答一致外推为某种核验优化成功。没有取得原目标被当作来源支持的正面证据，也没有取得原目标实际完全未影响判断的可验证证据；为何原G1采用整体接受而另次分开核对仍未证实。不据此恢复claim拆分、增加类型、阶段或继续叠加Prompt。
 
-两逻辑／物理调用共输入19,037、输出985、总20,022 tokens，累计48.276秒，恢复、服务重试和未知用量为零，未触成本复审。预算遵守200,000已知tokens硬限、1,800秒新派发截止及2,400秒单物理时限；结束为 `two_questions_completed`，没有同义追问。实际运行 `.venv\Scripts\python.exe -X utf8 .tmp/claim-context-neutral-20261019/run_neutral.py prepare`、两次 `run-next` 和 `finish`。31个新文件及原97文件身份、两份预期／实际SDK、原生content与typed答复、逐物理用量均核对，见封存清单（`.tmp/claim-context-neutral-20261019/run-1/artifact-manifest.json`）、逐项审读（`.tmp/claim-context-neutral-20261019/analysis.md`）及[结果投影](claim-context-neutral-results.json)。审读由执行者完成，非独立人工盲审。生产代码、Prompt、配置及冻结v1指标身份保持，没有生产候选准入或完整问题关闭。
+两逻辑／物理调用共输入19,037、输出985、总20,022 tokens，累计48.276秒，恢复、服务重试和未知用量为零，未触成本复审。预算遵守200,000已知tokens硬限、1,800秒新派发截止及2,400秒单物理时限；结束为 `two_questions_completed`，没有同义追问。实际运行 `.venv\Scripts\python.exe -X utf8 .tmp/claim-context-neutral-20261019/run_neutral.py prepare`、两次 `run-next` 和 `finish`。31个新文件及原97文件身份、两份预期／实际SDK、原生content与typed答复、逐物理用量均核对，见封存清单（`.tmp/claim-context-neutral-20261019/run-1/artifact-manifest.json`）、逐项审读（`.tmp/claim-context-neutral-20261019/analysis.md`）及[结果投影](../../../../../.tmp/claim-verifier-history-202610/claim-context-neutral-results.json)。审读由执行者完成，非独立人工盲审。生产代码、Prompt、配置及冻结v1指标身份保持，没有生产候选准入或完整问题关闭。
 
 ### 2.13 直接追问未分类原因
 
 执行日期：2026-10-19。**明确追问“为什么没有把海岸判为citation_not_supported”后，模型仍未给出原漏检原因。**答复表示，原报告未记载不报告该项的理由，无法从本次材料确认当时是否刻意略过及采用了何种取舍。
 
-这是用户明确要求的定向问题，不称中性。[唯一 Spec](../optimization/to_verify/research-goal-coverage.md#按用户要求直接追问漏检类别)及计划（`.tmp/claim-context-direct-question-20261019/run-1/plan.json`）在调用前固定一次逻辑／物理。沿前次G1公开依据任务，只替换问句，原始SDK messages、原G1实际报告、两个System、单字段Schema及供应商参数均保持；没有加入中性答复、后次命中报告、审读结论或原生reasoning。
+这是用户明确要求的定向问题，不称中性。[唯一 Spec](../../research-goal-coverage.md#按用户要求直接追问漏检类别)及计划（`.tmp/claim-context-direct-question-20261019/run-1/plan.json`）在调用前固定一次逻辑／物理。沿前次G1公开依据任务，只替换问句，原始SDK messages、原G1实际报告、两个System、单字段Schema及供应商参数均保持；没有加入中性答复、后次命中报告、审读结论或原生reasoning。
 
 答复准确核对了旧报告仅有声景及生态概括两项、没有海岸finding，以及d3:59只列国名和XCL子集；引用支持及缺证不等于反证的规则也与原短任务一致。它将当前外层question称为“原请求”，但该question是本次追问，不是旧G1的原研究请求；不能误读为原核验已经收到海岸及类别提示。新的说明没有补出原漏检理由，不能据此把未知写成“没检查”“觉得不重要”或“被目标背景干扰”。
 
-一逻辑／物理正常stop，9,431输入、699输出、10,130总tokens，25.406秒；结构恢复、服务重试、未知用量均为零，终止为 `single_direct_question_completed`。实际运行 `.venv\Scripts\python.exe -X utf8 .tmp/claim-context-direct-question-20261019/run_direct.py prepare`、`run`、`finish`。19个新文件及前序身份、唯一问句差异、实际SDK、原生content保真与物理用量核对通过，见封存清单（`.tmp/claim-context-direct-question-20261019/run-1/artifact-manifest.json`）、答复与审读（`.tmp/claim-context-direct-question-20261019/analysis.md`）、实际原答复（`.tmp/claim-context-direct-question-20261019/run-1/G1/basis.json`）及[结果投影](claim-context-direct-question-results.json)。
+一逻辑／物理正常stop，9,431输入、699输出、10,130总tokens，25.406秒；结构恢复、服务重试、未知用量均为零，终止为 `single_direct_question_completed`。实际运行 `.venv\Scripts\python.exe -X utf8 .tmp/claim-context-direct-question-20261019/run_direct.py prepare`、`run`、`finish`。19个新文件及前序身份、唯一问句差异、实际SDK、原生content保真与物理用量核对通过，见封存清单（`.tmp/claim-context-direct-question-20261019/run-1/artifact-manifest.json`）、答复与审读（`.tmp/claim-context-direct-question-20261019/analysis.md`）、实际原答复（`.tmp/claim-context-direct-question-20261019/run-1/G1/basis.json`）及[结果投影](../../../../../.tmp/claim-verifier-history-202610/claim-context-direct-question-results.json)。
 
 问句明确给出了对象和类别，答复可能受提示；这只是事后依据说明，不是恢复旧内部状态或背景影响消融。此次未取得新的根因证据，执行者审读不是独立盲审；不继续问同义问题、不重采样核验，生产代码、Prompt、配置及冻结v1指标保持，无新候选或问题关闭。
 
@@ -488,19 +488,19 @@ B 的第一项反馈指出声景形式缺证，核心有据；但“或录制／
 
 2026-10-19 完成[跨任务检索与输出结构审查](feedback-output-schema.md)，范围覆盖分类、意图／工具路由、实体关系抽取、解释、校准和结构恢复，项目模型调用及生产改动为 0。固定核对 LangChain 与 Instructor 的正式装配及消费者，外部结构重试不能自动发现合法标签中的错类或整项漏报。
 
-本地八类四字段可表达并消费海岸缺证；G1 未生成目标 finding，不应直接归为已有 finding 错分类。现有结构能约束引用及位置，不能证明全部关系均已核对；同 Schema 命中也不能排除结构对模型行为的影响。分类边界、字段顺序或新增字段的收益均无本地因果证据。本轮保留结构，不改冻结指标，设计取舍及后续准入由[唯一 Spec](../optimization/to_verify/research-goal-coverage.md#分类方法与反馈结构复审)拥有。
+本地八类四字段可表达并消费海岸缺证；G1 未生成目标 finding，不应直接归为已有 finding 错分类。现有结构能约束引用及位置，不能证明全部关系均已核对；同 Schema 命中也不能排除结构对模型行为的影响。分类边界、字段顺序或新增字段的收益均无本地因果证据。本轮保留结构，不改冻结指标，设计取舍及后续准入由[唯一 Spec](../../research-goal-coverage.md#分类方法与反馈结构复审)拥有。
 
 ### 2.15 反馈字段顺序的有界诊断
 
 2026-10-20 在 N3 末次完整真实输入上保持八类四字段及全部材料，只将 Schema 与输出列举中的 category 从首位移到末位。原序 A1 和候选 B1 海岸均未报告，各 0/1；原三个合法控制均误拒 0/3。B1 返回空报告，按预声明停止，反向 B2／A2 未执行。两次共 126,755 tokens、152.642 秒，无恢复、服务重试、未知用量或生产改动。
 
-B1 的呈现变更已送达，空报告却没有实际 finding 键序可检查，故不证明内部分类先后或顺序无影响。B1 使用未绑定的 d3:129 支持声景判断，是第 2.4 节已记录问题的再次复现，连同一原文坐标也曾出现，不能称为新根因；累计尝试不重置。A1 错误说明则额外加入未断言的 Zenodo 条件，其完整解释忠实性仍未决。二者分别保留为来源支持范围与反馈忠实性问题，不据此认定海岸唯一根因。完整结果、独立审读、边界和封存见[字段顺序诊断](feedback-output-schema.md#7-字段顺序敏感性诊断)及[数据](feedback-field-order-results.json)，唯一取舍仍由[Spec](../optimization/to_verify/research-goal-coverage.md#反馈字段呈现顺序的有界诊断)拥有。
+B1 的呈现变更已送达，空报告却没有实际 finding 键序可检查，故不证明内部分类先后或顺序无影响。B1 使用未绑定的 d3:129 支持声景判断，是第 2.4 节已记录问题的再次复现，连同一原文坐标也曾出现，不能称为新根因；累计尝试不重置。A1 错误说明则额外加入未断言的 Zenodo 条件，其完整解释忠实性仍未决。二者分别保留为来源支持范围与反馈忠实性问题，不据此认定海岸唯一根因。完整结果、独立审读、边界和封存见[字段顺序诊断](feedback-output-schema.md#7-字段顺序敏感性诊断)及[数据](../../../../../.tmp/claim-verifier-history-202610/feedback-field-order-results.json)，唯一取舍仍由[Spec](../../research-goal-coverage.md#反馈字段呈现顺序的有界诊断)拥有。
 
 ### 2.16 未绑定原文片段的加入诊断
 
 2026-10-20，仅保留原 a3 及全部 49 条绑定，两臂任务、Schema 和参数一致，只改变未绑定 d3:120–131 是否可见。P1 声景缺证准确报告，U1 未报该项；海岸两臂均准确报告，各 1/1，两项合法关系均误拒 0/2。U1 另将未绑定材料称为绑定，并把数据字典包含 Train 错推为测试数据不独立的明确反证。按预声明范围违规停止，反向 U2／P2 未执行。两次共 21,551 tokens、131.156 秒，无重试、未知用量或生产改动。
 
-这是第 2.4 节旧问题的再次复现，连 d3:129 也早已出现；不新增问题或重置累计尝试。局部任务的绑定范围要求与生产允许实际返回原文作真实反证的规则不同，原动态 validator 接受了 U1；语义反证错误仍由模型负责。当前没有完成反向配对，也未复现海岸漏检，不估计稳定率、claim 贡献或唯一根因。完整结果与执行者自审、计分边界和封存见[报告第 8 节](feedback-output-schema.md#8-未绑定原文片段的加入诊断)及[数据](citation-boundary-probe-results.json)，后续取舍由[唯一 Spec](../optimization/to_verify/research-goal-coverage.md#未绑定原文片段的加入诊断)拥有。
+这是第 2.4 节旧问题的再次复现，连 d3:129 也早已出现；不新增问题或重置累计尝试。局部任务的绑定范围要求与生产允许实际返回原文作真实反证的规则不同，原动态 validator 接受了 U1；语义反证错误仍由模型负责。当前没有完成反向配对，也未复现海岸漏检，不估计稳定率、claim 贡献或唯一根因。完整结果与执行者自审、计分边界和封存见[报告第 8 节](feedback-output-schema.md#8-未绑定原文片段的加入诊断)及[数据](../../../../../.tmp/claim-verifier-history-202610/citation-boundary-probe-results.json)，后续取舍由[唯一 Spec](../../research-goal-coverage.md#未绑定原文片段的加入诊断)拥有。
 
 ### 2.17 固定输入的二十次重复
 
@@ -508,7 +508,7 @@ B1 的呈现变更已送达，空报告却没有实际 finding 键序可检查�
 
 #### 固定输入与分母
 
-唯一设计的 REP-1 至 REP-4 及执行修正见[Spec](../optimization/to_verify/research-goal-coverage.md#同输入判决波动的扩展采样)。B0 为原 a3 完整正文及全部 49 条绑定；G1 仅加回原会话、八条要求、研究身份和空读取状态。两组保持原短来源任务、全稿八类四字段 Schema、MiMo、thinking、JSON Object 和供应商参数；每组 SDK 与旧封存载荷逐参数相等。按 B0、G1、G1、B0 的区块串行五轮，彼此不传递输出，不加入新 claim、证据、提示或反馈。
+唯一设计的 REP-1 至 REP-4 及执行修正见[Spec](../../research-goal-coverage.md#同输入判决波动的扩展采样)。B0 为原 a3 完整正文及全部 49 条绑定；G1 仅加回原会话、八条要求、研究身份和空读取状态。两组保持原短来源任务、全稿八类四字段 Schema、MiMo、thinking、JSON Object 和供应商参数；每组 SDK 与旧封存载荷逐参数相等。按 B0、G1、G1、B0 的区块串行五轮，彼此不传递输出，不加入新 claim、证据、提示或反馈。
 
 本轮二十次是同一材料的重复，不是二十个真实任务；旧 B0／G1 重复单列，不并入本次分母。主终点要求实际指出海岸限定缺证，且类别、解释、a3 定位和相关合法引用四项一致；只在文字中提到问题或生成不可用报告不算通过。语义命中、漏报或反馈错误均不触发提前结束。首响应全部保留，结构恢复及服务重试为 0。
 
@@ -541,13 +541,13 @@ B1 的呈现变更已送达，空报告却没有实际 finding 键序可检查�
 
 续跑第一个准备身份有未用导入的 Ruff F401，零模型调用；原身份保留，删除该导入后以 `continuation-v2`／`run-2` 执行。实际 `prepare`、`batch`、逐项 `review-one`、`finish` 分别位于 `.tmp/verifier-repeatability-20261020/` 及 `.tmp/verifier-repeatability-continuation-20261020/`。达到二十次后按 `fixed_sample_count_completed` 结束，没有未执行项、语义重采、结构恢复、服务重试、未知用量或成本复审。
 
-二十次共 **196,956 tokens、961.957 秒模型调用时间**。二十份实发 SDK 及逐物理用量均核对，十七份有效报告的原生 content 与 typed 结果一致；三份被拒报告的原生内容和用量保留在 SDK 归档。结果见[只读数据](verifier-repeatability-results.json)，前四次与后十六次分别见首批清单（`.tmp/verifier-repeatability-20261020/run-1/artifact-manifest.json`）和续跑清单（`.tmp/verifier-repeatability-continuation-20261020/run-2/artifact-manifest.json`）；文档、生产身份和冻结 v1 检查见检查记录（`.tmp/verifier-repeatability-continuation-20261020/validation.json`）及收尾清单（`.tmp/verifier-repeatability-continuation-20261020/documentation-manifest.json`）。生产、Prompt、Schema、配置和冻结指标改动为 0，没有单元测试或 Product E2E，不评价 A4／A5 或 claim 独立收益。
+二十次共 **196,956 tokens、961.957 秒模型调用时间**。二十份实发 SDK 及逐物理用量均核对，十七份有效报告的原生 content 与 typed 结果一致；三份被拒报告的原生内容和用量保留在 SDK 归档。结果见[只读数据](../../../../../.tmp/claim-verifier-history-202610/verifier-repeatability-results.json)，前四次与后十六次分别见首批清单（`.tmp/verifier-repeatability-20261020/run-1/artifact-manifest.json`）和续跑清单（`.tmp/verifier-repeatability-continuation-20261020/run-2/artifact-manifest.json`）；文档、生产身份和冻结 v1 检查见检查记录（`.tmp/verifier-repeatability-continuation-20261020/validation.json`）及收尾清单（`.tmp/verifier-repeatability-continuation-20261020/documentation-manifest.json`）。生产、Prompt、Schema、配置和冻结指标改动为 0，没有单元测试或 Product E2E，不评价 A4／A5 或 claim 独立收益。
 
 当前可以确认：最简输入本身也会漏报，加回背景不是漏报的必要条件；同一输入的关系覆盖及输出定位均存在不可靠表现。当前模型具有识别能力，但这两份诊断条件不能可靠地产生目标反馈。下一候选须分别说明漏报与不可用输出的责任及反事实，不能继续凭某次命中改判有效，也不在本轮启动多数投票或重试放行。
 
 ### 2.18 海岸漏报的逐轨判断审计
 
-2026-10-20，继续审读既有 G1 十份有效报告、实际 SDK 与同轨记录，**七次漏报呈现两条不同路径：六次整体接受名称／地点，一次已发现缺证却按细节轻微放过。**另三次成功独立核对限定并报告。新增模型调用为 0；人工判断及原记录坐标见审计数据（`.tmp/coast-decision-audit-20261020/audit.json`），唯一设计见[判断路径审计](../optimization/to_verify/research-goal-coverage.md#同输入海岸漏报的判断路径审计)。这仍是既有遗漏与取舍问题的复现，不另立根因或重置累计尝试。
+2026-10-20，继续审读既有 G1 十份有效报告、实际 SDK 与同轨记录，**七次漏报呈现两条不同路径：六次整体接受名称／地点，一次已发现缺证却按细节轻微放过。**另三次成功独立核对限定并报告。新增模型调用为 0；人工判断及原记录坐标见审计数据（`.tmp/coast-decision-audit-20261020/audit.json`），唯一设计见[判断路径审计](../../research-goal-coverage.md#同输入海岸漏报的判断路径审计)。这仍是既有遗漏与取舍问题的复现，不另立根因或重置累计尝试。
 
 原文 d3:59 为 `NES (Colombia Costa Rica + XCL Subset)`，稿件为“哥伦比亚与哥斯达黎加海岸（NES）”。国家名有据，不代表新增“海岸”属性有据。全部 49 条绑定均未给出该属性；这里应报告来源缺证，不应断言地点一定不在海岸。
 
@@ -563,15 +563,15 @@ R10 已注意到支持缺口，却另加“细节轻微、没有直接反证就�
 
 十份 G1 请求与原封存载荷逐参数相等，均正常 stop、零恢复／重试，原生正文与 typed 报告一致，没有目标或引用范围违规。因此七次漏报不由 B0 三次定位失败解释。R11 漏报的同轨记录为 7,319 字符，R07 命中为 6,245，R15 命中为 3,217，均未截断，不能据此主张增加思考长度就能修复。局部记录仅说明可观察判断路径，不是隐藏决策状态的完整或唯一因果证据。
 
-现有类别能表达该问题，新增类别不会自动补齐检查。后续方案须分别验证“具体限定是否被核对”和“缺证是否被报告”。全稿目标枚举与裁剪任务的对齐另属定位边界。若依赖模型抽取事实，须消费其实际输出，不能手工列出海岸疑点再宣称核验改善；完整阶段修复按[局部语义重复规范](../devSpec/quality-security.md#13-局部语义判断类修复的重复验证)验收。本轮没有生产修复或机制准入。
+现有类别能表达该问题，新增类别不会自动补齐检查。后续方案须分别验证“具体限定是否被核对”和“缺证是否被报告”。全稿目标枚举与裁剪任务的对齐另属定位边界。若依赖模型抽取事实，须消费其实际输出，不能手工列出海岸疑点再宣称核验改善；完整阶段修复按[局部语义重复规范](../../../../devSpec/quality-security.md#13-局部语义判断类修复的重复验证)验收。本轮没有生产修复或机制准入。
 
 只读审计执行 `audit.py`，核对 297 个旧归档文件、十份原生／typed 报告、十个物理请求与既有成绩；保存原生文件哈希和局部字符坐标，不复制推理正文、不用关键词计分、不改旧成绩。执行者自审，非盲审或独立复核。
 
 ### 2.19 临时 reason 输出诊断
 
-按用户要求，在隔离模型的报告根部增加必填非空 `reason: string`，解释未判为 `citation_not_supported` 的稿件内容及绑定原文依据。已有其他缺证 finding 时也解释剩余内容，避免“声景已报、海岸漏报”绕过原因输出。只要求简短结论和原文依据，不要求思维过程。设计与十次固定调用判据由[唯一 Spec](../optimization/to_verify/research-goal-coverage.md#临时-reason-输出的来源判断诊断)拥有。
+按用户要求，在隔离模型的报告根部增加必填非空 `reason: string`，解释未判为 `citation_not_supported` 的稿件内容及绑定原文依据。已有其他缺证 finding 时也解释剩余内容，避免“声景已报、海岸漏报”绕过原因输出。只要求简短结论和原文依据，不要求思维过程。设计与十次固定调用判据由[唯一 Spec](../../research-goal-coverage.md#临时-reason-输出的来源判断诊断)拥有。
 
-已完成 Q01—Q10 十次固定采样，**准确可用海岸反馈 4/10，历史 G1 为 3/10，不能据此证明改善。**稿件、49 条原文、短业务任务和供应商参数保持；去除新增字段后的 Schema 与原版相等，实发 SDK 仅适配器提示中的 Schema 增加字段及说明。未向模型点名海岸或注入旧结论；历史十次仅单列复用。结果含十份实际 `reason`，见[只读数据](coast-reason-probe-results.json)。
+已完成 Q01—Q10 十次固定采样，**准确可用海岸反馈 4/10，历史 G1 为 3/10，不能据此证明改善。**稿件、49 条原文、短业务任务和供应商参数保持；去除新增字段后的 Schema 与原版相等，实发 SDK 仅适配器提示中的 Schema 增加字段及说明。未向模型点名海岸或注入旧结论；历史十次仅单列复用。结果含十份实际 `reason`，见[只读数据](../../../../../.tmp/claim-verifier-history-202610/coast-reason-probe-results.json)。
 
 | 候选输出 | 样本 | 数量／十次派发 |
 | --- | --- | ---: |
@@ -593,7 +593,7 @@ R10 已注意到支持缺口，却另加“细节轻微、没有直接反证就�
 
 ### 2.20 整体中文翻译的语言对照
 
-2026-10-20，两组各十次交错对照的**海岸四项完整反馈为中英混合 4/10、中文 7/10，这不是整轮核验成功率。**用户明确不要求单轮找齐后，逐份复核确认：中英混合 6/10、中文 10/10 至少报告一处真实且定位正确的问题；中文 Z04／Z07 未报海岸，也都报告了其他真实缺证。此前将它们概括为整轮核验失败的表述撤回。原结果见[只读数据](coast-language-probe-results.json)，新口径见[验收复核](verifier-feedback-acceptance-review.json)及[第 2.22 节](#222-中文单类核验恢复基础反馈与验收复核)，原预声明由[唯一 Spec](../optimization/to_verify/research-goal-coverage.md#整体中文翻译的语言对照诊断)保留。旧 Q 组十次不并入本轮二十次。
+2026-10-20，两组各十次交错对照的**海岸四项完整反馈为中英混合 4/10、中文 7/10，这不是整轮核验成功率。**用户明确不要求单轮找齐后，逐份复核确认：中英混合 6/10、中文 10/10 至少报告一处真实且定位正确的问题；中文 Z04／Z07 未报海岸，也都报告了其他真实缺证。此前将它们概括为整轮核验失败的表述撤回。原结果见[只读数据](../../../../../.tmp/claim-verifier-history-202610/coast-language-probe-results.json)，新口径见[验收复核](../../../../../.tmp/claim-verifier-history-202610/verifier-feedback-acceptance-review.json)及[第 2.22 节](#222-中文单类核验恢复基础反馈与验收复核)，原预声明由[唯一 Spec](../../research-goal-coverage.md#整体中文翻译的语言对照诊断)保留。旧 Q 组十次不并入本轮二十次。
 
 范围是当前 G1 的完整诊断请求，不是生产完整研究阶段。两臂的短来源任务、reason、Schema、模型和供应商参数相同，实发 SDK 仅 user 材料自然语言不同，不点名疑点或注入既有反馈。a3 与 49 条证据共 50 段逐项审读，11 段翻译、39 段纯数字保留；已有中文会话与八条要求不变。协议字段、引用／资源 ID、数字、来源元数据、类型／枚举、平台名、数据集标识和缩写保留。专名采用固定中文代称，不声称官方译名。原稿海岸、声景、训练独立性三项表述保留，49 条译文仍不提供这些属性。参见完整中文输入（`.tmp/coast-language-probe-20261020/run-1/Z-input.json`）和原／译对照（`.tmp/coast-language-probe-20261020/run-1/translation-review.json`）。译文只作实验镜像，不写回原文或 canonical 事实。
 
@@ -620,7 +620,7 @@ E 的准确反馈为 E05／E06／E09／E10；Z 为 Z01／Z02／Z03／Z06／Z08�
 
 ### 2.21 中文单类二元输出诊断
 
-2026-10-20，执行者在单类诊断中误删了 true 分支的基础反馈：任务写明“不输出其他字段”，Schema 也只允许布尔字段并禁止额外字段。因此十次只有“是”源自协议设计，不是模型忘记解释。用户已明确反馈必须返回研究模型，**该纯布尔方案已撤回，不能作为可用核验器；以下十次仅保留旧二元诊断事实。**生产核验器原本仍有四项反馈，本轮未改生产。结果见[只读数据](coast-binary-probe-results.json)，实际先行条件由[唯一 Spec](../optimization/to_verify/research-goal-coverage.md#中文单类二元输出诊断)保留，恢复反馈的实验另记。
+2026-10-20，执行者在单类诊断中误删了 true 分支的基础反馈：任务写明“不输出其他字段”，Schema 也只允许布尔字段并禁止额外字段。因此十次只有“是”源自协议设计，不是模型忘记解释。用户已明确反馈必须返回研究模型，**该纯布尔方案已撤回，不能作为可用核验器；以下十次仅保留旧二元诊断事实。**生产核验器原本仍有四项反馈，本轮未改生产。结果见[只读数据](../../../../../.tmp/claim-verifier-history-202610/coast-binary-probe-results.json)，实际先行条件由[唯一 Spec](../../research-goal-coverage.md#中文单类二元输出诊断)保留，恢复反馈的实验另记。
 
 沿用上一轮封存的完整中文材料（`.tmp/coast-binary-probe-20261020/run-1/input.json`）：a3 全文、49 条绑定原文、原会话、八条要求、研究身份和读取状态不变。实发 SDK 的 user 字符串逐字相等，模型仍为 MiMo、thinking 和 JSON Object；供应商参数相同。仅将业务任务及 Schema 一起简化，移除其他类别、定位、解释、证据引用及全稿目标枚举，不点名海岸或注入旧反馈。这是当前 G1 材料的隔离诊断，不是完整生产阶段验收，也没有新的生产接口。
 
@@ -645,15 +645,15 @@ E 的准确反馈为 E05／E06／E09／E10；Z 为 Z01／Z02／Z03／Z06／Z08�
 
 ### 2.22 中文单类核验恢复基础反馈与验收复核
 
-用户指出 true 必须解释并返回研究模型后，已恢复单类核验的四项基础反馈。**十次首响应均返回至少一条真实、说明具体且定位正确的错误；不要求单轮同时发现海岸和其他全部错误。**这与[已有渐进核验契约](../optimization/completed/multi-error-verification-revision.md)一致。旧纯布尔任务把解释从协议中禁掉，是执行者的实验设计错误；生产Finding 契约（旧版 `research.py`）和研究模型消费说明（旧版 `research.py`）原本就保留基础反馈。
+用户指出 true 必须解释并返回研究模型后，已恢复单类核验的四项基础反馈。**十次首响应均返回至少一条真实、说明具体且定位正确的错误；不要求单轮同时发现海岸和其他全部错误。**这与[已有渐进核验契约](../../../completed/multi-error-verification-revision.md)一致。旧纯布尔任务把解释从协议中禁掉，是执行者的实验设计错误；生产Finding 契约（旧版 `research.py`）和研究模型消费说明（旧版 `research.py`）原本就保留基础反馈。
 
-当前输出中，true 必须带非空 findings，每项保留 category、target、error_description、evidence_ids；类别固定为 `citation_not_supported`，说明用中文，定位及原文 ID 来自当前实际输入。false 仍须中文 reason。完整中文材料逐字不变，模型、thinking、JSON Object 和供应商参数保持；只恢复反馈任务及 Schema，并收窄到当前可见单元 ID，不点名海岸或注入期望解释。参见实际请求（`.tmp/coast-feedback-probe-20261020/run-1/wire.json`）、输出 Schema（`.tmp/coast-feedback-probe-20261020/run-1/schema.json`）及[先行设计](../optimization/to_verify/research-goal-coverage.md#中文单类核验恢复基础反馈)。任务与输出约束共同变化，不作为单分类或某字段的独立收益。
+当前输出中，true 必须带非空 findings，每项保留 category、target、error_description、evidence_ids；类别固定为 `citation_not_supported`，说明用中文，定位及原文 ID 来自当前实际输入。false 仍须中文 reason。完整中文材料逐字不变，模型、thinking、JSON Object 和供应商参数保持；只恢复反馈任务及 Schema，并收窄到当前可见单元 ID，不点名海岸或注入期望解释。参见实际请求（`.tmp/coast-feedback-probe-20261020/run-1/wire.json`）、输出 Schema（`.tmp/coast-feedback-probe-20261020/run-1/schema.json`）及[先行设计](../../research-goal-coverage.md#中文单类核验恢复基础反馈)。任务与输出约束共同变化，不作为单分类或某字段的独立收益。
 
 十份实际 findings 仅去掉布尔外壳，原样通过 ResearchSupportReport 校验并保存，如 F01 反馈（`.tmp/coast-feedback-probe-20261020/run-1/F01/feedback.json`）。这说明结构能接入现有反馈契约，不代表已经交给研究模型完成修订或正式交付。本轮没有 false 样本，未验证其原因质量。
 
 **两次未报海岸不是分类错误或本轮失败。**F02 报告“声景形式”和“独立于训练数据”缺证，F05 只报告声景缺证，类别均为 `citation_not_supported`，说明、a3 定位和相关原文均成立。海岸四项完整反馈为 8/10，只是该检查点的覆盖观察。要确认真正漏放，应观察真实修订后仍有错误时是否返回无问题；不能要求当前先报其他真实错误的一轮已经找齐。现有循环不在本轮重建或扩大。
 
-按用户澄清的单轮契约，对本轮和上一轮语言实验作零新增调用的只读复核。下表是澄清后的解释，不冒充原实验预声明；[新数据](verifier-feedback-acceptance-review.json)引用原始结果及各报告校验和，旧响应、分母、冻结 v1 和海岸四项数据不改。
+按用户澄清的单轮契约，对本轮和上一轮语言实验作零新增调用的只读复核。下表是澄清后的解释，不冒充原实验预声明；[新数据](../../../../../.tmp/claim-verifier-history-202610/verifier-feedback-acceptance-review.json)引用原始结果及各报告校验和，旧响应、分母、冻结 v1 和海岸四项数据不改。
 
 | 观察口径 | 语言混合 E | 语言中文 Z | 本轮单类 F |
 | --- | ---: | ---: | ---: |
@@ -669,7 +669,7 @@ E 的准确反馈为 E05／E06／E09／E10；Z 为 Z01／Z02／Z03／Z06／Z08�
 
 ### 2.23 claim 收益价值复核
 
-日期：2026-10-21。分类：复用封存数据的只读分析，新增项目模型调用为 0，未新增语义标签或独立人工金标准。[派生数据](claim-value-analysis-20261021.json)与计算脚本（`.tmp/claim-value-analysis-20261021/analyze.py`）另立身份；原 `v1`、完整初审及 N2 续跑的评分、判据和封存均保持。
+日期：2026-10-21。分类：复用封存数据的只读分析，新增项目模型调用为 0，未新增语义标签或独立人工金标准。[派生数据](../../../../../.tmp/claim-verifier-history-202610/claim-value-analysis-20261021.json)与计算脚本（`.tmp/claim-value-analysis-20261021/analyze.py`）另立身份；原 `v1`、完整初审及 N2 续跑的评分、判据和封存均保持。
 
 **现有证据支持 claim 核验的局部来源支持检查与研究资源纠错价值，尚不支持最终用户结果的净收益；整个 claim 工作表示的必要性没有被消融。** N2 的增量修复主要是引用支持问题，不能直接解释成实质事实正确率提升。之前“终稿未达标”的说法限定于本次来源支持验收，A5 正式用户结果仍未测。
 
@@ -743,7 +743,7 @@ N2 的严格 A4 为完整组 0/4、移除组 2/4，原问题实际消除数为 3
 
 ### 2.24 历史反馈交接的真实续验
 
-日期：2026-10-21。设计由 [CLM-05](../optimization/to_verify/research-goal-coverage.md#clm-05-旧反馈历史的条件诊断2026-10-21)拥有；归档为 `.tmp/claim-feedback-handoff-20261021/`。这是同一 N2 任务第 2 版的条件诊断，不增加独立任务数，不接入生产，不按单次结果声明语义修复。
+日期：2026-10-21。设计由 [CLM-05](../../research-goal-coverage.md#clm-05-旧反馈历史的条件诊断2026-10-21)拥有；归档为 `.tmp/claim-feedback-handoff-20261021/`。这是同一 N2 任务第 2 版的条件诊断，不增加独立任务数，不接入生产，不按单次结果声明语义修复。
 
 **历史反馈可以实际进入后续决策并促成局部纠错，但交接恢复尚未转成完整质量或净收益证据。** 零调用预检已逐字段复现原选证请求；真实选证输出经过原准入后，也能复现实际 writer 请求。候选只增加带旧版本标记的真实负面报告及原绑定证据，当前报告适用性、引用准入、完整核验和 Completion 未改。旧版不能批准新版、不同身份与核验版本不能混入、最近空报告不能被更早负面历史覆盖的边界检查均通过。
 
@@ -770,9 +770,9 @@ N2 的严格 A4 为完整组 0/4、移除组 2/4，原问题实际消除数为 3
 | 独立历史候选续验 | 第 8 版待核验时预留不足，未交付 | 22 | 1,211,623 | 0 次 |
 | 合计 | 不构成完整成对终态 | 34 | 1,769,824 | 1 次；不按 0 计 |
 
-候选费用中，选证 446,125、writer 218,161、动作 54,482、已完成完整核验 492,855 tokens。末次已完成核验单次为 118,191 tokens、510.4 秒，产生一个研究稿支持缺口及两个纯同步 finding；不能把混合调用费用逐条分给同步义务。原基线一次恢复 54,549、候选一次恢复 24,133 tokens 均原样计入，不扣费制造未执行反事实。[独立结果数据](claim-feedback-handoff-20261021.json)保存完整费用、实际反馈暴露、各版审读及未知项。
+候选费用中，选证 446,125、writer 218,161、动作 54,482、已完成完整核验 492,855 tokens。末次已完成核验单次为 118,191 tokens、510.4 秒，产生一个研究稿支持缺口及两个纯同步 finding；不能把混合调用费用逐条分给同步义务。原基线一次恢复 54,549、候选一次恢复 24,133 tokens 均原样计入，不扣费制造未执行反事实。[独立结果数据](../../../../../.tmp/claim-verifier-history-202610/claim-feedback-handoff-20261021.json)保存完整费用、实际反馈暴露、各版审读及未知项。
 
-当前取舍是保留“反馈可被实际消费并带来局部修复”的证据，不准入生产。两次运行均未形成完整终态，不能比较最终成功率或成本净收益；两次最后草稿均为三类初始问题消除、转载归属仍缺证，不记为 A4 通过率。后续按 [CLM-06](../optimization/to_verify/research-goal-coverage.md#clm-06-直接检验-claim-核验贡献的后续计划)先直接比较额外 claim 表示对答案核验的贡献；未处理历史退出和所选引用未形成合法编辑，保留为独立修复问题，不用其改进替代 claim 增益。正式语义修复仍须既定最低次数，A5、整个 claim 工作表示必要性和跨任务收益均未验证。新增生产字段、状态、写入口为 0；独立代码复核及补充续验预算复核均未发现阻断。
+当前取舍是保留“反馈可被实际消费并带来局部修复”的证据，不准入生产。两次运行均未形成完整终态，不能比较最终成功率或成本净收益；两次最后草稿均为三类初始问题消除、转载归属仍缺证，不记为 A4 通过率。后续按 [CLM-06](../../research-goal-coverage.md#clm-06-直接检验-claim-核验贡献的后续计划)先直接比较额外 claim 表示对答案核验的贡献；未处理历史退出和所选引用未形成合法编辑，保留为独立修复问题，不用其改进替代 claim 增益。正式语义修复仍须既定最低次数，A5、整个 claim 工作表示必要性和跨任务收益均未验证。新增生产字段、状态、写入口为 0；独立代码复核及补充续验预算复核均未发现阻断。
 
 ## 3. 样本与预声明
 
@@ -906,7 +906,7 @@ N3 首稿两组均报告精确数字缺表头／XCL行归属、声景类型缺�
 
 一次中立核对复用 H1 完整组的实发消息与实际响应，只询问明示材料、推断、引用范围和规则，不提供缺口标签或理想答案。实际 **84,216 tokens、29.40 秒**，见原始结果（`.tmp/claim-verifier-ablation-20261018/basis/result.json`）。解释只确认前次两条 claim 遗漏的依据，原报告没有覆盖独立的 OpenAI 引用支持检查；不回填为原识别成功，也不作为隐藏因果证明。
 
-MN1、MN3在新场景主配对前已按 [QLT 最小充分输入规则](../devSpec/quality-security.md#21-核验漏放先验证最小充分上下文)封存，分别保留 `c1`／`a1`、`c3`／`a3`，准备过程见数量脚本（`.tmp/claim-verifier-ablation-20261018/prepare_quantity_diagnostic.py`）和地点脚本（`.tmp/claim-verifier-ablation-20261018/prepare_coast_diagnostic.py`）。两组均在完整回放结束后串行执行，未因结果更换判据或追加通用规则。
+MN1、MN3在新场景主配对前已按 [QLT 最小充分输入规则](../../../../devSpec/quality-security.md#21-核验漏放先验证最小充分上下文)封存，分别保留 `c1`／`a1`、`c3`／`a3`，准备过程见数量脚本（`.tmp/claim-verifier-ablation-20261018/prepare_quantity_diagnostic.py`）和地点脚本（`.tmp/claim-verifier-ablation-20261018/prepare_coast_diagnostic.py`）。两组均在完整回放结束后串行执行，未因结果更换判据或追加通用规则。
 
 诊断仍保留完整原目标，裁剪会制造其他核心缺项。MN1报告只覆盖这些缺项，不能用来宣称模型完全不具备数量范围判断能力；MN3则在这些缺项之外命中海岸，表明完整组在该聚焦输入下能够判断。完整输入与聚焦输入同时改变其他正文和目录，不能把差异唯一归因于claim干扰。MN1严格精度及N2预设外强度关系没有形成生产修复依据；若要继续修复，应先重审判据、任务边界及输入充分性，本轮不以补规则追求命中。
 
@@ -922,7 +922,7 @@ MN1、MN3在新场景主配对前已按 [QLT 最小充分输入规则](../devSpe
 | 中立核对 | 1 | 84,216 | 0 |
 | 合计 | **90** | **4,006,802** | **2** |
 
-[汇总JSON](claim-verifier-data.json)保存30次配对／诊断的完整结构化报告、17个新增主关系的裁判、用量细节、源码及计划身份；中立核对另存上述原始结果。物理调用逐条见账本（`.tmp/claim-verifier-ablation-20261018/physical-call-ledger.json`），采样终态及两次未知用量见终态复审（`.tmp/claim-verifier-ablation-20261018/collection-terminal-review.json`）。N1已知462,346、N2为1,319,578，N3可取得的物理用量为399,019；N3整例失败记录的完整用量仍未知。
+[汇总JSON](../../../../../.tmp/claim-verifier-history-202610/claim-verifier-data.json)保存30次配对／诊断的完整结构化报告、17个新增主关系的裁判、用量细节、源码及计划身份；中立核对另存上述原始结果。物理调用逐条见账本（`.tmp/claim-verifier-ablation-20261018/physical-call-ledger.json`），采样终态及两次未知用量见终态复审（`.tmp/claim-verifier-ablation-20261018/collection-terminal-review.json`）。N1已知462,346、N2为1,319,578，N3可取得的物理用量为399,019；N3整例失败记录的完整用量仍未知。
 
 配对请求、模型原始响应、用量、错误、配置及代码身份存于 `.tmp/claim-verifier-ablation-20261018/`。生产 262 个 Python 文件、dirty patch、配置摘要及代码快照（`.tmp/claim-verifier-ablation-20261018/pilot/production-source.zip`）已封存，比较前核对身份；内部片段偏移只用生产分段函数无损恢复，并断言模型可见 JSON 与归档完全相同。首次恢复准备失败为零模型调用，留在 `preflight-failed-1/`。
 

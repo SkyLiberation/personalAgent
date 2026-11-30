@@ -24,6 +24,3 @@ evals/galileo_ragbench/results/
 .reasonix
 /toolServer/Toolathlon/
 /evals/agents/
-
-# 消融实验测试数据
-/docs/ablation/**/*.json

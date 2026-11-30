@@ -1,16 +1,19 @@
 """Native model exchanges projected from the run's canonical decision facts."""
 from bisect import bisect_left
 from collections import defaultdict
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 import json
 from typing import Any
 
 from personal_agent.capabilities.contracts.model import (
-    ModelAssistantMessage, ModelHistoryEntry, ModelRuntimeFeedback, ModelToolExchange, ModelToolResult,
+    ModelActionDefinition, ModelAssistantMessage, ModelHistoryEntry, ModelRuntimeFeedback, ModelToolExchange, ModelToolResult,
     ModelUserHistoryMessage, StructuredModelResponse,
 )
 from personal_agent.kernel.prompt_registry import PromptCatalog
 from personal_agent.kernel.contracts.goal import ConversationGoalMode
+from personal_agent.kernel.contracts.resource import ResourceRef
+from personal_agent.kernel.contracts.scope import ExecutionScope
 from personal_agent.kernel.prompts import DEFAULT_PROMPTS
 
 from .artifact_sources import tool_result_artifact_refs
@@ -18,8 +21,8 @@ from .interaction_projection import ProjectedInteractionInput, render_interactio
 from .analysis_tasks import AnalysisTaskHistory, task_message_indices, task_switch_turn
 from .errors import ConversationOperationConflict
 from .history_models import HistoryCompactionCheckpoint, HistoryItemKey
-from .history_tool_pruning import prune_history_tool_result
-from .skills import LOAD_SKILL_CAPABILITY, LoadedSkill
+from .history_tool_pruning import active_tool_pruning, prune_history_tool_result
+from .skills import LOAD_SKILL_CAPABILITY, LoadedSkill, LoadedSkillIdentity
 from .goal_maintenance import goal_tool_result
 from .goal_models import GOAL_PENDING_ACTION_REJECTED
 from .verification_admission import INTERACTION_VERIFICATION_CAPABILITY
@@ -28,6 +31,72 @@ from .models import (
     ActionObservation, ArtifactSourceInput, ConversationWorkingPlan, DecisionFeedback, InteractionTrace, ModelCallDisposition,
     ModelDecisionRecord, SubmittedFinal,
 )
+
+
+LoopFeedbackProvider = Callable[[ExecutionScope, ModelToolExchange], tuple[str, ...]]
+
+
+@dataclass(frozen=True, slots=True)
+class LoopHistoryInput:
+    trace: InteractionTrace
+    previous_turns: tuple[InteractionTrace, ...]
+    messages: list[dict[str, Any]]
+    observations: tuple[ProjectedInteractionInput, ...]
+    actions: tuple[ModelActionDefinition, ...]
+    working_plan: ConversationWorkingPlan | None
+    prompts: PromptCatalog
+
+
+@dataclass(frozen=True, slots=True)
+class HistoryPromptAddition:
+    version: str
+    content: str
+
+
+@dataclass(frozen=True, slots=True)
+class LoopHistoryView:
+    messages: list[dict[str, Any]]
+    exchanges: tuple[ModelHistoryEntry, ...]
+    unpaired: tuple[ProjectedInteractionInput, ...]
+    working_plan_visible: bool
+    prompt_additions: tuple[HistoryPromptAddition, ...]
+
+
+LoopHistoryReader = Callable[[LoopHistoryInput], LoopHistoryView]
+
+
+def read_loop_history(
+    context: LoopHistoryInput, *, candidate: HistoryCompactionCheckpoint | None = None,
+    pruning: Mapping[str, int] | None = None, prompt_additions: tuple[HistoryPromptAddition, ...] = (),
+) -> LoopHistoryView:
+    trace, previous = context.trace, context.previous_turns
+    if pruning is None:
+        pruning = active_tool_pruning((*previous, trace))
+    exchanges, unpaired, plan_visible = project_conversation_history(
+        trace, previous, context.observations, prompts=context.prompts, candidate=candidate,
+        working_plan=context.working_plan, tool_pruning=pruning,
+    )
+    messages, exchanges = omit_replayed_delivered_answers(trace, previous, context.messages, exchanges)
+    return LoopHistoryView(messages, exchanges, unpaired, plan_visible, prompt_additions)
+
+
+def recorded_history_artifact_refs(sources: Sequence[InteractionTrace]) -> frozenset[ResourceRef]:
+    """Identify derived history artifacts without granting model visibility."""
+    return frozenset(ref for source in sources if source.history_compaction is not None
+        for ref in (*source.history_compaction.prior_snapshot_refs, source.history_compaction.snapshot_ref))
+
+
+def add_loop_feedback(
+    history: tuple[ModelHistoryEntry, ...], scope: ExecutionScope, providers: tuple[LoopFeedbackProvider, ...],
+) -> tuple[ModelHistoryEntry, ...]:
+    projected: list[ModelHistoryEntry] = []
+    for exchange in history:
+        if isinstance(exchange, ModelToolExchange) and exchange.results:
+            extra = tuple(line for provider in providers for line in provider(scope, exchange))
+            if extra:
+                exchange = exchange.model_copy(update={"runtime_feedback": (*exchange.runtime_feedback, *extra)})
+        projected.append(exchange)
+    return tuple(projected)
 
 
 def input_identity(item) -> HistoryItemKey | None:
@@ -201,7 +270,10 @@ def _successful_skill_name(item: ProjectedInteractionInput | None) -> str | None
     observation = item.observation if item is not None else None
     if (isinstance(observation, ActionObservation) and observation.capability_id == LOAD_SKILL_CAPABILITY
             and observation.status == "succeeded"):
-        return LoadedSkill.model_validate(observation.payload.get("data")).name
+        data = observation.payload.get("data")
+        if isinstance(observation.payload.get("retrieval"), dict):
+            return LoadedSkillIdentity.model_validate(data).name if data is not None else None
+        return LoadedSkill.model_validate(data).name
     return None
 
 
@@ -340,7 +412,7 @@ def prior_analysis_turns(
     trace: InteractionTrace, candidates: Sequence[InteractionTrace],
 ) -> tuple[InteractionTrace, ...]:
     """Exclude the current turn from the Journal's scoped timeline."""
-    return tuple(source for source in candidates if source.interaction_run_ref != trace.interaction_run_ref)
+    return tuple(source for source in candidates if source.turn_id != trace.turn_id)
 
 
 def selected_analysis_turns(
@@ -385,10 +457,10 @@ def project_conversation_history(
                                if not is_runtime_feedback(item.observation))
         history, projected, plan_visible = project_model_history(
             source, (*source_visible, *feedback), prompts=prompts,
-            covered_through=coverage.get(source.interaction_run_ref, 0), working_plan=working_plan,
-            prune_through=pruning.get(source.interaction_run_ref, 0))
+            covered_through=coverage.get(source.turn_id, 0), working_plan=working_plan,
+            prune_through=pruning.get(source.turn_id, 0))
         predecessor_plan_visible |= plan_visible
-        history = _with_prefix_summary(history, source.interaction_run_ref, checkpoint, prompts)
+        history = _with_prefix_summary(history, source.turn_id, checkpoint, prompts)
         by_observation: dict[tuple[str, str], list[ProjectedInteractionInput]] = defaultdict(list)
         for item in projected:
             by_observation[_observation_lookup_key(item)].append(item)
@@ -400,9 +472,9 @@ def project_conversation_history(
         position = indices.index(len(source.messages)) + 1
         exchanges.extend(item.model_copy(update={"before_message_index": position}) for item in history)
     history, remaining, plan_visible = project_model_history(trace, remaining, prompts=prompts,
-        covered_through=coverage.get(trace.interaction_run_ref, 0), working_plan=working_plan,
-        prune_through=pruning.get(trace.interaction_run_ref, 0))
-    history = _with_prefix_summary(history, trace.interaction_run_ref, checkpoint, prompts)
+        covered_through=coverage.get(trace.turn_id, 0), working_plan=working_plan,
+        prune_through=pruning.get(trace.turn_id, 0))
+    history = _with_prefix_summary(history, trace.turn_id, checkpoint, prompts)
     return (*exchanges, *history), remaining, plan_visible or predecessor_plan_visible
 
 
@@ -479,7 +551,7 @@ def active_history_checkpoint(
     trace: InteractionTrace, previous: Sequence[InteractionTrace],
 ) -> HistoryCompactionCheckpoint | None:
     """The most recent scoped projection covers all predecessor runs together."""
-    by_run = {source.interaction_run_ref: source for source in (*previous, trace)}
+    by_run = {source.turn_id: source for source in (*previous, trace)}
     return next((checkpoint for source in (trace, *reversed(previous))
                  if (checkpoint := source.history_compaction) is not None
                  and checkpoint.run_ref in by_run

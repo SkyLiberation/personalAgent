@@ -5,7 +5,7 @@ description: 用于本仓库按 feature flag 切换功能或消融实验臂，�
 
 # Feature flag 控制与实验组维护
 
-从[实验组记录](../../../docs/ablation/experiment.md)查找开关语义、接入状态和实验臂。从本次入口的配置与覆盖读取生效值。
+从[实验组记录](../../../docs/evals/feature-flag-experiments.md)查找开关语义、接入状态和实验臂。从本次入口的配置与覆盖读取生效值。
 
 ## 配置实验
 
@@ -15,4 +15,4 @@ description: 用于本仓库按 feature flag 切换功能或消融实验臂，�
 
 ## Feature 变更必须同步实验组
 
-按开关键查找加载、装配、消费者和实验定义，再依[实验组维护规则](../../../docs/ablation/experiment.md#3-feature-生命周期同步要求)同步配置、比较条件与组状态。上下文契约变化时使用 `manage-model-context`。
+按开关键查找加载、装配、消费者和实验定义，再依[实验组维护规则](../../../docs/evals/feature-flag-experiments.md#3-feature-生命周期同步要求)同步配置、比较条件与组状态。上下文契约变化时使用 `manage-model-context`。

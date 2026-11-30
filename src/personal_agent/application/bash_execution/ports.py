@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from datetime import datetime
+from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
 from personal_agent.application.artifacts.models import ArtifactResourceItem
@@ -14,7 +15,6 @@ from .models import (
     BashExecutionCommand,
     BashExecutionFact,
     BashExecutionReceipt,
-    BashInputContent,
     BashInputIdentity,
     BashJournalView,
 )
@@ -22,7 +22,7 @@ from .models import (
 if TYPE_CHECKING:
     from personal_agent.application.artifacts.service import StoredArtifact
 
-BashInputLoader = Callable[[BashInputIdentity], BashInputContent]
+BashInputLocator = Callable[[BashInputIdentity], Path]
 
 
 class BashArtifactPort(Protocol):
@@ -40,6 +40,13 @@ class BashArtifactPort(Protocol):
         principal: AuthenticatedPrincipal,
         owner: AuthenticatedPrincipal,
     ) -> ArtifactResourceItem: ...
+    def locate_upload(
+        self,
+        resource_ref: ResourceRef,
+        *,
+        principal: AuthenticatedPrincipal,
+        owner: AuthenticatedPrincipal,
+    ) -> tuple[ArtifactResourceItem, Path]: ...
     def publish_machine(
         self,
         *,
@@ -86,6 +93,6 @@ class BashJournalPort(Protocol):
 
 class BashExecutionPort(Protocol):
     def execute(
-        self, command: BashExecutionCommand, load_input: BashInputLoader, *, run_deadline_at: datetime,
+        self, command: BashExecutionCommand, locate_input: BashInputLocator, *, run_deadline_at: datetime,
     ) -> BashBackendOutcome: ...
     def reconcile(self, command: BashExecutionCommand) -> BashBackendOutcome: ...

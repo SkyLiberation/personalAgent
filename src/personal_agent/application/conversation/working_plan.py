@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from uuid import uuid4
 
 from personal_agent.kernel.prompt_registry import PromptCatalog
@@ -14,6 +14,7 @@ from .models import (
     ConversationWorkingPlan,
     ConversationWorkingPlanStep,
     DecisionFeedback,
+    InteractionTrace,
     WorkingPlanProposal,
     WorkingPlanStepProposal,
     WORKING_PLAN_MAX_STEPS,
@@ -424,3 +425,16 @@ __all__ = [
     "required_plan_review_feedback",
     "supersede_pending_working_plan",
 ]
+
+
+def plan_result_delivered(
+    working_plan: ConversationWorkingPlan, traces: Iterable[InteractionTrace],
+) -> bool:
+    """Read the existing accepted answer; step progress is not delivery evidence."""
+    return any(
+        trace.working_plan is not None
+        and trace.working_plan.plan_id == working_plan.plan_id
+        and trace.final_message is not None
+        and trace.final_message.disposition == "answer"
+        for trace in traces
+    )

@@ -68,7 +68,7 @@ P1 可直接创建正确脚本。创建、编辑、后续读取及执行同一�
 | 可信调用身份 | Gateway 在 `RunnableConfig.configurable["__personal_agent_gateway_context"]` 传现有 typed `ToolGatewayContext`，并携带由当前初始资源及已提交事实投影的 `allowed_resource_refs`。`write_artifact` 从实际 Gateway Context 取得调用归属。Conversation 的文件读取与搜索将 `file_path` 解析为当前可读引用，再校验归属 |
 | 稳定提交 | Artifact owner 将真实 principal、执行 scope、稳定 tool_call_id 及完整已接受 request 绑定 producer。跨进程同 producer 排他。先持久化不可变 producer 绑定，再原子提交正文及 canonical metadata，齐备后返回成功。响应丢失或部分提交只按同请求补齐，同 producer 不同 payload 拒绝 |
 | 已有产物保护 | 默认 data 有 0 份上传 sidecar、6 份普通 generated 报告。原字节复核 5/6 摘要及长度一致；`artg_bb8a7eeb887bd783dd92` 登记 3,285 bytes、实为 3,313 bytes，28 处 CRLF 转 LF 后才符合旧摘要。保留原件并明确拒绝其完整性，不静默标准化或改登记值；初次以 read_text 核对产生的 6/6 结论撤回。历史记录没有 execution_scope 或完整 producer 请求，其未知 scope 如实表达，不填当前 run；只读历史不能作为草稿或实验执行事实。缺完整绑定的旧 producer 拒绝重放，新写入绑定实际 scope／用途，不由外部报告名字推导权限，历史证据不批量改写 |
-| 当前任务权限 | 初始材料由 `input_artifact_refs` 字段传入并校验 owner 和版本，保存到 InteractionTrace。同 run 恢复必须与原字段相同。新草稿由本任务的成功写回执进入可改集合，编辑复核原记录的 execution_id 和草稿用途 |
+| 当前任务权限 | 初始材料由 `input_artifact_refs` 字段传入并校验 owner 和版本，保存到 InteractionTrace。同一 Turn 恢复必须与原字段相同。新草稿由本任务的成功写回执进入可改集合，编辑复核原记录的认证主体、会话和轮次绑定以及草稿用途 |
 | 来源及读取链 | 保留现有成功观察中已提交的 typed `retrieval.resource_ref` 绑定，并加入初始 typed 资源、成功写回执、实验产物回执和原恢复事实，形成当前可读集合，供 read／search、source_reading、citations 和 Context 共用。初始材料以 owner 元数据形成只读来源，本地无 URL 不等于执行结果；写入／实验回执用具名 typed 输出，不扫描任意 JSON 或模型正文。文本快照允许 text/*、application/json 及 application/x-ndjson 严格 UTF-8 解码，二进制原件走原字节／inspect，不有损转换或将提取文本冒充原件。发布后的报告只属交付集合，不能反向成为研究来源 |
 | 用户文件入口 | 新增不入库的 Artifact 上传与按确切 ID／revision 下载；认证主体由现有 Web 边界取得，owner 不由 URL 决定，返回登记 MIME、安全 filename 和原字节。用户可下载自己获准的 Artifact，不以模型当前工作集代替用户权限；模型读取仍受本任务集合约束。`ConversationTurnView` 返回同一 owner 产生的 typed 交付资源项 |
 

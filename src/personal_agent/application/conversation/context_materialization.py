@@ -22,6 +22,8 @@ from personal_agent.capabilities.contracts.model import ModelActionDefinition
 from personal_agent.kernel.prompt_registry import PromptCatalog
 from personal_agent.kernel.prompts import DEFAULT_PROMPTS
 
+from .skills import LOAD_SKILL_CAPABILITY, LoadedSkillIdentity
+
 READ_FILE_CAPABILITY = "read_file"
 GREP_FILE_CAPABILITY = "grep_file"
 FILE_READ_CAPABILITIES = frozenset({READ_FILE_CAPABILITY, GREP_FILE_CAPABILITY})
@@ -177,6 +179,8 @@ def materialize_interaction_inputs(
             compact_payload["data"] = search_output.model_copy(
                 update={"results": ()},
             ).model_dump(mode="json")
+        elif item.capability_id == LOAD_SKILL_CAPABILITY and data is not None:
+            compact_payload["data"] = LoadedSkillIdentity.model_validate(data).model_dump(mode="json")
         if actions is not None:
             omitted = item.payload.get("observation_excerpt_omitted_chars")
             compact_payload = _with_offloaded_preview(

@@ -1,6 +1,7 @@
 """Conversation-local history selection, immutable export and checkpoint activation."""
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from functools import partial
 from hashlib import sha256
 import json
 import re
@@ -21,28 +22,34 @@ from .file_search import GrepFileArguments
 from .artifact_sources import input_resource_refs, tool_result_artifact_refs
 from .interaction_projection import ProjectedInteractionInput
 from .context_materialization import FILE_READ_CAPABILITIES, READ_FILE_CAPABILITY, file_read_actions
-from .errors import ConversationOperationConflict
+from .errors import ConversationFailure, ConversationOperationConflict
 from .history_models import (
     HistoryCompactionCheckpoint, HistorySummary, HistoryToolPruningBoundary,
     VerificationHistoryCheckpoint, VerificationTurnCompaction,
 )
 from .journal import InMemoryInteractionJournal
-from .models import ActionObservation, CommittedUsage, DecisionFeedback, InteractionTrace, ModelDecisionRecord
+from .models import ActionObservation, DecisionFeedback, InteractionTrace, ModelDecisionRecord
 from .ports import InteractionArtifactPort
 from .model_history import (
-    active_history_checkpoint, decision_input_indices, history_summary_context, is_runtime_feedback, selected_analysis_turns,
-    task_switch_input_indices,
+    HistoryPromptAddition, LoopHistoryInput, LoopHistoryView, active_history_checkpoint, decision_input_indices,
+    history_summary_context, is_runtime_feedback, read_loop_history, selected_analysis_turns, task_switch_input_indices,
+)
+from .request_hooks import (
+    ConversationContextHooks, DecisionCapacityMeter, GenerateContextModel, LoopDecisionBuilder,
+    LoopDecisionProjection, RecordContextUsage,
 )
 from .history_compaction_source import (
     covered_observation_key, history_digest, main_decisions, render_history_run, run_source, select_coverage,
     snapshot_json, snapshot_result_positions,
 )
-from .history_tool_pruning import active_tool_pruning
-from .analysis_tasks import task_message_indices
+from .history_tool_pruning import active_tool_pruning, propose_tool_pruning
+from .analysis_tasks import task_message_indices, task_traces
 from .goal_module import GoalModule
-from .verification_context import verification_prefix
+from .verification_context import verification_checkpoint, verification_prefix
 from personal_agent.capabilities.contracts.verification import VerificationContext
-from personal_agent.capabilities.contracts.verification_prompt import verification_judgment_text
+from personal_agent.capabilities.contracts.verification_prompt import (
+    task_verification_criteria, verification_input_size, verification_judgment_text,
+)
 
 
 # Keep source descriptions small even when a call includes a document body.
@@ -119,18 +126,18 @@ def _digest(value: object) -> str:
                              separators=(",", ":")).encode("utf-8")).hexdigest()
 
 
-def checkpoint_refs(trace: InteractionTrace, candidates: Sequence[InteractionTrace] = ()) -> tuple[ResourceRef, ...]:
-    previous = selected_analysis_turns(trace, candidates)
-    checkpoint = active_history_checkpoint(trace, previous)
-    if checkpoint is None:
-        return ()
-    return (*checkpoint.prior_snapshot_refs, checkpoint.snapshot_ref)
-
-
-def recorded_checkpoint_refs(sources: Sequence[InteractionTrace]) -> frozenset[ResourceRef]:
-    """Identify history artifacts without granting model visibility."""
-    return frozenset(ref for source in sources if source.history_compaction is not None
-        for ref in (*source.history_compaction.prior_snapshot_refs, source.history_compaction.snapshot_ref))
+def bind_history_context(
+    *, journal: InMemoryInteractionJournal, artifacts: InteractionArtifactPort, generate: GenerateContextModel,
+    record_usage: RecordContextUsage, goal_module: GoalModule | None, prompts: PromptCatalog,
+) -> ConversationContextHooks:
+    plugin = HistoryCompactor(journal=journal, artifacts=artifacts, generate=generate,
+        record_usage=record_usage, goal_module=goal_module, prompts=prompts)
+    return ConversationContextHooks(
+        before_decision=plugin.prepare_decision,
+        read_history=plugin.read_decision_history,
+        prepare_goal_context=plugin.prepare_goal_verification,
+        validate_history_resource=plugin.validate_history_resource,
+    )
 
 
 class HistoryCompactor:
@@ -138,14 +145,114 @@ class HistoryCompactor:
 
     def __init__(self, *, journal: InMemoryInteractionJournal,
                  artifacts: InteractionArtifactPort,
-                 generate: Callable[[StructuredModelRequest[HistorySummary], str], StructuredModelResponse[HistorySummary]],
-                 record_usage: Callable[[CommittedUsage, StructuredModelResponse], CommittedUsage],
+                 generate: GenerateContextModel,
+                 record_usage: RecordContextUsage,
                  goal_module: GoalModule | None = GoalModule(),
                  prompts: PromptCatalog = DEFAULT_PROMPTS) -> None:
         self.journal, self.artifacts = journal, artifacts
         self.generate, self.record_usage = generate, record_usage
         self._goals = goal_module
         self._prompts = prompts
+
+    def prepare_decision(
+        self, run_ref: str, build: LoopDecisionBuilder, refresh: Callable[[], None],
+        measure: DecisionCapacityMeter,
+    ) -> LoopDecisionProjection:
+        """Prepare one loop request at an awaited boundary before model dispatch."""
+        for attempt in range(3):
+            current = build()
+            if current.pending_replay:
+                return current
+            capacity, refusal = self._measure_candidate(current, measure)
+            pressure = self._under_pressure(current, capacity)
+            if pressure and attempt == 0 and capacity is not None:
+                boundaries = propose_tool_pruning(current.sources)
+                if boundaries is not None:
+                    pruned = build(history_reader=partial(self.read_decision_history, pruning_boundaries=boundaries))
+                    if pruned.request.model_history != current.request.model_history:
+                        reduced, reduced_refusal = self._measure_candidate(pruned, measure)
+                        if reduced is not None and reduced.estimated_input_tokens < capacity.estimated_input_tokens:
+                            self.activate_tool_pruning(pruned.sources[-1], boundaries)
+                            current, capacity, refusal = pruned, reduced, reduced_refusal
+                            pressure = self._under_pressure(current, capacity)
+            if pressure and attempt < 2 and capacity is not None and self.has_safe_prefix(run_ref):
+                baseline = capacity.estimated_input_tokens
+
+                def verify_reduction(candidate: HistoryCompactionCheckpoint) -> None:
+                    reader = partial(self.read_decision_history, candidate=candidate)
+                    reduced, _ = self._measure_candidate(build(history_reader=reader, refresh_inputs=True), measure)
+                    if reduced is None or reduced.estimated_input_tokens >= baseline:
+                        raise ValueError(self._prompts.render("conversation.history.summary_incomplete"))
+
+                try:
+                    self.compact(run_ref, verify_reduction=verify_reduction)
+                except ModelCapacityRefused:
+                    raise
+                except (ValueError, OSError, ConversationOperationConflict) as failure:
+                    raise ConversationFailure(self._prompts.render('conversation.service.history_summary_inactive', failure=failure),
+                        reason_code="context_capacity_exceeded", failure_stage="model_capacity") from failure
+                refresh()
+                continue
+            if refusal is not None:
+                raise refusal
+            return current.with_capacity(capacity)
+        raise ConversationOperationConflict("history compaction exhausted without a final request")
+
+    @staticmethod
+    def _measure_candidate(
+        projection: LoopDecisionProjection,
+        measure: DecisionCapacityMeter,
+    ) -> tuple[ModelCapacityCheck | None, ModelCapacityRefused | None]:
+        try:
+            return measure(projection.request), None
+        except ModelCapacityRefused as error:
+            if error.reason_code != "context_capacity_exceeded" or error.check is None:
+                raise
+            return error.check, error
+
+    @staticmethod
+    def _under_pressure(projection: LoopDecisionProjection, capacity: ModelCapacityCheck | None) -> bool:
+        return capacity is not None and history_input_pressure(capacity, projection.sources) >= history_pressure_limit(capacity)
+
+    def read_decision_history(
+        self, context: LoopHistoryInput, *, candidate: HistoryCompactionCheckpoint | None = None,
+        pruning_boundaries: tuple[HistoryToolPruningBoundary, ...] | None = None,
+    ) -> LoopHistoryView:
+        messages = self.project_messages(context.trace, context.messages, candidate)
+        projection = self.project(context.trace, context.observations, candidate=candidate, actions=context.actions)
+        additions = ()
+        if projection.recovery:
+            prompt = self._prompts.get("conversation.history.result_locations")
+            additions = (HistoryPromptAddition(prompt.version, projection.recovery),)
+        pruning = None if pruning_boundaries is None else {
+            boundary.run_ref: boundary.through_step for boundary in pruning_boundaries
+        }
+        return read_loop_history(replace(context, messages=messages, observations=projection.inputs),
+            candidate=candidate, pruning=pruning, prompt_additions=additions)
+
+    def validate_history_resource(self, trace: InteractionTrace, ref: ResourceRef) -> None:
+        checkpoint = active_history_checkpoint(trace, self._sources(trace)[:-1])
+        if checkpoint is not None and ref in (*checkpoint.prior_snapshot_refs, checkpoint.snapshot_ref):
+            self.validate(trace)
+
+    def prepare_goal_verification(
+        self, trace: InteractionTrace, context: VerificationContext, *, previous_turns: tuple[InteractionTrace, ...],
+        task_id: str, input_budget: int | None,
+    ) -> VerificationContext:
+        summary_prompt = self._prompts.get("conversation.goal_verification_history_compaction")
+        checkpoint = verification_checkpoint(trace, previous_turns, kind="goal",
+            prompt_version=summary_prompt.version, task_id=task_id, context=context)
+        criteria = task_verification_criteria("goal", prompts=self._prompts)
+        while True:
+            projected = self.project_verification(trace.turn_id, context, checkpoint, previous_turns=previous_turns)
+            if input_budget is None or verification_input_size(projected, criteria, prompts=self._prompts) <= input_budget:
+                return projected
+            try:
+                checkpoint = self.compact_verification(trace.turn_id, context, checkpoint,
+                    previous_turns=previous_turns, task_id=task_id)
+            except (ValueError, OSError, ConversationOperationConflict) as error:
+                raise ConversationFailure(self._prompts.render('conversation.service.history_summary_inactive', failure=error),
+                    reason_code="context_capacity_exceeded", failure_stage="model_capacity") from error
 
     def project_verification(
         self, run_ref: str, context: VerificationContext, checkpoint: VerificationHistoryCheckpoint | None,
@@ -156,7 +263,7 @@ class HistoryCompactor:
         if checkpoint.kind != context.kind:
             raise ConversationOperationConflict("verification summary belongs to another responsibility")
         trace = self.journal.get(run_ref)
-        allowed_runs = {source.interaction_run_ref for source in (*previous_turns, trace)}
+        allowed_runs = {source.turn_id for source in (*previous_turns, trace)}
         turns = list(context.turns)
         seen = set()
         for item in checkpoint.turns:
@@ -209,8 +316,8 @@ class HistoryCompactor:
         turn, end, old = target
         text = verification_prefix(turn, end, kind=context.kind)
         digest = sha256(text.encode()).hexdigest()
-        scope = ExecutionScope(principal=trace.principal, execution_id=run_ref,
-            thread_id=trace.conversation_id, task_id=f"{context.kind}_verification_history")
+        scope = ExecutionScope(principal=trace.principal, turn_id=run_ref,
+            session_id=trace.session_id, task_id=f"{context.kind}_verification_history")
         reference = self.artifacts.write_generated(owner=trace.principal, execution_scope=scope,
             producer_key=f"verification-history:{digest}", producer_ref=f"{run_ref}:{turn.user_turn}:{end}",
             kind="conversation_history", content=text, content_digest=digest,
@@ -264,7 +371,7 @@ class HistoryCompactor:
         return checkpoint
 
     def _sources(self, trace: InteractionTrace) -> tuple[InteractionTrace, ...]:
-        return (*selected_analysis_turns(trace, self.journal.task_traces(trace)), trace)
+        return (*selected_analysis_turns(trace, task_traces(trace, self.journal)), trace)
 
     def has_safe_prefix(self, run_ref: str) -> bool:
         trace = self.journal.get(run_ref)
@@ -276,8 +383,8 @@ class HistoryCompactor:
         self, trace: InteractionTrace, boundaries: tuple[HistoryToolPruningBoundary, ...],
     ) -> None:
         scope = ExecutionScope(
-            principal=trace.principal, execution_id=trace.interaction_run_ref,
-            thread_id=trace.conversation_id,
+            principal=trace.principal, turn_id=trace.turn_id,
+            session_id=trace.session_id,
         )
 
         def activate(current: InteractionTrace) -> InteractionTrace:
@@ -301,7 +408,7 @@ class HistoryCompactor:
         checkpoint = candidate or active_history_checkpoint(trace, sources[:-1])
         if checkpoint is None:
             return None
-        by_run = {source.interaction_run_ref: source for source in sources}
+        by_run = {source.turn_id: source for source in sources}
         if (checkpoint.run_ref not in by_run or checkpoint.snapshot_ref.owner != trace.principal
                 or checkpoint.source_revision > by_run[checkpoint.run_ref].revision):
             raise ConversationOperationConflict(self._prompts.render("conversation.history.source_invalid"))
@@ -337,7 +444,7 @@ class HistoryCompactor:
         if checkpoint is None:
             return messages
         turns = self._sources(trace)
-        sources = {source.interaction_run_ref: source for source in turns}
+        sources = {source.turn_id: source for source in turns}
         indices = task_message_indices(trace, turns[:-1])
         has_partial_tail = not checkpoint.sources[-1].includes_final
         completed = [item for item in checkpoint.sources if item.includes_final]
@@ -362,7 +469,7 @@ class HistoryCompactor:
         snapshot_path = artifact_file_path(checkpoint.snapshot_ref)
         snapshot_readers = file_read_actions(actions)
         sources = self._sources(trace)
-        published = {source.interaction_run_ref: tool_result_artifact_refs(source) for source in sources}
+        published = {source.turn_id: tool_result_artifact_refs(source) for source in sources}
         visible_artifacts = set(input_resource_refs(item.observation for item in visible))
         coverage = {item.run_ref: item for item in checkpoint.sources}
         covered: dict[tuple, tuple[str, ModelDecisionRecord, int]] = {}
@@ -372,7 +479,7 @@ class HistoryCompactor:
             protected.update(covered_observation_key(trace.inputs[index])
                              for index in decision_input_indices(trace, record))
         for source in sources:
-            item = coverage.get(source.interaction_run_ref)
+            item = coverage.get(source.turn_id)
             if item is None:
                 continue
             for record in main_decisions(source):
@@ -380,8 +487,8 @@ class HistoryCompactor:
                     continue
                 for ordinal, index in enumerate(decision_input_indices(source, record)):
                     observation = source.inputs[index]
-                    if source.interaction_run_ref == trace.interaction_run_ref or not is_runtime_feedback(observation):
-                        covered[covered_observation_key(observation)] = (source.interaction_run_ref, record, ordinal)
+                    if source.turn_id == trace.turn_id or not is_runtime_feedback(observation):
+                        covered[covered_observation_key(observation)] = (source.turn_id, record, ordinal)
         excluded = {covered_observation_key(trace.inputs[index])
                     for index in task_switch_input_indices(trace)
                     if isinstance(trace.inputs[index], (ActionObservation, DecisionFeedback))}
@@ -440,8 +547,8 @@ class HistoryCompactor:
 
     def record_response(self, run_ref: str, response: StructuredModelResponse) -> InteractionTrace:
         trace = self.journal.get(run_ref)
-        scope = ExecutionScope(principal=trace.principal, execution_id=run_ref,
-                               thread_id=trace.conversation_id, task_id="history_context")
+        scope = ExecutionScope(principal=trace.principal, turn_id=run_ref,
+                               session_id=trace.session_id, task_id="history_context")
         return self.journal.update(scope, lambda latest: latest.model_copy(update={
             "revision": latest.revision + 1,
             "usage": self.record_usage(latest.usage, response),
@@ -454,8 +561,8 @@ class HistoryCompactor:
             self.record_response(run_ref, response)
         if isinstance(error, ModelInvocationUnavailable):
             trace = self.journal.get(run_ref)
-            scope = ExecutionScope(principal=trace.principal, execution_id=run_ref,
-                                   thread_id=trace.conversation_id, task_id="history_context")
+            scope = ExecutionScope(principal=trace.principal, turn_id=run_ref,
+                                   session_id=trace.session_id, task_id="history_context")
             self.journal.update(scope, lambda current: current.model_copy(update={
                 "revision": current.revision + 1,
                 "usage": current.usage.model_copy(update={"provider_usage_complete": False}),
@@ -472,7 +579,7 @@ class HistoryCompactor:
         if not coverage or (previous is not None and coverage == previous.sources):
             raise ValueError(self._prompts.render("conversation.history.no_closed_progress"))
         old = {item.run_ref: item for item in previous.sources} if previous else {}
-        by_run = {source.interaction_run_ref: source for source in sources}
+        by_run = {source.turn_id: source for source in sources}
         tool_pruning = active_tool_pruning(sources)
         exported = [run_source(by_run[item.run_ref], item.through_turn, item.includes_final) for item in coverage]
         new_history = "\n\n".join(render_history_run(by_run[item.run_ref], item,
@@ -482,8 +589,8 @@ class HistoryCompactor:
         source_digest = history_digest(exported)
         text = snapshot_json(exported)
         content_digest = sha256(text.encode("utf-8")).hexdigest()
-        scope = ExecutionScope(principal=trace.principal, execution_id=run_ref,
-            thread_id=trace.conversation_id, task_id="history_context")
+        scope = ExecutionScope(principal=trace.principal, turn_id=run_ref,
+            session_id=trace.session_id, task_id="history_context")
         snapshot_ref = self.artifacts.write_generated(owner=trace.principal, execution_scope=scope,
             producer_key=f"history:{run_ref}:{source_digest}", producer_ref=f"{run_ref}:history:{source_digest}",
             kind="conversation_history", content=text, content_digest=content_digest,

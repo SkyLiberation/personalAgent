@@ -235,9 +235,8 @@ def reproduce(
         )
     scope = ExecutionScope(
         principal=deployment.authorized_principal,
-        execution_id="reproduce_"
+        run_id="reproduce_"
         + hashlib.sha256(manifest_bytes(manifest)).hexdigest()[:24],
-        thread_id="reproduction",
     )
     reader = PublishedExperimentReader(artifacts=catalog, deployment=deployment)
     prepared_tasks = []

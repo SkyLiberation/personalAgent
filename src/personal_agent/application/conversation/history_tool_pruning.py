@@ -15,7 +15,7 @@ _RECENT_DECISIONS = 2
 
 
 def active_tool_pruning(sources: Sequence[InteractionTrace]) -> dict[str, int]:
-    source_refs = {source.interaction_run_ref for source in sources}
+    source_refs = {source.turn_id for source in sources}
     boundaries: dict[str, int] = {}
     for source in sources:
         for boundary in source.history_tool_pruning:
@@ -32,7 +32,7 @@ def propose_tool_pruning(
     recorded = active_tool_pruning(sources)
     boundaries = dict(recorded)
     steps = [
-        (source.interaction_run_ref, step.step_no)
+        (source.turn_id, step.step_no)
         for source in sources
         for step in source.responded_steps
         if step.step_no is not None and step.consumed

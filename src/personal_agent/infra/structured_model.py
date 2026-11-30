@@ -386,9 +386,8 @@ class OpenAIModelClient:
         if self._config.capacity is None:
             return None
         if request.kind == "structured":
-            if request.output_transport != "native_tool":
-                raise ValueError("capacity measurement requires text or native-tool output")
-            kwargs = self._chat_kwargs(self._native_output_request(request), stream=True)
+            schema = self._prompts.localize_schema(request.output_type.model_json_schema())
+            kwargs = self._chat_kwargs(self._initial_structured_request(request, schema), stream=True)
         else:
             kwargs = self._chat_kwargs(request)
         return check_model_capacity(operation=request.operation, provider_host=self._provider_host,
@@ -689,6 +688,20 @@ class OpenAIModelClient:
         return replace(request, kind="tool_calling", output_transport=None,
                        action_choice="required", action_definitions=(output,))
 
+    def _initial_structured_request(
+        self, request: StructuredModelRequest[StructuredOutputT], schema: dict[str, Any],
+    ) -> StructuredModelRequest[StructuredOutputT]:
+        if request.output_transport == "native_tool":
+            return self._native_output_request(request)
+        if request.output_transport == "prompted_json":
+            instruction, prompt_metadata = _schema_instruction(schema, parse_error=None, prompts=self._prompts)
+            return replace(
+                request, kind="text", output_transport=None, response_format=None,
+                messages=[instruction, *request.messages],
+                metadata={**request.metadata, **prompt_metadata},
+            )
+        return self._structured_chat_request(request, schema, parse_error=None)
+
     def _generate_structured(
         self,
         request: StructuredModelRequest[StructuredOutputT],
@@ -701,21 +714,8 @@ class OpenAIModelClient:
     ) -> StructuredModelResponse[StructuredOutputT]:
         schema = self._prompts.localize_schema(request.output_type.model_json_schema())
         native = request.output_transport == "native_tool"
-        output_definition: ModelActionDefinition | None = None
-        if native:
-            chat_request = self._native_output_request(request)
-            output_definition = chat_request.action_definitions[0]
-        elif request.output_transport == "prompted_json":
-            instruction, prompt_metadata = _schema_instruction(schema, parse_error=None, prompts=self._prompts)
-            chat_request = replace(
-                request, kind="text", output_transport=None, response_format=None,
-                messages=[instruction, *request.messages],
-                metadata={**request.metadata, **prompt_metadata},
-            )
-        else:
-            chat_request = self._structured_chat_request(
-                request, schema, parse_error=None
-            )
+        chat_request = self._initial_structured_request(request, schema)
+        output_definition = chat_request.action_definitions[0] if native else None
         for repair in range(request.max_output_repairs + 1):
             if repair < len(records):
                 response = _restore_provider_response(records[repair])

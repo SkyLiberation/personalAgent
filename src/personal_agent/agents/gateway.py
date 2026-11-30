@@ -160,7 +160,8 @@ class InMemoryAgentRunStore:
                 runs = [
                     run
                     for run in runs
-                    if run.definition.context.execution_scope.execution_id == run_id
+                    if run_id in (run.definition.context.execution_scope.turn_id,
+                                  run.definition.context.execution_scope.run_id)
                 ]
             if agent_id is not None:
                 runs = [run for run in runs if run.definition.agent_id == agent_id]

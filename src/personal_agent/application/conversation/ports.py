@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from collections.abc import Callable
+from contextlib import AbstractContextManager
 from typing import Protocol
 
 from personal_agent.application.knowledge.models import ConversationSolidifyResult
@@ -23,13 +25,24 @@ from personal_agent.kernel.contracts.scope import (
     AuthenticatedPrincipal,
 )
 
-from .models import PersonalKnowledgeCandidate, PersonalKnowledgeEvidenceSnapshot
+from .analysis_tasks import TaskHistorySource
+from .models import InteractionTrace, PersonalKnowledgeCandidate, PersonalKnowledgeEvidenceSnapshot
 from personal_agent.application.artifacts.models import (
     ArtifactTextSnapshot,
     ArtifactResourceItem,
     ArtifactWriteReceipt,
     ArtifactWriteRequest,
 )
+
+
+class ConversationRevisionStore(TaskHistorySource, Protocol):
+    def get(self, turn_id: str) -> InteractionTrace | None: ...
+
+    def update(
+        self, execution_scope: ExecutionScope, change: Callable[[InteractionTrace], InteractionTrace],
+    ) -> InteractionTrace: ...
+
+    def exclusive_run(self, run_ref: str) -> AbstractContextManager[None]: ...
 
 
 class InteractionToolPort(Protocol):

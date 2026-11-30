@@ -10,7 +10,7 @@ def require_bash_authorization(
 ) -> BashExecutionAuthorization:
     if (authorization is None or authorization.authorization_digest != trace.bash_authorization_digest
             or authorization.authorized_principal != trace.principal
-            or authorization.conversation_id != trace.conversation_id
+            or authorization.conversation_id != trace.session_id
             or authorization.max_execution_seconds != trace.max_execution_seconds
             or trace.run_deadline_at is None):
         raise PermissionError("原Bash分析授权不可用或绑定已变化")

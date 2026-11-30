@@ -104,18 +104,21 @@ def _render_observation(
     data = observation.payload.get("data")
     if observation.capability_id == "bash" and isinstance(data, dict) and "receipt" in data:
         return BashToolResult.model_validate(data).shell_output()
-    if observation.capability_id == LOAD_SKILL_CAPABILITY and observation.status == "succeeded" and native_tool_result:
+    skill_result = (observation.capability_id == LOAD_SKILL_CAPABILITY
+                    and observation.status == "succeeded" and native_tool_result)
+    skill_resources = (prompts.render("skills.resource_base", path=observation.skill_scripts.resource_base)
+                       if skill_result and observation.skill_scripts is not None else None)
+    if skill_result and not isinstance(observation.payload.get("retrieval"), dict):
         skill = LoadedSkill.model_validate(data)
         content = prompts.render("skills.loaded", skill_name=skill.name, instructions=skill.instructions)
-        if observation.skill_scripts is not None:
-            resources = prompts.render("skills.resource_base", path=observation.skill_scripts.resource_base)
-            return f"{resources}\n\n{content}"
-        return content
+        return f"{skill_resources}\n\n{content}" if skill_resources else content
     if observation.status == "unknown":
         parts = [prompts.render("conversation.context.tool.outcome_unknown", tool_name=observation.capability_id)]
     else:
         status = prompts.get(f"conversation.context.state.{observation.status}").template
         parts = [prompts.render("conversation.context.tool.status", tool_name=observation.capability_id, status=status)]
+    if skill_resources is not None:
+        parts.insert(0, skill_resources)
     if not native_tool_result:
         parts.append(prompts.render("conversation.context.tool.call", action_id=observation.action_id))
     if observation.plan_step_id is not None:

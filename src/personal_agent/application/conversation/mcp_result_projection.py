@@ -8,6 +8,26 @@ def _json(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False, sort_keys=True, indent=2)
 
 
+def _content_covers_structured_result(content: list[Any], structured: Any) -> bool:
+    if not content or not isinstance(structured, (dict, list)):
+        return False
+    values = []
+    try:
+        for block in content:
+            if not isinstance(block, dict) or block.get("type") != "text" or not isinstance(block.get("text"), str):
+                return False
+            values.append(json.loads(block["text"]))
+        represented = {_json(values)}
+        if len(values) == 1:
+            represented.add(_json(values[0]))
+    except (ValueError, RecursionError):
+        return False
+    if _json(structured) in represented:
+        return True
+    # FastMCP can wrap a typed return value while rendering its contents directly.
+    return isinstance(structured, dict) and structured.keys() == {"result"} and _json(structured["result"]) in represented
+
+
 def _duplicate_fields(payload: dict[str, Any]) -> frozenset[tuple[str, ...]]:
     data = payload.get("data")
     if not isinstance(data, dict) or data.get("provider") != "mcp" or not isinstance(data.get("raw"), dict):
@@ -22,11 +42,14 @@ def _duplicate_fields(payload: dict[str, Any]) -> frozenset[tuple[str, ...]]:
         fields.add(("data", "raw"))
 
     content = data.get("content")
-    if isinstance(content, list) and "text" in data:
-        text = "\n".join(block["text"] for block in content if isinstance(block, dict)
-                         and block.get("type") == "text" and isinstance(block.get("text"), str))
-        if data["text"] == (text or None):
-            fields.add(("data", "text"))
+    if isinstance(content, list):
+        if "text" in data:
+            text = "\n".join(block["text"] for block in content if isinstance(block, dict)
+                             and block.get("type") == "text" and isinstance(block.get("text"), str))
+            if data["text"] == (text or None):
+                fields.add(("data", "text"))
+        if _content_covers_structured_result(content, data.get("structured_content")):
+            fields.add(("data", "structured_content"))
     return frozenset(fields)
 
 

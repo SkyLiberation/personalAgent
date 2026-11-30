@@ -46,7 +46,7 @@ def current_analysis_goal(
             if switched and record.decision_turn < switch.decision_turn:
                 continue
             base = current.reference if current is not None else None
-            if (record.run_ref != source.interaction_run_ref
+            if (record.run_ref != source.turn_id
                     or record.input_digest != goal_input_digest(source, step=record.decision_turn)):
                 raise ConversationOperationConflict("goal operation input binding changed")
             if record.base_goal_ref != base:
@@ -111,9 +111,9 @@ def admit_goal_maintenance(
         else:
             operation = "control" if candidate.execution_control is not None else "resolve"
         goal = candidate.goal
-        reference = AnalysisGoalRef(run_ref=trace.interaction_run_ref, call_id=invocation.call_id,
+        reference = AnalysisGoalRef(run_ref=trace.turn_id, call_id=invocation.call_id,
             revision=0 if operation in ("control", "resolve") else previous_version + 1, content_digest=_goal_digest(goal))
-    return GoalOperationRecord(run_ref=trace.interaction_run_ref, call_id=invocation.call_id,
+    return GoalOperationRecord(run_ref=trace.turn_id, call_id=invocation.call_id,
         decision_turn=trace.current_step_no, input_digest=goal_input_digest(trace),
         operation=operation, base_goal_ref=base, goal_ref=reference, goal=goal,
         verification_ref=verification_ref, patch=invocation.arguments, execution_control=candidate.execution_control)
@@ -141,7 +141,7 @@ def goal_decision_outcome(decision, *, trace: InteractionTrace, previous: Sequen
         return None
     read = decision.goal_read if isinstance(decision, ContinueTurnProposal) else None
     if read is not None and current is not None:
-        return GoalOperationRecord(run_ref=trace.interaction_run_ref, call_id=read.call_id,
+        return GoalOperationRecord(run_ref=trace.turn_id, call_id=read.call_id,
             decision_turn=trace.current_step_no, input_digest=goal_input_digest(trace),
             operation="read", base_goal_ref=current.reference, goal_ref=current.reference,
             goal=current.goal, execution_control=current.execution_control)
@@ -168,7 +168,7 @@ def goal_context(trace: InteractionTrace, previous: Sequence[InteractionTrace], 
             revision=visible_read.goal_ref.revision, call_id=visible_read.call_id)
     elif current is not None:
         objective = prompts.render("conversation.context.goal.version", revision=current.reference.revision,
-                                   objective=current.verification_text(trace.interaction_run_ref))
+                                   objective=current.verification_text(trace.turn_id))
     else:
         objective = prompts.get("conversation.context.goal.none").template
     context = prompts.render("conversation.goal.context",

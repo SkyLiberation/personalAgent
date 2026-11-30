@@ -14,7 +14,7 @@
 
 模型决定语义、工具、代码及正文。Runtime 恢复身份／范围／版本，Admission 只接纳或拒绝，执行 owner 写事实，Verifier 与 Completion 各守原职责。原生终止和研究操作独占批次，执行前检查，不根据模型自述批准自己。
 
-内部typed结果按请求声明策略。意图判断及原grounding修订采用提示式JSON文本，不请求未经核实的API格式功能；其他native typed能力及非Loop默认profile保留。原类型、来源Admission及同模式有限修复不变。完整响应在解码前经 typed Port 记录者提交原 Journal／Artifact；稳定 invocation_id、逐次原件及 continuation 支持重启先解码付费输出、恢复有限修复次数。引用只选择当前合法身份，已有正文由 Runtime 恢复。安全错误在 Web／SSE 投影，不能混淆上游 HTTP、本地输出和 Runtime 故障。
+内部 typed 结果按请求声明策略。意图判断及原 grounding 修订采用提示式 JSON 文本，其他 native typed 能力及非 Loop 默认 profile 沿用原策略。原类型、来源 Admission 及同模式有限修复不变。Conversation 的模型调用记录组件在解码前将完整响应交给原件存储，再通过 Journal 提交引用与用量。稳定的 `invocation_id`、逐次原件和 continuation 支持重启后优先解码已付费输出并恢复修复次数。Runtime 配对装配原件存储和 Journal，文件适配器沿用原轮次与调用目录。引用限定于当前合法身份，已有正文由 Runtime 恢复。Web／SSE 分别投影上游 HTTP、本地输出与 Runtime 故障。 [会话存储责任](0054-session-run-step-journal.md#存储启用与验收)
 
 原生 typed 修复继续调用同一输出工具，JSON 消费者保留原承载。普通正文仍走适用的计划审阅、核验与 Completion。流式 `role` 按结构字段聚合，先保存响应再校验并用于恢复。缺少终止 `finish_reason` 时保留原件并拒绝该响应。首版失败和计费保留原身份。
 

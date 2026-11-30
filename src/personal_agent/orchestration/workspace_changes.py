@@ -73,7 +73,7 @@ def bind_workspace_changes(
         gateway.register(tool)
         tools[kind] = tool
     binding = WorkspaceChangeBinding(
-        principal=config.principal, conversation_id=config.conversation_id, root=config.root,
+        principal=config.principal, session_id=config.conversation_id, root=config.root,
         digest=canonical_digest({"workspace": config.model_dump(mode="json"), "provider": server.model_dump(mode="json")}),
     )
     service = WorkspaceChangeService(binding, _WorkspaceToolPort(gateway, tools), journal)

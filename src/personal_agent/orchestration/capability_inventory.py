@@ -4,6 +4,7 @@ from typing import Iterable
 
 from langchain_core.tools import BaseTool
 
+from personal_agent.capabilities.contracts.execution import MCPCapability
 from personal_agent.capabilities.inventory import (
     A2AAgentInventoryItem,
     A2AAssemblyDefinition,
@@ -16,7 +17,6 @@ from personal_agent.kernel.config_models import MCPConfig
 from personal_agent.kernel.contracts.agent import SubagentProfile
 from personal_agent.tools.base import tool_governance, tool_schema
 from personal_agent.tools.mcp import mcp_tool_name
-from personal_agent.tools.mcp_capability import mcp_capability_from_tool
 from personal_agent.tools.mcp_capability import capability_from_tool
 
 
@@ -32,12 +32,11 @@ def build_runtime_capability_inventory(
     registered_mcp: dict[tuple[str, str], BaseTool] = {}
     local_tools: list[LocalToolInventoryItem] = []
     for tool in tools:
-        mcp = mcp_capability_from_tool(tool)
-        if mcp is not None:
-            registered_mcp[(mcp.server_id, mcp.remote_tool_name)] = tool
+        capability = capability_from_tool(tool)
+        if isinstance(capability, MCPCapability):
+            registered_mcp[(capability.server_id, capability.remote_tool_name)] = tool
             continue
         governance = tool_governance(tool)
-        capability = capability_from_tool(tool)
         provider_availability: ProviderAvailability = (
             "not_observed"
             if "external_network" in governance.side_effects

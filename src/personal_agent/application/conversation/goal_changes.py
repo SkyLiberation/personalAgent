@@ -19,7 +19,7 @@ def _user_source(trace: InteractionTrace) -> tuple[str, str]:
     messages = trace.goal_messages()
     index, message = next((index, messages[index - 1])
                           for index in range(len(messages), 0, -1) if messages[index - 1].role == "user")
-    return f"{trace.interaction_run_ref}:user:{index}", message.content
+    return f"{trace.turn_id}:user:{index}", message.content
 
 
 def find_goal_evidence_source(
@@ -37,7 +37,7 @@ def find_goal_evidence_source(
         messages = source.goal_messages()
         for offset, message in enumerate(reversed(messages[len(source.messages) - 1:])):
             if evidence in message.content:
-                return f"{source.interaction_run_ref}:user:{len(messages) - offset}"
+                return f"{source.turn_id}:user:{len(messages) - offset}"
     return None
 
 
@@ -71,7 +71,7 @@ def pending_goal_clarifications(sources: Sequence[InteractionTrace]) -> tuple[Pe
                 pending.pop(resolution.clarification_id, None)
         final = source.final_message
         if final is not None and final.disposition == "clarification_required":
-            identifier = source.interaction_run_ref
+            identifier = source.turn_id
             pending[identifier] = PendingGoalClarification(identifier, final.message)
     return tuple(pending.values())
 
@@ -128,11 +128,11 @@ def apply_goal_patch(
     if not patch.changes:
         if goal is None and control is None and clarification is None:
             raise GoalPatchRejected("no_active_goal")
-        return GoalPatchCandidate(goal or AnalysisGoal(goal_id=trace.interaction_run_ref, objective=""),
+        return GoalPatchCandidate(goal or AnalysisGoal(goal_id=trace.turn_id, objective=""),
                                   control, clarification)
 
     items = {item.item_id: item for item in goal.items} if goal else {}
-    applicable = {item.item_id for item in goal.active_items(trace.interaction_run_ref)} if goal else set()
+    applicable = {item.item_id for item in goal.active_items(trace.turn_id)} if goal else set()
     touched = set()
     for index, change in enumerate(patch.changes):
         evidence_id = find_goal_evidence_source(change.evidence, trace, previous)
@@ -171,7 +171,7 @@ def apply_goal_patch(
     keys = set()
     for item in items.values():
         if item.status != "active" or (item.scope == "turn"
-                                       and not item.source_message_ids[-1].startswith(f"{trace.interaction_run_ref}:user:")):
+                                       and not item.source_message_ids[-1].startswith(f"{trace.turn_id}:user:")):
             continue
         key = _item_key(item)
         if key in keys:
@@ -181,7 +181,7 @@ def apply_goal_patch(
                       if item.scope == "task" and item.kind == "requirement" and item.status == "active"),
                      "")
     return GoalPatchCandidate(
-        AnalysisGoal(goal_id=goal.goal_id if goal else trace.interaction_run_ref,
+        AnalysisGoal(goal_id=goal.goal_id if goal else trace.turn_id,
                      objective=objective, items=tuple(items.values())),
         control, clarification,
     )

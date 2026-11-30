@@ -30,7 +30,7 @@ def build_load_skill_tool(catalog: SkillCatalog, *, prompts: PromptCatalog) -> B
     def load_skill(name: str, config: RunnableConfig):
         context = require_gateway_context(config, prompts=prompts)
         scope = context.execution_scope
-        skill = catalog.visible(scope.principal, scope.thread_id, source_platform=context.source_platform).get(name)
+        skill = catalog.visible(scope.principal, scope.session_id, source_platform=context.source_platform).get(name)
         if skill is None:
             return tool_response(tool_failure(prompts.render("skills.unknown")), prompts=prompts)
         result = LoadedSkill(name=skill.name, instructions=skill.instructions, source=skill.source)

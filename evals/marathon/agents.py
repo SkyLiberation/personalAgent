@@ -76,7 +76,7 @@ def personal(
     principal = AuthenticatedPrincipal(tenant_id=session_id, user_id="solver")
     authorization = BashExecutionAuthorization(
         authorized_principal=principal,
-        conversation_id=session_id,
+        session_id=session_id,
         turn_timeout_seconds=TURN_TIMEOUT,
         max_total_tokens=TASK_TOKENS,
         max_execution_seconds=212 * TURN_TIMEOUT,

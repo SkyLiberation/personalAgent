@@ -69,7 +69,7 @@ def decision_source(trace: InteractionTrace, record: ModelDecisionRecord) -> dic
 def run_source(trace: InteractionTrace, through_turn: int, includes_final: bool,
                *, after_turn: int = 0) -> dict:
     source = {
-        "run_ref": trace.interaction_run_ref,
+        "run_ref": trace.turn_id,
         "user_request": trace.messages[-1].model_dump(mode="json"),
         "decisions": [decision_source(trace, record) for record in main_decisions(trace)
                       if after_turn < record.step_no <= through_turn],
@@ -119,7 +119,7 @@ def snapshot_result_positions(
 
 
 def bind_coverage(trace: InteractionTrace, through_turn: int, includes_final: bool) -> HistoryRunCoverage:
-    return HistoryRunCoverage(run_ref=trace.interaction_run_ref, through_turn=through_turn,
+    return HistoryRunCoverage(run_ref=trace.turn_id, through_turn=through_turn,
         includes_final=includes_final, source_digest=history_digest(run_source(trace, through_turn, includes_final)))
 
 
@@ -152,7 +152,7 @@ def select_coverage(
                 if pending.intersection(record.assistant.call_ids):
                     boundary = min(boundary, index)
             end = records[boundary - 1].step_no if boundary else 0
-        prior = old.get(source.interaction_run_ref)
+        prior = old.get(source.turn_id)
         if not end or (prior is not None and end < prior.through_turn):
             if prior is not None:
                 selected.append(prior)

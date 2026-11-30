@@ -2,6 +2,7 @@ from personal_agent.application.conversation.models import (
     ActionObservation,
     AgentDelegationProposal,
     ContinueTurnProposal,
+    ConversationEvent,
     ConversationInteractionMode,
     ConversationMessage,
     ConversationWorkingPlan,
@@ -16,6 +17,9 @@ from personal_agent.application.conversation.models import (
     InteractionTrace,
     KnowledgeSaveArguments,
     LoopBudgetPolicy,
+    StepEndEvent,
+    TurnStartEvent,
+    UserMessageEvent,
     ToolCallProposal,
     WorkingPlanProposal,
     WorkingPlanStepProposal,
@@ -29,12 +33,14 @@ from personal_agent.application.conversation.errors import (
     ConversationOperationNotFound,
     ConversationFailure,
 )
-from personal_agent.application.conversation.service import ConversationService
+from personal_agent.application.conversation.service import ConversationEventListener, ConversationService
 
 __all__ = [
     "ActionObservation",
     "AgentDelegationProposal",
     "ContinueTurnProposal",
+    "ConversationEvent",
+    "ConversationEventListener",
     "ConversationInteractionMode",
     "ConversationInputError",
     "ConversationKnowledgeSaveCommand",
@@ -56,6 +62,9 @@ __all__ = [
     "KnowledgeSaveArguments",
     "LoopBudgetPolicy",
     "ToolCallProposal",
+    "StepEndEvent",
+    "TurnStartEvent",
+    "UserMessageEvent",
     "WorkingPlanProposal",
     "WorkingPlanStepProposal",
 ]

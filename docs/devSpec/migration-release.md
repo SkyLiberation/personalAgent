@@ -41,7 +41,7 @@ ADR 按[中文结构](../chinese-writing-spec.md#6-各类文档的附加要求)�
 | 迁移或兼容 | 第 1 节要求满足；被替代的旧字段、路径、权威镜像、旁路和 fallback 清理，例外有真实消费者与期限 |
 | 新机制或复杂度 | [EVD](change-evidence.md#5-复杂度说明complexity-justification)的方案选择、必要改动、净复杂度及适用外部比较有依据 |
 | 验证与安全 | [QLT](quality-security.md)规定的适用 E2E、Offline Eval、真实 smoke 及工程静态检查通过，未维护或运行停用单元测试 |
-| 评测证据 | [EVM](../../evals/AGENTS.md#5-比较身份与归档)的身份与封存要求满足 |
+| 评测证据 | [EVM](evaluation.md#5-比较身份与归档)的身份与封存要求满足 |
 | 正式发布 | 目标 clean revision 已完成 `evals/` 公开数据集 Product E2E，满足运行前确定的发布判据并封存报告。按[正式发布验证](../evals/04-running-and-release.md#正式发布验证)执行 |
 | 优化记录或活动设计 | [优化](../optimization/README.md)及 [Future](../future/README.md)的候选、失败总结、固化和引用收敛满足，不将未覆盖记为失效 |
 

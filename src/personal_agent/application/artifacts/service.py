@@ -3,9 +3,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
-from typing import Any
+from tempfile import TemporaryDirectory
+from typing import Any, BinaryIO
 
 from pydantic import TypeAdapter
 
@@ -20,7 +22,7 @@ from personal_agent.kernel.contracts.resource import (
     GeneratedArtifactContent,
     ResourceRef,
 )
-from personal_agent.kernel.contracts.scope import ExecutionScope, AuthenticatedPrincipal
+from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal, ExecutionScope
 
 from .models import (
     ArtifactProducerBinding,
@@ -40,7 +42,7 @@ from .models import (
     tool_output_directory,
     validate_display_filename,
 )
-from .storage import exclusive_artifact_lock, install_immutable
+from .storage import exclusive_artifact_lock, install_immutable, install_staged_immutable
 from .text_coordinates import TextCoordinates
 
 
@@ -74,7 +76,7 @@ class ArtifactService:
         *,
         filename: str,
         content_type: str | None,
-        file_bytes: bytes,
+        content: BinaryIO,
         uploads_dir: Path,
         principal: AuthenticatedPrincipal,
         owner: AuthenticatedPrincipal,
@@ -86,34 +88,59 @@ class ArtifactService:
             raise ValueError(
                 "uploads_dir must be the canonical Artifact upload directory"
             )
+        canonical_root.mkdir(parents=True, exist_ok=True)
+        with TemporaryDirectory(dir=canonical_root, prefix=".upload-") as staging:
+            staged = Path(staging) / "content"
+            digest = hashlib.sha256()
+            size_bytes = 0
+            with staged.open("xb") as output:
+                while chunk := content.read(1024 * 1024):
+                    output.write(chunk)
+                    digest.update(chunk)
+                    size_bytes += len(chunk)
+                output.flush()
+                os.fsync(output.fileno())
+            record = self._upload_record(
+                normalized, content_type, size_bytes, digest.hexdigest(), principal=principal, owner=owner,
+            )
+            artifact_id = record.resource_ref.resource_id
+            with exclusive_artifact_lock(canonical_root / f".{artifact_id}.lock"):
+                content_path = canonical_root / record.storage_name
+                install_staged_immutable(
+                    content_path, staged, size_bytes=record.size_bytes, content_digest=record.content_digest,
+                )
+                self._commit_metadata(content_path, record)
+            return record.resource_ref
+
+    @staticmethod
+    def _upload_record(
+        normalized: str, content_type: str | None, size_bytes: int, content_digest: str, *,
+        principal: AuthenticatedPrincipal, owner: AuthenticatedPrincipal,
+    ) -> ArtifactRecord:
         identity = _canonical_bytes(
             {
                 "owner": owner.model_dump(mode="json"),
                 "filename": normalized,
                 "content_type": content_type,
-                "content_digest": _digest(file_bytes),
+                "content_digest": content_digest,
             }
         )
         artifact_id = f"art_{_digest(identity)[:32]}"
         resource_ref = ResourceRef(
             resource_id=artifact_id, resource_type="artifact", owner=owner
         )
-        record = ArtifactRecord(
+        return ArtifactRecord(
             resource_ref=resource_ref,
             filename=normalized,
             content_type=content_type,
             source_type=source_type_from_upload(normalized, content_type),
-            size_bytes=len(file_bytes),
+            size_bytes=size_bytes,
             storage_name=f"{artifact_id}.bin",
             created_by_principal_id=principal.principal_id,
             artifact_kind="upload",
-            content_digest=_digest(file_bytes),
+            content_digest=content_digest,
             purpose="upload",
         )
-        canonical_root.mkdir(parents=True, exist_ok=True)
-        with exclusive_artifact_lock(canonical_root / f".{artifact_id}.lock"):
-            self._commit_record(canonical_root, record, file_bytes)
-        return resource_ref
 
     def _load_record(
         self,
@@ -233,10 +260,11 @@ class ArtifactService:
         principal: AuthenticatedPrincipal,
         owner: AuthenticatedPrincipal,
     ) -> ArtifactResourceItem:
-        record, _, _ = self._read_verified(
-            resource_ref, principal=principal, owner=owner
-        )
-        return self._resource_item(record)
+        item, path = self.locate_upload(resource_ref, principal=principal, owner=owner)
+        with path.open("rb") as stream:
+            if hashlib.file_digest(stream, "sha256").hexdigest() != item.content_digest:
+                raise RuntimeError("InvariantViolation: Artifact bytes differ from canonical metadata")
+        return item
 
     def describe_upload(
         self,
@@ -246,10 +274,17 @@ class ArtifactService:
         owner: AuthenticatedPrincipal,
     ) -> ArtifactResourceItem:
         """Authorize a reference and read its identity before materializing bytes."""
+        item, _ = self.locate_upload(resource_ref, principal=principal, owner=owner)
+        return item
+
+    def locate_upload(
+        self, resource_ref: ResourceRef, *, principal: AuthenticatedPrincipal, owner: AuthenticatedPrincipal,
+    ) -> tuple[ArtifactResourceItem, Path]:
+        """Return the authenticated immutable file for a local executor to verify and mount."""
         record, path = self._load_record(resource_ref, principal=principal, owner=owner)
         if not path.is_file() or path.stat().st_size != record.size_bytes:
             raise RuntimeError("InvariantViolation: Artifact is missing or differs from canonical size")
-        return self._resource_item(record)
+        return self._resource_item(record), path
 
     @staticmethod
     def _resource_item(record: ArtifactRecord) -> ArtifactResourceItem:
@@ -355,9 +390,9 @@ class ArtifactService:
             if (
                 base.record.purpose != "draft"
                 or base.record.execution_scope is None
-                or base.record.execution_scope.execution_id
-                != execution_scope.execution_id
-                or base.record.execution_scope.thread_id != execution_scope.thread_id
+                or base.record.execution_scope.turn_id != execution_scope.turn_id
+                or base.record.execution_scope.run_id != execution_scope.run_id
+                or base.record.execution_scope.session_id != execution_scope.session_id
             ):
                 raise PermissionError(
                     "edit target is not a draft from this task execution"
@@ -372,7 +407,7 @@ class ArtifactService:
             content = edited.decode("utf-8")
             source_refs = (base_ref,)
         binding = ArtifactProducerBinding(
-            producer_key=f"draft:{execution_scope.execution_id}:{tool_call_id}",
+            producer_key=f"draft:{execution_scope.turn_id or execution_scope.run_id}:{tool_call_id}",
             producer_ref=tool_call_id,
             execution_scope=execution_scope,
             purpose="draft",
@@ -439,7 +474,7 @@ class ArtifactService:
         """Install an immutable UTF-8 file in the owning session's output directory."""
         scope = execution_scope
         session = _digest(_canonical_bytes({
-            "owner": scope.principal.model_dump(mode="json"), "session": scope.thread_id,
+            "owner": scope.principal.model_dump(mode="json"), "session": scope.session_id,
         }))[:24]
         call = _digest(_canonical_bytes(scope.model_dump(mode="json")))[:32]
         artifact_id = f"out_{session}_{call}"
@@ -606,10 +641,13 @@ class ArtifactService:
                 "InvariantViolation: Artifact commit bytes do not match metadata"
             )
         content_path = root / record.storage_name
-        metadata_path = content_path.with_suffix(".json")
         install_immutable(content_path, file_bytes)
+        self._commit_metadata(content_path, record)
+
+    @staticmethod
+    def _commit_metadata(content_path: Path, record: ArtifactRecord) -> None:
         install_immutable(
-            metadata_path, _canonical_bytes(record.model_dump(mode="json"))
+            content_path.with_suffix(".json"), _canonical_bytes(record.model_dump(mode="json"))
         )
 
     def read_generated(

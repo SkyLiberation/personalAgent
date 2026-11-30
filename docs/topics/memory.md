@@ -88,6 +88,16 @@ Graph 与 Retrieval Index 是可重建读投影，不是长期事实 owner。Per
 
 原适配器的 `create()` 只向 SDK 转发，造成两处签名需要维护。移除覆写后，方法绑定和源码对照确认单条调用继承本地 Graphiti SDK 0.29.0 的同签名异步方法，构造器和批量方法的语法树与变更前一致。
 
+Capture 生成的 Note 由 `GraphitiStore` 转为 `GraphIngestDocument`，正文转换模块负责生成 `add_episode` 的 `episode_body`。原流程为非 Markdown 正文拆行，随后丢弃这些行并返回截断后的原文。正文转换先判定格式，非 Markdown 直接截断，Markdown 再拆行、处理上传标题和格式。参见 [Graphiti 正文转换](../../src/personal_agent/memory/graphiti/documents.py)。
+
+本次重构以变更前后的正文 UTF-8 字节和异常类型、消息一致为验收条件。工程对照覆盖 9 种输入和 3 种截断长度，其中 12 个非 Markdown 组合须跳过拆行和换行替换。出现内容或异常差异时撤回处理顺序变更。
+
+本地对照中，27 个组合的结果全部一致。12 个非 Markdown 组合的换行替换和拆行调用合计由 24 次降至 0 次。验证止于正文转换，未调用 Graphiti 服务。
+
+`GraphitiStore` 为图谱写入装配模型响应适配器。Graphiti SDK 的实体摘要和实体消歧都消费条目中的 `name`。适配器分别转换两类响应的容器，再用同一条规则处理缺少 `name` 的字典条目，沿用 `entity_name` 和 `entity` 的优先级及空值处理。两类响应的字段兼容只需维护一处。参见 [Graphiti 模型响应适配器](../../src/personal_agent/memory/graphiti/llm_strategies.py)。
+
+源码对照确认名称规则由两处减到一处。将私有函数的语句内联回两处调用点后，整模块语法树与改前一致，覆盖调用顺序、字段清理和异常路径。验证范围限于适配器源码与 Graphiti SDK 0.29.0 的消费契约。
+
 面向用户的 grounded answer 只有一条链：
 
 ```text

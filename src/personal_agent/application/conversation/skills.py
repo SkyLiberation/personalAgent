@@ -20,12 +20,15 @@ SkillSource = Literal["project", "user", "bundled"]
 LOAD_SKILL_CAPABILITY = "load_skill"
 
 
-class LoadedSkill(BaseModel):
+class LoadedSkillIdentity(BaseModel):
     model_config = ConfigDict(frozen=True, strict=True)
 
     name: SkillName
-    instructions: str = Field(min_length=1)
     source: SkillSource | None = None
+
+
+class LoadedSkill(LoadedSkillIdentity):
+    instructions: str = Field(min_length=1)
 
 
 class InstalledSkill(LoadedSkill):
@@ -48,7 +51,7 @@ class PublishedSkillScripts(BaseModel):
 
 
 def publish_skill_scripts(
-    skill: InstalledSkill, scope: ExecutionScope, *, input_root: str,
+    skill: InstalledSkill, scope: ExecutionScope, loaded_files: tuple[BashWorkspaceFile, ...], *, input_root: str,
     read_scripts: Callable[[Path], tuple[SkillScript, ...]], artifacts: BashArtifactPort,
 ) -> PublishedSkillScripts | None:
     if skill.directory is None:
@@ -56,14 +59,24 @@ def publish_skill_scripts(
     scripts = read_scripts(skill.directory)
     if not scripts:
         return None
-    revision = canonical_digest([(item.relative_path, sha256(item.content).hexdigest()) for item in scripts])
+    script_digests = tuple((item, sha256(item.content).hexdigest()) for item in scripts)
+    revision = canonical_digest([(item.relative_path, digest) for item, digest in script_digests])
     directory = f"skills/{skill.name}/{revision}"
+    loaded = {file.name: file for file in loaded_files}
     producer_scope = scope.model_copy(update={"task_id": None})
     files = []
-    for item in scripts:
+    for item, digest in script_digests:
         path = f"{directory}/{item.relative_path}"
+        existing = loaded.get(path)
+        if existing is not None:
+            metadata = artifacts.describe_upload(existing.resource_ref, principal=scope.principal, owner=scope.principal)
+            if (metadata.resource_ref != existing.resource_ref or metadata.content_digest != digest
+                    or metadata.size_bytes != len(item.content)):
+                raise ValueError("Skill script Artifact differs from the installed version")
+            files.append(existing)
+            continue
         ref = artifacts.publish_machine(
-            execution_scope=producer_scope, producer_key=f"skill-script:{scope.execution_id}:{path}", producer_ref=path,
+            execution_scope=producer_scope, producer_key=f"skill-script:{scope.turn_id}:{path}", producer_ref=path,
             filename=Path(item.relative_path).name, content_type="application/octet-stream",
             file_bytes=item.content, kind="skill_script",
         )

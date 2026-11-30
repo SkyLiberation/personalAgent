@@ -19,12 +19,10 @@ SPEC_DIR = ROOT / "docs" / "devSpec"
 CASES = SPEC_DIR / "recognition-cases.json"
 MODULE_INSTRUCTIONS = [
     ROOT / "docs" / "AGENTS.md",
-    ROOT / "evals" / "AGENTS.md",
     ROOT / "src" / "personal_agent" / "kernel" / "prompt_templates" / "AGENTS.md",
 ]
 MODULE_OVERLAYS = {
     "docs": "docs/AGENTS.md",
-    "evals": "evals/AGENTS.md",
     "src/personal_agent/kernel/prompt_templates": (
         "src/personal_agent/kernel/prompt_templates/AGENTS.md"
     ),

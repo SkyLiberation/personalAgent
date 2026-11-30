@@ -44,7 +44,7 @@ from personal_agent.application.retrieval_experiment.models import (
     ExperimentToolArgs, PublishedExperimentResult, RetrievalDeployment,
 )
 from personal_agent.application.bash_execution.models import (
-    BashArgs, BashExecutionAuthorization, BashInputScope, BashToolResult,
+    BashArgs, BashExecutionAuthorization, BashInputScope, BashToolResult, BashWorkspaceFile,
 )
 from personal_agent.application.retrieval_experiment.delivery import DeliveryIncomplete
 from .research_delivery import (
@@ -53,15 +53,15 @@ from .research_delivery import (
 from .tool_requests import WriteArtifactArgs
 from personal_agent.application.artifacts.text_coordinates import TextCoordinates
 from .artifact_sources import input_resource_refs, trace_goal_draft_refs, trace_resource_refs
-from .analysis_tasks import GoalTaskCandidate, select_goal_task, task_message_indices, task_switch_turn
-from .history_compaction import (
-    HistoryCompactor, checkpoint_refs, history_input_pressure, history_pressure_limit,
-    recorded_checkpoint_refs,
+from .analysis_tasks import (
+    GoalTaskCandidate, select_goal_task, task_message_indices, task_observations, task_switch_turn, task_traces,
 )
+from .resource_projection import bash_workspace_files, loaded_skill_workspace_files, readable_resource_refs
 from .model_history import (
-    goal_pending_rejection, omit_replayed_delivered_answers, prior_analysis_turns, project_conversation_history,
-    selected_analysis_turns, update_decisions,
+    LoopFeedbackProvider, LoopHistoryInput, LoopHistoryReader, add_loop_feedback,
+    goal_pending_rejection, prior_analysis_turns, recorded_history_artifact_refs, selected_analysis_turns, update_decisions,
 )
+from .request_hooks import ContextHooksFactory, ConversationContextHooks, LoopDecisionProjection
 from personal_agent.kernel.contracts.resource import OperationScope, ResourceRef, ResourceSelector
 from personal_agent.kernel.contracts.scope import (
     ExecutionScope,
@@ -90,7 +90,10 @@ from .file_search import ArtifactSearchPort, GrepFileArguments, grep_file_text
 from .file_reading import ReadFileArguments, read_file_text
 from .interaction_projection import project_interaction_inputs, render_interaction_input
 from .interaction_prompt import build_interaction_system_prompt
-from .budget import ConversationBudget, deadline_elapsed
+from .budget import ConversationBudget, deadline_elapsed, execution_budget
+from .execution_records import begin_mcp_write_dispatch, record_artifact_result
+from .model_invocations import ConversationModelInvocations, InMemoryModelInvocationOriginals, ModelInvocationOriginals
+from .tool_admission import ConversationToolAdmission, check_tool_binding
 from .bash_authorization import require_bash_authorization
 from .answer_results import DirectAnswerResult
 from .tool_groups import conversation_tool_group
@@ -101,11 +104,10 @@ from personal_agent.kernel.contracts.goal import ConversationGoalMode
 from .goal_compliance import (
     ACTION_GOAL_PROMPT, PendingBashReview, action_goal_request, answer_goal_context, bind_action_goal_assessment,
 )
-from .verification_context import build_verification_context, current_question_inputs, verification_checkpoint, goal_submission_id
-from .history_models import HistoryCompactionCheckpoint, HistoryItemKey, HistoryToolPruningBoundary
-from .history_tool_pruning import active_tool_pruning, propose_tool_pruning
+from .verification_context import build_verification_context, current_question_inputs, goal_submission_id
+from .history_models import HistoryItemKey
 from personal_agent.capabilities.contracts.verification_prompt import (
-    GOAL_COMPLIANCE_OPERATION, verification_input_size, task_verification_criteria,
+    GOAL_COMPLIANCE_OPERATION, task_verification_criteria,
 )
 from .model_actions import (
     PartiallyDecodedToolBatch,
@@ -169,6 +171,10 @@ from .models import (
     AnswerResultInvocation,
     SubmittedFinal,
     InteractionTrace,
+    ConversationEvent,
+    StepEndEvent,
+    TurnStartEvent,
+    UserMessageEvent,
     InteractionInput,
     KnowledgeDeleteConfirmation,
     KnowledgeSaveArguments,
@@ -191,6 +197,7 @@ from .ports import (
 )
 from .verification_admission import observed_receipts, INTERACTION_VERIFICATION_CAPABILITY as _VERIFICATION_CAPABILITY
 from .working_plan import (
+    plan_result_delivered,
     active_working_plan_step_id,
     admit_continue_turn_progress,
     admit_plan_review,
@@ -208,7 +215,13 @@ _KNOWLEDGE_SAVE_CAPABILITY = "prepare_conversation_knowledge_save"
 _LIST_PERSONAL_KNOWLEDGE_CAPABILITY = "list_personal_knowledge"
 _SEARCH_PERSONAL_KNOWLEDGE_CAPABILITY = "search_personal_knowledge"
 _PREPARE_KNOWLEDGE_DELETE_CAPABILITY = "prepare_knowledge_delete"
+_CONFIRMATION_TOOL_NAMES = frozenset({
+    _KNOWLEDGE_SAVE_CAPABILITY, _PREPARE_KNOWLEDGE_DELETE_CAPABILITY, WORKSPACE_CHANGES,
+})
 _LOGGER = logging.getLogger(__name__)
+
+ConversationEventListener = Callable[[ConversationEvent], None]
+
 _RAW_NOTE_READ_CAPABILITIES = frozenset(
     {
         "find_similar_notes",
@@ -250,6 +263,7 @@ class ConversationService:
         workspace_changes: WorkspaceChangeService | None = None,
         budget: ConversationBudget | None = None,
         journal: InMemoryInteractionJournal | None = None,
+        model_originals: ModelInvocationOriginals | None = None,
         action_diagnostics_reveal_field_names: bool = False,
         policy_decisions: PolicyDecisionRecorder | None = None,
         experiment_deployment: RetrievalDeployment | None = None,
@@ -260,10 +274,16 @@ class ConversationService:
         answer_result: DirectAnswerResult | None = None,
         tool_profile: ConversationToolProfile = ConversationToolProfile(),
         skill_catalog: SkillCatalog | None = None,
-        skill_scripts: Callable[[InstalledSkill, ExecutionScope], PublishedSkillScripts | None] | None = None,
+        skill_scripts: Callable[
+            [InstalledSkill, ExecutionScope, tuple[BashWorkspaceFile, ...]], PublishedSkillScripts | None
+        ] | None = None,
         goal_module: GoalModule | None = GoalModule(),
+        context_hooks_factory: ContextHooksFactory | None = None,
+        session_event_listeners: tuple[ConversationEventListener, ...] = (),
         prompts: PromptCatalog = DEFAULT_PROMPTS,
     ) -> None:
+        if (journal is None) != (model_originals is None):
+            raise ValueError("Conversation Journal and model originals must be configured together")
         self._model_client = model_client
         self._prompts = prompts
         self._policy_decisions = policy_decisions or PolicyDecisionRecorder()
@@ -284,6 +304,8 @@ class ConversationService:
             else DirectAnswerResult(AnswerResultConfig(), prompts=prompts)
         )
         self._goals = goal_module
+        self._session_event_listeners = session_event_listeners
+        self._loop_feedback_providers: tuple[LoopFeedbackProvider, ...] = ()
         self._goal_mode = ConversationGoalMode.ENABLED if goal_module is not None else ConversationGoalMode.DISABLED
         if goal_module is None and self._answer_result.verification_enabled:
             raise ValueError("Answer verification requires the Conversation Goal module")
@@ -299,17 +321,18 @@ class ConversationService:
                 "agent delegation requires the canonical Artifact read port"
             )
         self._journal = journal or InMemoryInteractionJournal()
+        self._tool_admission = ConversationToolAdmission(self._journal)
+        self._model_invocations = ConversationModelInvocations(
+            self._journal, model_originals if model_originals is not None else InMemoryModelInvocationOriginals(),
+        )
         if budget is not None and (budget.journal is not self._journal
                                    or budget.bash_authorization != bash_authorization):
             raise ValueError("预算治理必须使用本对话的 Journal 和 Bash 授权")
         self._budget = budget or ConversationBudget(LoopBudgetPolicy(), self._journal, bash_authorization)
-        self._history = HistoryCompactor(
-            journal=self._journal, artifacts=self._artifact_port,
+        self._context_hooks = context_hooks_factory(
             generate=lambda request, run_ref: self._generate_model(request, run_ref=run_ref, usage=self._journal.get(run_ref).usage),
             record_usage=self._record_model_usage,
-            goal_module=goal_module,
-            prompts=prompts,
-        ) if self._artifact_port is not None and self._model_client is not None else None
+        ) if context_hooks_factory is not None else ConversationContextHooks()
         self._knowledge_save = ConversationKnowledgeSaveUseCase(
             writer=self._knowledge_writer,
             journal=self._journal,
@@ -319,11 +342,11 @@ class ConversationService:
     def respond(
         self,
         *,
-        conversation_id: SessionId,
+        session_id: SessionId,
         principal: AuthenticatedPrincipal,
         source_platform: str = "web",
         message: ConversationMessage | None = None,
-        interaction_run_ref: str | None = None,
+        turn_id: str | None = None,
         client_request_id: str | None = None,
         create_session: bool | None = False,
         interaction_mode: ConversationInteractionMode = "default",
@@ -331,26 +354,26 @@ class ConversationService:
         on_registered: Callable[[str], None] | None = None,
         on_turn_stopping: Callable[[], None] | None = None,
     ) -> ConversationTurnView:
-        if not conversation_id:
-            raise ConversationInputError("conversation_id must not be empty")
+        if not session_id:
+            raise ConversationInputError("session_id must not be empty")
         if message is not None:
-            if message.role != "user" or not client_request_id or interaction_run_ref is not None:
+            if message.role != "user" or not client_request_id or turn_id is not None:
                 raise ConversationInputError("提交新轮次需要一条用户消息和请求标识")
             if create_session is None and source_platform != "feishu":
                 raise ConversationInputError("此入口需明确创建或续接会话")
-            run_ref = submitted_turn_id(principal, conversation_id, client_request_id)
+            run_ref = submitted_turn_id(principal, session_id, client_request_id)
             prior = self._journal.get(run_ref)
             if prior is not None:
                 return self._submitted_turn_view(
-                    prior, conversation_id, message, principal, source_platform, input_artifact_refs,
+                    prior, session_id, message, principal, source_platform, input_artifact_refs,
                     create_session, on_registered,
                 )
-        elif interaction_run_ref is not None:
-            run_ref = interaction_run_ref
+        elif turn_id is not None:
+            run_ref = turn_id
         else:
             raise ConversationInputError("恢复需要原轮次标识")
         try:
-            with (self._journal.exclusive_session(principal=principal, session_id=conversation_id),
+            with (self._journal.exclusive_session(principal=principal, session_id=session_id),
                   self._journal.exclusive_run(run_ref)):
                 prior = self._journal.get(run_ref)
                 if message is None:
@@ -359,21 +382,26 @@ class ConversationService:
                     messages, input_artifact_refs = list(prior.messages), prior.input_artifact_refs
                 elif prior is not None:
                     return self._submitted_turn_view(
-                        prior, conversation_id, message, principal, source_platform, input_artifact_refs,
+                        prior, session_id, message, principal, source_platform, input_artifact_refs,
                         create_session, on_registered,
                     )
                 else:
-                    messages = self._next_turn_messages(conversation_id, principal, message, create_session)
+                    messages = self._next_turn_messages(session_id, principal, message, create_session)
+                notify_step_end = None
+                if self._session_event_listeners:
+                    scope = ExecutionScope(principal=principal, turn_id=run_ref, session_id=session_id)
+                    notify_step_end = self._step_end_publisher(scope, prior)
                 try:
                     turn = self._respond_locked(
-                        conversation_id=conversation_id,
+                        session_id=session_id,
                         messages=messages,
                         principal=principal,
                         source_platform=source_platform,
-                        interaction_run_ref=run_ref,
+                        turn_id=run_ref,
                         input_artifact_refs=input_artifact_refs,
                         on_registered=on_registered,
                         on_turn_stopping=on_turn_stopping,
+                        notify_step_end=notify_step_end,
                     )
                 except ConversationFailure as error:
                     trace = self._journal.get(run_ref)
@@ -399,8 +427,8 @@ class ConversationService:
                                 self._journal.update(
                                     ExecutionScope(
                                         principal=principal,
-                                        execution_id=run_ref,
-                                        thread_id=conversation_id,
+                                        turn_id=run_ref,
+                                        session_id=session_id,
                                     ),
                                     lambda latest: latest.model_copy(
                                         update={
@@ -411,24 +439,27 @@ class ConversationService:
                                 )
                             if error.failure_stage == "application_budget":
                                 return self._fail_closed_limitation(
-                                    conversation_id, run_ref, principal, messages, list(trace.inputs), usage,
+                                    session_id, run_ref, principal, messages, list(trace.inputs), usage,
                                     list(trace.execution_order), list(trace.concurrent_batches), list(trace.context_composition),
                                     working_plan=trace.working_plan,
                                     message=str(error),
                                 )
                     raise
+                finally:
+                    if notify_step_end is not None:
+                        notify_step_end(None)
                 return turn
         except ConversationWriterBusy as exc:
             if message is None:
                 raise
             prior = self._journal.get(run_ref)
             if prior is None:
-                tail = self._journal.last_turn(principal=principal, session_id=conversation_id)
+                tail = self._journal.last_turn(principal=principal, session_id=session_id)
                 if tail is not None:
-                    raise ConversationTurnBlocked(tail.interaction_run_ref) from exc
+                    raise ConversationTurnBlocked(tail.turn_id) from exc
                 raise
             return self._submitted_turn_view(
-                prior, conversation_id, message, principal, source_platform, input_artifact_refs,
+                prior, session_id, message, principal, source_platform, input_artifact_refs,
                 create_session, on_registered,
             )
 
@@ -443,15 +474,15 @@ class ConversationService:
         except ConversationWriterBusy:
             active = True
         self._journal.submit_steering(ExecutionScope(
-            principal=principal, execution_id=run_ref, thread_id=trace.conversation_id,
+            principal=principal, turn_id=run_ref, session_id=trace.session_id,
         ), request, active=active)
         return trace
 
     def _next_turn_messages(
-        self, conversation_id: SessionId, principal: AuthenticatedPrincipal,
+        self, session_id: SessionId, principal: AuthenticatedPrincipal,
         message: ConversationMessage, create_session: bool | None,
     ) -> list[ConversationMessage]:
-        tail = self._journal.last_turn(principal=principal, session_id=conversation_id)
+        tail = self._journal.last_turn(principal=principal, session_id=session_id)
         if tail is None:
             if create_session is False:
                 raise ConversationOperationNotFound("会话不存在")
@@ -473,13 +504,13 @@ class ConversationService:
         )
         if (view is None or view.disposition == "confirmation_required" or view.pending_confirmation is not None
                 or unresolved_workspace or unresolved_bash or unresolved_experiment):
-            raise ConversationTurnBlocked(tail.interaction_run_ref)
+            raise ConversationTurnBlocked(tail.turn_id)
         return [*tail.messages, view.message, message]
 
     def _submitted_turn_view(
         self,
         prior: InteractionTrace,
-        conversation_id: SessionId,
+        session_id: SessionId,
         message: ConversationMessage,
         principal: AuthenticatedPrincipal,
         source_platform: str,
@@ -488,13 +519,13 @@ class ConversationService:
         on_registered: Callable[[str], None] | None,
     ) -> ConversationTurnView:
         self._validate_turn_input(
-            prior, conversation_id, list(prior.messages), principal, source_platform, input_artifact_refs,
+            prior, session_id, list(prior.messages), principal, source_platform, input_artifact_refs,
         )
         if (prior.messages[-1] != message
                 or (create_session is not None and create_session != (len(prior.messages) == 1))):
             raise ConversationOperationConflict("请求标识已绑定不同的用户输入")
         if on_registered is not None:
-            on_registered(prior.interaction_run_ref)
+            on_registered(prior.turn_id)
         view = self._recorded_turn_view(prior, self._turn_working_plan(prior))
         if view is None:
             raise ConversationTurnPending()
@@ -507,14 +538,14 @@ class ConversationService:
     def _validate_turn_input(
         self,
         prior: InteractionTrace,
-        conversation_id: SessionId,
+        session_id: SessionId,
         messages: list[ConversationMessage],
         principal: AuthenticatedPrincipal,
         source_platform: str,
         input_artifact_refs: tuple[ResourceRef, ...],
     ) -> None:
         self._require_trace_scope(prior, principal, action="conversation_run_resume")
-        if prior.conversation_id != conversation_id:
+        if prior.session_id != session_id:
             raise ConversationOperationConflict("turn_id is bound to a different session")
         self._require_goal_mode(prior)
         if prior.messages != tuple(messages) or prior.input_artifact_refs != input_artifact_refs:
@@ -531,16 +562,16 @@ class ConversationService:
             raise ConversationOperationConflict("原运行的 feature flags 与本次装配不同，请使用新对话。")
         if prior.tool_profile_binding != self._tool_profile:
             raise ConversationOperationConflict("原轮次的 Conversation 工具组与当前配置不同，请使用原配置恢复。")
-        self._require_skill_scope(prior, self._skill_scope_digest(principal, conversation_id, source_platform))
+        self._require_skill_scope(prior, self._skill_scope_digest(principal, session_id, source_platform))
         if prior.workspace_changes and source_platform != "web":
             raise PermissionError("工作区对话只能通过 Web 恢复")
 
     def _skill_scope_digest(
-        self, principal: AuthenticatedPrincipal, conversation_id: SessionId, source_platform: str,
+        self, principal: AuthenticatedPrincipal, session_id: SessionId, source_platform: str,
     ) -> str | None:
         if self._skill_catalog is None:
             return None
-        return self._skill_catalog.scope_digest(principal, conversation_id, source_platform=source_platform)
+        return self._skill_catalog.scope_digest(principal, session_id, source_platform=source_platform)
 
     def _require_skill_scope(self, trace: InteractionTrace, current_digest: str | None) -> None:
         if trace.skill_scope_digest != current_digest:
@@ -549,7 +580,7 @@ class ConversationService:
     def _turn_working_plan(self, prior: InteractionTrace) -> ConversationWorkingPlan | None:
         working_plan = prior.working_plan
         if working_plan is None and not task_switch_turn(prior):
-            predecessors = selected_analysis_turns(prior, self._journal.task_traces(prior))
+            predecessors = selected_analysis_turns(prior, task_traces(prior, self._journal))
             working_plan = next((
                 source.working_plan for source in reversed(predecessors) if source.working_plan is not None
             ), None)
@@ -558,7 +589,7 @@ class ConversationService:
     def _recorded_turn_view(
         self, prior: InteractionTrace, working_plan: ConversationWorkingPlan | None,
     ) -> ConversationTurnView | None:
-        conversation_id, run_ref, principal = prior.conversation_id, prior.interaction_run_ref, prior.principal
+        session_id, run_ref, principal = prior.session_id, prior.turn_id, prior.principal
         pending_workspace = next((item for item in prior.workspace_changes if item.receipt is None), None)
         if pending_workspace is not None:
             if self._workspace_changes is None:
@@ -573,12 +604,12 @@ class ConversationService:
                     "blocked": "工作区变更被当前策略阻止，后续操作未执行。请查看已记录的执行结果。",
                 }[receipt.status]
                 return ConversationTurnView(
-                    conversation_id=conversation_id, interaction_run_ref=run_ref, disposition="limitation",
+                    session_id=session_id, turn_id=run_ref, disposition="limitation",
                     message=ConversationMessage(role="assistant", content=message), working_plan=working_plan,
                 )
         if prior.knowledge_save_operation is not None:
             return self._knowledge_save.turn_view(
-                conversation_id,
+                session_id,
                 run_ref,
                 prior.knowledge_save_operation,
             )
@@ -595,7 +626,7 @@ class ConversationService:
                 raise ConversationOperationNotFound(
                     "knowledge delete operation not found"
                 )
-            return self._knowledge_delete_turn_view(conversation_id, run_ref, operation)
+            return self._knowledge_delete_turn_view(session_id, run_ref, operation)
         if prior.final_message is not None:
             resources = ()
             if prior.deployment_digest is not None and prior.final_message.disposition == "answer":
@@ -604,8 +635,8 @@ class ConversationService:
                 self._experiment_completion.validate(prior)
             return ConversationTurnView(
                 resources=resources,
-                interaction_run_ref=run_ref,
-                conversation_id=conversation_id,
+                turn_id=run_ref,
+                session_id=session_id,
                 disposition=prior.final_message.disposition,
                 message=ConversationMessage(
                     role="assistant", content=prior.final_message.message
@@ -617,9 +648,74 @@ class ConversationService:
             waiting = next((item for item in last_decision.dispositions if item.plan_waiting), None)
             if waiting is not None:
                 return self._plan_review_view(
-                    run_ref, conversation_id, waiting.working_plan_snapshot, waiting.plan_review_message or "",
+                    run_ref, session_id, waiting.working_plan_snapshot, waiting.plan_review_message or "",
                 )
         return None
+
+    def add_session_event_listener(self, listener: ConversationEventListener) -> None:
+        """Register a listener while assembling this service for a run."""
+        self._session_event_listeners = (*self._session_event_listeners, listener)
+
+    def add_loop_feedback_provider(self, provider: LoopFeedbackProvider) -> None:
+        self._loop_feedback_providers = (*self._loop_feedback_providers, provider)
+
+    def _publish_session_event(self, event: ConversationEvent) -> None:
+        for listener in self._session_event_listeners:
+            try:
+                listener(event)
+            except Exception as error:
+                location = f"轮次 {event.scope.turn_id}"
+                if isinstance(event, StepEndEvent):
+                    location += f"，Step {event.step}"
+                _LOGGER.warning("%s 监听失败，%s (%s)", event.type, location, type(error).__name__)
+
+    def _claim_steering(
+        self,
+        scope: ExecutionScope,
+        prior: InteractionTrace | None = None,
+    ) -> InteractionTrace:
+        if not self._session_event_listeners:
+            return self._journal.claim_steering(scope)
+        before = prior if prior is not None else self._journal.get(scope.turn_id)
+        committed = self._journal.claim_steering(scope)
+        if before is not None:
+            for message in committed.steering[len(before.steering):]:
+                self._publish_session_event(UserMessageEvent(scope=scope, content=message.text, source="steering"))
+        return committed
+
+    def _step_end_publisher(
+        self,
+        scope: ExecutionScope,
+        initial_trace: InteractionTrace | None,
+    ) -> Callable[[InteractionTrace | None], None]:
+        """Publish each closed Step once per drive, including steering re-entry."""
+        initial_decisions = initial_trace.model_decisions if initial_trace is not None else ()
+        notified_through = max(
+            (record.step_no for record in initial_decisions if record.step_no is not None and record.consumed),
+            default=0,
+        )
+
+        def notify(trace: InteractionTrace | None) -> None:
+            nonlocal notified_through
+            if trace is None:
+                try:
+                    trace = self._journal.get(scope.turn_id)
+                except Exception as error:
+                    _LOGGER.warning("读取 step/end 的 Journal 记录失败 (%s)", type(error).__name__)
+                    return
+            if (
+                trace is None or trace.turn_id != scope.turn_id
+                or trace.principal != scope.principal or trace.session_id != scope.session_id
+            ):
+                return
+            for record in trace.model_decisions:
+                step_no = record.step_no
+                if step_no is None or step_no <= notified_through or not record.consumed:
+                    continue
+                notified_through = step_no
+                self._publish_session_event(StepEndEvent(scope=scope, step=step_no))
+
+        return notify
 
     def _respond_locked(self, **arguments) -> ConversationTurnView:
         while True:
@@ -632,14 +728,15 @@ class ConversationService:
     def _run_locked(
         self,
         *,
-        conversation_id: SessionId,
+        session_id: SessionId,
         messages: list[ConversationMessage],
         principal: AuthenticatedPrincipal,
         source_platform: str = "web",
-        interaction_run_ref: str,
+        turn_id: str,
         input_artifact_refs: tuple[ResourceRef, ...] = (),
         on_registered: Callable[[str], None] | None = None,
         on_turn_stopping: Callable[[], None] | None = None,
+        notify_step_end: Callable[[InteractionTrace | None], None] | None = None,
     ) -> ConversationTurnView:
         if not messages or messages[-1].role != "user":
             raise ConversationInputError("conversation must end with a user message")
@@ -650,11 +747,11 @@ class ConversationService:
                 failure_stage="application_configuration",
             )
         owner = principal
-        run_ref = interaction_run_ref
+        run_ref = turn_id
         prior = self._journal.get(run_ref)
         if prior is None:
-            tail = self._journal.last_turn(principal=principal, session_id=conversation_id)
-            skill_scope_digest = self._skill_scope_digest(principal, conversation_id, source_platform)
+            tail = self._journal.last_turn(principal=principal, session_id=session_id)
+            skill_scope_digest = self._skill_scope_digest(principal, session_id, source_platform)
             if tail is not None:
                 self._require_skill_scope(tail, skill_scope_digest)
             if tail is not None and tail.goal_mode != self._goal_mode:
@@ -678,11 +775,11 @@ class ConversationService:
                 item.resource_ref in input_artifact_refs for item in deployment.materials if item.role != "test_qrels")
             authorization = self._bash_authorization
             analysis_bound = (authorization is not None and authorization.authorized_principal == principal
-                              and authorization.conversation_id == conversation_id)
+                              and authorization.conversation_id == session_id)
             if analysis_bound and any(
                 item.bash_authorization_digest is not None
                 and item.bash_authorization_digest != authorization.authorization_digest
-                for item in self._journal.session_runs(principal=principal, session_id=conversation_id)
+                for item in self._journal.session_runs(principal=principal, session_id=session_id)
             ):
                 raise PermissionError("同一分析对话不能更换授权身份并重置额度")
             now = datetime.now(UTC)
@@ -694,7 +791,7 @@ class ConversationService:
                 skill_scope_digest=skill_scope_digest,
                 goal_mode=self._goal_mode,
                 mcp_write_dispatches=(),
-                interaction_run_ref=run_ref, conversation_id=conversation_id, principal=principal,
+                turn_id=run_ref, session_id=session_id, principal=principal,
                 messages=tuple(messages), input_artifact_refs=tuple(input_artifact_refs), inputs=tuple(sources),
                 usage=CommittedUsage(provider_usage_complete=True, model_calls=0, input_tokens=0, output_tokens=0),
                 deployment_digest=deployment.deployment_digest if bound else None,
@@ -706,9 +803,15 @@ class ConversationService:
                                        else deployment.limits.max_execution_seconds if bound else None),
             )
             self._journal.put(prior)
+            if self._session_event_listeners:
+                scope = ExecutionScope(principal=principal, session_id=session_id, turn_id=run_ref)
+                self._publish_session_event(TurnStartEvent(scope=scope))
+                self._publish_session_event(UserMessageEvent(
+                    scope=scope, content=prior.messages[-1].content, source="user",
+                ))
             if on_registered is not None:
                 on_registered(run_ref)
-        self._validate_turn_input(prior, conversation_id, messages, principal, source_platform, input_artifact_refs)
+        self._validate_turn_input(prior, session_id, messages, principal, source_platform, input_artifact_refs)
         working_plan = self._turn_working_plan(prior)
         existing_view = self._recorded_turn_view(prior, working_plan)
         if existing_view is not None:
@@ -727,7 +830,7 @@ class ConversationService:
         )
         plan_review_required = self._goal_requires_plan_review(prior)
         inputs, usage, execution_order = self._recover_accepted_requests(
-            run_ref=run_ref, principal=principal, owner=owner, conversation_id=conversation_id,
+            run_ref=run_ref, principal=principal, owner=owner, session_id=session_id,
             source_platform=source_platform, inputs=inputs, usage=usage, execution_order=execution_order,
         )
         if (
@@ -752,18 +855,20 @@ class ConversationService:
                 )
         while True:
             trace = self._journal.get(run_ref)
+            if notify_step_end is not None:
+                notify_step_end(trace)
             plan_review_required = self._goal_requires_plan_review(trace)
             usage = trace.usage
             first_goal = trace.first_goal_operation
             delivery = first_goal.patch.delivery if first_goal is not None and first_goal.patch is not None else None
             if delivery is not None and delivery.mode == "background":
-                return self._fail_closed_limitation(conversation_id, run_ref, principal, messages,
+                return self._fail_closed_limitation(session_id, run_ref, principal, messages,
                     inputs, usage, execution_order, concurrent_batches, context_composition,
                     working_plan=working_plan, message=self._prompts.render("conversation.service.background_unavailable"))
-            scope = ExecutionScope(principal=principal, execution_id=run_ref, thread_id=conversation_id)
-            trace = self._model_journal_call("agent_interaction_turn", self._journal.recover_model_response_originals, scope)
+            scope = ExecutionScope(principal=principal, turn_id=run_ref, session_id=session_id)
+            trace = self._model_journal_call("agent_interaction_turn", self._model_invocations.recover_model_response_originals, scope)
             if not any(record.step_no is not None and not record.consumed for record in trace.model_decisions):
-                trace = self._journal.claim_steering(scope)
+                trace = self._claim_steering(scope, trace)
             usage = trace.usage
             decision = self._pending_final_candidate(inputs, trace)
             model_response = None
@@ -774,13 +879,13 @@ class ConversationService:
             if decision is None and not paid_main:
                 if deadline_elapsed(trace.run_deadline_at):
                     return self._fail_closed_limitation(
-                        conversation_id, run_ref, principal, messages, inputs, usage, execution_order,
+                        session_id, run_ref, principal, messages, inputs, usage, execution_order,
                         concurrent_batches, context_composition,
                         working_plan=working_plan, message=self._prompts.render('conversation.service.run_deadline_limitation'),
                     )
                 if self._budget.new_decision_exhausted(decision_trace, usage):
                     return self._budget_exhausted(
-                        conversation_id,
+                        session_id,
                         run_ref,
                         principal,
                         messages,
@@ -829,7 +934,7 @@ class ConversationService:
                     working_plan=working_plan, final_message=question,
                     call_dispositions=(ModelCallDisposition(call_id=decision.call_id,
                         operation="request_clarification", status="accepted"),))
-                return ConversationTurnView(interaction_run_ref=run_ref, conversation_id=conversation_id,
+                return ConversationTurnView(turn_id=run_ref, session_id=session_id,
                     disposition=question.disposition, message=ConversationMessage(role="assistant", content=question.message),
                     working_plan=working_plan)
             goal_trace = self._journal.get(run_ref)
@@ -847,7 +952,7 @@ class ConversationService:
                 goal_trace = self._journal.get(run_ref)
             outcome = None
             if self._goals is not None:
-                predecessors = selected_analysis_turns(goal_trace, self._journal.task_traces(goal_trace))
+                predecessors = selected_analysis_turns(goal_trace, task_traces(goal_trace, self._journal))
                 read_only_tools = frozenset(tool.name for tool in capabilities.tools if tool.read_only)
                 outcome = self._goals.admit(decision, trace=goal_trace, previous=predecessors,
                     prompts=self._prompts, read_only_tools=read_only_tools)
@@ -932,8 +1037,8 @@ class ConversationService:
                         working_plan=working_plan,
                     )
                     return ConversationTurnView(
-                        interaction_run_ref=run_ref,
-                        conversation_id=conversation_id,
+                        turn_id=run_ref,
+                        session_id=session_id,
                         disposition=decision.disposition,
                         message=ConversationMessage(
                             role="assistant", content=decision.message
@@ -1032,8 +1137,8 @@ class ConversationService:
                     working_plan=working_plan,
                 )
                 return ConversationTurnView(
-                    interaction_run_ref=run_ref,
-                    conversation_id=conversation_id,
+                    turn_id=run_ref,
+                    session_id=session_id,
                     disposition=decision.disposition,
                     message=ConversationMessage(
                         role="assistant", content=decision.message
@@ -1071,8 +1176,8 @@ class ConversationService:
             if decision.working_plan is not None and not plan_call_committed:
                 result_delivered = (
                     working_plan is not None
-                    and self._journal.plan_result_delivered(
-                        working_plan, principal=principal, session_id=conversation_id,
+                    and plan_result_delivered(
+                        working_plan, self._journal.session_runs(principal=principal, session_id=session_id),
                     )
                 )
                 review_feedback = admit_plan_review(
@@ -1128,7 +1233,7 @@ class ConversationService:
                 working_plan = admitted_plan
                 if decision.working_plan_call_id is not None:
                     reading_plan = decision.working_plan.steps is None
-                    review_message = (self._plan_review_view(run_ref, conversation_id, working_plan,
+                    review_message = (self._plan_review_view(run_ref, session_id, working_plan,
                         decision.message).message.content if decision.wait_for_user else None)
                     self._commit(run_ref, principal, messages, inputs, usage, execution_order,
                         concurrent_batches, context_composition,
@@ -1171,18 +1276,16 @@ class ConversationService:
                     working_plan=working_plan,
 
                 )
-                return self._plan_review_view(run_ref, conversation_id, working_plan, decision.message)
+                return self._plan_review_view(run_ref, session_id, working_plan, decision.message)
 
-            save_actions = [
-                action
-                for action in decision.actions
-                if (
-                    isinstance(action, ToolCallProposal)
-                    and action.tool_name == _KNOWLEDGE_SAVE_CAPABILITY
-                )
-            ]
-            if save_actions:
-                action = save_actions[0]
+            confirmation_actions: dict[str, ToolCallProposal] = {}
+            if not self._budget.tool_calls_exhausted(usage):
+                for candidate in decision.actions:
+                    if isinstance(candidate, ToolCallProposal) and candidate.tool_name in _CONFIRMATION_TOOL_NAMES:
+                        confirmation_actions.setdefault(candidate.tool_name, candidate)
+
+            action = confirmation_actions.get(_KNOWLEDGE_SAVE_CAPABILITY)
+            if action is not None:
                 feedback, arguments = self._knowledge_save.admit(
                     action,
                     all_actions=decision.actions,
@@ -1229,19 +1332,13 @@ class ConversationService:
                         ),
                 )
                 return self._knowledge_save.turn_view(
-                    conversation_id,
+                    session_id,
                     run_ref,
                     operation,
                 )
 
-            delete_actions = [
-                action
-                for action in decision.actions
-                if isinstance(action, ToolCallProposal)
-                and action.tool_name == _PREPARE_KNOWLEDGE_DELETE_CAPABILITY
-            ]
-            if delete_actions:
-                action = delete_actions[0]
+            action = confirmation_actions.get(_PREPARE_KNOWLEDGE_DELETE_CAPABILITY)
+            if action is not None:
                 feedback, arguments = self._admit_knowledge_delete(
                     action,
                     all_actions=decision.actions,
@@ -1309,7 +1406,7 @@ class ConversationService:
                         ),
                 )
                 return self._knowledge_delete_turn_view(
-                    conversation_id,
+                    session_id,
                     run_ref,
                     operation,
                 )
@@ -1333,19 +1430,16 @@ class ConversationService:
                 self._admit_research_model_call(run_ref, usage)
                 latest = self._journal.get(run_ref)
             if decision.actions and self._budget.action_dispatch_exhausted(latest):
-                return self._budget_exhausted(conversation_id, run_ref, principal, messages, inputs,
+                return self._budget_exhausted(session_id, run_ref, principal, messages, inputs,
                     latest.usage, execution_order, concurrent_batches, context_composition, working_plan,
                     partially_decoded=partially_decoded)
-            workspace_action = next((action for action in decision.actions if isinstance(action, ToolCallProposal)
-                                     and action.tool_name == WORKSPACE_CHANGES), None)
+            workspace_action = confirmation_actions.get(WORKSPACE_CHANGES)
             if workspace_action is not None:
                 try:
                     if self._workspace_changes is None or len(decision.actions) != 1:
                         raise ValueError("请单独提交完整的工作区变更清单")
                     if workspace_action.action_id in committed_call_ids:
                         raise ValueError("工作区调用标识已经使用")
-                    if self._budget.tool_calls_exhausted(latest.usage):
-                        raise ValueError("工作区变更已达本轮工具调用额度")
                     operation = self._workspace_changes.prepare(
                         latest, source_platform=source_platform, action_id=workspace_action.action_id,
                         arguments=WorkspaceChangeArguments.model_validate(workspace_action.arguments),
@@ -1362,7 +1456,7 @@ class ConversationService:
                 return self._workspace_confirmation(operation, working_plan)
             results, usage, concurrent = self._execute_actions(
                 decision,
-                conversation_id=conversation_id,
+                session_id=session_id,
                 run_ref=run_ref,
                 principal=principal,
                 owner=owner,
@@ -1398,7 +1492,7 @@ class ConversationService:
             )
 
         return self._budget_exhausted(
-            conversation_id,
+            session_id,
             run_ref,
             principal,
             messages,
@@ -1436,7 +1530,7 @@ class ConversationService:
             # This boundary has no new model call. A missing physical result cannot be
             # converted into an answer by a previously successful semantic review.
             return self._fail_closed_limitation(
-                trace.conversation_id, run_ref, principal, messages, inputs, usage,
+                trace.session_id, run_ref, principal, messages, inputs, usage,
                 execution_order, concurrent_batches, context_composition,
                 working_plan=working_plan,
                 message=self._prompts.render('conversation.service.experiment_incomplete_prefix') + str(error),
@@ -1449,7 +1543,7 @@ class ConversationService:
             context_composition, working_plan=working_plan, final_message=final,
         )
         return ConversationTurnView(
-            interaction_run_ref=run_ref, conversation_id=trace.conversation_id,
+            turn_id=run_ref, session_id=trace.session_id,
             disposition="answer", message=ConversationMessage(role="assistant", content=final.message),
             working_plan=working_plan,
         )
@@ -1460,7 +1554,7 @@ class ConversationService:
         trace = self._journal.get(run_ref)
         existing = set(input_resource_refs(inputs))
         refs = list(trace_resource_refs(trace))
-        control_refs = set(recorded_checkpoint_refs((trace,)))
+        control_refs = set(recorded_history_artifact_refs((trace,)))
         # Only the experiment's named publication contract supplies child files.
         for record in trace.experiment_records:
             if record.receipt is None:
@@ -1506,7 +1600,7 @@ class ConversationService:
         run_ref,
         principal,
         owner,
-        conversation_id,
+        session_id,
         source_platform,
         inputs,
         usage,
@@ -1541,10 +1635,11 @@ class ConversationService:
             ):
                 recovered = self._artifact_port.recover_draft(
                     execution_scope=accepted.execution_scope, tool_call_id=accepted.action_id,
-                    request=accepted.arguments.request, allowed_resource_refs=self._journal.readable_resource_refs(trace),
+                    request=accepted.arguments.request, allowed_resource_refs=readable_resource_refs(trace, self._journal),
                 )
                 if recovered is not None:
-                    self._journal.record_artifact_result(
+                    record_artifact_result(
+                        self._journal,
                         execution_scope=accepted.execution_scope, action_id=accepted.action_id, receipt=recovered,
                     )
                     accepted = accepted.model_copy(update={"receipt": recovered})
@@ -1580,7 +1675,7 @@ class ConversationService:
             else:
                 result = self._execute_one(
                     action,
-                    (conversation_id, run_ref, principal, owner, source_platform),
+                    (session_id, run_ref, principal, owner, source_platform),
                 )
                 observation = result.interaction_input.model_copy(
                     update={"plan_step_id": accepted.plan_step_id}
@@ -1616,11 +1711,11 @@ class ConversationService:
 
     def trace(
         self,
-        interaction_run_ref: str,
+        turn_id: str,
         *,
         principal: AuthenticatedPrincipal,
     ) -> InteractionTrace | None:
-        trace = self._journal.get(interaction_run_ref)
+        trace = self._journal.get(turn_id)
         if trace is not None:
             self._require_trace_scope(
                 trace,
@@ -1645,17 +1740,18 @@ class ConversationService:
                 rule="conversation_run_scope_mismatch",
                 reason="authenticated principal does not own the interaction run",
                 permission_scope="conversation_run:read",
-                resource=trace.interaction_run_ref,
+                resource=trace.turn_id,
                 user_id=principal.principal_id,
-                run_id=trace.interaction_run_ref,
+                session_id=trace.session_id,
+                turn_id=trace.turn_id,
             )
         )
         raise PermissionError("interaction run scope mismatch")
 
-    def _plan_review_view(self, run_ref, conversation_id, working_plan, message="") -> ConversationTurnView:
+    def _plan_review_view(self, run_ref, session_id, working_plan, message="") -> ConversationTurnView:
         return ConversationTurnView(
-            interaction_run_ref=run_ref,
-            conversation_id=conversation_id,
+            turn_id=run_ref,
+            session_id=session_id,
             disposition="plan_ready",
             message=ConversationMessage(
                 role="assistant", content=message.strip() or self._prompts.render("conversation.service.plan_review_ready"),
@@ -1667,8 +1763,8 @@ class ConversationService:
     def _workspace_confirmation(operation: WorkspaceChangeOperation, working_plan) -> ConversationTurnView:
         command = operation.command
         return ConversationTurnView(
-            conversation_id=command.scope.thread_id,
-            interaction_run_ref=command.scope.execution_id,
+            session_id=command.scope.session_id,
+            turn_id=command.scope.turn_id,
             disposition="confirmation_required",
             message=ConversationMessage(role="assistant", content="请审核清单中的工作区变更并确认是否执行。"),
             pending_confirmation=WorkspaceChangeConfirmation(
@@ -1678,15 +1774,15 @@ class ConversationService:
         )
 
     def decide_workspace_changes(
-        self, *, conversation_id: SessionId, interaction_run_ref: str,
+        self, *, session_id: SessionId, turn_id: str,
         principal: AuthenticatedPrincipal, command_digest: str, decision: WorkspaceDecision,
     ) -> WorkspaceChangeReceipt:
-        if not conversation_id:
-            raise ConversationInputError("conversation_id must not be empty")
-        with (self._journal.exclusive_session(principal=principal, session_id=conversation_id),
-              self._journal.exclusive_run(interaction_run_ref)):
-            trace = self._journal.get(interaction_run_ref)
-            if self._workspace_changes is None or trace is None or trace.conversation_id != conversation_id:
+        if not session_id:
+            raise ConversationInputError("session_id must not be empty")
+        with (self._journal.exclusive_session(principal=principal, session_id=session_id),
+              self._journal.exclusive_run(turn_id)):
+            trace = self._journal.get(turn_id)
+            if self._workspace_changes is None or trace is None or trace.session_id != session_id:
                 raise ConversationOperationNotFound("工作区命令不存在")
             self._require_trace_scope(trace, principal, action="workspace_changes_decision")
             self._require_goal_mode(trace)
@@ -1695,13 +1791,13 @@ class ConversationService:
     def decide_knowledge_save(
         self,
         *,
-        interaction_run_ref: str,
+        turn_id: str,
         principal: AuthenticatedPrincipal,
         decision: str,
         confirmation_ref: str,
     ) -> ConversationKnowledgeSaveOperation:
         return self._knowledge_save.decide(
-            interaction_run_ref=interaction_run_ref,
+            turn_id=turn_id,
             principal=principal,
             decision=decision,
             confirmation_ref=confirmation_ref,
@@ -1789,15 +1885,15 @@ class ConversationService:
             disposition="fail_closed",
         )
 
-    def _knowledge_delete_turn_view(self, conversation_id, run_ref, operation):
+    def _knowledge_delete_turn_view(self, session_id, run_ref, operation):
         messages = {
             "awaiting_confirmation": self._prompts.render('conversation.service.knowledge_delete_confirmation'),
             "rejected": self._prompts.render('conversation.service.knowledge_delete_rejected'),
             "executed": self._prompts.render('conversation.service.knowledge_deleted'),
         }
         return ConversationTurnView(
-            interaction_run_ref=run_ref,
-            conversation_id=conversation_id,
+            turn_id=run_ref,
+            session_id=session_id,
             disposition=(
                 "confirmation_required"
                 if operation.status == "awaiting_confirmation"
@@ -1910,27 +2006,15 @@ class ConversationService:
         context = build_verification_context(trace=trace, history=task.previous, draft=draft,
             kind="goal", goal_call_id=goal_call_id, clarification_resolution=clarification_resolution,
             task_review=task_review)
-        if self._history is None:
+        prepare = self._context_hooks.prepare_goal_context
+        if prepare is None:
             return context
-        summary_prompt = self._prompts.get("conversation.goal_verification_history_compaction")
-        checkpoint = verification_checkpoint(trace, task.previous, kind="goal",
-            prompt_version=summary_prompt.version, task_id=task_id, context=context)
-        criteria = task_verification_criteria("goal", prompts=self._prompts)
-        while True:
-            projected = self._history.project_verification(run_ref, context, checkpoint, previous_turns=task.previous)
-            size = verification_input_size(projected, criteria, prompts=self._prompts)
-            if self._verification_input_budget is None or size <= self._verification_input_budget:
-                return projected
-            try:
-                checkpoint = self._history.compact_verification(run_ref, context, checkpoint,
-                    previous_turns=task.previous, task_id=task_id)
-            except (ValueError, OSError, ConversationOperationConflict) as error:
-                raise ConversationFailure(self._prompts.render('conversation.service.history_summary_inactive', failure=error),
-                    reason_code="context_capacity_exceeded", failure_stage="model_capacity") from error
+        return prepare(trace, context, previous_turns=task.previous,
+            task_id=task_id, input_budget=self._verification_input_budget)
 
     def _verify_goal_maintenance(self, invocation, *, run_ref, owner, source_platform):
         trace = self._journal.get(run_ref)
-        branch = prior_analysis_turns(trace, self._journal.task_traces(trace))
+        branch = prior_analysis_turns(trace, task_traces(trace, self._journal))
         if self._goals is None:
             raise ConversationOperationConflict("Goal maintenance requires the installed Goal module")
         prepared = self._goals.prepare_maintenance(invocation, trace=trace, previous=branch, prompts=self._prompts)
@@ -1962,7 +2046,7 @@ class ConversationService:
                 reason_code="dependency_unavailable", failure_stage="application_dependency")
         receipt = receipts[0]
         latest = self._journal.get(run_ref)
-        latest_branch = prior_analysis_turns(latest, self._journal.task_traces(latest))
+        latest_branch = prior_analysis_turns(latest, task_traces(latest, self._journal))
         latest_task = select_goal_task(invocation.arguments, latest, latest_branch)
         if (latest_task.current != task.current or latest_task.previous != task.previous
                 or goal_input_digest(latest) != goal_input_digest(trace)):
@@ -2020,7 +2104,7 @@ class ConversationService:
                 prompts=self._prompts, measure_capacity=self._model_client.measure_capacity)
         except ModelCapacityRefused as error:
             raise self._capacity_failure(error) from error
-        scope = ExecutionScope(principal=trace.principal, execution_id=run_ref, thread_id=trace.conversation_id)
+        scope = ExecutionScope(principal=trace.principal, turn_id=run_ref, session_id=trace.session_id)
         self._advance_goal_compliance_history(scope, trace, through)
         arguments = {
             "draft": decision.message,
@@ -2057,8 +2141,8 @@ class ConversationService:
         if self._budget.counted_tool_quota_exhausted(trace.usage):
             raise ConversationFailure(self._prompts.render('conversation.service.verification_budget_exhausted'),
                 reason_code="dependency_unavailable", failure_stage="application_budget")
-        scope = ExecutionScope(principal=trace.principal, execution_id=run_ref,
-            thread_id=trace.conversation_id, task_id=action_id)
+        scope = ExecutionScope(principal=trace.principal, turn_id=run_ref,
+            session_id=trace.session_id, task_id=action_id)
         result = self._tool_port.invoke_workflow(_VERIFICATION_CAPABILITY, arguments,
             execution_scope=scope, tool_call_id=action_id, source_platform=source_platform)
         # Canonical verification receipts stay complete; context projection owns display budgeting.
@@ -2077,13 +2161,13 @@ class ConversationService:
         self, scope: ExecutionScope, request: StructuredModelRequest,
     ) -> StructuredModelResponse:
         """Bind each verifier call to the canonical run admission and usage owner."""
-        trace = self._journal.get(scope.execution_id)
-        if trace is None or scope.thread_id != trace.conversation_id:
+        trace = self._journal.get(scope.turn_id)
+        if trace is None or scope.session_id != trace.session_id:
             raise PermissionError("核验缺少当前对话运行绑定")
         self._require_trace_scope(trace, scope.principal, action="conversation_verification")
         try:
             response = self._generate_model(
-                request, run_ref=scope.execution_id, usage=trace.usage,
+                request, run_ref=scope.turn_id, usage=trace.usage,
             )
         except ConversationFailure as error:
             def record_failure(latest, failure=error):
@@ -2157,73 +2241,31 @@ class ConversationService:
                     return None
         return inputs[index].final
 
-    def _decide(self, **arguments):
-        run_ref = arguments["run_ref"]
-        for attempt in range(3):
-            request, composition, sources = self._build_decision_request(**arguments)
-            if any(not record.consumed and record.operation == request.operation
-                   and record.request.consumer_key == request.consumer_key for record in sources[-1].model_decisions):
-                return self._decide_once(request, composition, run_ref=run_ref, usage=arguments["usage"],
-                                         capabilities=arguments["capabilities"])
-            capacity, refusal = self._measure_decision_capacity(request)
-            pressure = capacity is not None and (
-                history_input_pressure(capacity, sources) >= history_pressure_limit(capacity))
-            if pressure and attempt == 0 and self._history is not None and capacity is not None:
-                boundaries = propose_tool_pruning(sources)
-                if boundaries is not None:
-                    pruned, pruned_composition, pruned_sources = self._build_decision_request(
-                        **arguments, tool_pruning_candidate=boundaries,
-                    )
-                    if pruned.model_history != request.model_history:
-                        reduced, reduced_refusal = self._measure_decision_capacity(pruned)
-                        if reduced is not None and reduced.estimated_input_tokens < capacity.estimated_input_tokens:
-                            self._history.activate_tool_pruning(sources[-1], boundaries)
-                            request, composition, sources = pruned, pruned_composition, pruned_sources
-                            capacity, refusal = reduced, reduced_refusal
-                            pressure = history_input_pressure(capacity, sources) >= history_pressure_limit(capacity)
-            if (pressure and attempt < 2 and self._history is not None
-                    and self._history.has_safe_prefix(run_ref)):
-                trigger = refusal or ModelCapacityRefused(request.operation, "context_capacity_exceeded", check=capacity)
-                self._compact_after_capacity(self._capacity_failure(trigger), run_ref,
-                    verify_reduction=lambda candidate: self._require_history_reduction(
-                        candidate, arguments, capacity.estimated_input_tokens))
-                arguments["usage"] = self._journal.get(run_ref).usage
-                arguments["capabilities"] = self._model_visible_capabilities_for_turn(
-                    self._effective_capabilities(
-                        run_ref=run_ref, source_platform=arguments["source_platform"]
-                    ), arguments["inputs"], run_ref=run_ref)
-                continue
-            if refusal is not None:
-                raise self._capacity_failure(refusal)
-            composition = composition.model_copy(update={"capacity": capacity})
-            return self._decide_once(request, composition, run_ref=run_ref, usage=arguments["usage"],
-                                     capabilities=arguments["capabilities"])
-        raise ConversationOperationConflict("history compaction exhausted without a final request")
+    def _decide(self, *, run_ref: str, **arguments):
+        def current_runtime_inputs():
+            return {
+                "usage": self._journal.get(run_ref).usage,
+                "capabilities": self._model_visible_capabilities_for_turn(
+                    self._effective_capabilities(run_ref=run_ref, source_platform=arguments["source_platform"]),
+                    arguments["inputs"], run_ref=run_ref,
+                ),
+            }
 
-    def _measure_decision_capacity(self, request):
-        try:
-            return self._model_client.measure_capacity(request), None
-        except ModelCapacityRefused as error:
-            if error.reason_code != "context_capacity_exceeded" or error.check is None:
-                raise self._capacity_failure(error) from error
-            return error.check, error
+        def build(*, history_reader: LoopHistoryReader | None = None,
+                  refresh_inputs: bool = False) -> LoopDecisionProjection:
+            source = {**arguments, **current_runtime_inputs()} if refresh_inputs else arguments
+            return LoopDecisionProjection(*self._build_decision_request(
+                run_ref=run_ref, **source, history_reader=history_reader,
+            ))
 
-    def _require_history_reduction(self, candidate: HistoryCompactionCheckpoint, arguments, original_input_tokens: int):
-        revised = {**arguments, "usage": self._journal.get(arguments["run_ref"]).usage}
-        revised["capabilities"] = self._model_visible_capabilities_for_turn(
-            self._effective_capabilities(
-                run_ref=arguments["run_ref"], source_platform=arguments["source_platform"]
-            ), arguments["inputs"],
-            run_ref=arguments["run_ref"])
-        request, _, _ = self._build_decision_request(**revised, candidate=candidate)
         try:
-            capacity = self._model_client.measure_capacity(request)
+            projected = self._context_hooks.before_decision(
+                run_ref, build, lambda: arguments.update(current_runtime_inputs()), self._model_client.measure_capacity,
+            )
         except ModelCapacityRefused as error:
-            if error.reason_code != "context_capacity_exceeded" or error.check is None:
-                raise
-            capacity = error.check
-        if capacity is None or capacity.estimated_input_tokens >= original_input_tokens:
-            raise ValueError(self._prompts.render("conversation.history.summary_incomplete"))
+            raise self._capacity_failure(error) from error
+        return self._decide_once(projected.request, projected.composition, run_ref=run_ref,
+                                 usage=arguments["usage"], capabilities=arguments["capabilities"])
 
     def _build_decision_request(
         self,
@@ -2236,12 +2278,11 @@ class ConversationService:
         usage,
         turn_index,
         working_plan,
-        candidate: HistoryCompactionCheckpoint | None = None,
-        tool_pruning_candidate: tuple[HistoryToolPruningBoundary, ...] | None = None,
+        history_reader: LoopHistoryReader | None = None,
     ):
         """Build the same pure projection for candidate checks and actual model calls."""
         decision_trace = self._journal.get(run_ref)
-        prior_turns = prior_analysis_turns(decision_trace, self._journal.task_traces(decision_trace))
+        prior_turns = prior_analysis_turns(decision_trace, task_traces(decision_trace, self._journal))
         goal_step = self._goals.step(decision_trace, prior_turns) if self._goals is not None else None
         previous_turns = goal_step.previous if goal_step is not None else prior_turns
         current_goal = goal_step.current if goal_step is not None else None
@@ -2258,8 +2299,7 @@ class ConversationService:
         if control is not None and control.mode != "running":
             capabilities = EffectiveCapabilities(tools=tuple(
                 tool for tool in capabilities.tools if control.mode == "read_only" and tool.read_only))
-        if self._budget.tool_calls_exhausted(usage):
-            capabilities = capabilities.model_copy(update={"tools": ()})
+        tool_calls_exhausted = self._budget.tool_calls_exhausted(usage)
         action_definitions = build_model_action_definitions(capabilities,
             experiment_run=decision_trace.deployment_digest is not None,
             task_workspace=self._uses_task_bash_workspace(decision_trace),
@@ -2270,6 +2310,7 @@ class ConversationService:
             action_definitions = goal_step.actions(action_definitions, available=goal_tools_available, prompts=self._prompts)
         test_mode = self._answer_result.config.test_mode
         action_definitions = project_test_mode_tools(action_definitions, enabled=test_mode)
+        guidance_actions = () if tool_calls_exhausted else action_definitions
         visible_capabilities = capabilities
         if goal_required:
             draft_tools = {item.target_name for item in action_definitions if item.kind == "tool"}
@@ -2298,40 +2339,28 @@ class ConversationService:
             prompt_version += "+" + note.version
         visible_messages = [{"role": "system", "content": system_content}]
         visible_messages.extend(messages[index].model_dump(mode="json") for index in message_indices)
-        if self._history is not None:
-            visible_messages = self._history.project_messages(decision_trace, visible_messages, candidate)
         latest_submission_index = next((index for index in range(len(inputs) - 1, -1, -1)
                                         if isinstance(inputs[index], SubmittedFinal)), None)
         knowledge_inventory_observed = self._has_knowledge_inventory(inputs)
         decision_inputs = tuple(
-            self._project_action_feedback(item, action_definitions,
+            self._project_action_feedback(item, guidance_actions,
                 knowledge_inventory_observed=knowledge_inventory_observed)
             if isinstance(item, DecisionFeedback) else item
             for index, item in enumerate(inputs)
             if not isinstance(item, SubmittedFinal) or index == latest_submission_index
         )
         visible_inputs = project_interaction_inputs(materialize_interaction_inputs(
-            decision_inputs, actions=action_definitions, prompts=self._prompts))
-        history_recovery = ""
-        if self._history is not None:
-            projection = self._history.project(decision_trace, visible_inputs,
-                candidate=candidate, actions=action_definitions)
-            visible_inputs, history_recovery = projection.inputs, projection.recovery
-        sources = (*previous_turns, decision_trace)
-        tool_pruning = (active_tool_pruning(sources) if tool_pruning_candidate is None else
-                        {boundary.run_ref: boundary.through_step for boundary in tool_pruning_candidate})
-        model_history, unpaired, current_plan_visible = project_conversation_history(
-            decision_trace, previous_turns, visible_inputs,
-            prompts=self._prompts, candidate=candidate, working_plan=working_plan,
-            tool_pruning=tool_pruning)
-        visible_messages, model_history = omit_replayed_delivered_answers(
-            decision_trace, previous_turns, visible_messages, model_history)
+            decision_inputs, actions=guidance_actions, prompts=self._prompts))
+        reader = self._context_hooks.read_history if history_reader is None else history_reader
+        history = reader(LoopHistoryInput(decision_trace, previous_turns, visible_messages, visible_inputs,
+            guidance_actions, working_plan, self._prompts))
+        visible_messages, model_history = history.messages, history.exchanges
         conversation_content = visible_messages[1:]
-        if history_recovery:
-            prompt_version += "+" + self._prompts.get("conversation.history.result_locations").version
-            visible_messages.append({"role": "system", "content": history_recovery})
+        for addition in history.prompt_additions:
+            prompt_version += "+" + addition.version
+            visible_messages.append({"role": "system", "content": addition.content})
         model_history = (*model_history, *(ModelRuntimeFeedback(feedback=render_interaction_input(item, prompts=self._prompts))
-            for item in unpaired if not isinstance(item.observation, ArtifactSourceInput)))
+            for item in history.unpaired if not isinstance(item.observation, ArtifactSourceInput)))
         last_main = next(iter(reversed(decision_trace.responded_steps)), None)
         if (last_main is not None and last_main.blocked_by is not None and last_main.response_refs
                 and last_main.step_no > task_switch_turn(decision_trace)
@@ -2339,23 +2368,23 @@ class ConversationService:
                 and not any(isinstance(exchange, ModelToolExchange)
                             and exchange.assistant == last_main.assistant for exchange in model_history)):
             visible_messages.append({"role": "system", "content": self._prompts.get("conversation.rejected_output_preface").template
-                + self._journal.model_response_records(run_ref, last_main)[-1].payload_json})
+                + self._model_invocations.model_response_records(run_ref, last_main)[-1].payload_json})
         if goal_step is not None:
             for version, content in goal_step.context(model_history, tools_available=goal_tools_available,
                                                       prompts=self._prompts):
                 visible_messages.append({"role": "user", "content": content})
                 prompt_version += "+" + version
         step_sections: list[str] = []
-        if working_plan is not None and not goal_required and not current_plan_visible:
+        if working_plan is not None and not goal_required and not history.working_plan_visible:
             step_sections.append(render_working_plan_recovery(working_plan, prompts=self._prompts))
             prompt_version += "+" + self._prompts.get("conversation.plan.recovery").version
         if self._skill_catalog is not None and any(
             action.kind == "tool" and action.target_name == LOAD_SKILL_CAPABILITY
-            for action in action_definitions
+            for action in guidance_actions
         ):
             prompt = self._prompts.get("skills.catalog")
             summaries = render_skill_summaries(
-                self._skill_catalog.visible(decision_trace.principal, decision_trace.conversation_id,
+                self._skill_catalog.visible(decision_trace.principal, decision_trace.session_id,
                                             source_platform=source_platform)
             )
             step_sections.append(prompt.render(catalog=summaries))
@@ -2364,6 +2393,10 @@ class ConversationService:
             prompt_version += "+" + self._prompts.get("skills.repeat_notice").version
         if self._skill_scripts is not None:
             prompt_version += "+" + self._prompts.get("skills.resource_base").version
+        if tool_calls_exhausted:
+            feedback = self._prompts.get("conversation.context.tool_calls_exhausted")
+            step_sections.append(feedback.template)
+            prompt_version += "+" + feedback.version
         step_context = "\n\n".join(step_sections)
         if step_context:
             # End-position exchanges still precede the new step message.
@@ -2374,6 +2407,9 @@ class ConversationService:
                 for exchange in model_history
             )
             visible_messages.append({"role": "user", "content": step_context})
+        if self._loop_feedback_providers:
+            scope = ExecutionScope(principal=decision_trace.principal, session_id=decision_trace.session_id, turn_id=run_ref)
+            model_history = add_loop_feedback(model_history, scope, self._loop_feedback_providers)
         request = StructuredModelRequest(
         operation="agent_interaction_turn",
         consumer_key="conversation:decision",
@@ -2410,7 +2446,7 @@ class ConversationService:
             conversation_messages_chars=sum(
                 len(item["content"]) for item in conversation_content
             ),
-            typed_inputs_chars=len(history_recovery) + len(step_context),
+            typed_inputs_chars=sum(len(addition.content) for addition in history.prompt_additions) + len(step_context),
             native_history_chars=sum(
                 sum(map(len, exchange.context_before)) +
                 (len(exchange.feedback) if isinstance(exchange, ModelRuntimeFeedback) else
@@ -2422,7 +2458,7 @@ class ConversationService:
             prompt_version=self._prompts.get(prompt_name).version,
             input_tokens=None,
         )
-        return request, composition, sources
+        return request, composition, (*previous_turns, decision_trace)
 
     def _decide_once(self, request, composition, *, run_ref, usage, capabilities: EffectiveCapabilities):
         provider_protocol_error = None
@@ -2440,7 +2476,7 @@ class ConversationService:
         composition = composition.model_copy(update={
             "turn_index": responded_steps.index(response_record) if response_record is not None else composition.turn_index,
             "input_tokens": response.input_tokens})
-        bound_request = self._journal.model_request(run_ref, response_record) if response_record is not None else request
+        bound_request = self._model_invocations.model_request(run_ref, response_record) if response_record is not None else request
         try:
             if provider_protocol_error is not None:
                 raise provider_protocol_error
@@ -2507,7 +2543,7 @@ class ConversationService:
             return
         if trace.bash_authorization_digest is not None:
             require_bash_authorization(trace, self._bash_authorization)
-            if self._journal.execution_budget(trace).unsettled_action_ids:
+            if execution_budget(trace, self._journal).unsettled_action_ids:
                 raise ConversationFailure(self._prompts.render('conversation.service.unsettled_execution'),
                     reason_code="dependency_unavailable", failure_stage="application_budget")
         if not self._experiment_model_capacity_valid:
@@ -2516,34 +2552,8 @@ class ConversationService:
                 reason_code="capacity_profile_mismatch", failure_stage="model_capacity",
             )
 
-    def _history_snapshot_refs(self, trace):
-        return checkpoint_refs(trace, self._journal.task_traces(trace))
-
-    def _recorded_history_snapshot_refs(self, trace):
-        return recorded_checkpoint_refs(self._journal.task_traces(trace))
-
-    def _compact_after_capacity(self, error, run_ref, *, verify_reduction=None):
-        if (error.reason_code != "context_capacity_exceeded" or self._history is None):
-            raise error
-        for response in (*error.prior_responses, *((error.response,) if error.response else ())):
-            self._history.record_response(run_ref, response)
-        error.response, error.prior_responses = None, ()
-        try:
-            self._history.compact(run_ref, verify_reduction=verify_reduction)
-        except ConversationFailure:
-            raise
-        except ModelCapacityRefused as failure:
-            raise self._capacity_failure(failure) from failure
-        except (ModelInvocationUnavailable, StructuredOutputFailure) as failure:
-            raise self._model_failure(failure, message=self._prompts.render('conversation.service.history_summary_incomplete'),
-                failure_stage=("provider_request" if isinstance(failure, ModelInvocationUnavailable)
-                               else "provider_structured_decode"), component="conversation_history") from failure
-        except (ValueError, OSError, ConversationOperationConflict) as failure:
-            raise ConversationFailure(self._prompts.render('conversation.service.history_summary_inactive', failure=failure),
-                reason_code="context_capacity_exceeded", failure_stage="model_capacity") from failure
-
     def _model_journal_call(self, operation, callback, *args, **kwargs):
-        """Classify IO only at the explicit model-original Journal boundary."""
+        """Classify IO at the model invocation recording boundary."""
         try:
             return callback(*args, **kwargs)
         except (OSError, ConversationOperationConflict) as error:
@@ -2556,26 +2566,26 @@ class ConversationService:
             request = replace(request, consumer_key=request.context_projection_ref)
         try:
             trace = self._journal.get(run_ref)
-            scope = ExecutionScope(principal=trace.principal, execution_id=run_ref, thread_id=trace.conversation_id)
-            request, continuation = self._model_journal_call(request.operation, self._journal.begin_model_invocation, scope, request)
+            scope = ExecutionScope(principal=trace.principal, turn_id=run_ref, session_id=trace.session_id)
+            request, continuation = self._model_journal_call(request.operation, self._model_invocations.begin_model_invocation, scope, request)
             try:
                 response = self._model_client.generate(request,
-                    response_sink=lambda record: self._model_journal_call(request.operation, self._journal.record_model_response, scope, record),
+                    response_sink=lambda record: self._model_journal_call(request.operation, self._model_invocations.record_model_response, scope, record),
                     continuation=continuation,
                     before_send=lambda: self._admit_research_model_call(run_ref, self._journal.get(run_ref).usage))
             except (ModelCapacityRefused, ModelInvocationUnavailable, StructuredOutputFailure) as failure:
-                self._model_journal_call(request.operation, self._journal.finish_model_invocation, scope, continuation.invocation_id,
+                self._model_journal_call(request.operation, self._model_invocations.finish_model_invocation, scope, continuation.invocation_id,
                     response=getattr(failure, "response", None), failure=failure)
                 raise
-            self._model_journal_call(request.operation, self._journal.finish_model_invocation, scope, continuation.invocation_id, response=response)
+            self._model_journal_call(request.operation, self._model_invocations.finish_model_invocation, scope, continuation.invocation_id, response=response)
             return response
         except ModelCapacityRefused as error:
             raise self._capacity_failure(error) from error
         except ModelInvocationUnavailable as exc:
             if not exc.provider_response_complete:
                 trace = self._journal.get(run_ref)
-                self._journal.update(ExecutionScope(principal=trace.principal, execution_id=run_ref,
-                    thread_id=trace.conversation_id), lambda latest: latest.model_copy(update={
+                self._journal.update(ExecutionScope(principal=trace.principal, turn_id=run_ref,
+                    session_id=trace.session_id), lambda latest: latest.model_copy(update={
                         "revision": latest.revision + 1, "usage": latest.usage.model_copy(update={
                             "provider_usage_complete": False, "model_calls": None,
                             "input_tokens": None, "output_tokens": None})}))
@@ -2768,7 +2778,7 @@ class ConversationService:
                     continue
                 if candidate.name == LOAD_SKILL_CAPABILITY and (
                     self._skill_catalog is None or not self._skill_catalog.visible(
-                        principal, trace.conversation_id, source_platform=source_platform,
+                        principal, trace.session_id, source_platform=source_platform,
                     )
                 ):
                     continue
@@ -2780,7 +2790,7 @@ class ConversationService:
                     if trace is None or trace.bash_profile_digest is None:
                         continue
                     deployment = self._experiment_deployment
-                    budget = self._journal.execution_budget(trace)
+                    budget = execution_budget(trace, self._journal)
                     if trace.bash_authorization_digest is not None:
                         require_bash_authorization(trace, self._bash_authorization)
                     elif (deployment is None or trace.principal != deployment.authorized_principal
@@ -2832,7 +2842,7 @@ class ConversationService:
         """Remove actions whose interaction-scoped success contract is exhausted."""
         if run_ref is not None:
             trace = self._journal.get(run_ref)
-            previous = selected_analysis_turns(trace, self._journal.task_traces(trace))
+            previous = selected_analysis_turns(trace, task_traces(trace, self._journal))
             inputs = self._task_inputs(previous, inputs)
         personal_search_succeeded = any(
             isinstance(item, ActionObservation)
@@ -2848,7 +2858,7 @@ class ConversationService:
         })
 
     def _task_inputs(self, previous, inputs):
-        inherited = [*self._journal.task_observations(previous)]
+        inherited = [*task_observations(previous)]
         known_refs = set(input_resource_refs(inputs))
         for source in previous:
             for item in source.inputs:
@@ -2861,7 +2871,7 @@ class ConversationService:
 
     def _task_turns(self, run_ref: str) -> tuple[InteractionTrace, ...]:
         trace = self._journal.get(run_ref)
-        return selected_analysis_turns(trace, self._journal.task_traces(trace))
+        return selected_analysis_turns(trace, task_traces(trace, self._journal))
 
     @staticmethod
     def _unsafe_execution_started_before_plan(
@@ -2939,19 +2949,19 @@ class ConversationService:
         if (not trace.feature_flags_binding.answer_verification
                 or not any(isinstance(action, ToolCallProposal) and action.tool_name == "bash" for action in actions)):
             return {}, {}, trace.usage
-        history = selected_analysis_turns(trace, self._journal.task_traces(trace))
+        history = selected_analysis_turns(trace, task_traces(trace, self._journal))
         goal = current_analysis_goal(trace, history)
         if goal is None:
             return {}, {}, trace.usage
-        files = self._journal.bash_workspace_files(trace, input_scope=self._bash_input_scope(trace))
+        files = bash_workspace_files(trace, self._journal, input_scope=self._bash_input_scope(trace))
         batch = []
         denied = {}
         for action in actions:
             if not isinstance(action, ToolCallProposal) or action.tool_name != "bash":
                 continue
             arguments = BashArgs.model_validate(action.arguments, context=self._prompts)
-            scope = ExecutionScope(principal=trace.principal, execution_id=run_ref,
-                                   thread_id=trace.conversation_id, task_id=action.action_id)
+            scope = ExecutionScope(principal=trace.principal, turn_id=run_ref,
+                                   session_id=trace.session_id, task_id=action.action_id)
             batch.append(PendingBashReview.create(scope, arguments, files, goal, prompts=self._prompts))
         reviews = {item.binding.action_id: item for item in trace.action_goal_reviews}
         for item in batch:
@@ -2965,11 +2975,11 @@ class ConversationService:
                     artifacts=self._artifact_port, measure_capacity=self._model_client.measure_capacity)
             except ModelCapacityRefused as error:
                 raise self._capacity_failure(error) from error
-            scope = ExecutionScope(principal=trace.principal, execution_id=run_ref, thread_id=trace.conversation_id)
+            scope = ExecutionScope(principal=trace.principal, turn_id=run_ref, session_id=trace.session_id)
             self._advance_goal_compliance_history(scope, trace, prepared.compacted_through)
             response = self.generate_verification(scope, prepared.request)
             results = bind_action_goal_assessment(pending, response.value)
-            self._journal.record_action_goal_reviews(scope, results)
+            self._tool_admission.record_action_goal_reviews(scope, results)
             reviews.update((item.binding.action_id, item) for item in results)
         for item in batch:
             action_id = item.binding.action_id
@@ -2994,7 +3004,7 @@ class ConversationService:
         self,
         proposal,
         *,
-        conversation_id,
+        session_id,
         run_ref,
         principal,
         owner,
@@ -3010,6 +3020,7 @@ class ConversationService:
             self._admit(
                 action,
                 run_ref=run_ref,
+                usage=usage,
                 committed_action_ids=committed_action_ids,
                 committed_inputs=committed_inputs,
             )
@@ -3068,7 +3079,7 @@ class ConversationService:
             for action, feedback in zip(proposal.actions, admitted, strict=True)
             if feedback is not None
         ]
-        runnable, budget_feedback = self._budget.allocate_actions(accepted, usage)
+        runnable, budget_feedback = self._budget.allocate_actions(accepted, usage, prompts=self._prompts)
         denied.extend(_ActionResult(feedback.action_id, self._name_action_feedback(feedback, proposal.actions))
                       for feedback in budget_feedback)
         reviewed, action_feedback, usage = self._review_bash_actions(runnable, run_ref=run_ref)
@@ -3081,14 +3092,14 @@ class ConversationService:
             self._safe_for_concurrency(item) for item in runnable
         )
         context = (
-            conversation_id,
+            session_id,
             run_ref,
             principal,
             owner,
             source_platform,
         )
         trace = self._journal.get(run_ref)
-        history = selected_analysis_turns(trace, self._journal.task_traces(trace))
+        history = selected_analysis_turns(trace, task_traces(trace, self._journal))
         goal = current_analysis_goal(trace, history)
         bash_input_scope = self._bash_input_scope(trace)
         for action in runnable:
@@ -3097,9 +3108,9 @@ class ConversationService:
             argument_type = {"write_artifact": WriteArtifactArgs,
                              "retrieval_experiment": ExperimentToolArgs,
                              "bash": BashArgs}[action.tool_name]
-            self._journal.accept_tool_request(
-                execution_scope=ExecutionScope(principal=principal, execution_id=run_ref,
-                                                thread_id=conversation_id, task_id=action.action_id),
+            self._tool_admission.accept_tool_request(
+                execution_scope=ExecutionScope(principal=principal, turn_id=run_ref,
+                                                session_id=session_id, task_id=action.action_id),
                 action_id=action.action_id,
                 arguments=(reviewed[action.action_id].arguments if action.action_id in reviewed else
                            argument_type.model_validate(action.arguments, context=self._prompts)),
@@ -3169,7 +3180,7 @@ class ConversationService:
         return any(isinstance(item, ActionObservation) and item.capability_id == _LIST_PERSONAL_KNOWLEDGE_CAPABILITY
                    and item.status == "succeeded" for item in inputs)
 
-    def _admit(self, action, *, run_ref, committed_action_ids, committed_inputs):
+    def _admit(self, action, *, run_ref, usage: CommittedUsage, committed_action_ids, committed_inputs):
         if isinstance(action, ToolCallProposal) and action.tool_name in {"retrieval_experiment", "bash"}:
             trace = self._journal.get(run_ref)
             binding = (trace.bash_profile_digest if action.tool_name == "bash"
@@ -3180,6 +3191,9 @@ class ConversationService:
                     required_repair=self._prompts.render('conversation.service.execution_permission_repair'), disposition="fail_closed")
         if action.action_id in committed_action_ids:
             return self._duplicate_call_feedback(action.action_id)
+        if (isinstance(action, ToolCallProposal) and action.tool_name in _CONFIRMATION_TOOL_NAMES
+                and self._budget.tool_calls_exhausted(usage)):
+            return self._budget.action_limit_feedback(action, prompts=self._prompts)
         if (
             isinstance(action, ToolCallProposal)
             and action.tool_name in FILE_READ_CAPABILITIES
@@ -3211,7 +3225,7 @@ class ConversationService:
                 trace = self._journal.get(run_ref)
                 resource_ref = resolve_artifact_file(
                     arguments.file_path,
-                    self._journal.readable_resource_refs(trace),
+                    readable_resource_refs(trace, self._journal),
                     principal=trace.principal,
                     prompts=self._prompts,
                 )
@@ -3228,8 +3242,9 @@ class ConversationService:
                         self._prompts.render('conversation.service.resource_reference_repair')
                     ),
                 )
-            if resource_ref in self._history_snapshot_refs(trace) and self._history is not None:
-                self._history.validate(trace)
+            validate = self._context_hooks.validate_history_resource
+            if validate is not None:
+                validate(trace, resource_ref)
             return None
         if isinstance(action, ToolCallProposal):
             offloaded = self._offloaded_resources(committed_inputs)
@@ -3434,8 +3449,8 @@ class ConversationService:
                 or trace.bash_profile_digest is None or not self._tool_profile.enables("bash")):
             return None
         loaded = LoadedSkill.model_validate(result["data"])
-        skill = self._skill_catalog.visible(scope.principal, scope.thread_id, source_platform=source_platform)[loaded.name]
-        return self._skill_scripts(skill, scope)
+        skill = self._skill_catalog.visible(scope.principal, scope.session_id, source_platform=source_platform)[loaded.name]
+        return self._skill_scripts(skill, scope, loaded_skill_workspace_files(trace, self._journal))
 
     def _fit_observation_payload(
         self,
@@ -3468,9 +3483,14 @@ class ConversationService:
             WebSearchOutput.model_validate(data)
             if capability_id == "web_search" and payload.get("ok") else None
         )
+        skill_output = (
+            LoadedSkill.model_validate(data)
+            if capability_id == LOAD_SKILL_CAPABILITY and payload.get("ok") else None
+        )
         full_text = (
             source_output.source_text if source_output and source_output.source_text
             else search_output.model_dump_json(exclude={"query", "limit"}) if search_output
+            else skill_output.instructions if skill_output is not None
             else select_offload_text(payload)
         )
         try:
@@ -3496,6 +3516,8 @@ class ConversationService:
             fitted["data"] = source_output.model_copy(update={"source_text": ""}).model_dump(mode="json")
         elif search_output is not None:
             fitted["data"] = search_output.model_copy(update={"results": ()}).model_dump(mode="json")
+        elif skill_output is not None:
+            fitted["data"] = skill_output.model_dump(mode="json", exclude={"instructions"})
         fitted["retrieval"] = retrieval
         tool_text = data.get("text") if isinstance(data, dict) else None
         preview = tool_text if isinstance(tool_text, str) and tool_text else full_text
@@ -3508,7 +3530,7 @@ class ConversationService:
             argument_type = GrepFileArguments if searching else ReadFileArguments
             arguments = argument_type.model_validate(action.arguments, context=self._prompts)
             ref = resolve_artifact_file(
-                arguments.file_path, self._journal.readable_resource_refs(trace),
+                arguments.file_path, readable_resource_refs(trace, self._journal),
                 principal=principal, prompts=self._prompts,
             )
             snapshot = self._artifact_port.read_snapshot(ref, principal=principal, owner=owner)
@@ -3518,7 +3540,8 @@ class ConversationService:
                 result = read_file_text(snapshot, arguments=arguments, prompts=self._prompts)
             observation = ActionObservation(
                 kind="tool_result", action_id=action.action_id, capability_id=action.tool_name,
-                evidence_eligible=ref not in self._recorded_history_snapshot_refs(trace) and ref not in trace_goal_draft_refs(trace),
+                evidence_eligible=ref not in recorded_history_artifact_refs(task_traces(trace, self._journal))
+                    and ref not in trace_goal_draft_refs(trace),
                 status="succeeded", payload={"ok": True, **result.model_dump(mode="json")},
             )
         except (ValidationError, ValueError) as error:
@@ -3534,11 +3557,11 @@ class ConversationService:
         return _ActionResult(action.action_id, observation)
 
     def _execute_one(self, action, context, *, replaying_model_response: bool = False):
-        conversation_id, run_ref, principal, owner, source_platform = context
+        session_id, run_ref, principal, owner, source_platform = context
         execution_scope = ExecutionScope(
             principal=principal,
-            execution_id=run_ref,
-            thread_id=conversation_id,
+            turn_id=run_ref,
+            session_id=session_id,
             task_id=action.action_id,
         )
         if (
@@ -3597,7 +3620,8 @@ class ConversationService:
                 any(item.action_id == action.action_id for item in trace.mcp_write_dispatches or ())
                 or self._tool_port.interaction_call_is_mcp_write(action.tool_name)
             )
-            if mcp_write and not self._journal.begin_mcp_write_dispatch(
+            if mcp_write and not begin_mcp_write_dispatch(
+                self._journal,
                 execution_scope,
                 MCPWriteDispatch(action_id=action.action_id, tool_name=action.tool_name, request_digest=request_digest),
                 replaying_model_response=replaying_model_response,
@@ -3608,7 +3632,7 @@ class ConversationService:
                 ))
             accepted = next((item for item in trace.accepted_tool_requests if item.action_id == action.action_id), None)
             if isinstance(accepted, AcceptedArtifactToolRequest) and accepted.receipt is None and accepted.failure is None:
-                self._journal.check_tool_binding(trace, accepted)
+                check_tool_binding(trace, accepted, self._journal)
             known_execution = any(item.action_id == action.action_id and item.command is not None
                                   for item in trace.experiment_records)
             known_execution = known_execution or any(
@@ -3625,7 +3649,7 @@ class ConversationService:
                 execution_scope=execution_scope,
                 tool_call_id=action.action_id,
                 source_platform=source_platform,
-                allowed_resource_refs=self._journal.readable_resource_refs(self._journal.get(run_ref)),
+                allowed_resource_refs=readable_resource_refs(self._journal.get(run_ref), self._journal),
                 accepted_request_digest=next((item.request_digest for item in self._journal.get(run_ref).accepted_tool_requests
                                               if item.action_id == action.action_id), None),
             )
@@ -3657,7 +3681,8 @@ class ConversationService:
                 ),
             )
             if action.tool_name == "write_artifact":
-                self._journal.record_artifact_result(
+                record_artifact_result(
+                    self._journal,
                     execution_scope=execution_scope, action_id=action.action_id,
                     receipt=ArtifactWriteReceipt.model_validate(result["data"]) if result.get("ok") else None,
                     failure=completed.interaction_input if not result.get("ok") else None,
@@ -3822,7 +3847,7 @@ class ConversationService:
 
     def _budget_exhausted(
         self,
-        conversation_id,
+        session_id,
         run_ref,
         principal,
         messages,
@@ -3848,7 +3873,7 @@ class ConversationService:
                 for call in partially_decoded.calls
             )
         return self._fail_closed_limitation(
-            conversation_id,
+            session_id,
             run_ref,
             principal,
             messages,
@@ -3863,7 +3888,7 @@ class ConversationService:
 
     def _fail_closed_limitation(
         self,
-        conversation_id,
+        session_id,
         run_ref,
         principal,
         messages,
@@ -3886,12 +3911,12 @@ class ConversationService:
                 break
             except ConversationSteeringPending:
                 # No further model call is permitted on a limitation path.
-                self._journal.claim_steering(ExecutionScope(
-                    principal=principal, execution_id=run_ref, thread_id=conversation_id,
+                self._claim_steering(ExecutionScope(
+                    principal=principal, turn_id=run_ref, session_id=session_id,
                 ))
         return ConversationTurnView(
-            interaction_run_ref=run_ref,
-            conversation_id=conversation_id,
+            turn_id=run_ref,
+            session_id=session_id,
             disposition="limitation",
             message=ConversationMessage(
                 role="assistant",
@@ -3933,7 +3958,7 @@ class ConversationService:
             main = next((record for record in reversed(prior.model_decisions)
                          if record.step_no == step_no and record.assistant is not None), None)
             if (main is not None and len(main.assistant.call_ids) == 1
-                    and any(action.kind == "answer_result" for action in self._journal.model_request(run_ref, main).action_definitions
+                    and any(action.kind == "answer_result" for action in self._model_invocations.model_request(run_ref, main).action_definitions
                             if action.name == main.assistant.payload["tool_calls"][0].get("function", {}).get("name"))
                     and (any(isinstance(item, SubmittedFinal) for item in inputs[main.input_start:])
                          or final_message is not None)
@@ -3958,41 +3983,20 @@ class ConversationService:
                 inputs[index] = item.model_copy(
                     update={"decision_turn": step_no or None}
                 )
-        next_trace = InteractionTrace(
-            action_goal_reviews=prior.action_goal_reviews,
-            goal_compliance_history_compacted_through=prior.goal_compliance_history_compacted_through,
-            goal_operations=(*prior.goal_operations,
+        next_trace = InteractionTrace.model_validate({
+            **dict(prior),
+            "goal_operations": (*prior.goal_operations,
                              *((goal_operation,) if goal_operation is not None else ())),
-            revision=prior.revision + 1,
-            interaction_run_ref=run_ref,
-            conversation_id=prior.conversation_id,
-            principal=principal,
-            messages=tuple(messages),
-            steering=prior.steering,
-            input_artifact_refs=prior.input_artifact_refs,
-            accepted_tool_requests=prior.accepted_tool_requests,
-            mcp_write_dispatches=prior.mcp_write_dispatches,
-            experiment_records=prior.experiment_records,
-            research_experiment_delivery=prior.research_experiment_delivery,
-            history_compaction=prior.history_compaction,
-            history_tool_pruning=prior.history_tool_pruning,
-            verification_history_compactions=prior.verification_history_compactions,
-            deployment_digest=prior.deployment_digest,
-            bash_authorization_digest=prior.bash_authorization_digest,
-            answer_protocol_version=prior.answer_protocol_version,
-            answer_result_binding=prior.answer_result_binding,
-            feature_flags_binding=prior.feature_flags_binding,
-            tool_profile_binding=prior.tool_profile_binding,
-            skill_scope_digest=prior.skill_scope_digest,
-            goal_mode=prior.goal_mode,
-            run_deadline_at=prior.run_deadline_at,
-            max_execution_seconds=prior.max_execution_seconds,
-            inputs=tuple(inputs),
-            usage=usage,
-            execution_order=tuple(execution_order),
-            concurrent_batches=tuple(concurrent_batches),
-            context_composition=tuple(context_composition),
-            model_decisions=tuple(record.model_copy(update={"consumed": True})
+            "revision": prior.revision + 1,
+            "turn_id": run_ref,
+            "principal": principal,
+            "messages": tuple(messages),
+            "inputs": tuple(inputs),
+            "usage": usage,
+            "execution_order": tuple(execution_order),
+            "concurrent_batches": tuple(concurrent_batches),
+            "context_composition": tuple(context_composition),
+            "model_decisions": tuple(record.model_copy(update={"consumed": True})
                 if record.status != "pending" and (
                     (record.step_no is None and record.operation in consumed_inner_operations)
                     or (record.step_no is not None and record.step_no <= step_no and (
@@ -4003,20 +4007,19 @@ class ConversationService:
                 else record for record in update_decisions(prior, inputs=inputs, step_no=step_no,
                 response=model_response, dispositions=call_dispositions)),
 
-            final_message=final_message,
-            knowledge_save_operation=knowledge_save_operation,
-            workspace_changes=prior.workspace_changes,
-            knowledge_delete_command_ref=(
+            "final_message": final_message,
+            "knowledge_save_operation": knowledge_save_operation,
+            "knowledge_delete_command_ref": (
                 knowledge_delete_command_ref
                 if knowledge_delete_command_ref is not None
                 else prior.knowledge_delete_command_ref
             ),
-            working_plan=(working_plan if working_plan is not None or (
+            "working_plan": (working_plan if working_plan is not None or (
                 goal_operation is not None and goal_operation.patch is not None
                 and goal_operation.patch.task is not None
                 and goal_operation.patch.task.action != "continue"
             ) else prior.working_plan),
-        )
+        })
         try:
             self._journal.put(next_trace)
         except ConversationSteeringPending:
@@ -4028,6 +4031,7 @@ class ConversationService:
 
 
 __all__ = [
+    "ConversationEventListener",
     "ConversationOperationConflict",
     "ConversationOperationNotFound",
     "ConversationService",

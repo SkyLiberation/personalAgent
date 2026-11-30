@@ -14,7 +14,7 @@ PERSONAL_AGENT_SKILL_SCOPES='{"users":[{"principal":{"tenant_id":"local","user_i
 
 部署可通过 `PERSONAL_AGENT_ANSWER_RESULT` 的 JSON 配置开启回答测试模式，例如 `{"test_mode":true}`；默认 `false`，且只接受 `test_mode` 字段。目标和回答核验由 [`config/feature_flags.toml`](../config/feature_flags.toml) 的 `features.goal_verification`、`features.answer_verification` 控制，默认均开启。`PERSONAL_AGENT_FEATURE_FLAGS_CONFIG` 可指定另一份 TOML；未指定时从进程工作目录的 `config/feature_flags.toml` 读取。文件缺失、格式错误、未知键、缺项或非布尔值时启动失败。
 
-开关在进程启动时读取，经 Runtime 注入并在 Journal 的运行及对话边界绑定。修改配置后使用新进程和独立会话；恢复不能切换实验臂。关闭核验不生成通过事实，不提供完整核验或发布资格；两类核验的适用范围、关闭语义和比较条件由[实验组 1](ablation/experiment.md)拥有，决定见 [ADR 0050](adr/0050-verification-feature-flags.md)。
+开关在进程启动时读取，经 Runtime 注入并在 Journal 的运行及对话边界绑定。修改配置后使用新进程和独立会话；恢复不能切换实验臂。关闭核验不生成通过事实，不提供完整核验或发布资格；两类核验的适用范围、关闭语义和比较条件由[实验组 1](evals/feature-flag-experiments.md)拥有，决定见 [ADR 0050](adr/0050-verification-feature-flags.md)。
 
 参考 [.env.example](../.env.example)。
 

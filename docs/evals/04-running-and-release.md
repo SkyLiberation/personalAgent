@@ -8,9 +8,21 @@ LongDS、Toolathlon 及后续采集 Conversation 用户结果的评测复用 [co
 
 [Skill-Use-Bench 运行入口](../../evals/Skill-Use-Bench/README.md)并行执行 `SF03_t1_merge_unordered`，保留两边的原生调用、交付件、上游评分和逐页校验结果。
 
-LongDS 和 Toolathlon 的未核验流程采集关闭 `goal_verification` 和 `answer_verification`，保存实际生效配置。其独立评分用于对应数据集的结果报告，发布证据按[正式发布验证](#正式发布验证)取得。生产部署默认开启两类核验。
+LongDS 和 Toolathlon 的未核验流程采集关闭 `goal_verification` 和 `answer_verification`，保存实际生效配置。其独立评分用于对应数据集的结果报告，发布证据按[正式发布验证](#正式发布验证)取得。默认部署开启目标和回答核验。
 
 LongDS 和 Toolathlon 共用普通 Markdown 答复及来源链接契约。旧归档按实际生效配置解读。[答复与来源契约](../adr/0055-unified-conversation-answer.md)
+
+### 评测 Hook 装配
+
+**EVAL-HOOK-1。** DeepSeek Harness 的评测启动器在本次配置中装入本地插件。插件在 Harness 进程内注册观察者。personalAgent 的共用 `product(..., session_event_hooks=...)` 运行在父进程，而事件监听器随 Web 子进程内的 Runtime 实例装配。改动前的启动器只提供具名的终答前通知，评测无法从共用入口装配 `turn/start`、`user/message` 和 `step/end` 的观察者。[LongDS 对照装配](../../evals/deepseek_runtime.py#L19-L73) · [共用入口](../../evals/conversation_http.py)
+
+评测入口参数、监听器工厂、Trace 读取与归档方式见[评测 Hook 接入](../architecture/hooks.md#评测-hook-接入)。
+
+LongDS `baseline` 支持重复传入 `--session-event-hook`。闭环核验使用 `--session-event-hook evals/data_analysis_loop_hook.py`。独立观察使用 `evals/data_analysis_verifier.py` 采集证据，采集结束后用独立命令生成核验报告。[数据分析核验命令](../context/data-analysis-verifier.md#1-hook-接入)
+
+验收采用隔离的 PostgreSQL 和本机离线模型回放。从共用 `product` 启动两次正式 Web 应用，在同一封存用户请求上比较带 Hook 和空装配。核对 HTTP 答复和模型请求一致、监听器在首轮前注册、模型结束事件可读已提交 Trace、有效配置包含实际加载代码的摘要。用两个 Hook 文件核对装配顺序及监听器失败隔离。子进程只访问本机离线模型服务，外部模型请求预算为零。本次验证覆盖评测装配和 HTTP 观察链。
+
+**验证结果。** 使用 Netflix Task 2 第 2 轮封存的输入和回复，通过本机模型回放运行两个正式 Web 子进程。带 Hook 和空装配各收到一个相同的模型请求，HTTP 答复相同。带 Hook 的运行按顺序捕获 `turn/start`、`user/message`、`step/end`。第一位监听器在用户消息事件抛错，第二位仍收到事件，并在 Step 结束时读到已提交的模型回复。有效配置记录了两个 Hook 文件的归档位置及校验和。外部模型调用为零。[接线验证报告](../../.tmp/eval-session-hooks-20261127/report.json)
 
 ### 正式 Web 配置
 
@@ -269,11 +281,11 @@ $run = ".tmp/dynarev-$case-$(Get-Date -Format yyyyMMdd-HHmmssfff)"
 
 按 [REL 发布门禁](../devSpec/migration-release.md#3-完成检查表)，在目标 clean revision 上完成 `evals/` 公开数据集的 Product E2E。运行前确定适用用例、生产配置和通过判据，使用本页现行入口完成采集、评分和归档。通过发布判据后才可正式发布。
 
-当前 LongDS 和 Toolathlon 入口按配置关闭两类核验；如需正式发布验证，须从目标版本的完整生产配置取得合格证据。每条发布用例都须满足 [Product E2E 资格](../devSpec/change-evidence.md#2-产品-e2e-的最低资格)。词法检索样本、仅收集用例及未走完整生产链的采集按各自证据类别记录。按 [EVM](../../evals/AGENTS.md#5-比较身份与归档)保留目标版本、配置、实际结果和校验和。
+当前 LongDS 和 Toolathlon 的未核验入口关闭目标和回答核验。正式发布验证须从目标版本的完整生产配置取得合格证据。每条发布用例都须满足 [Product E2E 资格](../devSpec/change-evidence.md#2-产品-e2e-的最低资格)。词法检索样本、仅收集用例及未走完整生产链的采集按各自证据类别记录。按 [EVM](../devSpec/evaluation.md#5-比较身份与归档)保留目标版本、配置、实际结果和校验和。
 
 ## 新运行的归档位置
 
-新运行按 [EVM 归档规则](../../evals/AGENTS.md#5-比较身份与归档)显式选择独立的 `.tmp/` 根目录。以下执行示例先在同一 PowerShell 会话设置变量；每次独立样本组重新生成根目录，子进程继承相同配置：
+新运行按 [EVM 归档规则](../devSpec/evaluation.md#5-比较身份与归档)显式选择独立的 `.tmp/` 根目录。以下执行示例先在同一 PowerShell 会话设置变量；每次独立样本组重新生成根目录，子进程继承相同配置：
 
 ```powershell
 $evaluationEvidenceRoot = ".tmp/evaluation-" + (Get-Date -Format "yyyyMMdd-HHmmss-fff")
@@ -298,6 +310,19 @@ $env:PERSONAL_AGENT_PRODUCT_EVIDENCE_DIR = "$evaluationEvidenceRoot/product"
 该回放使用当时的历史投影和 Adapter 处理完整封存的轨迹，只输出候选 SDK 请求及报告，新增模型和工具调用均为零。验证覆盖反馈完整性、顺序及对应稿件。实际执行范围见[固化记录](../optimization/completed/conversation-tool-history.md#2026-11-03补齐核验反馈与实际修复的历史顺序)。
 
 ## LongDS 长程分析基线
+
+### 大原件与失败任务复跑
+
+以 `.tmp/longds-lite-minimax-20261128/comparison.json` 的已封存正式分支为基线。双方均交付且每轮取得成对分数的 11 项沿用原证据，只复跑以下未完成任务。每项各从新会话运行，使用同一封存英文题目、原件、MiniMax M3.1 Flash medium、关闭 Goal 和运行时核验、同一 Linux 评测环境及独立官方评分器。最多同时运行 3 项。
+
+| 选样条件 | 用例 |
+| --- | --- |
+| personalAgent 在上传阶段失败 | t08、t11、t12、t18、t19、t20、t22、t23 |
+| 至少一方已开始，未交付全轮或缺少成对评分 | t04、t06、t07、t09、t16 |
+
+复跑双方每个用户轮的主决策及工具调用从 40 扩大到 80，每题已知 token 从 60M 扩大到 120M，每用户轮等待从 3,600 秒扩大到 7,200 秒，单次 Bash 从 60 秒扩大到 120 秒。已知 Big Data Derby 和 LearnPlatform Task 2 在首轮耗尽 40 步，放宽两侧执行空间。单次模型输出 32,768、工具并发上限 4、容器 2 GiB 和独立评分额度保持原配对条件。此配置仅用于失败任务复跑。两侧分别封存预算生效值、终态、答复及评分，按原计划记录未交付和无效评分。整合按任务展示原结果及复跑结果，计算分数时保留各自代码及预算身份。
+
+先用已封存 Kiva 和 March Madness 原件核对新的上传和只读工作区，验证大附件的摘要、跨轮可用性及权限边界，通过后才启动复跑。以原结果和新结果分别记录未交付、有效评分与得分。两边均须走正式入口。零模型的装配证据只证明其覆盖的文件边界。[大原件只读挂载](../adr/0056-bash-workspace.md#大原件的只读挂载)
 
 DeepSeek Harness 的 LongDS 对照用其原生 `bash`、`read`、`write` 和 `edit`。由官方 Node.js 入口启动 Harness，两类工具共享该题的隔离工作区。运行入口和不调用真实模型的装配检查见 [DeepSeek Harness 部署](../../evals/deepseek-harness-deployment.md#longds-对照的文件工具)。
 
@@ -388,7 +413,7 @@ Netflix task2 的 20 轮已交付结果和未决执行单独保留；本次可�
 
 生成进程已停止且 seal 有效后，独立评分才读取实际 Final。Judge 资格与 2M 独立额度由 Spec 固定；下面复用已通过的同配置资格，不重复计资格样本或把评分回灌生成侧。
 
-当时的无 claim、无核验流程使用旧 writer 配置；其封存原件和成绩保持原身份。当前已统一答复入口，两类核验的取值与适用范围由[实验组 1](../ablation/experiment.md)拥有。关闭任一核验记为 `unverified_flow_capture`，不计完整 Product E2E。历史 `.tmp/answer-result-modules-20261023/l1-direct-flow` 的原预算与判据由[可替换回答模块与无核验流程验证](../optimization/to_verify/verify_results/longds-analysis.md#2-可替换回答模块与无核验流程验证)拥有。
+当时的无 claim、无核验流程使用旧 writer 配置；其封存原件和成绩保持原身份。当前已统一答复入口，两类核验的取值与适用范围由[实验组 1](feature-flag-experiments.md)拥有。关闭任一核验记为 `unverified_flow_capture`，不计完整 Product E2E。历史 `.tmp/answer-result-modules-20261023/l1-direct-flow` 的原预算与判据由[可替换回答模块与无核验流程验证](../optimization/to_verify/verify_results/longds-analysis.md#2-可替换回答模块与无核验流程验证)拥有。
 
 ```powershell
 .\.venv\Scripts\python.exe -B -X utf8 -m evals.product_baselines.longds_judge score --judge-root .tmp/longds-implementation-20261023/judge --source-directory .tmp/longds-design-20261023 --materials .tmp/longds-implementation-20261023/materials --capture .tmp/longds-implementation-20261023/l1-python-target --name l1-python-target
@@ -582,14 +607,7 @@ F2 原生 start 响应中断复用研究采集 CLI。按 Spec 单独准入后，
 
 ## 历史 claim 指标重算
 
-Conversation claim 已由 [ADR 0055](../adr/0055-unified-conversation-answer.md)移除，脚本也已退出当前工作树。下列命令只用于原版本的历史归档重算。原判据见[指标规格](../ablation/claim-verifier.md#21-具体评估指标)，原输入见[冻结计划](../ablation/claim-verifier-baseline.plan.json)。
-
-```powershell
-$claimMetricsOutput = ".tmp/claim-metrics-" + (Get-Date -Format "yyyyMMdd-HHmmss-fff")
-.\.venv\Scripts\python.exe -X utf8 -m evals.e2e_quality.claim_ablation_metrics `
-  --plan docs/ablation/claim-verifier-baseline.plan.json `
-  --output-root $claimMetricsOutput
-```
+Conversation claim 已退役，重算入口 `evals.e2e_quality.claim_ablation_metrics` 随旧矩阵退出当前工作树。要重算历史指标，使用原代码检出，按冻结计划的 `source_path` 恢复同一份源汇总，再将冻结计划和新输出目录分别传给 `--plan` 与 `--output-root`。冻结计划及源汇总按原字节保留。[退役决定](../adr/0055-unified-conversation-answer.md) · [指标规格](../optimization/to_verify/verify_results/claim-history/claim-verifier.md#21-具体评估指标) · [冻结计划](../../.tmp/claim-verifier-history-202610/claim-verifier-baseline.plan.json) · [源汇总](../../.tmp/claim-verifier-history-202610/claim-verifier-data.json)
 
 输出根必须尚不存在。每次归档保存源汇总、计划、报告、重算源码及校验和；源 SHA-256、完整配对、标签覆盖或任务映射不符时拒绝出具报告。该历史入口曾自动统计预设关系、任务均值与核验成本，缺少闭环或整例证据的指标保持未测。
 
@@ -1152,7 +1170,7 @@ prepare 与 run 已各执行一次，不覆盖归档或重跑；audit 为零模�
 
 ### 逐次回答目标绑定与核验上下文（2026-11-04）
 
-实验组 1 的接入检查复用下列两轮入口。当前可用 `--feature-flags <TOML>` 显式选择独立实验配置；配置原件随采集归档。评测器修正后，可用 `--continue-source <已封存首轮目录>` 在生产源码、配置和授权保持时续接第二轮，继承累计预算，不重采首轮；`--audit-source` 对已有交付及错误反事实进行零模型资格检查。已执行命令身份为 `.tmp/feature-flags-20261105/` 下的 `target-on`、`target-on-continued`、`target-off`、`target-off-continued` 及 `qualification-*`，实际结果、费用和未覆盖边界由[实验组 1 接入规格](../ablation/experiment.md#接入规格2026-11-05)拥有。关闭核验的采集标为 `unverified_flow_capture`，不提升为完整产品通过。
+实验组 1 的接入检查复用下列两轮入口。当前可用 `--feature-flags <TOML>` 显式选择独立实验配置；配置原件随采集归档。评测器修正后，可用 `--continue-source <已封存首轮目录>` 在生产源码、配置和授权保持时续接第二轮，继承累计预算，不重采首轮；`--audit-source` 对已有交付及错误反事实进行零模型资格检查。已执行命令身份为 `.tmp/feature-flags-20261105/` 下的 `target-on`、`target-on-continued`、`target-off`、`target-off-continued` 及 `qualification-*`，实际结果、费用和未覆盖边界由[实验组 1 接入规格](feature-flag-experiments.md#接入规格2026-11-05)拥有。关闭核验的采集标为 `unverified_flow_capture`，不提升为完整产品通过。
 
 在仓库根使用 `.venv/Scripts/python.exe -X utf8`。实现前的固定旧真实轨迹、VCTX-1 至 VCTX-4、两轮中文请求及费用边界由[固化方案](../optimization/completed/verification-context-goal-binding.md)拥有。以下输出均采用独立身份，不覆盖已有目录。
 

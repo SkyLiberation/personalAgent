@@ -24,7 +24,7 @@
 | 资源 | 执行结果与消费者 |
 | --- | --- |
 | Personal Knowledge | 可回答 Claim、原文 citation、支持与冲突事实；经只读端口进入 Conversation |
-| 本地笔记与结构检索 | 当前用户可见的 Note、chunk 或章节候选；具体 Application 按自身读取契约消费 |
+| 本地笔记 | `MemoryFacade` 提供当前用户可见的 Note 或 chunk，供记忆工具和知识处理读取 |
 | Graph | `GraphRetrievalResult` 中的实体、关系、来源和 citation 引用；`graph_search` 工具归一为 evidence |
 | Web | 搜索发现结果及指定 URL 的实际提取正文；经 Gateway 返回 Conversation |
 
@@ -39,6 +39,8 @@
 ## Evidence Engine 与离线策略
 
 [Evidence Engine](../workflow/evidence-engine.md)提供证据归一、装配和 grounding 组件，周期 Research digest 有真实消费者。Open RAGBench、MultiHopRAG 等评测检索、融合、重排及证据选择；离线策略的 `ContextPack` 或 scorer 结果只证明其组件边界。
+
+独立 Ask 在 `61ffadb` 退役时，结构检索器失去最后一个生产调用方。旧实现、导出和 Runtime 装配已移除。源码对照确认生产引用归零，其余装配保持一致，CLI 与 Web 入口导入通过。Open RAGBench 在评测 runner 内构建自己的章节图。
 
 当前 Conversation 不运行独立 Ask workflow，也不把多源候选自动串成第二个答案服务。历史 `current_runtime_ask` 结果保留原代码和配置身份；运行方式与证据分类见[评测索引](../evals/README.md)，不得用历史组件得分推导当前产品结果。
 

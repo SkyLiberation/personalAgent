@@ -205,13 +205,7 @@ def _normalize_summaries(payload: dict[str, Any]) -> None:
         payload["summaries"] = items
         raw = items
 
-    if not isinstance(raw, list):
-        return
-    for item in raw:
-        if isinstance(item, dict) and "name" not in item:
-            name = item.pop("entity_name", None) or item.pop("entity", None)
-            if name:
-                item["name"] = str(name).strip()
+    _normalize_item_names(raw)
 
 
 def _normalize_resolutions(payload: dict[str, Any]) -> None:
@@ -249,9 +243,13 @@ def _normalize_resolutions(payload: dict[str, Any]) -> None:
         payload["entity_resolutions"] = items
         raw = items
 
-    if not isinstance(raw, list):
+    _normalize_item_names(raw)
+
+
+def _normalize_item_names(items: Any) -> None:
+    if not isinstance(items, list):
         return
-    for item in raw:
+    for item in items:
         if isinstance(item, dict) and "name" not in item:
             name = item.pop("entity_name", None) or item.pop("entity", None)
             if name:

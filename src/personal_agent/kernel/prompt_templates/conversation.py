@@ -293,6 +293,18 @@ PROMPTS: dict[str, PromptSpec] = {
         output_contract='WorkingPlanProposal',
         template='用工作清单跟踪复杂、多阶段、跨轮任务或用户明确要求展示的计划。只记录能帮助减少遗漏或重复的工作。空参数读取当前清单。传 steps 默认替换清单，merge=true 时按 step_id 更新并保留未提交的项，新项省略 step_id，由 Runtime 返回 ID。首次创建提交 goal 和非空 steps，修订可沿用 goal 和 grounding。每项 description 写可核对的结果和完成条件。收到新证据或退回反馈后更新，最多一个 in_progress，核实工作完成后标为 completed，取消的项用 cancelled。用户明确要求先审阅时，先用允许在计划确定前调用的工具补齐依据，再用 wait_for_user=true 单独提交计划，未完成项保持 pending。其他情况继续工作。',
     ),
+    'conversation.context.tool_calls_exhausted': PromptSpec(
+        name='conversation.context.tool_calls_exhausted', version='v1-tool-calls-exhausted', owner='conversation',
+        template='本轮普通工具调用额度已用尽。工具声明仍然可见，但本轮不能再调用普通工具。请根据已取得的结果直接作答，并说明仍无法核实的部分。',
+    ),
+    'conversation.context.tool_call_limit_rejected': PromptSpec(
+        name='conversation.context.tool_call_limit_rejected', version='v1', owner='conversation',
+        template='此调用超出本轮普通工具调用额度，未执行。',
+    ),
+    'conversation.context.tool_call_limit_repair': PromptSpec(
+        name='conversation.context.tool_call_limit_repair', version='v1', owner='conversation',
+        template='先使用本批已取得的结果。若已无工具额度，直接作答并说明证据缺口。',
+    ),
     'conversation.plan.empty': PromptSpec(name='conversation.plan.empty', version='v1', owner='conversation', template='当前工作清单没有事项。'),
     'conversation.plan.recovery': PromptSpec(
         name='conversation.plan.recovery', version='v1', owner='conversation',

@@ -55,7 +55,7 @@ class WorkspaceChangeCommand(_Record):
 
     @model_validator(mode="after")
     def require_call_scope(self):
-        if self.scope.thread_id is None or self.scope.task_id is None:
+        if self.scope.turn_id is None or self.scope.task_id is None:
             raise ValueError("工作区命令必须绑定原会话和动作")
         return self
 
@@ -97,7 +97,7 @@ class WorkspaceChangeConfirmation(_Record):
 
 class WorkspaceChangeBinding(_Record):
     principal: AuthenticatedPrincipal
-    conversation_id: str
+    session_id: str
     root: PathArgument
     digest: Digest
 
@@ -153,10 +153,10 @@ class WorkspaceChangeService:
 
     def visible(self, trace: InteractionTrace, source_platform: str) -> bool:
         if (source_platform != "web" or trace.principal != self.binding.principal
-                or trace.conversation_id != self.binding.conversation_id):
+                or trace.session_id != self.binding.session_id):
             return False
-        scope = ExecutionScope(principal=trace.principal, execution_id=trace.interaction_run_ref,
-                               thread_id=trace.conversation_id)
+        scope = ExecutionScope(principal=trace.principal, turn_id=trace.turn_id,
+                               session_id=trace.session_id)
         return all(self._port.permitted(kind, scope) for kind in ("create_directory", "move_file"))
 
     def prepare(
@@ -176,19 +176,19 @@ class WorkspaceChangeService:
             if len(paths) != len(set(paths)) or change in changed:
                 raise ValueError("工作区清单含重复操作或相同源目标")
             changed.add(change)
-        traces = self._journal.session_runs(principal=trace.principal, session_id=trace.conversation_id)
+        traces = self._journal.session_runs(principal=trace.principal, session_id=trace.session_id)
         for previous in traces:
             for operation in previous.workspace_changes:
                 if operation.command.binding_digest != self.binding.digest:
                     continue
                 if operation.receipt is None or operation.receipt.status == "unknown":
                     raise ConversationOperationConflict("已有未完成或结果未知的工作区变更")
-                if (previous.interaction_run_ref == trace.interaction_run_ref
+                if (previous.turn_id == trace.turn_id
                         and operation.command.arguments == arguments):
                     raise ConversationOperationConflict("相同工作区清单已有决定与回执")
         command = WorkspaceChangeCommand(
-            scope=ExecutionScope(principal=trace.principal, execution_id=trace.interaction_run_ref,
-                                 thread_id=trace.conversation_id, task_id=action_id),
+            scope=ExecutionScope(principal=trace.principal, turn_id=trace.turn_id,
+                                 session_id=trace.session_id, task_id=action_id),
             binding_digest=self.binding.digest,
             arguments=arguments,
             decision_turn=trace.current_step_no,

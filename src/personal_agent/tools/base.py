@@ -171,7 +171,8 @@ def tool_invocation_event(
     output: dict[str, Any],
     execution_mode: str,
     step_id: str | None = None,
-    thread_id: str | None = None,
+    session_id: str | None = None,
+    turn_id: str | None = None,
     run_id: str | None = None,
     user_id: str | None = None,
     latency_ms: float | None = None,
@@ -183,7 +184,8 @@ def tool_invocation_event(
     governance = tool_governance(tool)
     artifact = _artifact_from(output)
     return ToolInvocationEvent(
-        thread_id=thread_id,
+        session_id=session_id,
+        turn_id=turn_id,
         run_id=run_id,
         user_id=user_id,
         tool_name=tool.name,

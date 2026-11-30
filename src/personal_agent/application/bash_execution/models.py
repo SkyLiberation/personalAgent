@@ -25,7 +25,6 @@ from personal_agent.kernel.prompts import DEFAULT_PROMPTS
 from personal_agent.kernel.prompt_registry import PromptCatalog
 
 PROGRAM_MAX_BYTES = 128 * 1024
-INPUT_MAX_BYTES = 64 * 1024 * 1024
 BASH_STREAM_PREVIEW_BYTES = 64_000
 BASH_DEFAULT_INPUTS_DIR = "/workspace"
 BASH_SHARED_INPUTS_DIR = "/workspace/inputs"
@@ -247,23 +246,6 @@ class BashInputIdentity(BashModel):
         return validate_workspace_path(name, prompts=prompts)
 
 
-class BashInputContent(BashInputIdentity):
-    content: bytes
-
-    @model_validator(mode="after")
-    def verified_bytes(self, info: ValidationInfo) -> BashInputContent:
-        prompts = info.context if isinstance(info.context, PromptCatalog) else DEFAULT_PROMPTS
-        if (
-            len(self.content) != self.size_bytes
-            or hashlib.sha256(self.content).hexdigest() != self.content_digest
-        ):
-            raise ValueError(prompts.render('bash_validation.input_bytes'))
-        return self
-
-    def identity(self) -> BashInputIdentity:
-        return BashInputIdentity(**self.model_dump(exclude={"content"}))
-
-
 class BashExecutionCommand(BashModel):
     execution_scope: ExecutionScope
     action_id: Identifier
@@ -314,11 +296,8 @@ class BashExecutionCommand(BashModel):
         names = [item.name.casefold() for item in (self.program, *self.inputs)]
         if self.workdir != ".":
             validate_workspace_path(self.workdir, prompts=prompts)
-        if (
-            len(names) != len(set(names))
-            or sum(item.size_bytes for item in self.inputs) > INPUT_MAX_BYTES
-        ):
-            raise ValueError(prompts.render('bash_validation.input_total'))
+        if len(names) != len(set(names)):
+            raise ValueError(prompts.render('bash_validation.duplicate_inputs'))
         if any(
             item.resource_ref.owner != self.execution_scope.principal
             or item.resource_ref.resource_type != "artifact"

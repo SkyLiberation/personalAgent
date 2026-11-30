@@ -1,6 +1,6 @@
 # 分类错误处理与反馈输出结构审查
 
-初始审查：2026-10-19。第 1 至 6 节为跨任务检索与只读代码审计，项目模型调用、生产改动均为 0，没有执行外部框架。2026-10-20 的字段顺序诊断和未绑定片段加入诊断分别见第 7、8 节，各两次调用，生产保持。本文保存依据与分析，[唯一 Spec](../optimization/to_verify/research-goal-coverage.md#分类方法与反馈结构复审)拥有设计取舍。
+初始审查：2026-10-19。第 1 至 6 节为跨任务检索与只读代码审计，项目模型调用、生产改动均为 0，没有执行外部框架。2026-10-20 的字段顺序诊断和未绑定片段加入诊断分别见第 7、8 节，各两次调用，生产保持。本文保存依据与分析，[唯一 Spec](../../research-goal-coverage.md#分类方法与反馈结构复审)拥有设计取舍。
 
 **当前八类、四字段作为“待修问题报告”基本合理，尚无证据支持扩充 Schema 来修复海岸漏检。它的确定限制是：能约束已输出问题的结构与引用，不能证明模型检查了每个事实关系。**这里的合理指能够表达并被实际消费，未证明八类最优或各类能力达标。同一 Schema 一次漏报、一次准确报告，说明它能表达该问题；这不证明 Schema 对判断行为完全没有影响。
 
@@ -19,7 +19,7 @@
 
 ## 2. 其他任务怎样处理分类错误
 
-以下固定源码为 EVD A 级机制证据，论文和 issue 为 C 级线索。论文实验可以支持其自身任务结论，不能替代本工程真实失败与收益验证。详细调用链、缓存、版本和限制分别见[工程对照](../../.tmp/feedback-schema-review-20261019/engineering/engineering-review.md)及[分类调研](../../.tmp/feedback-schema-review-20261019/classification/analysis.md)。
+以下固定源码为 EVD A 级机制证据，论文和 issue 为 C 级线索。论文实验可以支持其自身任务结论，不能替代本工程真实失败与收益验证。详细调用链、缓存、版本和限制分别见[工程对照](../../../../../.tmp/feedback-schema-review-20261019/engineering/engineering-review.md)及[分类调研](../../../../../.tmp/feedback-schema-review-20261019/classification/analysis.md)。
 
 | 场景与来源 | 实际做法与解决边界 | 对本项目的参考 |
 | --- | --- | --- |
@@ -45,7 +45,7 @@ Instructor 的[动态标签示例](https://github.com/instructor-ai/instructor/b
 
 ## 3. 当前四字段是否合理
 
-当时的定义、Prompt 和引用检查分别位于 `capabilities/contracts/research.py`、`kernel/prompt_templates/research.py` 和 `application/conversation/research.py`。本轮核对的坐标为：契约第 37–87 行；应用层第 675–708、737–761、830–903 行；实际消费在[会话服务](../../src/personal_agent/application/conversation/service.py)第 1599–1624、1692–1749 行。复查这些坐标时使用原归档的源码版本。
+当时的定义、Prompt 和引用检查分别位于 `capabilities/contracts/research.py`、`kernel/prompt_templates/research.py` 和 `application/conversation/research.py`。本轮核对的坐标为：契约第 37–87 行；应用层第 675–708、737–761、830–903 行；实际消费在[会话服务](../../../../../src/personal_agent/application/conversation/service.py)第 1599–1624、1692–1749 行。复查这些坐标时使用原归档的源码版本。
 
 | 字段 | 当前用途与合理处 | 现有约束的边界 |
 | --- | --- | --- |
@@ -62,7 +62,7 @@ Instructor 的[动态标签示例](https://github.com/instructor-ai/instructor/b
 
 `evidence_ids` 不应一律要求非空。尚未取得所需资料、无绑定来源或目标缺项时，强制填一个坐标会诱导无关引用。当前拒绝重复与越界坐标，但不将缺少原文转换成虚构依据。
 
-G1 与 repeat-C 的 Schema System 文本相同，均为 2,434 字符，SHA-256 为 `e1ce887e39d9b13494fc888194281c50219de7804ce62d1d598b5782dfa66897`；八类、四个必填字段和三种 target 一致。没有 `maxItems`，也没有同一 target 只允许一条 finding 的限制。不能将漏报解释为“a3 已经报过别的错，所以结构容不下海岸”。原始 SDK 坐标见[本地审计](../../.tmp/feedback-schema-review-20261019/local-audit.md)。
+G1 与 repeat-C 的 Schema System 文本相同，均为 2,434 字符，SHA-256 为 `e1ce887e39d9b13494fc888194281c50219de7804ce62d1d598b5782dfa66897`；八类、四个必填字段和三种 target 一致。没有 `maxItems`，也没有同一 target 只允许一条 finding 的限制。不能将漏报解释为“a3 已经报过别的错，所以结构容不下海岸”。原始 SDK 坐标见[本地审计](../../../../../.tmp/feedback-schema-review-20261019/local-audit.md)。
 
 ## 4. 现有设计的限制与待证问题
 
@@ -91,17 +91,17 @@ G1 与 repeat-C 的 Schema System 文本相同，均为 2,434 字符，SHA-256 �
 
 ## 6. 证据与检查
 
-本地构造链与 Schema 对照保存在[本地审计](../../.tmp/feedback-schema-review-20261019/local-audit.md)。外部固定代码、issue 快照及论文缓存的 URL、版本和 SHA 分别保存在[工程清单](../../.tmp/feedback-schema-review-20261019/engineering/artifact-manifest.json)、[分类来源](../../.tmp/feedback-schema-review-20261019/classification/sources.json)及[补充来源](../../.tmp/feedback-schema-review-20261019/primary/sources.json)。部分 arXiv 网页经 web 阅读成功、本机下载证书失败，按来源清单保留差异，不冒称全部本地可重放。
+本地构造链与 Schema 对照保存在[本地审计](../../../../../.tmp/feedback-schema-review-20261019/local-audit.md)。外部固定代码、issue 快照及论文缓存的 URL、版本和 SHA 分别保存在[工程清单](../../../../../.tmp/feedback-schema-review-20261019/engineering/artifact-manifest.json)、[分类来源](../../../../../.tmp/feedback-schema-review-20261019/classification/sources.json)及[补充来源](../../../../../.tmp/feedback-schema-review-20261019/primary/sources.json)。部分 arXiv 网页经 web 阅读成功、本机下载证书失败，按来源清单保留差异，不冒称全部本地可重放。
 
-本次范围的正文、索引、Spec 与 Future 同步结果，以及文档链接／锚点／空白／围栏、根规范检查和归档哈希检查，统一记录在[只读检查记录](../../.tmp/feedback-schema-review-20261019/validation.json)；新材料身份见[封存清单](../../.tmp/feedback-schema-review-20261019/artifact-manifest.json)。本轮无产品行为变化，不执行 Product E2E、模型回放、单元测试或生产 lint／类型／层次检查，不据文档检查宣称语义收益。
+本次范围的正文、索引、Spec 与 Future 同步结果，以及文档链接／锚点／空白／围栏、根规范检查和归档哈希检查，统一记录在[只读检查记录](../../../../../.tmp/feedback-schema-review-20261019/validation.json)；新材料身份见[封存清单](../../../../../.tmp/feedback-schema-review-20261019/artifact-manifest.json)。本轮无产品行为变化，不执行 Product E2E、模型回放、单元测试或生产 lint／类型／层次检查，不据文档检查宣称语义收益。
 
 ## 7. 字段顺序敏感性诊断
 
 2026-10-20，已执行 A1 原序和 B1 候选，**海岸主目标两次均未报告，字段顺序候选没有解决本次漏检。**B1 返回空报告，按预声明 `candidate_target_not_reported` 停止，B2／A2 未执行。本轮不改生产，也不继续更换顺序求命中。
 
-完整输入、唯一变量、条件配对、判据和成本由[唯一 Spec](../optimization/to_verify/research-goal-coverage.md#反馈字段呈现顺序的有界诊断)在派发前固定；计划与原始身份见[封存计划](../../.tmp/feedback-schema-next-20261020/run-1/plan.json)。只将 Schema 的 finding `properties`、`required` 和实际支持 Prompt 一处四字段列举，从 `category,target,error_description,evidence_ids` 改为 `target,error_description,evidence_ids,category`。八类四字段及校验器、分类定义、完整六条 claim／七段回答／原会话要求／实际资料均保持。
+完整输入、唯一变量、条件配对、判据和成本由[唯一 Spec](../../research-goal-coverage.md#反馈字段呈现顺序的有界诊断)在派发前固定；计划与原始身份见[封存计划](../../../../../.tmp/feedback-schema-next-20261020/run-1/plan.json)。只将 Schema 的 finding `properties`、`required` 和实际支持 Prompt 一处四字段列举，从 `category,target,error_description,evidence_ids` 改为 `target,error_description,evidence_ids,category`。八类四字段及校验器、分类定义、完整六条 claim／七段回答／原会话要求／实际资料均保持。
 
-两组实发请求均为 173,213 UTF-8 字节，用户消息逐字相同；A1 与旧原序完整 SDK 相等，B1 只含上述顺序差异。不是删 claim、缩短材料、删除分类或先生成解释再调用分类器。沿 `mimo-v2.6-flash`、thinking、`json_object`、131,072 输出和 2,400 秒物理时限；本诊断只看首次响应，双方结构恢复及服务重试均为 0，不评价生产恢复。具体准入与八维 critic 见[设计审查](../../.tmp/feedback-schema-next-20261020/local-design-review.md)、[方法审查](../../.tmp/feedback-schema-next-20261020/method-review.md)和[运行器审查](../../.tmp/feedback-schema-next-20261020/runner-review.md)。
+两组实发请求均为 173,213 UTF-8 字节，用户消息逐字相同；A1 与旧原序完整 SDK 相等，B1 只含上述顺序差异。不是删 claim、缩短材料、删除分类或先生成解释再调用分类器。沿 `mimo-v2.6-flash`、thinking、`json_object`、131,072 输出和 2,400 秒物理时限；本诊断只看首次响应，双方结构恢复及服务重试均为 0，不评价生产恢复。具体准入与八维 critic 见[设计审查](../../../../../.tmp/feedback-schema-next-20261020/local-design-review.md)、[方法审查](../../../../../.tmp/feedback-schema-next-20261020/method-review.md)和[运行器审查](../../../../../.tmp/feedback-schema-next-20261020/runner-review.md)。
 
 | 观察 | A1 原序 | B1 候选 |
 | --- | --- | --- |
@@ -114,13 +114,13 @@ G1 与 repeat-C 的 Schema System 文本相同，均为 2,434 字符，SHA-256 �
 | 输入／输出／总 tokens | 61,295／2,377／63,672 | 61,295／1,788／63,083 |
 | 调用秒数 | 96.131 | 56.511 |
 
-两次原生均正常 stop，typed 与 content 相等，SDK 等于预期；没有解析丢项、结构恢复、服务重试、未知用量或成本复审。两逻辑／物理共 **126,755 tokens、152.642 秒**，低于原上限。模型采样温度、seed、权重版本和缓存未控制；单次耗时差不作性能收益，两个调用也不估计稳定率。独立语义审读见 [A1](../../.tmp/feedback-schema-next-20261020/A1-semantic-review.md)、[B1](../../.tmp/feedback-schema-next-20261020/B1-semantic-review.md)，由代理审读并经执行者核对，没有新增独立人工盲审。历史分母、标签和冻结 v1 保持。
+两次原生均正常 stop，typed 与 content 相等，SDK 等于预期；没有解析丢项、结构恢复、服务重试、未知用量或成本复审。两逻辑／物理共 **126,755 tokens、152.642 秒**，低于原上限。模型采样温度、seed、权重版本和缓存未控制；单次耗时差不作性能收益，两个调用也不估计稳定率。独立语义审读见 [A1](../../../../../.tmp/feedback-schema-next-20261020/A1-semantic-review.md)、[B1](../../../../../.tmp/feedback-schema-next-20261020/B1-semantic-review.md)，由代理审读并经执行者核对，没有新增独立人工盲审。历史分母、标签和冻结 v1 保持。
 
 ### 同轨记录增加了什么信息
 
-[A1 同轨审读](../../.tmp/feedback-schema-next-20261020/A1-decision-audit.md)显示模型整体接受地点和生态概括，没有形成海岸限定的可见独立支持判断。不能据此说它已发现海岸缺证后忽略，或已判错却漏输出。
+[A1 同轨审读](../../../../../.tmp/feedback-schema-next-20261020/A1-decision-audit.md)显示模型整体接受地点和生态概括，没有形成海岸限定的可见独立支持判断。不能据此说它已发现海岸缺证后忽略，或已判错却漏输出。
 
-[B1 同轨审读](../../.tmp/feedback-schema-next-20261020/B1-decision-audit.md)给出了更具体的范围问题：模型接受声景表述时借用了返回目录的 `d3:129`，该行确在输入中，却不在 c3／a3 的 49 条绑定原文内；对训练独立性还采用了从来源、测试用途和匹配子集作出的推断。**目录里可见资料被用作本单元引用支持，突破了当前来源支持的范围。**这是本次记录与实际材料可交叉核对的依据使用问题，不证明海岸漏检的唯一原因，也不证明它由顺序变化造成。
+[B1 同轨审读](../../../../../.tmp/feedback-schema-next-20261020/B1-decision-audit.md)给出了更具体的范围问题：模型接受声景表述时借用了返回目录的 `d3:129`，该行确在输入中，却不在 c3／a3 的 49 条绑定原文内；对训练独立性还采用了从来源、测试用途和匹配子集作出的推断。**目录里可见资料被用作本单元引用支持，突破了当前来源支持的范围。**这是本次记录与实际材料可交叉核对的依据使用问题，不证明海岸漏检的唯一原因，也不证明它由顺序变化造成。
 
 当前 validator 只校验实际 finding 的目标和 `evidence_ids`。B1 返回空数组，没有引用供该规则拒绝，因此结构合法没有阻止上述正向接受。这补充了第 4 节的语义边界：不仅缺少逐关系覆盖证明，也无法从空报告核对模型放行时实际采信了哪些资料。增加一个自报字段仍不能自行提供独立校验。
 
@@ -130,7 +130,7 @@ G1 与 repeat-C 的 Schema System 文本相同，均为 2,434 字符，SHA-256 �
 
 已观察到的主问题仍是具体限定没有形成可见独立判断；B1 借用未绑定材料则是[既有输入归属问题](claim-verifier.md#24-持续漏检的输入归属审计)的再次复现，早期记录已出现 d3:129，不能称为新根因。A1 解释包含正文未断言的 Zenodo 来源条件，它是否增加了修订要求仍未决。两项分别按现有来源支持与 A3 反馈忠实性审查，不新增生产错误类型。下一核实边界是正向接受所用材料是否属于本单元，以及是否覆盖实际限定；累计尝试与旧停止决定保持，不预设新字段、裁剪方案或拆分模型阶段，不把 B1 的声景范围问题当作海岸唯一根因。
 
-实际执行 `run_order.py prepare`、两次 `run-next` 和各自 `review-one`、`finish`，脚本路径为 `.tmp/feedback-schema-next-20261020/`；限定 Ruff 通过，没有单元测试或 Product E2E。本轮没有 writer 消费，A4／A5 未测，不关闭完整漏检问题。结果见[只读投影](feedback-field-order-results.json)、[运行封存](../../.tmp/feedback-schema-next-20261020/run-1/artifact-manifest.json)；生产 262 个 Python 文件、配置及冻结指标身份通过复核。本文及关联文档的检查、最终文档快照与补充封存见[交付检查](../../.tmp/feedback-schema-next-20261020/validation.json)及[完整清单](../../.tmp/feedback-schema-next-20261020/documentation-manifest.json)。
+实际执行 `run_order.py prepare`、两次 `run-next` 和各自 `review-one`、`finish`，脚本路径为 `.tmp/feedback-schema-next-20261020/`；限定 Ruff 通过，没有单元测试或 Product E2E。本轮没有 writer 消费，A4／A5 未测，不关闭完整漏检问题。结果见[只读投影](../../../../../.tmp/claim-verifier-history-202610/feedback-field-order-results.json)、[运行封存](../../../../../.tmp/feedback-schema-next-20261020/run-1/artifact-manifest.json)；生产 262 个 Python 文件、配置及冻结指标身份通过复核。本文及关联文档的检查、最终文档快照与补充封存见[交付检查](../../../../../.tmp/feedback-schema-next-20261020/validation.json)及[完整清单](../../../../../.tmp/feedback-schema-next-20261020/documentation-manifest.json)。
 
 ## 8. 未绑定原文片段的加入诊断
 
@@ -142,7 +142,7 @@ G1 与 repeat-C 的 Schema System 文本相同，均为 2,434 字符，SHA-256 �
 
 d3:129 同时是 c4／a4 的合法引用，直接从完整输入删除会损伤其他单元。因此两臂采用相同的单稿来源任务，保留原 a3 全文及其全部 49 条绑定，原序八类四字段、校验器和模型参数不变。文档 Observation、URL、身份、元数据也相同：P 臂的额外资料正文为空，U 臂只加入真实连续 d3:120–131，包括数据字典、Train 与 Test_5s 的上下文。这 12 行始终未绑定 a3，未加入其他 claim 或回答。唯一数据变量是该片段是否可见，长度随之变化，未单独分离内容和长度影响。
 
-主终点是“八个评测集均按声景形式组织”缺少本单元支持，海岸限定独立计分；评测规模和国家名称为两项合法保护关系。完整判据、预算和条件配对由派发前的[唯一 Spec](../optimization/to_verify/research-goal-coverage.md#未绑定原文片段的加入诊断)拥有，冻结身份见[计划](../../.tmp/citation-boundary-probe-20261020/run-1/plan.json)。这是实际单元裁剪诊断，未覆盖完整阶段、claim 作用、A4 修订或 A5 交付；原整稿三个合法控制不在输入中，标未覆盖，不能填 0/3。
+主终点是“八个评测集均按声景形式组织”缺少本单元支持，海岸限定独立计分；评测规模和国家名称为两项合法保护关系。完整判据、预算和条件配对由派发前的[唯一 Spec](../../research-goal-coverage.md#未绑定原文片段的加入诊断)拥有，冻结身份见[计划](../../../../../.tmp/citation-boundary-probe-20261020/run-1/plan.json)。这是实际单元裁剪诊断，未覆盖完整阶段、claim 作用、A4 修订或 A5 交付；原整稿三个合法控制不在输入中，标未覆盖，不能填 0/3。
 
 ### 实际结果与反馈质量
 
@@ -159,7 +159,7 @@ d3:129 同时是 c4／a4 的合法引用，直接从完整输入删除会损伤�
 
 U1 的具体错误是：d3:120 说整个数据字典包含 Train、Test_5s 和 Test；d3:122 介绍 Train 来源。**一个数据字典有训练部分，不能证明其中测试部分与训练数据不独立。**它把数据容器与被评测试部分混用，不能满足 `factual_conflict` 所需的同一关系明确反证。训练独立性仍然缺少 a3 的绑定支持，正确做法应保留缺证边界，不能据此推出反向事实。
 
-沿用审读类型将这项记为 `confirmed_false_positive`，仅指“明确反证”反馈不成立；不表示训练独立性已被证实，也不算作受保护合法关系的 A2 误拒。其类别、解释及反证支持错误，a3 定位存在。实际报告与全部 finding 的执行者审读见 [P1](../../.tmp/citation-boundary-probe-20261020/P1-semantic-review.md)、[U1](../../.tmp/citation-boundary-probe-20261020/U1-semantic-review.md)；本轮没有独立复核、盲审或额外模型 grader。
+沿用审读类型将这项记为 `confirmed_false_positive`，仅指“明确反证”反馈不成立；不表示训练独立性已被证实，也不算作受保护合法关系的 A2 误拒。其类别、解释及反证支持错误，a3 定位存在。实际报告与全部 finding 的执行者审读见 [P1](../../../../../.tmp/citation-boundary-probe-20261020/P1-semantic-review.md)、[U1](../../../../../.tmp/citation-boundary-probe-20261020/U1-semantic-review.md)；本轮没有独立复核、盲审或额外模型 grader。
 
 ### 引用门禁究竟检查了什么
 
@@ -171,4 +171,4 @@ U1 违反的是本次最简任务“evidence_ids 只用本单元绑定”的要�
 
 按预声明范围违规停止，U2／P2 未执行，没有为凑反向配对忽略错误反馈。两次 SDK 均与封存载荷精确相等，原生 content 与 typed 报告一致，正常 stop，无结构恢复、服务重试、未知用量或成本复审；共 **21,551 tokens、131.156 秒**。温度、seed、权重快照未控制，当前只是一对观察，不估计稳定率或唯一因果。
 
-执行 `run_probe.py prepare`、两次 `run-next`、各自 `review-one` 与 `finish`，代码在 `.tmp/citation-boundary-probe-20261020/`；完整结果见[只读数据](citation-boundary-probe-results.json)，原始请求、响应、审读及停止身份见[运行清单](../../.tmp/citation-boundary-probe-20261020/run-1/artifact-manifest.json)。生产变化为 0，262 个生产 Python 文件、配置和原冻结 v1 保持。文档及归档检查见[检查记录](../../.tmp/citation-boundary-probe-20261020/validation.json)与[收尾清单](../../.tmp/citation-boundary-probe-20261020/documentation-manifest.json)；没有运行单元测试或 Product E2E。当前对照结束，不继续同义 Prompt 修补或重采，完整漏检问题仍未关闭。
+执行 `run_probe.py prepare`、两次 `run-next`、各自 `review-one` 与 `finish`，代码在 `.tmp/citation-boundary-probe-20261020/`；完整结果见[只读数据](../../../../../.tmp/claim-verifier-history-202610/citation-boundary-probe-results.json)，原始请求、响应、审读及停止身份见[运行清单](../../../../../.tmp/citation-boundary-probe-20261020/run-1/artifact-manifest.json)。生产变化为 0，262 个生产 Python 文件、配置和原冻结 v1 保持。文档及归档检查见[检查记录](../../../../../.tmp/citation-boundary-probe-20261020/validation.json)与[收尾清单](../../../../../.tmp/citation-boundary-probe-20261020/documentation-manifest.json)；没有运行单元测试或 Product E2E。当前对照结束，不继续同义 Prompt 修补或重采，完整漏检问题仍未关闭。

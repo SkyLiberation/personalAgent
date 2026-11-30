@@ -114,7 +114,8 @@ class ToolArtifact(BaseModel):
 
 
 class ToolInvocationEvent(BaseModel):
-    thread_id: str | None = None
+    session_id: str | None = None
+    turn_id: str | None = None
     run_id: str | None = None
     user_id: str | None = None
     tool_name: str

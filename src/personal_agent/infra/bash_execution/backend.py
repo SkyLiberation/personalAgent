@@ -37,7 +37,7 @@ from .persistent import PersistentBash, stop_process
 from .workspace import BashTaskFiles, BashWorkspaceUnavailable, publish_task_inputs, stage_inputs, write_record
 
 if TYPE_CHECKING:
-    from personal_agent.application.bash_execution.ports import BashInputLoader
+    from personal_agent.application.bash_execution.ports import BashInputLocator
 
 
 logger = logging.getLogger(__name__)
@@ -108,7 +108,7 @@ class NativeBashExecutionBackend:
             raise ValueError(self._prompts.render("bash_backend.job_command"))
 
     def execute(
-        self, command: BashExecutionCommand, load_input: BashInputLoader,
+        self, command: BashExecutionCommand, locate_input: BashInputLocator,
         *, run_deadline_at: datetime,
     ) -> BashBackendOutcome:
         root = self._root(command)
@@ -130,7 +130,8 @@ class NativeBashExecutionBackend:
             # namespace, and a missing settlement never authorizes a retry.
             inputs = root / "input"
             try:
-                stage_inputs(inputs, command, load_input)
+                verified_inputs = self.tasks.verified_inputs if self._persistent is not None else None
+                stage_inputs(inputs, command, locate_input, verified_inputs=verified_inputs)
                 scratch = self.tasks.prepare(command) if command.task_workspace is not None else None
                 outcome = self._run(command, inputs, scratch)
             except BashWorkspaceUnavailable:

@@ -2,16 +2,64 @@
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import Protocol
 
+from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal
 from personal_agent.kernel.prompt_registry import PromptCatalog
 
+from .errors import ConversationOperationNotFound
 from .goal_changes import (
     TASK_EVIDENCE_NOT_FOUND, GoalPatchRejected, find_goal_evidence_source, pending_goal_clarifications,
 )
 from .goal_maintenance import current_analysis_goal
 from .goal_models import CurrentAnalysisGoal, GoalOperationRecord, GoalPatch, GoalTaskAction, GoalTaskId
-from .models import InteractionTrace
+from .models import ActionObservation, InteractionTrace, SessionId
 
+
+class TaskHistorySource(Protocol):
+    def read_frozen_history(self, trace: InteractionTrace) -> tuple[InteractionTrace, ...]: ...
+
+    def session_runs(
+        self, *, principal: AuthenticatedPrincipal, session_id: SessionId,
+    ) -> tuple[InteractionTrace, ...]: ...
+
+
+def analysis_traces(trace: InteractionTrace, source: TaskHistorySource) -> tuple[InteractionTrace, ...]:
+    if trace.bash_authorization_digest is None:
+        return (trace,)
+    candidates = tuple(item for item in source.session_runs(principal=trace.principal, session_id=trace.session_id)
+                       if item.bash_authorization_digest is not None)
+    if any(item.bash_authorization_digest != trace.bash_authorization_digest for item in candidates):
+        raise PermissionError("同一分析对话不能更换授权身份并重置额度")
+    if not any(item.turn_id == trace.turn_id for item in candidates):
+        raise ConversationOperationNotFound("分析运行尚未提交至Journal")
+    return candidates
+
+def task_traces(trace: InteractionTrace, source: TaskHistorySource) -> tuple[InteractionTrace, ...]:
+    """Ordered predecessors and the current turn within the original execution binding."""
+    if trace.bash_authorization_digest is not None:
+        analysis_traces(trace, source)
+    candidates = source.read_frozen_history(trace)
+    return tuple(item for item in candidates if (
+        item.bash_authorization_digest == trace.bash_authorization_digest
+        and item.deployment_digest == trace.deployment_digest
+        and item.answer_protocol_version == trace.answer_protocol_version
+        and item.answer_result_binding == trace.answer_result_binding
+        and item.feature_flags_binding == trace.feature_flags_binding
+        and item.goal_mode == trace.goal_mode
+    ))
+
+def task_observations(previous: tuple[InteractionTrace, ...]) -> tuple[ActionObservation, ...]:
+    """Recover owned tool observations for the selected task."""
+    observations: list[ActionObservation] = []
+    for source in previous:
+        owned = {item.action_id for item in source.accepted_tool_requests}
+        owned.update(call_id for decision in source.model_decisions
+                     if decision.assistant is not None
+                     for call_id in decision.assistant.call_ids)
+        observations.extend(item for item in source.inputs if isinstance(item, ActionObservation)
+                            and item.action_id in owned)
+    return tuple(observations)
 
 def _operation_task(operation: GoalOperationRecord | None) -> tuple[GoalTaskAction | None, GoalTaskId | None]:
     if operation is None:
@@ -91,12 +139,12 @@ class AnalysisTaskHistory:
             is_current = task_id == self.current_id
             questions = "" if is_current else "\n\n".join(prompts.render("conversation.goal.clarification_item",
                 clarification_id=item.clarification_id, question=item.question) for item in pending_goal_clarifications(turns))
-            origin = next((turn for turn in turns if turn.interaction_run_ref == task_id), turns[0])
+            origin = next((turn for turn in turns if turn.turn_id == task_id), turns[0])
             entries.append(prompts.render("conversation.goal.task_entry", task_id=task_id,
                 state=prompts.get("conversation.goal.task_active" if is_current
                                   else "conversation.goal.task_inactive").template,
                 version=goal.reference.revision, request=origin.messages[-1].content,
-                snapshot="" if is_current else goal.verification_text(trace.interaction_run_ref),
+                snapshot="" if is_current else goal.verification_text(trace.turn_id),
                 questions=questions))
         return "\n\n".join(entries)
 
@@ -108,7 +156,7 @@ def _selected_routing_clarification(
     if resolution is None or not any(item.clarification_id == resolution.clarification_id
                                      for item in pending_goal_clarifications(previous)):
         return None
-    return next((source for source in previous if source.interaction_run_ref == resolution.clarification_id
+    return next((source for source in previous if source.turn_id == resolution.clarification_id
                  and _routing_clarification(source)), None)
 
 

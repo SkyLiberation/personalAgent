@@ -4,7 +4,7 @@
 
 ## 对话主循环
 
-一次用户请求建立一个对话运行（`interaction_run_ref`），内部可以做多轮模型决策。`AgentRuntime` 装配预算组件 `ConversationBudget`。对话运行日志（`Journal`）记录实际用量，预算组件据此计算余额和判断准入。[运行系统](../topics/runtime.md#conversation-loop) · [预算实现](../../src/personal_agent/application/conversation/budget.py) · [运行装配](../../src/personal_agent/orchestration/runtime.py)
+一次用户请求建立一个 Turn（`turn_id`），其中可以执行多个模型决策 Step。`AgentRuntime` 装配预算组件 `ConversationBudget`。Journal 记录实际用量，预算组件据此计算余额并判断准入。[运行系统](../topics/runtime.md#conversation-loop) · [预算实现](../../src/personal_agent/application/conversation/budget.py) · [运行装配](../../src/personal_agent/orchestration/runtime.py)
 
 | 预算 | 代码默认 | `.env.example` | 环境变量 | 计量口径 |
 | --- | ---: | ---: | --- | --- |
@@ -17,7 +17,7 @@
 本地 `.env` 的累计 token、模型轮次和工具次数与示例值一致。已启动进程在重启后重新读取配置。[环境变量读取](../../src/personal_agent/kernel/config_env.py) · [示例配置](../../.env.example) · [对话运行预算](../env.md#对话运行预算)
 
 - **累计 token 按已知消费准入。** 每次新增模型实发前检查余额和适用的截止时间。响应原件提交时优先采用服务提供方报告的总量，否则累加已知输入和输出。用量缺失时，累计值只表示已知下界。在途请求可以把累计用量推过阈值。已付费原件按原调用身份恢复解码并去重记账。[运行日志](../../src/personal_agent/application/conversation/journal.py) · [模型重试与记账](../topics/runtime.md#model-retry)
-- **工具和委派先准入再分配。** 配置整数工具上限时，批次按动作顺序分配余额，超额动作收到 `budget_exhausted`。普通工具额度耗尽时，下一次主决策撤下用完额度的工具。设为 `0` 时，从首步起撤下普通工具。显式选择 `unlimited` 时，工具执行仍逐项记账，工具次数不参与派发和下一次请求的工具可见性判断。主决策、累计 token、截止时间、委派、核验与权限按各自契约判定。[主循环实现](../../src/personal_agent/application/conversation/service.py) · [预算实现](../../src/personal_agent/application/conversation/budget.py)
+- **工具和委派先准入再分配。** 配置整数工具上限时，批次按动作顺序分配余额，超额动作收到 `budget_exhausted`。普通工具保留声明，次数额度在派发前检查。设为 `0` 时，从首步起拒绝执行普通工具。选择 `unlimited` 时，工具执行仍逐项记账，独立工具次数不限。主决策、累计 token、截止时间、委派、核验与权限按各自契约判定。[主循环实现](../../src/personal_agent/application/conversation/service.py) · [预算实现](../../src/personal_agent/application/conversation/budget.py)
 - **预算耗尽时保留已有结果。** 新主决策在步数、累计 token 或截止时间达到上限时停止。运行可恢复已付费的响应，也可在满足交付条件时交付已有稿件。受阻且无法完成交付时返回 `limitation`。[运行系统](../topics/runtime.md#conversation-loop) · [主请求构造](../context/agent-loop.md)
 
 ### 主决策与工具额度独立
@@ -28,11 +28,19 @@ DeepSeek Harness 核心在 `agent/pre-step` 返回拒绝时停止开下一步。
 
 已接入。
 
-`ConversationBudget` 判断能否发起新主决策，`ConversationService` 先检查已付费原件和待交付旧稿，再在能力物化前检查主决策、累计 token 和截止时间。普通工具额度用尽后，下一主决策只声明仍可执行的动作，工具批次仍在派发边界逐项分配额度。已计入正数额度的目标更新、目标读取及新增核验也不能越过该边界。保留不占用普通工具额度的状态报告、澄清、计划控制和独立委派。配置为零时沿用既有内置目标与核验规则。未就绪的目标及必须新增核验的答案仍经过原交付检查。余额在 Step Context，存在余额的最后一次主决策仍按原 Auto 协议执行。无新增宽限、持久化计数或循环入口。
+`ConversationBudget` 判断能否发起新主决策，`ConversationService` 先检查已付费原件和待交付旧稿，再在能力物化前检查主决策、累计 token 和截止时间。工具批次在派发边界逐项分配额度。普通工具额度用尽后，下一主决策保留普通工具声明，并收到基于已取得结果直接作答的反馈。已计入正数额度的目标更新、目标读取及新增核验也不能越过该边界。状态报告、澄清、计划控制和独立委派按各自契约处理。未就绪的目标及必须新增核验的答案仍经过原交付检查。[反馈的上下文位置](../context/agent-loop.md)
 
-预定验收为两个原始 Task 2 首轮阶段。对早先成功运行重放第 17 步之前已提交状态，分别使用原 48 次工具额度及与已提交用量相同的 15 次额度。检查正常声明保留、耗尽后无新增计费工具声明、保留正常正文出口和已提交工具结果。用原第 17 步实际回复核对 Markdown 可走原交付路径。对复跑第 40 步之后的状态核对完成的工具回执不丢失，第 41 步没有模型调用。核验或目标未就绪的终态仍受原门禁约束。本次是固定真实阶段的 Offline Eval，完整任务分数独立。
+早期验收使用两个原始 Task 2 首轮阶段。对早先成功运行重放第 17 步之前已提交状态，分别使用原 48 次工具额度及与已提交用量相同的 15 次额度，核对当时的工具声明策略、正文出口和已提交工具结果。对复跑第 40 步之后的状态核对完成的工具回执保留，第 41 步没有模型调用。结果属于固定真实阶段的 Offline Eval，完整任务分数独立。
 
 离线回放通过四项。48 次配置下沿原路径交付；15 次配置下保留原来的 15 次工具调用用量和 15 组历史交互，复用第 17 步实际正文完成交付；40 步耗尽时未再物化能力或调用模型，保留已执行动作。已记账的第 17 步回复在决策与工具额度均耗尽时可恢复并交付，本次恢复无新增模型请求。另以第 17 步的完整请求回放 MiniMax，将工具列表缩减为当步仍可用的三个控制工具，并以当前 System Prompt 和末尾预算发出。一次实发用量 23,435 tokens，返回正常 Markdown 正文，无工具调用。两次 Task 2 的整题结果保持原归档。[离线回放](../../.tmp/dsh-budget-20261119/replay-result.json) · [模型回放](../../.tmp/dsh-budget-20261119/model-replay.json)
+
+工具额度收尾反馈复用 BrowseComp-Plus `773` 首批搜索已提交的真实阶段。该次实发的第二步继续提出新搜索。预算 owner 继续从 Journal 计算次数，Conversation 主请求构造增加一条版本化的中英文反馈，移除按普通工具次数撤下声明的逻辑。直接准备确认的知识保存、知识删除及工作区变更也受同一普通工具次数边界。回放采用该阶段的已提交通具次数作为正数上限，并对照仍有额度、零额度和 `unlimited`。核对原工具声明和结果仍可见，零余额反馈在原生工具回执之后。回放该阶段模型实际提出的搜索，核对超额调用已拦截且用量不增加。用耗尽场景的完整候选请求实发一次原 MiniMax 模型，以直接正文或明确说明具体限制为有效收尾。此处只验收收尾阶段，整题结果按原归档。[原实发请求](../../.tmp/browsecomp-plus-2026-11-26/personal-10m-773-r1/capture/773/personal/sdk/19ca3f0018fd42f3a2f36cecd4d57c15.http.request.json)
+
+中英文阶段回放均保留两项检索工具声明与两个已提交回执。普通工具上限为零或两次时，原模型随后提出的两次搜索均被拦截，用量仍为两次。还有余额或配置 `unlimited` 时不发送收尾反馈。额度用尽场景的实发请求保留检索工具声明，MiniMax 返回普通正文，交付状态为 `answer`，正文说明同一人时间线无法核实，工具次数仍为两次。实发用量 12,526 token。[回放入口](../../.tmp/tool-call-exhausted-feedback/replay-browsecomp.py) · [实发与交付记录](../../.tmp/tool-call-exhausted-feedback/live/report.json)
+
+**确认动作的预算拒绝。** 知识保存、知识删除和工作区变更的工具声明来自 Conversation。三个动作共用一次确认准备筛选。普通工具额度耗尽时，Conversation 在查询通用工具注册表前使用 `ConversationBudget` 为原调用生成 `budget_exhausted`。同批其他动作沿各自准入处理。
+
+正式 Web 入口产生了一次知识保存待确认调用。使用该调用的原始模型响应和已提交 Journal，从响应尚未消费的修订恢复。零额度下，基线返回 `capability_missing`，修复后同一调用返回 `budget_exhausted`，工具用量为零且没有创建待确认操作。额度为 8 次时返回原待确认状态。三次回放均无新增模型请求。普通搜索另以 BrowseComp-Plus `773` 的中英文历史各回放零额度和正数耗尽边界，四组均阻止两次超额调用，保留已提交用量。该历史副本只转换了会话和轮次的字段名。知识删除和工作区变更共用本次已核对的分支，未独立实发。[原始调用](../../.tmp/conversation-confirmation-skill-20261127/before-save/report.json) · [零额度基线](../../.tmp/conversation-confirmation-skill-20261127/before-budget-replay/report.json) · [零额度修复](../../.tmp/conversation-confirmation-skill-20261127/after-budget-replay/report.json) · [有额度对照](../../.tmp/conversation-confirmation-skill-20261127/after-budget-headroom/report.json)
 
 ### BrowseComp-Plus 工具次数对齐
 
@@ -41,6 +49,8 @@ DeepSeek Harness 核心在 `agent/pre-step` 返回拒绝时停止开下一步。
 配置加载将 `unlimited` 映射为可空的 `max_tool_calls`，运行装配沿用现有 `LoopBudgetPolicy` 和 `ConversationBudget`。Journal 持续持有已提交用量，预算组件负责决定工具是否因次数耗尽而不可见或拒绝派发。正整数与零保留各自原语义。BrowseComp-Plus 运行配置采用该值，主决策、token 及运行权限沿用该评测的既定设置。无需新增策略、状态、计数或执行入口。
 
 先用原 `773` 的封存用量回放 40 次边界，核对有限额度、零额度和取消计数限制的决策。再从独立新会话复跑一次 `773` 双方，保持原题、索引、模型、Goal 配置与评分。检查实际配置、请求工具声明及超出旧边界的调用，分别记录正式答复和上游评分。达到既定预算或正式终态结束，不追加语义重跑。[复跑入口](../../evals/BrowseComp-Plus/README.md)
+
+额度回放和正式入口检查通过。本 Agent 在复跑中成功执行 45 次工具调用，最终触发累计 token 上限。[复跑结果](../problems/BrowseComp-Plus/2026-11-26-tool-call-limit-773.md)
 
 ## 单次请求与上下文容量
 

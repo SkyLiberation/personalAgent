@@ -2,11 +2,11 @@
 
 日期：2026-10-20。身份：`claim-complete-ai-review-20261020-v1`。状态：既定 11 份完整输入与 22 份报告的 AI 初审已封存；未独立人工复核。本会话此前已接触部分旧报告和裁决，不能称为盲审或独立金标准。新增被测模型、writer、模型评分器调用均为 0，生产改动为 0。
 
-本记录拥有本次事后复评结果，方法由[CLM-01](../optimization/to_verify/research-goal-coverage.md#clm-01-完整审读的执行方法)拥有。原实验、标签及 `claim-verifier-metrics:v1` 保持原身份；本记录不将新分母回填旧成绩，不把重新审读说成模型能力改善。
+本记录拥有本次事后复评结果，方法由[CLM-01](../../research-goal-coverage.md#clm-01-完整审读的执行方法)拥有。原实验、标签及 `claim-verifier-metrics:v1` 保持原身份；本记录不将新分母回填旧成绩，不把重新审读说成模型能力改善。
 
 ## 数据与覆盖
 
-来源为原[固定计划](claim-verifier-baseline.plan.json)的 `pilot`、`main`、`new-shadow`，四个独立任务、11 个版本输入、两组各 11 份报告。主消融没有删除上游 claim 生成，只移除核验器的 claim 消费及一致性职责。
+来源为原[固定计划](../../../../../.tmp/claim-verifier-history-202610/claim-verifier-baseline.plan.json)的 `pilot`、`main`、`new-shadow`，四个独立任务、11 个版本输入、两组各 11 份报告。主消融没有删除上游 claim 生成，只移除核验器的 claim 消费及一致性职责。
 
 | 审读对象 | 实际覆盖 |
 | --- | ---: |
@@ -18,9 +18,9 @@
 | 原始 finding | 23/23，完整组 15、移除组 8 |
 | 显式审读关系实例 | 270，包含两稿保真、执行观察及同题多版本 |
 
-先逐段阅读原稿和本单元绑定原文，固化 264 条关系实例；随后映射全部报告并记录六条补充或细化实例。脚本只整理、校验、计数和导出，语义判断由本会话显式编写。关系粒度及所有未决项可从[完整数据](claim-complete-review-20261020.json)复查，段落覆盖不能保证 AI 没有遗漏语义关系。
+先逐段阅读原稿和本单元绑定原文，固化 264 条关系实例；随后映射全部报告并记录六条补充或细化实例。脚本只整理、校验、计数和导出，语义判断由本会话显式编写。关系粒度及所有未决项可从[完整数据](../../../../../.tmp/claim-verifier-history-202610/claim-complete-review-20261020.json)复查，段落覆盖不能保证 AI 没有遗漏语义关系。
 
-已生成两张逐行审读表：[关系表](../../.tmp/claim-complete-review-20261020/relations.md)、[反馈表](../../.tmp/claim-complete-review-20261020/feedback.md)。两表是 JSON 的只读投影，原件与正文不按新判断重写；原材料及全部输入校验和见[执行计划](../../.tmp/claim-complete-review-20261020/plan.json)。
+已生成两张逐行审读表：[关系表](../../../../../.tmp/claim-complete-review-20261020/relations.md)、[反馈表](../../../../../.tmp/claim-complete-review-20261020/feedback.md)。两表是 JSON 的只读投影，原件与正文不按新判断重写；原材料及全部输入校验和见[执行计划](../../../../../.tmp/claim-complete-review-20261020/plan.json)。
 
 ## 新复评分母下的结果
 
@@ -85,7 +85,6 @@ CLM-01 的范围内 AI 初审已交付，独立人工复核没有完成。下一
 .\.venv\Scripts\python.exe -X utf8 .tmp/claim-complete-review-20261020/export_tables.py
 .\.venv\Scripts\python.exe -m ruff check --select F401,F811,F821 .tmp/claim-complete-review-20261020
 .\.venv\Scripts\python.exe scripts/check_dev_spec.py
-git diff --check -- docs/ablation/claim-complete-review-20261020.md docs/ablation/README.md docs/ablation/claim-verifier.md docs/optimization/to_verify/research-goal-coverage.md
 ```
 
-前两条为本次已执行的封存命令，已有身份拒绝覆盖；精确复查使用现存归档及其校验和，不重复执行它们覆盖旧结果。Ruff、工程规范检查、修改文档的本地链接／锚点及空白检查均通过；工程规范检查覆盖 69/69 条主路由和 9/9 条目录路由。独立重算及 33 份原始输入／报告的哈希复查通过，详见[校验记录](../../.tmp/claim-complete-review-20261020/validation.json)；原封存清单与后续导出物分别由[初始校验和](../../.tmp/claim-complete-review-20261020/checksums.json)、[完成校验和](../../.tmp/claim-complete-review-20261020/completion-checksums.json)记录。未新增或运行单元测试、被测模型或产品 E2E。
+前两条为本次已执行的封存命令，已有身份拒绝覆盖；精确复查使用现存归档及其校验和，不重复执行它们覆盖旧结果。Ruff、工程规范检查、修改文档的本地链接／锚点及空白检查均通过；工程规范检查覆盖 69/69 条主路由和 9/9 条目录路由。独立重算及 33 份原始输入／报告的哈希复查通过，详见[校验记录](../../../../../.tmp/claim-complete-review-20261020/validation.json)；原封存清单与后续导出物分别由[初始校验和](../../../../../.tmp/claim-complete-review-20261020/checksums.json)、[完成校验和](../../../../../.tmp/claim-complete-review-20261020/completion-checksums.json)记录。未新增或运行单元测试、被测模型或产品 E2E。

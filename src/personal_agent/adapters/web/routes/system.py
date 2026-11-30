@@ -13,7 +13,7 @@ from personal_agent.adapters.web.routes._shared import (
 )
 from personal_agent.kernel.config import Settings
 from personal_agent.kernel.contracts.policy import EntryPolicyDenied
-from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal, TenantId, interaction_execution_scope
+from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal, TenantId, standalone_execution_scope
 from personal_agent.orchestration.service import AgentService
 from personal_agent.tools import tool_governance
 
@@ -107,10 +107,10 @@ def register_system_routes(
             result = service.execute_tool(
                 name,
                 body.kwargs,
-                execution_scope=interaction_execution_scope(
+                execution_scope=standalone_execution_scope(
                     tenant_id=principal.tenant_id,
                     user_id=principal.user_id,
-                    execution_id=f"direct:{name}",
+                    run_id=f"direct:{name}",
                     task_id=name,
                 ),
                 source_platform="web",

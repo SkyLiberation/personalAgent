@@ -13,7 +13,7 @@ personalAgent 是个人知识智能体 Runtime。用户表达目标，系统协�
 | [`devSpec/`](devSpec/README.md) | 开发、设计、评测、文档和发布门禁；规范与项目 skill 统一从[根任务路由](../AGENTS.md#3-任务路由按识别信号读取细则)进入 |
 | [`agentRef/`](agentRef/README.md) | 按组件组织的外部机制检索与分级参考；不定义本工程现状、路线或采用结论 |
 | [`vsDSH/`](vsDSH/README.md) | 按日期归档 DeepSeek Harness 与本工程的模块源码对照、能力差距与验证线索 |
-| [`experience/`](experience/README.md) | 已发生问题的快速识别与排查经验；标明适用范围、原始证据和结论边界，不替代生产契约或正式评测 |
+| [`interviewExercise/cases/`](interviewExercise/cases/README.md) | 已复验解决的面试案例和按证据范围归档的工程排查记录 |
 | [`problems/longDS.md`](problems/longDS.md) | LongDS Task 2 的问题归因与原始证据入口 |
 | [`problems/longds/nyc-restaurants.md`](problems/longds/nyc-restaurants.md) | LongDS 同题对照、最新复跑与逐轮证据 |
 | [`problems/toolathlon/research-loop-problems.md`](problems/toolathlon/research-loop-problems.md) | Toolathlon 在包含 Goal 的研究增强执行链上暴露的问题与证据 |
@@ -30,7 +30,6 @@ personalAgent 是个人知识智能体 Runtime。用户表达目标，系统协�
 | [`optimization/`](optimization/README.md) | 按问题维护过程与取舍；[待验证方案](optimization/to_verify/README.md)和[已解决问题](optimization/completed/README.md)各有索引 |
 | `adr/` | 已接受决策、迁移与退出条件，以及有保留价值的候选取舍记录 |
 | `evals/` | 执行结果、测量报告、评测证据与发布限制；入口见 [评测体系](evals/README.md) |
-| [`ablation/`](ablation/README.md) | 隔离机制消融的规格、结果与适用边界；不替代当前产品契约和正式发布证据 |
 | 顶层文档 | API、部署、环境变量、提示词和主动知识能力等独立主题 |
 
 ## 文档书写原则
@@ -44,7 +43,7 @@ personalAgent 是个人知识智能体 Runtime。用户表达目标，系统协�
 | 当前核心架构、代码地图与横切机制 | [工程架构入口](architecture/README.md) |
 | 当前未解决问题与优化准入 | [future/design-optimization-backlog.md](future/design-optimization-backlog.md) |
 | 优化推进过程与经验 | [优化索引](optimization/README.md) |
-| 当前用例、机制证据与发布限制 | [当前评测用例盘点](evals/02-current-case-inventory.md) |
+| 公开数据集评测入口与发布要求 | [评测体系](evals/README.md) |
 | 模型 Provider 参数与结构化输出 | [参数配置](env.md#provider-选择与参数绑定)、[模型调用组合](architecture/cross-cutting.md#2-模型调用的实际组合) |
 | 入口/传输层（Web / CLI / Feishu） | [topics/entry.md](topics/entry.md) |
 | 工具声明、曝光与执行结果 | [topics/tools.md](topics/tools.md) |
@@ -77,6 +76,6 @@ personalAgent 是个人知识智能体 Runtime。用户表达目标，系统协�
 | 环境变量 | [env.md](env.md) |
 | LLM 提示词职责与源码入口 | [llm-prompts.md](llm-prompts.md) |
 | 评测分层、E2E 与发布证据 | [evals/README.md](evals/README.md) |
-| Golden Set 设计 | [golden-set-design.md](golden-set-design.md) |
+| 公开数据集适配、评分与归档 | [评测模块规范](devSpec/evaluation.md) |
 | 优秀智能体能力组件参考 | [agentRef/README.md](agentRef/README.md) |
 | Review digest | [review-digest.md](review-digest.md) |

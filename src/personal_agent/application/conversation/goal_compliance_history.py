@@ -74,8 +74,8 @@ def project_goal_compliance_history(
         rejections = {(item.decision_turn, item.action_id): item for item in source.inputs
                       if isinstance(item, DecisionFeedback) and item.reason_code == "action_goal_conflict"}
         displayed = set()
-        scope = ExecutionScope(principal=source.principal, execution_id=source.interaction_run_ref,
-                               thread_id=source.conversation_id)
+        scope = ExecutionScope(principal=source.principal, turn_id=source.turn_id,
+                               session_id=source.session_id)
         decisions = source.responded_steps
         switch_turn = task_switch_turn(source)
         for index, record in enumerate(decisions):
@@ -117,15 +117,15 @@ def project_goal_compliance_history(
             end = decisions[index + 1].input_start if index + 1 < len(decisions) else len(source.inputs)
             for item in source.inputs[record.input_start:end]:
                 if isinstance(item, SubmittedFinal):
-                    key = f"{source.interaction_run_ref}:{item.action_id}"
+                    key = f"{source.turn_id}:{item.action_id}"
                     if not (current_turn and key == pending_answer_id):
                         _append_answer(goals, active, answers[key], delivered=key == delivered_id)
-        final = answers.get(f"{source.interaction_run_ref}:delivered")
+        final = answers.get(f"{source.turn_id}:delivered")
         if final is not None:
             _append_answer(goals, active, final, delivered=True)
         if current_turn and (not goals or goals[-1].goal != current):
             goals.append(GoalComplianceSection(current))
-        turns.append(GoalComplianceTurn(number, source.interaction_run_ref, goals, source.final_message is not None))
+        turns.append(GoalComplianceTurn(number, source.turn_id, goals, source.final_message is not None))
     return tuple(turns)
 
 

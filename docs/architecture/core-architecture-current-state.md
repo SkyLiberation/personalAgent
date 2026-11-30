@@ -69,9 +69,9 @@ Conversation 约束每个用户轮次先维护目标。`submit_goal_patch` 提�
 
 ### 3.2 会话、运行与主决策的现状
 
-**Session** 由认证主体和 `session_id` 确定。Journal 在同一会话内按已提交顺序追加 Turn。Conversation 按任务和可见性选择适用前史。
+**Session** 由认证主体和 `session_id` 确定。Journal 在同一会话内按已提交顺序追加 Turn。`analysis_tasks.py` 从冻结前驱和当前轮选择适用任务历史，`resource_projection.py` 从该范围推导可读资源和 Bash 输入路径。 [任务历史](../../src/personal_agent/application/conversation/analysis_tasks.py) · [资源投影](../../src/personal_agent/application/conversation/resource_projection.py)
 
-**Turn** 由 `InteractionTrace` 持有。新输入创建 `turn_id`，查询、确认和恢复使用原标识。Conversation 校验主体、会话、输入和适用执行绑定。SQLite 记录每轮的原话和已冻结的前驱修订。内部 `interaction_run_ref` 承载同一轮次身份。
+**Turn** 由 `InteractionTrace` 持有。新输入创建 `turn_id`，查询、确认和恢复使用原标识。Conversation 校验主体、会话、输入和适用执行绑定。SQLite 记录每轮的原话和已冻结的前驱修订。Trace、运行作用域、Hook 和审计使用 `session_id` 与 `turn_id`。独立的运行使用 `run_id`。[作用域契约](../optimization/to_verify/conversation-loop-boundaries.md#会话作用域的身份命名)
 
 **Step** 对应 Turn 中的一次主模型决策。Journal 在登记请求原件时分配 `step_no`，逻辑调用用 `invocation_id` 定位；重试消费原调用身份。历史和压缩从原决策记录读取顺序和对应结果。`ConversationWorkingPlanStep` 表达业务工作项。[代码坐标](code-map.md#2-从功能进入代码) · [生命周期 Spec](../optimization/to_verify/conversation-loop-boundaries.md#320-sessionturn-与-step-生命周期)
 
@@ -124,7 +124,9 @@ GPT Researcher 在独立进程中运行，不会继承主工程的 `STRUCTURED_O
 
 PostgreSQL 保存业务 Aggregate 认可的 canonical facts、必要 journal、queue/lease 和幂等执行事实。Artifact Store 保存大结果；其他状态只保存带责任主体和作用域的资源引用。
 
-组合根注入 `SqliteInteractionJournal`。Turn 及修订由 SQLite 提交，模型请求与响应原件按轮次和调用保存为文件。对话历史、压缩输入和用户返回视图从已提交记录投影。待确认命令及副作用回执沿所属业务入口恢复。普通 MCP 写调用由 Conversation 在工具派发前登记。恢复时缺少原结果的已登记写调用生成未知回执，交回原轮次的模型决策。[Conversation 恢复坐标](code-map.md#2-从功能进入代码) · [MCP 派发与恢复](../mcpDesign/README.md#普通-mcp-写调用的进程恢复)
+组合根为 Conversation 配对装配 `SqliteInteractionJournal` 和 `FileModelInvocationOriginals`。SQLite Journal 持有 Session、Turn、冻结前驱、修订事务及补充指令队列。资源组件从已提交记录投影当前任务的可见输入。工具准入冻结已接纳请求，Bash 和检索实验的执行记录组件通过各自的接口绑定命令、执行事实与回执。模型调用记录按轮次与调用保存原件，再向同一 Journal 提交引用与用量。 [Conversation 代码入口](code-map.md#2-从功能进入代码) · [会话职责决定](../adr/0054-session-run-step-journal.md#存储启用与验收)
+
+待确认命令及副作用回执沿所属业务入口恢复。普通 MCP 写调用在派发前登记，恢复时缺少结果的已登记写调用生成未知回执，交回原轮次的模型决策。 [MCP 派发与恢复](../mcpDesign/README.md#普通-mcp-写调用的进程恢复)
 
 会话锁内，Journal 复用同一主体、会话和修订下已校验的当前轮与前驱。数据库在每次读取时确定实际修订，释放会话锁后释放该次解码视图。轮内修订以增量提交，首次终态保存完整快照，恢复时从最近快照重建所需修订。[读取机制与验收](../optimization/to_verify/conversation-loop-boundaries.md#轮内增量修订)
 

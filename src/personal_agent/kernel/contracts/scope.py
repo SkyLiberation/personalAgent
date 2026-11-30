@@ -8,6 +8,8 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 TenantId = Annotated[str, Field(min_length=1, pattern=r"^[^:]+$")]
+SessionId = Annotated[str, Field(min_length=1)]
+TurnId = Annotated[str, Field(pattern=r"^(?:turn|irun)_[A-Za-z0-9_-]+$", max_length=128)]
 
 
 class _ScopeModel(BaseModel):
@@ -24,24 +26,24 @@ class AuthenticatedPrincipal(_ScopeModel):
 
 
 class ExecutionScope(_ScopeModel):
-    """Association of one execution with its resource scope and parent run.
-
-    Project fields are required for Investigation Project work. Other product
-    entries use ``execution_id`` plus an explicit thread/conversation
-    association without pretending that the interaction is a Project.
-    """
+    """Bind execution to its authenticated Turn or standalone Run."""
 
     principal: AuthenticatedPrincipal
-    execution_id: str = Field(min_length=1)
+    session_id: SessionId | None = None
+    turn_id: TurnId | None = None
+    run_id: str | None = Field(default=None, min_length=1)
     project_id: str | None = None
     plan_version: int | None = Field(default=None, ge=1)
     logical_subgoal_id: str | None = None
     subgoal_version: int | None = Field(default=None, ge=1)
-    thread_id: str | None = None
     task_id: str | None = None
 
     @model_validator(mode="after")
-    def validate_project_binding(self) -> "ExecutionScope":
+    def validate_binding(self) -> "ExecutionScope":
+        if (self.turn_id is None) == (self.run_id is None):
+            raise ValueError("execution scope must bind exactly one turn_id or run_id")
+        if self.turn_id is not None and self.session_id is None:
+            raise ValueError("turn_id requires session_id")
         project_fields = (
             self.plan_version,
             self.logical_subgoal_id,
@@ -54,20 +56,18 @@ class ExecutionScope(_ScopeModel):
         return self
 
 
-def interaction_execution_scope(
+def standalone_execution_scope(
     *,
     tenant_id: str,
     user_id: str,
-    execution_id: str,
-    thread_id: str | None = None,
+    run_id: str,
     task_id: str | None = None,
 ) -> ExecutionScope:
-    """Materialize a typed non-Project execution scope at an interface edge."""
+    """Materialize the execution scope of a standalone entry."""
 
     return ExecutionScope(
         principal=AuthenticatedPrincipal(tenant_id=tenant_id, user_id=user_id),
-        execution_id=execution_id,
-        thread_id=thread_id,
+        run_id=run_id,
         task_id=task_id,
     )
 
@@ -75,6 +75,8 @@ def interaction_execution_scope(
 __all__ = [
     "AuthenticatedPrincipal",
     "ExecutionScope",
+    "SessionId",
     "TenantId",
-    "interaction_execution_scope",
+    "TurnId",
+    "standalone_execution_scope",
 ]

@@ -76,7 +76,8 @@ class PostgresToolGovernanceStore(PostgresStoreBase, ToolAuditSink):
                         created_at TIMESTAMPTZ NOT NULL,
                         tool_name TEXT NOT NULL,
                         tool_call_id TEXT NOT NULL,
-                        thread_id TEXT,
+                        session_id TEXT,
+                        turn_id TEXT,
                         step_id TEXT,
                         run_id TEXT,
                         user_id TEXT,
@@ -119,8 +120,8 @@ class PostgresToolGovernanceStore(PostgresStoreBase, ToolAuditSink):
                 )
                 cur.execute(
                     """
-                    CREATE INDEX IF NOT EXISTS tool_audit_events_thread_idx
-                    ON tool_audit_events (thread_id, step_id, created_at DESC)
+                    CREATE INDEX IF NOT EXISTS tool_audit_events_session_idx
+                    ON tool_audit_events (session_id, step_id, created_at DESC)
                     """
                 )
                 cur.execute(
@@ -152,7 +153,7 @@ class PostgresToolGovernanceStore(PostgresStoreBase, ToolAuditSink):
                         session_id TEXT,
                         source_platform TEXT,
                         execution_mode TEXT,
-                        thread_id TEXT,
+                        turn_id TEXT,
                         run_id TEXT,
                         langsmith_run_id TEXT
                     )
@@ -187,20 +188,21 @@ class PostgresToolGovernanceStore(PostgresStoreBase, ToolAuditSink):
                 cur.execute(
                     """
                     INSERT INTO tool_audit_events (
-                        created_at, tool_name, tool_call_id, thread_id, step_id,
+                        created_at, tool_name, tool_call_id, session_id, turn_id, step_id,
                         run_id, user_id, execution_mode, risk_level,
                         requires_confirmation, confirmed, artifact_ok, error_kind,
                         error, latency_ms, attempts, side_effect_id, payload
                     )
                     VALUES (
-                        %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s
+                        %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s
                     )
                     """,
                     (
                         datetime.now(UTC),
                         payload["tool_name"],
                         payload["tool_call_id"],
-                        payload["thread_id"],
+                        payload["session_id"],
+                        payload["turn_id"],
                         payload["step_id"],
                         payload["run_id"],
                         payload["user_id"],
@@ -229,7 +231,7 @@ class PostgresToolGovernanceStore(PostgresStoreBase, ToolAuditSink):
                     INSERT INTO tool_policy_decisions (
                         created_at, action, effect, rule, reason, tool_name,
                         permission_scope, resource, risk_level, user_id, session_id,
-                        source_platform, execution_mode, thread_id, run_id, langsmith_run_id
+                        source_platform, execution_mode, turn_id, run_id, langsmith_run_id
                     )
                     VALUES (
                         %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s
@@ -249,7 +251,7 @@ class PostgresToolGovernanceStore(PostgresStoreBase, ToolAuditSink):
                         event.session_id,
                         event.source_platform,
                         event.execution_mode,
-                        event.thread_id,
+                        event.turn_id,
                         event.run_id,
                         event.langsmith_run_id,
                     ),
@@ -263,7 +265,8 @@ class PostgresToolGovernanceStore(PostgresStoreBase, ToolAuditSink):
         *,
         user_id: str | None = None,
         tool_name: str | None = None,
-        thread_id: str | None = None,
+        session_id: str | None = None,
+        turn_id: str | None = None,
         run_id: str | None = None,
         risk_level: str | None = None,
         execution_mode: str | None = None,
@@ -286,7 +289,8 @@ class PostgresToolGovernanceStore(PostgresStoreBase, ToolAuditSink):
         filters = (
             ("user_id", user_id),
             ("tool_name", tool_name),
-            ("thread_id", thread_id),
+            ("session_id", session_id),
+            ("turn_id", turn_id),
             ("run_id", run_id),
             ("risk_level", risk_level),
             ("execution_mode", execution_mode),
@@ -311,7 +315,7 @@ class PostgresToolGovernanceStore(PostgresStoreBase, ToolAuditSink):
             with conn.cursor() as cur:
                 cur.execute(
                     f"""
-                    SELECT id, created_at, tool_name, tool_call_id, thread_id, step_id,
+                    SELECT id, created_at, tool_name, tool_call_id, session_id, turn_id, step_id,
                            run_id, user_id, execution_mode, risk_level,
                            requires_confirmation, confirmed, artifact_ok, error_kind,
                            error, latency_ms, attempts, side_effect_id, payload
@@ -332,7 +336,8 @@ class PostgresToolGovernanceStore(PostgresStoreBase, ToolAuditSink):
         tool_name: str | None = None,
         effect: str | None = None,
         action: str | None = None,
-        thread_id: str | None = None,
+        session_id: str | None = None,
+        turn_id: str | None = None,
         run_id: str | None = None,
         since: datetime | None = None,
         until: datetime | None = None,
@@ -347,7 +352,8 @@ class PostgresToolGovernanceStore(PostgresStoreBase, ToolAuditSink):
             ("tool_name", tool_name),
             ("effect", effect),
             ("action", action),
-            ("thread_id", thread_id),
+            ("session_id", session_id),
+            ("turn_id", turn_id),
             ("run_id", run_id),
         )
         for column, value in filters:
@@ -368,7 +374,7 @@ class PostgresToolGovernanceStore(PostgresStoreBase, ToolAuditSink):
                     f"""
                     SELECT id, created_at, action, effect, rule, reason, tool_name,
                            permission_scope, resource, risk_level, user_id, session_id,
-                           source_platform, execution_mode, thread_id, run_id, langsmith_run_id
+                           source_platform, execution_mode, turn_id, run_id, langsmith_run_id
                     FROM tool_policy_decisions
                     {where}
                     ORDER BY created_at DESC, id DESC

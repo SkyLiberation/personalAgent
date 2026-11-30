@@ -85,7 +85,7 @@ LongDS 无人值守入口采用测试模式。各阶段先组装可用动作，�
 
 整稿 verifier 注册为 `workflow_activity`，由运行系统调用并生成 `SemanticVerificationReceipt`，不进入模型可见能力。Verifier 聚合 `passed|failed`；运行系统将失败反馈交回主循环，模型可重新作答或继续取证。下一轮额度耗尽时停止。成功的个人知识 `Observation` 提交后，下一回合不再暴露已完成的 `search_personal_knowledge`，其他可见能力和交付入口保持可用。
 
-新主决策在能力物化前检查步数、token 和截止。普通工具额度耗尽后撤下受限工具，有决策余额时仍可基于已取得的结果作答。已有付费原件可继续解码，交付仍经过适用核验。用量阈值按已知消费检查，在途请求可超出阈值。[预算执行](../budge/README.md#主决策与工具额度独立) · [评测盘点](../evals/02-current-case-inventory.md)
+新主决策在能力物化前检查步数、token 和截止。普通工具额度耗尽后，Runtime 在派发前拦截调用，有决策余额时提示模型基于已取得的结果作答。已有付费原件可继续解码，交付仍经过适用核验。用量阈值按已知消费检查，在途请求可超出阈值。[预算执行](../budge/README.md#主决策与工具额度独立) · [评测盘点](../evals/02-current-case-inventory.md)
 
 正常动作批次在 Plan／continue 准入后、工具持久接受前，先由现有 Journal 提交本批已发生的模型费用、Context 和已接纳 Plan。后续提交写完整用量并保留 latest 业务事实，两个动作不重复累加同一响应费用；提交失败不继续派发。该顺序的真实阶段反事实已验收，完整重启与交付仍独立验收，见[研究 Spec](../optimization/to_verify/verify_results/research-experiment.md#2-决策状态先于持久接受)与 [ADR 0035](../adr/0035-research-experiment-artifact-delivery.md)。
 

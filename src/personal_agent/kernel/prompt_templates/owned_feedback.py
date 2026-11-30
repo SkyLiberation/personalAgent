@@ -842,10 +842,6 @@ JSON schema：{{"topic":"...","instructions":"...","max_items":1,"lookback_hours
         name='bash_validation.program_size', version='2026-11-17.v1', owner='bash_execution_validation',
         template='Bash 命令须非空、无 NUL 且不超过 128 KiB',
     ),
-    'bash_validation.input_bytes': PromptSpec(
-        name='bash_validation.input_bytes', version='2026-11-17.v1', owner='bash_execution_validation',
-        template='Bash输入长度或原字节摘要不符',
-    ),
     'bash_validation.deadline': PromptSpec(
         name='bash_validation.deadline', version='2026-11-17.v1', owner='bash_execution_validation',
         template='Bash deadline必须晚于接受时间',
@@ -858,9 +854,9 @@ JSON schema：{{"topic":"...","instructions":"...","max_items":1,"lookback_hours
         name='bash_validation.program_identity', version='2026-11-17.v1', owner='bash_execution_validation',
         template='Bash程序身份或长度不合法',
     ),
-    'bash_validation.input_total': PromptSpec(
-        name='bash_validation.input_total', version='2026-11-17.v1', owner='bash_execution_validation',
-        template='Bash输入重复或超过64 MiB',
+    'bash_validation.duplicate_inputs': PromptSpec(
+        name='bash_validation.duplicate_inputs', version='2026-11-28.v1', owner='bash_execution_validation',
+        template='Bash 输入路径重复',
     ),
     'bash_validation.input_owner': PromptSpec(
         name='bash_validation.input_owner', version='2026-11-17.v1', owner='bash_execution_validation',

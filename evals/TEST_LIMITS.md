@@ -1,0 +1,31 @@
+# 测试限制
+
+## 各数据集的预算
+
+表内区分整题、单用户轮和单次模型输出。时间列注明任务停止条件或传输等待。未统一的值以各侧实际配置和运行归档为准。评分额度单独计算。
+
+| 数据集 | 累计 token | 单次输出 token | 模型步骤、工具调用与并发 | 时间与其他限制 |
+| --- | --- | --- | --- | --- |
+| [BrowseComp-Plus](BrowseComp-Plus/README.md) | 双方每题各 **10,000,000** | 32,768，personalAgent 从模型配置读取 | 默认 40 个模型步骤，可用 `--max-model-steps` 覆盖。工具总次数不限，单题工具并发 1 | 传输等待 1,800 秒，单次 MCP 调用 90 秒。独立评分单次输出最多 4,096 token |
+| [LongMemEval-S](LongMemEval-S/README.md) | 双方每题各 500,000 | 32,768，personalAgent 从模型配置读取 | 双方 16 个步骤，工具总次数不限，单题工具并发 1 | 传输等待 1,800 秒，单次 MCP 调用 90 秒。独立评分单次输出最多 256 token |
+| [LongDS](longDS/longds_suite.py) | 套件和 Harness 对照每题各 60,000,000。单题采集可显式指定任务额度 | 对照配置 32,768 | 双方每用户轮 40 个主决策。套件中 personalAgent 每轮 256 次工具调用，Harness 由原生工具配置控制 | 每用户轮 3,600 秒。独立评分每题 2,000,000 token，单次输出 32,768，单次请求默认 480 秒。[运行说明](../docs/evals/04-running-and-release.md#公开数据集运行) |
+| [Toolathlon](Toolathlon/DEPLOYMENT.md) | 工作区与 PDF 用例读取 `--model-env`，可用 `--model-budget` 覆盖。仓库示例为 2,000,000，缺项使用 Runtime 默认 32,000。独立对照套件的 personalAgent 为 8,000,000 | 按模型配置。DeepSeek 定向配置使用 32,768 | 工作区与 PDF 用例的仓库示例为 32 步、48 次工具调用，缺项为 8 步、12 次。独立对照套件的 personalAgent 为 64 步、128 次工具调用，官方 Agent 按上游配置 | 工作区、PDF 的 HTTP 等待分别为 210、600 秒。独立对照套件用例等待 1,200 秒。批量默认并行 2 个用例。[对话预算](../docs/evals/04-running-and-release.md#对话预算) · [对照配置](Toolathlon/compare/suite.py) |
+| [Agent Durability Lab](Agent-Durability-Lab/agents.py) | 用例未配置双方共用的累计额度。personalAgent 读取模型环境和 Runtime 配置 | 定向对照为 32,768 | 步骤、工具额度沿用各自 Runtime 配置 | 首次与恢复阶段各等待 120 秒 |
+| [DynaRev](DynaRev/agents.py) | personalAgent 每题 1,600,000。Harness 适配器未设对应总额 | Harness 32,768，personalAgent 读取模型配置 | personalAgent 100 个模型步骤、100 次工具调用、并发 1。双方浏览步骤按原题上限，邮轮用例为 100 | 两侧等待 600 秒，单次 MCP 调用 150 秒。浏览步骤由独立计数器执行 |
+| [Marathon](marathon/README.md) | 双方整题 600,000,000，用户轮之间检查。personalAgent 另有每用户轮 10,000,000 | Harness 32,768，personalAgent 读取模型配置 | 双方每用户轮 100 个模型步骤。personalAgent 每轮另有 100 次工具调用、并发 1 | 每轮 HTTP 或 SDK 请求等待 1,500 秒，personalAgent 的 Bash 轮次授权也使用 1,500 秒 |
+| [Skill-Use-Bench](Skill-Use-Bench/run.py) | 复用 Marathon 的单轮入口。personalAgent 每题 10,000,000，适配器未为 Harness 设置相同累计额度 | Harness 32,768，personalAgent 读取模型配置 | 双方每题 100 个模型步骤。personalAgent 另有 100 次工具调用、并发 1 | HTTP 或 SDK 请求等待 1,500 秒 |
+| [Open RAGBench](open_ragbench/runner.py) | 检索组件，无 Agent 整题额度 | 依检索策略 | 每题默认返回 10 个候选（`--limit`） | `--num-queries` 控制抽样，省略时使用所选数据范围 |
+| [MultiHopRAG](multihoprag/runner.py) | 检索组件，无 Agent 整题额度 | 依检索策略 | 每题默认返回 10 个候选（`--limit`） | `--num-queries` 控制抽样，省略时使用所选数据范围 |
+| [Galileo RAGBench](galileo_ragbench/runner.py) | 检索组件，无 Agent 整题额度 | 依检索策略 | 每题默认返回 10 个候选（`--limit`） | 默认从 `covidqa/test` 抽 10 题，可用 `--num-queries` 调整 |
+
+## 先更新文档再扩大预算
+
+LongDS 的大原件失败任务重跑单独使用两侧相同的较大执行预算。取值、用例与预算扩大理由由[该批运行说明](../docs/evals/04-running-and-release.md#大原件与失败任务复跑)维护。
+
+扩大套件默认预算前，必须先更新本表。仅扩大单次运行预算时，先更新对应的运行说明。文档须记录旧值、新值、计量范围、调整理由和适用的 Agent。更新文档后，再扩大代码默认值、运行配置或命令行额度。跨 Agent 对照按下节核对双方的实际生效值，并用新运行身份归档。
+
+## 跨 Agent 对照使用一致的预算
+
+不同 Agent 在同一用例上进行对照时，必须使用一致的预算。开跑前按同一单位、计量范围和停止条件核对两边实际生效的限制，包括模型步骤数、单次输出与累计 token、工具调用数和并发额度，以及作为任务停止条件的时间上限。某项采用不限额时，两边都应采用不限额。运行归档保存两边的生效值与执行证据。
+
+某项预算无法对齐时，该运行只能作为单边验证或独立诊断，不能计入配对得分或用于归因 Agent 的表现差异。同一轮比较要调整预算时，双方都用新预算从新会话复跑。此前结果保留原预算和归档身份。

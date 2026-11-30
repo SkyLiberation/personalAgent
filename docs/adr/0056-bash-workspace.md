@@ -6,7 +6,7 @@ Toolathlon 的 GDP 用例已有可读原件。模型连续五次抄错会话目�
 
 ## 决定
 
-正式工具 `bash` 接受命令、用途说明和可选工作目录。Conversation Journal 按当前任务和已授权的工作区模式选择并冻结只读输入。原生适配器按约定路径挂载输入并执行。模型消费 Bash 的 stdout、stderr 及退出状态。Artifact 保存冻结的命令、输入版本和双流，支持按原调用核对执行事实。
+正式工具 `bash` 接受命令、用途说明和可选工作目录。Conversation 资源投影按当前任务和已授权的工作区模式选择只读输入。工具准入在轮次提交事务内冻结清单，Bash 执行记录组件绑定命令和回执，原生适配器按约定路径挂载并执行。模型消费 Bash 的 stdout、stderr 及退出状态。Artifact 保存冻结的命令、输入版本和双流，支持按原调用核对执行事实。 [资源投影](../../src/personal_agent/application/conversation/resource_projection.py) · [执行记录](../../src/personal_agent/application/conversation/execution_records.py)
 
 当部署把具名 MCP 服务的工作区绑定到当前会话时，Bash 和 MCP 使用同一获准的宿主目录。冻结的用户附件和已加载 Skill 脚本在 `/workspace/inputs` 只读挂载。会话原件经读搜能力获取。命令摘要从许可取得绑定身份，失败或未知写入沿原执行事实处理。[Skill 资源接入](0058-skill-script-resources.md) · [接入和验收](../mcpDesign/README.md#可比的执行环境)
 
@@ -38,11 +38,21 @@ LongDS 的 `longds-bench` 要求同一任务的 Python 语句使用同一个 IPy
 
 2026-11-26 决定。LongDS 旧授权在服务保持装配时也会因独立到期时钟被恢复准入拒绝。上一轮以真实轮次回放了两种 Goal 模式的绑定校验。相同 LongDS 的 DeepSeek Harness `0.2.2-rc.5` 在单题运行实例内持续装配 Bash，任务终端和沙箱限制执行，命令采用 60 秒时限。本工程采用装配生命周期和单条命令限制，删除独立授权到期时间、工作区到期扫描与进程到期定时器。沿用受信部署文件、主体和会话绑定、许可摘要及工作区前驱约束。[旧边界回放](../../.tmp/dynarev-goal-decouple-20261126-180637-151/bash-expiry-replay.json) · [Harness 实跑配置](../../.tmp/longds-persistent-bash-pair-2g-20261125/harness/profile/cordis.json) · [Harness 运行报告](../../.tmp/longds-persistent-bash-pair-2g-20261125/harness/report.json)
 
-Runtime 在启动时装配许可，撤销通过停止使用该许可的实例并更新部署配置生效。Conversation 按开始时间和 `turn_timeout_seconds` 冻结单轮截止，Journal 继续计算任务累计执行时间和 token 用量。原轮次恢复保留原截止、许可摘要和已经发生的消耗。执行器负责单条命令时限、沙箱及任务工作区关停。常规关停清除工作区。进程异常退出时，原生沙箱随父进程结束，残留的本机暂存文件只能由同一许可及合法前驱恢复。该许可退役且使用它的实例均已停止时，可清理 `bash_execution_jobs/task-workspaces/<许可摘要>` 下的残留暂存。已落盘的执行事实继续通过原命令身份读取。LongDS、Toolathlon 和 Marathon 的许可生成切换至同一配置格式。旧部署文件和封存检查点沿其原版本读取，历史证据保持原身份。
+Runtime 在启动时装配许可，撤销通过停止使用该许可的实例并更新部署配置生效。Conversation 按开始时间和 `turn_timeout_seconds` 冻结单轮截止，预算模块从已提交轮次计算任务累计执行时间和 token 用量。原轮次恢复保留原截止、许可摘要和已经发生的消耗。执行器负责单条命令时限、沙箱及任务工作区关停。常规关停清除工作区。进程异常退出时，原生沙箱随父进程结束，残留的本机暂存文件只能由同一许可及合法前驱恢复。该许可退役且使用它的实例均已停止时，可清理 `bash_execution_jobs/task-workspaces/<许可摘要>` 下的残留暂存。已落盘的执行事实继续通过原命令身份读取。LongDS、Toolathlon 和 Marathon 的许可生成切换至同一配置格式。旧部署文件和封存检查点沿其原版本读取，历史证据保持原身份。
 
 定向验收使用 LongDS 真实轮次，以旧许可到期时刻回放两种 Goal 模式的已完成轮次及新的轮次准入。覆盖原许可缺失、主体或会话不符、已过单轮截止和预算耗尽。使用 Linux 原生工具再核对连续任务轮次共享 Bash 状态、单条命令超时、沙箱与关停清理，补充同一执行器的普通和共享目录回放。离线回放与原生执行探针各一次，按实际边界记录。任一授权隔离、单轮截止或清理判据失守时，撤回此次切换。
 
 两种 Goal 模式的离线回放均在旧到期时刻取回原答复并接纳下一轮，沿用已发生的消耗。缺许可、摘要变化及跨主体、跨会话恢复均被拒绝。单轮过期时返回限制终态，未新增模型调用。Linux 原生探针确认合法前驱跨轮保留同一 Bash、环境变量和文件，旁支拒绝复用。命令超时结束进程，下一条合法命令可读同一任务的暂存文件。关停结束进程并清理工作区。普通及共享目录模式的定向探针也通过。[离线回放](../../.tmp/bash-deployment-lifetime-20261126-191116-395/replay-result.json) · [原生探针](../../.tmp/bash-deployment-lifetime-20261126-191116-395/native-result.json)
+
+### 大原件的只读挂载
+
+LongDS Lite 原批次有八项在首轮前收到附件上传 HTTP 400。评测 Web 容器为 multipart 暂存只提供 64 MiB 内存盘。相同评测镜像中，63 MiB 文件在该配置上传成功，65 MiB 文件在进入处理函数前失败，将暂存盘改为 128 MiB 后同一文件成功。原批次的 Bash 还将每次调用的输入全部读入内存，以 64 MiB 总量拒绝超限文件。两个限制分别作用于接收和执行，任一限制都会阻断大原件分析。
+
+DeepSeek Harness 固定检出 `4b399c39a6d1479cd84ca591b4d7c88e24d38a96` 的 `bwrapProfileArgs` 只读绑定宿主根，单独绑定许可允许写入的位置。LongDS 适配将本题原件作为只读 `/workspace` 卷给 Harness，`/tmp` 作为独立任务盘。采用其只读挂载及任务盘分离方式。本工程的公共上传仍由 Artifact 所有者保存并生成原资源引用，Bash 入口按 Conversation Journal 的授权快照只挂载获准文件。根目录、其他会话原件和评分材料不可见，Bash 禁网许可仍独立生效。[Harness 装配](../../evals/longDS/run_longds_harness.py)
+
+Artifact 上传从二进制流分块写入受信目录，计算字节数和 SHA-256，先安装不可变内容再提交原格式侧车。同一主体、文件名、媒体类型和内容保持原资源 ID。Bash 通过 Artifact 端口取得与冻结身份匹配的本机文件。Linux 执行器把它硬链接进现有的只读挂载目录，首次映入前流式校验摘要。同一任务在本进程内可复用已校验的同一文件身份，文件版本、inode、写入时间或大小变化后重验。任务关闭清除已授权输入的链接和缓存，不删除已提交的 Artifact。每次命令仍绑定输入的名称、资源版本、摘要及字节数。命令脚本及技能包继续保留各自的体积约束，删除 Bash 原件的 64 MiB 内存总量限制及整文件字节传递。
+
+评测部署将 HTTP 暂存和任务工作区放到独立磁盘目录。小文件重复提交仍返回原 ID。采用上传流、文件链接两处改动共同消除已证实的入链阻塞，同时避免每次调用复制大原件。仅扩大 tmpfs 会保留 Bash 拒绝及内存峰值，直接把原件预置到个人 Agent 容器会绕过正式上传和授权。使用原批次的 Kiva 大 CSV 和 March Madness ZIP 验证上传摘要、沙箱只读挂载、跨轮复用、未授权原件不可见和无网络。任一校验、权限或输入完整性失败时停止依赖评测。失败任务和预算由[运行说明](../evals/04-running-and-release.md#大原件与失败任务复跑)维护。
 
 ### 历史 Docker 装配
 
@@ -50,9 +60,9 @@ Runtime 在启动时装配许可，撤销通过停止使用该许可的实例并
 
 新 Bash 容器由镜像自带的 `python3` 作为 PID 1，按截止时间停止并收尾退出的孤儿进程。Docker Exec 继续提供执行身份、双流及退出事实。存活后台进程仍使容器退出复用。部署选择支持 `python3` 的 Linux 镜像。
 
-独立分析许可可配置 `retain_task_workspace: true`。Conversation Journal 将任务及对话分支绑定进冻结命令。Docker 适配器为该任务保留容器的 `/tmp`，沿用 DeepSeek LongDS 的单目录做法。许可摘要绑定该路径。对于冻结命令仍可见、内容摘要一致的只读输入，Docker 适配器复用同一任务的暂存文件。Bash 进程与 IPC 仍按调用检查，任务关停、授权到期或工作区失效时回收容器和文件。普通 Bash 和 MCP 许可逐命令清理 `/tmp`，按 Turn 回收容器。[任务工作区设计及证据](../optimization/to_verify/python-data-analysis-tool.md#bash-跨轮任务工作区候选)
+独立分析许可可配置 `retain_task_workspace: true`。Bash 执行记录核对并提交冻结命令中的任务及对话分支绑定。Docker 适配器为该任务保留容器的 `/tmp`，沿用 DeepSeek LongDS 的单目录做法。许可摘要绑定该路径。对于冻结命令仍可见、内容摘要一致的只读输入，Docker 适配器复用同一任务的暂存文件。Bash 进程与 IPC 仍按调用检查，任务关停、授权到期或工作区失效时回收容器和文件。普通 Bash 和 MCP 许可逐命令清理 `/tmp`，按 Turn 回收容器。[任务工作区设计及证据](../optimization/to_verify/python-data-analysis-tool.md#bash-跨轮任务工作区候选)
 
-任务工作区的只读输入包含用户附件和任务资料。Bash 自身发布的命令、清单和双流保留为会话原件，按回执路径读取。Journal 在准入和核验使用同一投影，原冻结命令继续拥有恢复身份。[输入边界与验收](../optimization/to_verify/python-data-analysis-tool.md#任务工作区的内容边界)
+任务工作区的只读输入包含用户附件和任务资料。Bash 自身发布的命令、清单和双流保留为会话原件，按回执路径读取。工具准入和核验使用同一资源投影，原冻结命令继续拥有恢复身份。[输入边界与验收](../optimization/to_verify/python-data-analysis-tool.md#任务工作区的内容边界)
 
 精确编辑通过 `tool_edit` 进入同一 Bash 接受、执行与恢复链。Conversation 按授权声明 `/tmp` 的读取和编辑。适配器在任务容器记录中保存专用读写产生的文件摘要，按进程原生回执确认，编辑时用它复核当前字节。版本属于容器生命周期，容器回收时随工作区记录清除。Artifact owner 继续以确切快照提交草稿新版本。[编辑契约和验收](../optimization/to_verify/program-artifact-contract.md#模型编辑工具)
 

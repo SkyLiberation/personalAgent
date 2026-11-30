@@ -37,15 +37,15 @@ def graphiti_episode_body(document: GraphIngestDocument, max_chars: int = 8000) 
     if not content:
         return content
 
-    lines = content.replace("\r", "").split("\n")
-    if lines and lines[0].startswith("Uploaded file: "):
-        lines = lines[2:] if len(lines) > 1 and not lines[1].strip() else lines[1:]
-
     is_markdown = document.source_type == "note" and Path(
         document.source_ref
     ).suffix.lower() in {".md", ".markdown"}
     if not is_markdown:
         return content[:max_chars]
+
+    lines = content.replace("\r", "").split("\n")
+    if lines and lines[0].startswith("Uploaded file: "):
+        lines = lines[2:] if len(lines) > 1 and not lines[1].strip() else lines[1:]
 
     cleaned_lines: list[str] = []
     pending_table: list[list[str]] = []

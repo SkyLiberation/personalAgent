@@ -3,20 +3,17 @@
 from __future__ import annotations
 
 import os
-import re
 import sqlite3
 from collections.abc import Iterator
 from contextlib import closing, contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from pathlib import Path
-from uuid import uuid4
 
 from personal_agent.application.conversation.errors import ConversationOperationConflict
-from personal_agent.application.conversation.journal import InMemoryInteractionJournal, session_lock_key
+from personal_agent.application.conversation.journal import InMemoryInteractionJournal, session_lock_key, validate_turn_ref
 from personal_agent.application.conversation.journal_lock import exclusive_run_lock
 from personal_agent.application.conversation.models import ConversationMessage, InteractionTrace, SessionId, TurnSteeringRequest
-from personal_agent.capabilities.contracts.model import ModelResponseRecord
 from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal, ExecutionScope
 
 from .conversation_revision import decode_revision, encode_revision
@@ -77,7 +74,7 @@ class _DecodedSession:
 
 
 class SqliteInteractionJournal(InMemoryInteractionJournal):
-    """One authoritative journal. Model wire originals retain their existing file format."""
+    """Persist ordered revisions and consume steering atomically."""
 
     def __init__(self, root: Path) -> None:
         super().__init__()
@@ -90,56 +87,6 @@ class SqliteInteractionJournal(InMemoryInteractionJournal):
         with closing(self._connect()) as db:
             db.execute("PRAGMA journal_mode=WAL")
             db.executescript(_SCHEMA)
-
-    def _original_directory(self, run_ref: str, invocation_id: str) -> Path:
-        self._validate_run_ref(run_ref)
-        if not re.fullmatch(r"[0-9a-f]{32}", invocation_id):
-            raise ConversationOperationConflict("模型调用原件身份不合法")
-        return self._root / run_ref / invocation_id
-
-    @staticmethod
-    def _write_immutable_original(target, text):
-        target.parent.mkdir(parents=True, exist_ok=True)
-        raw = text.encode("utf-8")
-        if target.exists():
-            if target.read_bytes() != raw:
-                raise ConversationOperationConflict("模型原件已存在且内容冲突")
-            return
-        temporary = target.parent / f".{uuid4().hex[:12]}.tmp"
-        try:
-            with temporary.open("xb") as stream:
-                stream.write(raw)
-                stream.flush()
-                os.fsync(stream.fileno())
-            os.replace(temporary, target)
-        finally:
-            temporary.unlink(missing_ok=True)
-
-    def _write_request_original(self, run_ref, invocation_id, text):
-        self._write_immutable_original(self._original_directory(run_ref, invocation_id) / "request.json", text)
-
-    def _read_request_original(self, run_ref, invocation_id):
-        return (self._original_directory(run_ref, invocation_id) / "request.json").read_text(encoding="utf-8")
-
-    def _write_response_original(self, run_ref: str, invocation_id: str, sequence: int, text: str) -> None:
-        directory = self._original_directory(run_ref, invocation_id)
-        self._write_immutable_original(directory / f"{sequence}.json", text)
-
-    def _response_originals(self, run_ref: str, invocation_id: str) -> tuple[ModelResponseRecord, ...]:
-        directory = self._original_directory(run_ref, invocation_id)
-        response_names = {path.name for path in directory.glob("*.json")} - {"request.json"}
-        result = []
-        attempts = set()
-        for sequence in range(len(response_names)):
-            name = f"{sequence}.json"
-            if name not in response_names:
-                raise ConversationOperationConflict("模型响应原件序号不连续")
-            record = ModelResponseRecord.model_validate_json((directory / name).read_bytes())
-            if record.invocation_id != invocation_id or record.attempt_id in attempts:
-                raise ConversationOperationConflict("模型响应原件调用身份不匹配或尝试身份重复")
-            attempts.add(record.attempt_id)
-            result.append(record)
-        return tuple(result)
 
     @contextmanager
     def exclusive_session(self, *, principal: AuthenticatedPrincipal, session_id: SessionId) -> Iterator[None]:
@@ -154,7 +101,7 @@ class SqliteInteractionJournal(InMemoryInteractionJournal):
                 self._decoded_session.reset(token)
 
     def exclusive_run(self, run_ref: str):
-        self._validate_run_ref(run_ref)
+        validate_turn_ref(run_ref)
         root = self._root.resolve()
         return exclusive_run_lock(
             f"file:{os.path.normcase(str(root))}:{run_ref}",
@@ -177,8 +124,8 @@ class SqliteInteractionJournal(InMemoryInteractionJournal):
 
     def _remember(self, trace: InteractionTrace) -> None:
         session = self._decoded_session.get()
-        if session is not None and trace.principal == session.principal and trace.conversation_id == session.session_id:
-            session.traces[trace.interaction_run_ref] = trace
+        if session is not None and trace.principal == session.principal and trace.session_id == session.session_id:
+            session.traces[trace.turn_id] = trace
 
     def _trace(
         self, db: sqlite3.Connection, run_ref: str, revision: int, messages: tuple[ConversationMessage, ...],
@@ -220,18 +167,18 @@ class SqliteInteractionJournal(InMemoryInteractionJournal):
         rows = db.execute(_TIMELINE, (run_ref, None, run_ref)).fetchall()
         return self._decode_timeline(db, rows, all_turns=False)[0] if rows else None
 
-    def get(self, interaction_run_ref: str) -> InteractionTrace | None:
-        self._validate_run_ref(interaction_run_ref)
+    def get(self, turn_id: str) -> InteractionTrace | None:
+        validate_turn_ref(turn_id)
         with closing(self._connect()) as db:
-            return self._latest(db, interaction_run_ref)
+            return self._latest(db, turn_id)
 
     def put(self, trace: InteractionTrace, *, expected_revision: int | None = None) -> None:
-        with self.exclusive_run(trace.interaction_run_ref), closing(self._connect()) as db:
+        with self.exclusive_run(trace.turn_id), closing(self._connect()) as db:
             with db:
                 db.execute("BEGIN IMMEDIATE")
-                previous = self._latest(db, trace.interaction_run_ref)
+                previous = self._latest(db, trace.turn_id)
                 self._check_revision(trace, previous, expected_revision)
-                queued = self._read_steering(db, trace.interaction_run_ref) if (
+                queued = self._read_steering(db, trace.turn_id) if (
                     trace.final_message is not None or trace.steering != (previous.steering if previous else ())
                 ) else ()
                 claimed = self.check_steering_commit(trace, previous, queued)
@@ -240,11 +187,11 @@ class SqliteInteractionJournal(InMemoryInteractionJournal):
                 if previous is None:
                     self._insert_turn(db, trace)
                 db.execute("INSERT INTO revision VALUES (?, ?, ?)", (
-                    trace.interaction_run_ref, trace.revision, encode_revision(trace, previous),
+                    trace.turn_id, trace.revision, encode_revision(trace, previous),
                 ))
                 if claimed:
                     db.executemany("DELETE FROM turn_steering_inbox WHERE turn_id=? AND request_id=?", (
-                        (trace.interaction_run_ref, item.client_request_id) for item in queued[:claimed]
+                        (trace.turn_id, item.client_request_id) for item in queued[:claimed]
                     ))
             self._remember(trace)
 
@@ -263,14 +210,14 @@ class SqliteInteractionJournal(InMemoryInteractionJournal):
     def submit_steering(self, scope: ExecutionScope, request: TurnSteeringRequest, *, active: bool) -> None:
         with closing(self._connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
-            trace = self._latest(db, scope.execution_id)
-            queued = self._read_steering(db, scope.execution_id)
+            trace = self._latest(db, scope.turn_id)
+            queued = self._read_steering(db, scope.turn_id)
             if self.validate_steering_submission(trace, scope, request, queued, active=active):
                 db.execute("INSERT INTO turn_steering_inbox(turn_id, request_id, user_text) VALUES (?, ?, ?)",
-                           (scope.execution_id, request.client_request_id, request.text))
+                           (scope.turn_id, request.client_request_id, request.text))
 
     def _insert_turn(self, db: sqlite3.Connection, trace: InteractionTrace) -> None:
-        scope = (trace.principal.tenant_id, trace.principal.user_id, trace.conversation_id)
+        scope = (trace.principal.tenant_id, trace.principal.user_id, trace.session_id)
         tail = db.execute(_TAIL, scope).fetchone()
         if not trace.messages or trace.messages[-1].role != "user":
             raise ConversationOperationConflict("轮次缺少本次用户输入")
@@ -285,10 +232,10 @@ class SqliteInteractionJournal(InMemoryInteractionJournal):
                     or trace.messages[:-2] != predecessor.messages):
                 raise ConversationOperationConflict("已提交的会话前驱变化，请重新提交")
             number = tail[1] + 1
-            parent_id, parent_revision = predecessor.interaction_run_ref, predecessor.revision
+            parent_id, parent_revision = predecessor.turn_id, predecessor.revision
             parent_reply = trace.messages[-2].content
         db.execute("INSERT INTO turn VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", (
-            trace.interaction_run_ref, *scope, number, trace.messages[-1].content,
+            trace.turn_id, *scope, number, trace.messages[-1].content,
             parent_id, parent_revision, parent_reply,
         ))
 
@@ -308,8 +255,9 @@ class SqliteInteractionJournal(InMemoryInteractionJournal):
             tail = db.execute(_TAIL, (principal.tenant_id, principal.user_id, session_id)).fetchone()
             return self._latest(db, tail[0]) if tail is not None else None
 
-    def _history_candidates(self, trace: InteractionTrace) -> tuple[InteractionTrace, ...]:
+    def read_frozen_history(self, trace: InteractionTrace) -> tuple[InteractionTrace, ...]:
+        """Read the requested revision and its frozen predecessors."""
         with closing(self._connect()) as db:
-            run_ref = trace.interaction_run_ref
+            run_ref = trace.turn_id
             rows = db.execute(_TIMELINE, (run_ref, trace.revision, run_ref)).fetchall()
             return self._decode_timeline(db, rows, all_turns=True)

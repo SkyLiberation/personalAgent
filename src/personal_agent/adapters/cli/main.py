@@ -62,11 +62,7 @@ def _build_service() -> AgentService:
 
 
 def _format_conversation_result(result: ConversationTurnView, client_request_id: str | None) -> str:
-    payload = {
-        "session_id": result.conversation_id,
-        "turn_id": result.interaction_run_ref,
-        **result.model_dump(mode="json", exclude={"conversation_id", "interaction_run_ref"}),
-    }
+    payload = result.model_dump(mode="json")
     if client_request_id is not None:
         payload["client_request_id"] = client_request_id
     return json.dumps(payload, ensure_ascii=False, indent=2)
@@ -86,11 +82,11 @@ def _resume_conversation(
         raise ConversationOperationNotFound("轮次不存在。") from None
     except ValueError as exc:
         raise typer.BadParameter("轮次 ID 无效。", param_hint="--resume-turn-id") from exc
-    if trace is None or (session_id is not None and trace.conversation_id != session_id):
+    if trace is None or (session_id is not None and trace.session_id != session_id):
         raise ConversationOperationNotFound("轮次不存在。")
     return service.converse(
-        conversation_id=trace.conversation_id,
-        interaction_run_ref=turn_id,
+        session_id=trace.session_id,
+        turn_id=turn_id,
         principal=principal,
         source_platform="cli",
     )
@@ -150,7 +146,7 @@ def entry(
                 logger.info("CLI entry invoked user=%s session=%s", assigned_user, session_id)
                 try:
                     result = service.converse(
-                        conversation_id=session_id,
+                        session_id=session_id,
                         message=message,
                         principal=principal,
                         source_platform="cli",

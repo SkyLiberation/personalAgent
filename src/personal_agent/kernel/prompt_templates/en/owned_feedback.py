@@ -842,10 +842,6 @@ Default wording: {question}""",
         source_version='2026-11-17.v1', version='2026-11-17.v1',
         template='The Bash command must be nonempty, contain no NUL, and fit within 128 KiB.',
     ),
-    'bash_validation.input_bytes': PromptTranslation(
-        source_version='2026-11-17.v1', version='2026-11-17.v1',
-        template='The Bash input length or original-byte digest does not match.',
-    ),
     'bash_validation.deadline': PromptTranslation(
         source_version='2026-11-17.v1', version='2026-11-17.v1',
         template='The Bash deadline must be later than the acceptance time.',
@@ -858,9 +854,9 @@ Default wording: {question}""",
         source_version='2026-11-17.v1', version='2026-11-17.v1',
         template='The Bash program identity or length is invalid.',
     ),
-    'bash_validation.input_total': PromptTranslation(
-        source_version='2026-11-17.v1', version='2026-11-17.v1',
-        template='Bash inputs are duplicated or exceed 64 MiB.',
+    'bash_validation.duplicate_inputs': PromptTranslation(
+        source_version='2026-11-28.v1', version='2026-11-28.v1',
+        template='Bash input paths must be unique.',
     ),
     'bash_validation.input_owner': PromptTranslation(
         source_version='2026-11-17.v1', version='2026-11-17.v1',

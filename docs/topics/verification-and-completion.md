@@ -23,7 +23,7 @@ Conversation 分别核验目标定义与普通回答交付。目标核验接收�
 
 2026-11-01 当前维护goal交接候选在完整和最小充分输入下均未准确识别第三轮错误，未迁入生产；该历史候选由[Spec §9.6](../optimization/to_verify/analysis-goal-maintenance.md#96-当前执行目标接入既有目标核验)记录，不与本轮问答历史契约混用。
 
-目标与回答核验由 [feature flags](../ablation/experiment.md) 独立控制，默认均开启。关闭核验不产生通过回执，仍检查真实引用、权限、执行及费用；关闭任一核验的采集不计完整 Product E2E 或发布证据。配置在 Journal 绑定，同对话不能切换。开关契约见 [ADR 0050](../adr/0050-verification-feature-flags.md)。
+目标与回答核验由 [feature flags](../evals/feature-flag-experiments.md) 独立控制，默认均开启。关闭核验不产生通过回执，仍检查真实引用、权限、执行及费用；关闭任一核验的采集不计完整 Product E2E 或发布证据。配置在 Journal 绑定，同对话不能切换。开关契约见 [ADR 0050](../adr/0050-verification-feature-flags.md)。
 
 普通问答和外部资料研究均按统一协议提交正文，启用回答核验时按当前 Goal 核验。检索实验另按结果文件与执行事实交付。各路径共用目标维护、工具治理和已提交事实。[ADR 0055](../adr/0055-unified-conversation-answer.md)
 

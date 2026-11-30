@@ -125,7 +125,7 @@ class PostgresAgentRunStore(PostgresStoreBase):
                         definition.agent_run_id,
                         submission_key,
                         definition_digest,
-                        definition.context.execution_scope.execution_id,
+                        definition.context.execution_scope.turn_id or definition.context.execution_scope.run_id,
                         definition.agent_id,
                         Jsonb(payload),
                     ),

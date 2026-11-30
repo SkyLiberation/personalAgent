@@ -1,6 +1,6 @@
 # 消融实验的 feature flag 配置；管理入口：
 # .agents/skills/manage-feature-flags/SKILL.md
-# 实验组登记：docs/ablation/experiment.md
+# 实验组登记：docs/evals/feature-flag-experiments.md
 # Settings 在启动时读取；Runtime 注入并在每个对话绑定快照。
 # 修改后使用新进程和独立会话，已有运行不切换实验臂。
 

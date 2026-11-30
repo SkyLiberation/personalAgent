@@ -56,11 +56,14 @@ def run_task(
     probe: harness_preflight.FilesystemPreflight | None = None,
     persistent_bash: bool = False,
     memory_mb: int | None = None,
+    step_limit: int = 40,
+    task_token_limit: int = TASK_TOKEN_LIMIT,
+    turn_timeout_seconds: int = TURN_TIMEOUT_SECONDS,
 ) -> int:
     base_url, model, key = endpoint
     memory_mb = (1024 if persistent_bash else 512) if memory_mb is None else memory_mb
-    if memory_mb <= 0:
-        raise ValueError("Memory limit must be positive")
+    if min(memory_mb, step_limit, task_token_limit, turn_timeout_seconds) <= 0:
+        raise ValueError("Evaluation budgets must be positive")
     prepared = verify_preparation(materials)
     run.mkdir(parents=True, exist_ok=False)
     data = prepare_workspace(run, prepared, materials)
@@ -69,7 +72,7 @@ def run_task(
         persona="You are a helpful assistant. Task files are read-only in /workspace. "
         "Bash and the file tools share /workspace and the writable /tmp. "
         "Analyze the supplied data and answer the user.",
-        window=1_000_000, output_limit=MODEL_OUTPUT_LIMIT, step_limit=40,
+        window=1_000_000, output_limit=MODEL_OUTPUT_LIMIT, step_limit=step_limit,
         skill=persistent_bash, persistent_bash=persistent_bash,
     )
     mounts = (f"type=bind,source={data},target=/workspace,readonly",)
@@ -86,6 +89,7 @@ def run_task(
         "known_tokens": 0, "unknown_usage_steps": 0, "stop_reason": "preflight",
         "persistent_bash": persistent_bash, "goal_mode": "disabled",
         "memory_mb": memory_mb,
+        "step_limit": step_limit, "task_token_limit": task_token_limit, "turn_timeout_seconds": turn_timeout_seconds,
         "skill_revision": SKILL_REVISION if persistent_bash else None,
         "bundled_skills": [SKILL_NAME] if persistent_bash else [],
     }
@@ -95,15 +99,15 @@ def run_task(
             run, profile, SDK_SOURCE, image=image, workspace="/workspace",
             mounts=mounts,
             provider=PROVIDER, model=model, provider_key=key, output_limit=MODEL_OUTPUT_LIMIT,
-            timeout=90 if probe is not None else TURN_TIMEOUT_SECONDS, memory_mb=memory_mb,
+            timeout=90 if probe is not None else turn_timeout_seconds, memory_mb=memory_mb,
         ) as (runtime, _):
             session = runtime.start_session(report["session_id"])
             if probe is not None:
                 probe.run(session, run / "tool-preflight.json")
                 report["stop_reason"] = "preflight_ok"
             for turn in (() if probe is not None else prepared.turns):
-                if (run / "stop-after-turn").exists() or report["known_tokens"] >= TASK_TOKEN_LIMIT:
-                    report["stop_reason"] = ("task_token_limit" if report["known_tokens"] >= TASK_TOKEN_LIMIT
+                if (run / "stop-after-turn").exists() or report["known_tokens"] >= task_token_limit:
+                    report["stop_reason"] = ("task_token_limit" if report["known_tokens"] >= task_token_limit
                                              else "operator_stop_after_turn")
                     break
                 turn_started = monotonic()

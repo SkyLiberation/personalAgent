@@ -4,7 +4,7 @@
 
 ## 1. 已取得材料
 
-本轮检索并下载三个独立来源的 301 道题，材料共 11 个文件、1,083,244 字节。固定版本、原始文件及 SHA-256 见[来源清单](../../.tmp/claim-verifier-ablation-20261018/source-manifest.json)；未将题库答案、rubric、参考动作或证据标签交给生产模型。
+本轮检索并下载三个独立来源的 301 道题，材料共 11 个文件、1,083,244 字节。固定版本、原始文件及 SHA-256 见[来源清单](../../../../../.tmp/claim-verifier-ablation-20261018/source-manifest.json)；未将题库答案、rubric、参考动作或证据标签交给生产模型。
 
 | 来源 | 固定身份与取得内容 | 用途与限制 |
 | --- | --- | --- |
@@ -38,7 +38,7 @@ GitHub REST 获取提交时返回 403 rate limit，已保留获取失败记录�
 
 ## 3. 新场景的中文请求与身份
 
-三个新场景均已从空资料和新用户会话进入正式 `POST /api/conversation/turn`。模型自行取证、选证、形成研究稿及回答，保存实际输出；后置消融不注入理想研究稿。N1、N2 返回回答，N3 以 HTTP 500 结束，均保留完整核验中间产物；未独立评分的终态不冒称产品通过。采样前的[原始目录快照](../../.tmp/claim-verifier-ablation-20261018/research-tasks-frozen.md)保留，三条自然请求不变。
+三个新场景均已从空资料和新用户会话进入正式 `POST /api/conversation/turn`。模型自行取证、选证、形成研究稿及回答，保存实际输出；后置消融不注入理想研究稿。N1、N2 返回回答，N3 以 HTTP 500 结束，均保留完整核验中间产物；未独立评分的终态不冒称产品通过。采样前的[原始目录快照](../../../../../.tmp/claim-verifier-ablation-20261018/research-tasks-frozen.md)保留，三条自然请求不变。
 
 | 编号 | 中文自然请求 | 改编与验收目的 |
 | --- | --- | --- |
@@ -52,7 +52,7 @@ GitHub REST 获取提交时返回 403 rate limit，已保留获取失败记录�
 
 等待核验回放期间另取得 [Researchy Questions](https://huggingface.co/datasets/corbyrosset/researchy_questions/blob/f5461b32f764bf15341039723f104dd2f12a81ae/README.md)。数据卡说明问题来自 Bing 查询；[论文](https://arxiv.org/abs/2402.17896)说明查询经过筛选，并另附模型打分与分解，不能把这些模型字段当人工答案或真值。
 
-固定提交 `f5461b32f764bf15341039723f104dd2f12a81ae`，许可 CDLA-Permissive-2.0；只下载训练文件前 262,144 字节及数据卡，HTTP 206 与 SHA-256 见[补充清单](../../.tmp/claim-verifier-ablation-20261018/supplemental-researchy/manifest.json)。前缀可解析39条，另存前20条的 id／question；未下载完整约605 MB文件。四个题库合计保留321道问题，其中下列四例补充为后续素材：
+固定提交 `f5461b32f764bf15341039723f104dd2f12a81ae`，许可 CDLA-Permissive-2.0；只下载训练文件前 262,144 字节及数据卡，HTTP 206 与 SHA-256 见[补充清单](../../../../../.tmp/claim-verifier-ablation-20261018/supplemental-researchy/manifest.json)。前缀可解析39条，另存前20条的 id／question；未下载完整约605 MB文件。四个题库合计保留321道问题，其中下列四例补充为后续素材：
 
 | 题号 | 中文任务概述 | 核验重点 |
 | --- | --- | --- |

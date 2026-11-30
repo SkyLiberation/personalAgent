@@ -52,13 +52,13 @@ def register_artifact_routes(
             ref = artifact_service.save_upload(
                 filename=file.filename or "upload",
                 content_type=file.content_type,
-                file_bytes=file.file.read(),
+                content=file.file,
                 uploads_dir=settings.data_dir / "uploads",
                 principal=principal,
                 owner=principal,
             )
             return artifact_resource_view(
-                artifact_service.resource_item(
+                artifact_service.describe_upload(
                     ref, principal=principal, owner=principal
                 ),
                 principal=principal,

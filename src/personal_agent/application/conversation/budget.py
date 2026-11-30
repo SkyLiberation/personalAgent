@@ -6,14 +6,56 @@ from datetime import UTC, datetime
 from typing import Literal
 
 from personal_agent.application.bash_execution.models import BashExecutionAuthorization
+from personal_agent.kernel.prompt_registry import PromptCatalog
+from personal_agent.kernel.prompts import DEFAULT_PROMPTS
 
-from .journal import InMemoryInteractionJournal
+from .analysis_tasks import TaskHistorySource, analysis_traces
 from .models import (
-    ActionProposal, CommittedUsage, DecisionFeedback, InteractionTrace, LoopBudgetPolicy,
+    AcceptedBashToolRequest, ActionProposal, CommittedUsage, DecisionFeedback, InteractionTrace, LoopBudgetPolicy,
     RunExecutionBudget, ToolCallProposal,
 )
 from .bash_authorization import require_bash_authorization
 
+
+def conversation_usage(trace: InteractionTrace, history_source: TaskHistorySource) -> CommittedUsage:
+    usages = tuple(item.usage for item in analysis_traces(trace, history_source))
+    complete = all(item.provider_usage_complete for item in usages)
+    return CommittedUsage(
+        provider_usage_complete=complete,
+        model_calls=sum(item.model_calls for item in usages) if all(item.model_calls is not None for item in usages) else None,
+        input_tokens=sum(item.input_tokens for item in usages) if all(item.input_tokens is not None for item in usages) else None,
+        output_tokens=sum(item.output_tokens for item in usages) if all(item.output_tokens is not None for item in usages) else None,
+        total_tokens=sum(item.total_tokens for item in usages),
+        model_turns=sum(item.model_turns for item in usages),
+        tool_calls=sum(item.tool_calls for item in usages),
+        agent_calls=sum(item.agent_calls for item in usages),
+    )
+
+def execution_budget(trace: InteractionTrace, history_source: TaskHistorySource) -> RunExecutionBudget:
+    """Both execution consumers derive allowance from the same committed facts."""
+    consumed = 0.0
+    unsettled: list[str] = []
+    records = ((source, record) for source in analysis_traces(trace, history_source)
+               for record in (*source.experiment_records, *(item for item in source.accepted_tool_requests
+                               if isinstance(item, AcceptedBashToolRequest))))
+    for source, record in records:
+        if record.command is None:
+            continue
+        fact = record.execution
+        if fact is None or fact.status in {"dispatching", "unknown"}:
+            consumed += record.command.reserved_seconds
+            unsettled.append(f"{source.turn_id}:{record.action_id}"
+                             if trace.bash_authorization_digest is not None else record.action_id)
+        else:
+            consumed += (
+                fact.elapsed_seconds if fact.elapsed_seconds is not None
+                else record.command.reserved_seconds
+            )
+    return RunExecutionBudget(
+        consumed_seconds=consumed,
+        remaining_seconds=max(0.0, (trace.max_execution_seconds or 0.0) - consumed),
+        unsettled_action_ids=tuple(unsettled),
+    )
 
 def deadline_elapsed(deadline_at: datetime | None) -> bool:
     return deadline_at is not None and datetime.now(UTC) >= deadline_at
@@ -22,14 +64,14 @@ def deadline_elapsed(deadline_at: datetime | None) -> bool:
 @dataclass(frozen=True, slots=True)
 class ConversationBudget:
     limits: LoopBudgetPolicy
-    journal: InMemoryInteractionJournal
+    journal: TaskHistorySource
     bash_authorization: BashExecutionAuthorization | None = None
 
     def remaining_model_tokens(self, trace: InteractionTrace, usage: CommittedUsage) -> int:
         remaining = self.limits.max_total_tokens - usage.total_tokens
         if trace.bash_authorization_digest is not None:
             authorization = require_bash_authorization(trace, self.bash_authorization)
-            consumed = self.journal.conversation_usage(trace).total_tokens
+            consumed = conversation_usage(trace, self.journal).total_tokens
             consumed += max(0, usage.total_tokens - trace.usage.total_tokens)
             remaining = min(remaining, authorization.max_total_tokens - consumed)
         return max(0, remaining)
@@ -66,8 +108,25 @@ class ConversationBudget:
                 and not deadline_elapsed(trace.run_deadline_at)
                 and execution.remaining_seconds > 0 and not execution.unsettled_action_ids)
 
+    @staticmethod
+    def action_limit_feedback(action: ActionProposal, *, prompts: PromptCatalog) -> DecisionFeedback:
+        if isinstance(action, ToolCallProposal):
+            message = prompts.get("conversation.context.tool_call_limit_rejected").template
+            repair = prompts.get("conversation.context.tool_call_limit_repair").template
+        else:
+            message = "The committed agent call budget is exhausted."
+            repair = "Stop or request additional budget."
+        return DecisionFeedback(
+            action_id=action.action_id,
+            reason_code="budget_exhausted",
+            message=message,
+            immutable_fields=("action_id",),
+            required_repair=repair,
+            disposition="fail_closed",
+        )
+
     def allocate_actions(
-        self, actions: Iterable[ActionProposal], usage: CommittedUsage,
+        self, actions: Iterable[ActionProposal], usage: CommittedUsage, *, prompts: PromptCatalog = DEFAULT_PROMPTS,
     ) -> tuple[list[ActionProposal], list[DecisionFeedback]]:
         tool_limit = self.limits.max_tool_calls
         remaining: dict[Literal["tool", "agent"], int | None] = {
@@ -79,14 +138,7 @@ class ConversationBudget:
             kind: Literal["tool", "agent"] = "tool" if isinstance(action, ToolCallProposal) else "agent"
             available = remaining[kind]
             if available == 0:
-                denied.append(DecisionFeedback(
-                    action_id=action.action_id,
-                    reason_code="budget_exhausted",
-                    message=f"The committed {kind} call budget is exhausted.",
-                    immutable_fields=("action_id",),
-                    required_repair="Stop or request additional budget.",
-                    disposition="fail_closed",
-                ))
+                denied.append(self.action_limit_feedback(action, prompts=prompts))
                 continue
             if available is not None:
                 remaining[kind] = available - 1

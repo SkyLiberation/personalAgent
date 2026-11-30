@@ -36,7 +36,7 @@ def experiment_submission(
         raise DeliveryIncomplete(DeliveryGap(code="fact_missing", message=prompts.render("conversation.experiment.submission_missing")))
     ref = submission.resource_ref
     if (ref.owner != trace.principal or ref.resource_type != "conversation_final"
-            or ref.resource_id != f"{trace.interaction_run_ref}:final"):
+            or ref.resource_id != f"{trace.turn_id}:final"):
         raise DeliveryIncomplete(DeliveryGap(code="identity_mismatch", message=prompts.render("conversation.experiment.submission_identity_mismatch")))
     return submission
 
@@ -51,8 +51,8 @@ class ResearchExperimentCompletionUseCase:
 
     @staticmethod
     def scope(trace: InteractionTrace) -> ExecutionScope:
-        return ExecutionScope(principal=trace.principal, execution_id=trace.interaction_run_ref,
-                              thread_id=trace.conversation_id, task_id="research_delivery")
+        return ExecutionScope(principal=trace.principal, turn_id=trace.turn_id,
+                              session_id=trace.session_id, task_id="research_delivery")
 
     def validate(self, trace: InteractionTrace) -> None:
         submission = experiment_submission(trace, prompts=self.prompts)
@@ -69,8 +69,8 @@ class ResearchExperimentCompletionUseCase:
             scope = request.execution_scope
             if (
                 scope.principal != trace.principal
-                or scope.execution_id != trace.interaction_run_ref
-                or scope.thread_id != trace.conversation_id
+                or scope.turn_id != trace.turn_id
+                or scope.session_id != trace.session_id
             ):
                 raise PermissionError("Bash接受请求不属于当前run及主体")
             command, execution, receipt = request.command, request.execution, request.receipt

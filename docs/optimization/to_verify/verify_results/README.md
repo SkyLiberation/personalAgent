@@ -7,6 +7,7 @@
 | 英文Prompt、MiMo生成／评分替换及完整task2 | [双语与MiMo验证](prompt-language-mimo.md) | [语言及配置Spec](../prompt-language-selection.md) |
 | 实验工具、持久接受、研究 E1 推进、协议及读取问题 | [研究实验验证与推进](research-experiment.md) | [执行协议](../research-experiment-protocol.md) |
 | 授权／终态反事实、评分资格、交付取证、范围收回及两次恢复 | [评分、取证与范围收回](research-evaluation-and-delivery.md) | [实验验收](../research-experiment-acceptance.md)及[当前完成范围](../research-experiment-protocol.md) |
+| 旧 Conversation Claim 对核验的影响、失败诊断及历史指标 | [Claim 历史验证](claim-history/README.md) | [退役决定](../../../adr/0055-unified-conversation-answer.md) |
 | LongDS 首轮、完整连续任务、回答装配、恢复及用量规则演进 | [LongDS 连续任务验证](longds-analysis.md) | [LongDS Spec](../longds-analysis.md) |
 | 真实错例、最早责任、NUM／SEM 整体复审及独立审阅 | [分析正确性审计与复审](analysis-correctness.md) | [成文候选](../analysis-result-correctness.md)及[长程语义候选](../longtask-semantic-consistency.md) |
 

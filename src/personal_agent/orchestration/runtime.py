@@ -52,7 +52,6 @@ from personal_agent.infra.storage.postgres_execution_replay_store import (
     PostgresExecutionReplayStore,
 )
 from personal_agent.infra.storage.postgres_agent_run_store import PostgresAgentRunStore
-from personal_agent.memory.structural_retriever import StructuralRetrieverStore
 from personal_agent.governance import ToolExecutor
 from personal_agent.orchestration.mcp_bindings import register_mcp_tools
 from personal_agent.orchestration.workspace_changes import bind_workspace_changes
@@ -97,6 +96,7 @@ from personal_agent.tools import (
     build_web_read_tool,
 )
 from personal_agent.agents import AgentGateway, GPTResearcherA2AAdapter
+from personal_agent.infra.storage.model_invocation_originals import FileModelInvocationOriginals
 from personal_agent.infra.storage.sqlite_conversation_journal import SqliteInteractionJournal
 from personal_agent.planning.step_projection_validator import StepProjectionValidator
 from personal_agent.runtime.procedure_runtime import (
@@ -110,6 +110,7 @@ from personal_agent.capabilities.inventory import (
 from personal_agent.application.artifacts import ArtifactService
 from personal_agent.application.capture.ingestion_pipeline import IngestionPipeline
 from personal_agent.application.conversation import (
+    ConversationEventListener,
     ConversationService,
     LoopBudgetPolicy,
 )
@@ -117,6 +118,7 @@ from personal_agent.application.conversation.knowledge_reading import (
     ConversationKnowledgeReadAdapter,
 )
 from personal_agent.application.conversation.budget import ConversationBudget
+from personal_agent.application.conversation.model_history import LoopFeedbackProvider
 from personal_agent.orchestration.runtime_admin import _protected_eval_graph_group_ids
 from personal_agent.orchestration.capability_inventory import (
     build_runtime_capability_inventory,
@@ -183,6 +185,7 @@ class AgentRuntime:
         capture_service: "CaptureService | None" = None,
         *, prompts: PromptCatalog | None = None,
         mcp_tools: tuple[BaseTool, ...] = (),
+        session_event_listeners: tuple[ConversationEventListener, ...] = (),
     ) -> None:
         if not settings.postgres_url:
             raise ValueError(
@@ -222,7 +225,6 @@ class AgentRuntime:
             policy_engine=self._policy_engine,
             policy_decisions=self._policy_decisions,
         )
-        self.structural_retriever = StructuralRetrieverStore(self.memory)
         self.capture_service = capture_service
         self.artifact_service = ArtifactService(settings, prompts=self._prompts)
         self._structured_client = build_structured_model_client(
@@ -349,7 +351,8 @@ class AgentRuntime:
             build_research_verify_digest_tool(self._research_service)
         )
         self._register_tools()
-        conversation_journal = SqliteInteractionJournal(self.settings.data_dir / "conversation_journal")
+        conversation_root = self.settings.data_dir / "conversation_journal"
+        conversation_journal = SqliteInteractionJournal(conversation_root)
         experiment_deployment = None
         experiment_completion = None
         bash_profile = None
@@ -361,11 +364,12 @@ class AgentRuntime:
         if self.settings.retrieval_experiment_config_path is not None:
             from personal_agent.infra.retrieval_experiment.deployment import load_retrieval_deployment
             from personal_agent.infra.retrieval_experiment.backend import DockerExperimentBackend
+            from personal_agent.application.conversation.execution_records import ExperimentExecutionRecords
             from personal_agent.application.retrieval_experiment.service import RetrievalExperimentService
             experiment_deployment, experiment_environment = load_retrieval_deployment(
                 self.settings.retrieval_experiment_config_path)
             experiment_service = RetrievalExperimentService(
-                artifacts=self.artifact_service, journal=conversation_journal,
+                artifacts=self.artifact_service, journal=ExperimentExecutionRecords(conversation_journal),
                 execution=DockerExperimentBackend(deployment=experiment_deployment, environment=experiment_environment, prompts=self._prompts),
                 deployment=experiment_deployment, prompts=self._prompts,
             )
@@ -406,6 +410,7 @@ class AgentRuntime:
             bash_profile = bash_authorization.execution_profile()
         if bash_profile is not None:
             from personal_agent.application.bash_execution.service import BashExecutionService
+            from personal_agent.application.conversation.execution_records import BashExecutionRecords
             from personal_agent.infra.bash_execution.backend import NativeBashExecutionBackend
             from personal_agent.tools.bash import build_bash_tool
 
@@ -414,7 +419,7 @@ class AgentRuntime:
                 profile=bash_profile, prompts=self._prompts,
             )
             bash_service = BashExecutionService(
-                artifacts=self.artifact_service, journal=conversation_journal, execution=bash_execution,
+                artifacts=self.artifact_service, journal=BashExecutionRecords(conversation_journal), execution=bash_execution,
                 profile=bash_profile, prompts=self._prompts,
             )
             self._tool_executor.register(build_bash_tool(bash_service, prompts=self._prompts))
@@ -437,6 +442,7 @@ class AgentRuntime:
                                             read_scripts=read_skill_scripts, artifacts=self.artifact_service)
         from personal_agent.application.conversation.answer_results import DirectAnswerResult
         from personal_agent.application.conversation.goal_module import GoalModule
+        from personal_agent.application.conversation.history_compaction import bind_history_context
 
         goal_module = GoalModule() if settings.conversation_goal_mode is ConversationGoalMode.ENABLED else None
         answer_result = DirectAnswerResult(self.settings.answer_result, feature_flags=self.settings.feature_flags)
@@ -462,6 +468,7 @@ class AgentRuntime:
                 bash_authorization,
             ),
             journal=conversation_journal,
+            model_originals=FileModelInvocationOriginals(conversation_root),
             experiment_deployment=experiment_deployment,
             experiment_completion=experiment_completion,
             bash_authorization=bash_authorization,
@@ -470,6 +477,11 @@ class AgentRuntime:
             skill_catalog=skill_catalog,
             skill_scripts=skill_scripts,
             goal_module=goal_module,
+            context_hooks_factory=partial(
+                bind_history_context, journal=conversation_journal, artifacts=self.artifact_service,
+                goal_module=goal_module, prompts=self._prompts,
+            ) if self.artifact_service is not None and self._structured_client is not None else None,
+            session_event_listeners=session_event_listeners,
             experiment_model_capacity_valid=all(
                 config.capacity is not None
                 and config.capacity.provider_host == urlparse(config.base_url or "").hostname
@@ -1018,15 +1030,22 @@ class AgentRuntime:
         self.authorize_entry(principal, source_platform)
         return self._conversation_service.respond(principal=principal, source_platform=source_platform, **kwargs)
 
-    def conversation_trace(self, interaction_run_ref: str, *, principal):
+    def add_session_event_listener(self, listener: ConversationEventListener) -> None:
+        """Attach an observer during host assembly, before serving requests."""
+        self._conversation_service.add_session_event_listener(listener)
+
+    def add_loop_feedback_provider(self, provider: LoopFeedbackProvider) -> None:
+        self._conversation_service.add_loop_feedback_provider(provider)
+
+    def conversation_trace(self, turn_id: str, *, principal):
         return self._conversation_service.trace(
-            interaction_run_ref,
+            turn_id,
             principal=principal,
         )
 
-    def steer_conversation_turn(self, interaction_run_ref: str, *, principal: AuthenticatedPrincipal, request):
+    def steer_conversation_turn(self, turn_id: str, *, principal: AuthenticatedPrincipal, request):
         self.authorize_entry(principal, "web")
-        return self._conversation_service.steer_turn(interaction_run_ref, principal=principal, request=request)
+        return self._conversation_service.steer_turn(turn_id, principal=principal, request=request)
 
     def decide_conversation_knowledge_save(self, **kwargs):
         return self._conversation_service.decide_knowledge_save(**kwargs)

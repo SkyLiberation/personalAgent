@@ -88,6 +88,6 @@
 
 23 次物理响应的用量与逐次回执、两臂累计 Trace 用量完成对账；实际交付正文与终态研究正文逐字一致。全部实际复验都保留对应组的核验契约。脚本未生成语义标签；本文是已接触两组报告的 AI 初审，仍需独立人工复核。
 
-证据入口：[结果数据](claim-n2-continuation-20261021.json)、[固定计划](../../.tmp/claim-n2-continuation-20261021/plan.json)、[执行前设计](../../.tmp/claim-n2-continuation-20261021/execution-spec-before.md)、[共享恢复差异](../../.tmp/claim-n2-continuation-20261021/shared-restoration.diff)、[完整组审读包](../../.tmp/claim-n2-continuation-20261021/audit-packets/full-complete.md)、[移除组审读包](../../.tmp/claim-n2-continuation-20261021/audit-packets/no_claim-complete.md)。逐次原生请求、响应、回执、实际修订与 Trace 均在同目录 `live/` 保留；[封存清单](../../.tmp/claim-n2-continuation-20261021/completion-checksums.json)固定结果身份。
+证据入口：[结果数据](../../../../../.tmp/claim-verifier-history-202610/claim-n2-continuation-20261021.json)、[固定计划](../../../../../.tmp/claim-n2-continuation-20261021/plan.json)、[执行前设计](../../../../../.tmp/claim-n2-continuation-20261021/execution-spec-before.md)、[共享恢复差异](../../../../../.tmp/claim-n2-continuation-20261021/shared-restoration.diff)、[完整组审读包](../../../../../.tmp/claim-n2-continuation-20261021/audit-packets/full-complete.md)、[移除组审读包](../../../../../.tmp/claim-n2-continuation-20261021/audit-packets/no_claim-complete.md)。逐次原生请求、响应、回执、实际修订与 Trace 均在同目录 `live/` 保留；[封存清单](../../../../../.tmp/claim-n2-continuation-20261021/completion-checksums.json)固定结果身份。
 
 本轮按计划结束。下一步先独立复核初始及新增支持缺口，重点核对“既有真实反馈为何未落实到后续版本”和“修好回答时研究稿是否同时获得必要绑定”，再决定最小候选。现有证据不支持继续增加 claim 字段、拆分、核验阶段或同配置重采样。仍是一个被选中的 N2 条件配对，未增加独立任务数量，不能估计稳定成功率或一般能力效应；生产与旧通过范围保持。

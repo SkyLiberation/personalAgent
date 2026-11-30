@@ -4,7 +4,7 @@
 
 ## 当前采用的分类
 
-类别名称解释 canonical catalog；新验证方式与停用范围由 [QLT](../devSpec/quality-security.md#1-测试职责与覆盖)拥有。以下局部分类不自动成为需要新增或运行的套件。
+现行验证方式由 [QLT](../devSpec/quality-security.md#1-测试职责与覆盖)定义。下表也用于解读历史归档中的局部证据分类。
 
 | 分类 | 必须具备 | 可以使用的替代 | 能证明 | 不能证明 |
 | --- | --- | --- | --- | --- |
@@ -18,13 +18,13 @@
 
 ## 证据分类与横切验证不能混用
 
-每条 catalog 用例在 `evidence_catalog.py` 中只能拥有一个证据分类。Tool Calling、MCP dispatch、A2A Artifact 返回等横切套件不是新的证据类别，而是对同一份密封 Trace 的机制检查；同一用例可以进入多个套件。报告必须并列保留整例 `pytest_outcome` 和关键检查点结果，不能用机制通过覆盖 Product、Provider 或用户结果失败。
+现行公开数据集评测按[选样与检查点规则](../devSpec/evaluation.md#3-公开用例选样与检查点)分别报告整例结果和机制检查。
 
-只有现有用例无法承载新的用户目标、入口、初始事实、故障边界或关键反事实时才新增 E2E。共享 Observation、Receipt、Artifact、policy fact 或局部不变量时，优先在 `validation_catalog.py` 中增加 typed 检查点，不复制 live workload。
+历史 `evidence_catalog.py` 为每条用例登记一种证据分类。历史 Tool Calling、MCP dispatch 和 A2A Artifact 返回等套件对同一份 Trace 执行机制检查。解读归档时同时保留原始 `pytest_outcome` 和检查点成绩。
 
 ## Product E2E 判定
 
-资格由[根规范](../../AGENTS.md#21-证据先于设计)和 [EVD](../devSpec/change-evidence.md#2-产品-e2e-的最低资格)拥有。用户本来要求具体外部服务或可见计划时保留该需求；禁止的是为命中内部实现而伪造输入。预期成功用例的 `limitation` 仍是失败，合法终态不自动表示用户目标满足。发布另受 [EVM](../../evals/AGENTS.md#6-运行与声明)的目标版本与完整矩阵约束。
+资格由[根规范](../../AGENTS.md#21-证据先于设计)和 [EVD](../devSpec/change-evidence.md#2-产品-e2e-的最低资格)拥有。用户本来要求具体外部服务或可见计划时保留该需求；禁止的是为命中内部实现而伪造输入。预期成功用例的 `limitation` 仍是失败，合法终态不自动表示用户目标满足。发布另受 [EVM](../devSpec/evaluation.md#6-运行与声明)的目标版本与预定公开数据集范围约束。
 
 ## Test Double 边界
 

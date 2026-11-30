@@ -1,6 +1,6 @@
 # Skill 的发现、加载与上下文
 
-Runtime 在启动时读取部署配置的技能目录。主模型先在 Step Context 看到当前会话可用的名称和描述，再按任务需要调用 `tool_load_skill`。成功的正文随原调用进入工具历史，后续请求按历史可见性和容量重建。下文描述运行时行为，仓库维护任务使用的上下文管理方法见[上下文索引](README.md)。
+Runtime 在启动时读取部署配置的技能目录。主模型先在 Step Context 看到当前会话可用的名称和描述，再按任务需要调用 `tool_load_skill`。加载回执随原调用进入工具历史，后续请求按历史可见性和容量重建。下文描述运行时行为，仓库维护任务使用的上下文管理方法见[上下文索引](README.md)。
 
 ## 1. 部署与可见范围
 
@@ -16,14 +16,14 @@ Runtime 在启动时读取部署配置的技能目录。主模型先在 Step Con
 
 ## 2. 模型请求与工具回执
 
-1. **注册和筛选。** 配置中存在可由模型调用的技能时，组合根注册只读工具 `load_skill`，主模型看到的调用名是 `tool_load_skill`。是否展示由 `skills` 工具组、`skills:read` 权限、当前会话可见目录、目标阶段、执行控制和预算共同决定。[组合根](../../src/personal_agent/orchestration/runtime.py#L430-L437) · [工具准入](../../src/personal_agent/tools/load_skill.py) · [Conversation 工具列表](tool.md#conversation-的本地工具)
-2. **披露目录。** 工具可用时，主请求末尾的 Step Context 以 `user` 消息携带 `<available_skills>`，每项只有 `name` 和 `description`。固定工具描述要求用户点名或任务明确匹配时先按名加载。参数 Schema 只声明 `name` 的形状，随会话变化的目录留在 Step Context。[请求构造](../../src/personal_agent/application/conversation/service.py#L2417-L2441) · [工具说明](../../src/personal_agent/kernel/prompt_templates/skills.py)
+1. **注册和筛选。** 配置中存在可由模型调用的技能时，组合根注册只读工具 `load_skill`，主模型看到的调用名是 `tool_load_skill`。是否声明由 `skills` 工具组、`skills:read` 权限、当前会话可见目录、目标阶段和执行控制共同决定。普通工具次数耗尽时保留声明，派发前拦截加载。[组合根](../../src/personal_agent/orchestration/runtime.py#L430-L437) · [工具准入](../../src/personal_agent/tools/load_skill.py) · [Conversation 工具列表](tool.md#当前本地工具列表)
+2. **披露目录。** 本步能够执行加载时，主请求末尾的 Step Context 以 `user` 消息携带 `<available_skills>`，每项只有 `name` 和 `description`。固定工具描述要求用户点名或任务明确匹配时先按名加载。参数 Schema 只声明 `name` 的形状，随会话变化的目录留在 Step Context。普通工具次数耗尽时省略目录，末尾改为提供额度收尾指引。[额度收尾反馈](agent-loop.md#11-普通工具额度耗尽后的收尾反馈) · [工具说明](../../src/personal_agent/kernel/prompt_templates/skills.py)
 3. **按名执行。** 模型以 `{"name":"<技能名>"}` 调用。工具用派发携带的认证主体、会话和入口重新查同一目录，成功的内部结果含 `name`、`instructions`、`source`。名称不可用时返回“该技能不可用。请核对当前会话技能目录中的准确名称。”[加载实现](../../src/personal_agent/tools/load_skill.py#L12-L38)
-4. **回送正文。** 主循环把完整 Markdown 放入 `<skill_instructions>`，在下一次请求以 `tool` 消息和原 `tool_call_id` 配对。技能提供执行说明，引用的配套文件和命令由模型通过获准工具处理。Runtime 按既有规则决定工具权限、Goal、核验与交付。模型按用户原话判断是否满足技能例外，证据不足时采用技能的默认规则。[正文渲染](../../src/personal_agent/application/conversation/interaction_projection.py#L101-L109) · [模型消息配对](../../src/personal_agent/infra/structured_model.py#L309-L327)
+4. **回送正文。** 下一次请求以 `tool` 消息和原 `tool_call_id` 配对。回执在体积上限内时，主循环把完整 Markdown 放入 `<skill_instructions>`。序列化回执超过 50 KiB 时，保留技能名称和来源，将正文原样写入会话文件，并提供有界预览及原件定位。模型可通过获准的读搜工具续读。外置失败时回执说明原件不可补读。技能提供执行说明，配套文件和命令仍经获准工具处理。Runtime 按既有规则决定工具权限、Goal、核验与交付。[正文渲染](../../src/personal_agent/application/conversation/interaction_projection.py#L101-L115) · [回执外置](../../src/personal_agent/application/conversation/service.py#L3439-L3509) · [模型消息配对](../../src/personal_agent/infra/structured_model.py#L309-L327)
 
 ### 2.1 随包脚本
 
-已有 Bash 执行许可且工具组启用时，成功加载技能会准备该技能包 `scripts/` 下的普通文件，包括同目录依赖。Runtime 保存确切字节。原工具回执在正文前通过 `<skill_resources>` 提供容器内的只读资源根。普通模式与任务工作区使用 `/workspace/skills/<name>/<摘要>`，共享工作区使用 `/run/personal-agent-inputs/skills/<name>/<摘要>`。相同名称和文件内容得到相同目录。目录按 Bash 相对路径规则校验，文件总量沿用现有 64 MiB 输入上限。[资源读取](../../src/personal_agent/infra/skill_files.py#L87-L117) · [不可变发布](../../src/personal_agent/application/conversation/skills.py#L50-L70)
+已有 Bash 执行许可且工具组启用时，成功加载技能会准备该技能包 `scripts/` 下的普通文件，包括同目录依赖。Runtime 保存确切字节。原工具回执在正文前通过 `<skill_resources>` 提供容器内的只读资源根。普通模式与任务工作区使用 `/workspace/skills/<name>/<摘要>`，共享工作区使用 `/workspace/inputs/skills/<name>/<摘要>`。相同名称和文件内容得到相同目录。在同一任务中重读相同版本时，新回执引用此前已授权的不可变脚本。目录按 Bash 相对路径规则校验，单个脚本包文件总量上限为 64 MiB。[资源读取](../../src/personal_agent/infra/skill_files.py#L87-L117) · [脚本复用契约](../adr/0058-skill-script-resources.md#同任务重读复用脚本引用)
 
 模型用该资源根解析相对路径，随后单独提交 `tool_bash` 命令，例如用容器内的 Python 运行 `<资源根>/scripts/report.py`。Bash 从当前任务已提交的加载回执冻结输入。一次批次中同时提交的新加载与 Bash 调用仍以该批开始前已提交的资源为准。命令执行、授权、超时和恢复继续走 Bash 的原契约。资源准备失败时，回执明确报告技能脚本不可用。[Bash 输入选择](../../src/personal_agent/application/conversation/journal.py#L808-L853) · [设计与验证](../adr/0058-skill-script-resources.md)
 
@@ -31,10 +31,10 @@ Runtime 在启动时读取部署配置的技能目录。主模型先在 Step Con
 
 | 调用情形 | 回执与反馈 |
 | --- | --- |
-| 同一批或不同步骤，用不同合法 ID 读取同一技能 | 每个获准并成功执行的调用都从进程目录取正文，产生自己的完整回执。多个回执可以同时保留在模型历史中。 |
+| 同一批或不同步骤，用不同合法 ID 读取同一技能 | 每个获准并成功执行的调用都从进程目录取正文，产生自己的回执。多个回执可以同时保留在模型历史中。 |
 | 同一批出现相同调用 ID | 原生动作协议拒绝该批次。 |
 | 当前运行内再次使用已提交的调用 ID | 准入返回 `duplicate_action_id`，本次调用未执行。 |
-| 当前用户轮次的可见历史中，连续第 3、5、8 次成功加载同名技能 | 原正文回执照常返回。Runtime 在触发批次的工具结果之后附加独立的 `system` 提醒，供模型查看最近回执并判断下一步。 |
+| 当前用户轮次的可见历史中，连续第 3、5、8 次成功加载同名技能 | 回执照常返回。Runtime 在触发批次的工具结果之后附加独立的 `system` 提醒，供模型查看最近回执并判断下一步。 |
 
 提醒按可见原生回执的调用顺序推导，计数以本次用户轮次为界。不同技能、其他动作、工具调用失败或拒绝以及用户补充输入都会断开这段连续计数。每次成功加载仍经过正常权限和工具预算。[同批准入](../../src/personal_agent/application/conversation/service.py#L3077-L3118) · [同批调用 ID 校验](../../src/personal_agent/application/conversation/model_actions.py#L576-L582) · [已提交 ID 校验](../../src/personal_agent/application/conversation/service.py#L3218-L3244) · [提醒投影](../../src/personal_agent/application/conversation/model_history.py#L208-L322)
 
@@ -42,9 +42,11 @@ Runtime 在启动时读取部署配置的技能目录。主模型先在 Step Con
 
 - **目录按当前请求生成。** 加载工具仍可用时，名称和描述会再次进入 Step Context。目录披露独立于旧工具历史，已加载正文沿普通原生工具回执接续。
 - **旧正文可先被裁剪。** 上下文达压时，符合条件的旧回执超过 8,192 个 Unicode 码点，可只保留前 4,096 和后 1,024 个码点，并标明省略量。最近两次已结算主决策受保护。此处计量的是渲染后的工具回执。工作摘要读取相同的短版及原调用 ID，已有的 `<skill_resources>` 仍在回执头部。[裁剪实现](../../src/personal_agent/application/conversation/history_tool_pruning.py) · [摘要取材](../../src/personal_agent/application/conversation/history_compaction_source.py)
-- **摘要覆盖后，旧调用、回执及提醒退出模型请求。** 工作摘要概括旧交互，完整技能正文可以从 Journal 和覆盖该回执的历史快照追溯。当前读搜工具可用时，Runtime 按快照提供原件定位。技能仍可见时，模型也可以按名称重新加载。重复提醒按当前可见历史重新推导。[历史压缩规则](context-management.md#1-历史压缩) · [快照原件定位](agent-loop.md#31-压缩后如何定位工具原件)
+- **摘要覆盖后，旧调用、回执及提醒退出模型请求。** 工作摘要概括旧交互。原回执可从 Journal 和覆盖该回执的历史快照追溯。已外置的正文由该回执引用的会话文件保存。当前读搜工具可用时，Runtime 按快照提供原件定位。技能仍可见且加载工具能执行时，模型也可以按名称重新加载。重复提醒按当前可见历史重新推导。[历史压缩规则](context-management.md#1-历史压缩) · [快照原件定位](agent-loop.md#31-压缩后如何定位工具原件)
 
-单次回执大小和历史裁剪分别检查。技能文件可达 64 KiB，但序列化后的工具回执超过 50 KiB 会走通用外置。技能的原生渲染仍要求 `data` 中有完整正文，因此该边界可能使下一次主请求构造失败。这是源码可见的实现限制，已有实发样本未覆盖超长技能。[回执上限](tool.md#1-触发条件) · [外置处理](../../src/personal_agent/application/conversation/service.py#L3491-L3553) · [技能渲染](../../src/personal_agent/application/conversation/interaction_projection.py#L101-L109)
+单次回执外置和历史裁剪分别执行。旧版外置回执缺少技能身份时，仍可沿已提交的原件定位接续；重复提醒从有技能身份的可见回执计数。新版外置回执保留身份，继续参加计数。[回执上限](tool.md#1-触发条件) · [提醒身份投影](../../src/personal_agent/application/conversation/model_history.py#L269-L278)
+
+正式 Web 用例要求读取技能末尾的校验短语。长技能首次请求在提交成功的加载回执后返回 HTTP 500。修复后，51,965 字节的正文逐字写入会话文件，原调用的 `tool` 消息携带可读定位，提交的回执为 51,200 字节。模型读取原件后在答复中给出校验短语。短技能仍在原生消息中携带全文。用旧版的失败轮次恢复，也取得末尾短语，未重复加载技能。[基线](../../.tmp/conversation-confirmation-skill-20261127/before-enabled/report.json) · [请求与原件核对](../../.tmp/conversation-confirmation-skill-20261127/skill-checkpoints.json) · [旧轮次恢复](../../.tmp/conversation-confirmation-skill-20261127/after-legacy/report.json)
 
 ### 4.1 与 DeepSeek Harness 的压缩对照
 
@@ -66,7 +68,9 @@ Runtime 在启动时读取部署配置的技能目录。主模型先在 Step Con
 
 | 技能 | 适用场景与正文 |
 | --- | --- |
-| `longds-bench` | LongDS 配对启用任务级持久 Bash。随包保留上游技能原文与 `pysession.py`。运行器只委托模型用该脚本分析当前轮，并接管题目投递、内核清理与隔离评分。上游原文中的数据准备和自评分命令属于原独立工作流。[技能原文](../../src/personal_agent/bundled_skills/longds-bench/SKILL.md) · [运行器交接](../../evals/longDS/skill_session.py) · [沙箱契约](../adr/0056-bash-workspace.md#longds-任务级持久-bash) |
+| `longds-bench` | LongDS 启用任务级持久 Bash。随包技能指导模型用 `pysession.py` 分析当前轮，在同一 IPython 内核里直接复用已计算的中间表。运行器负责依次投递题目、清理内核和隔离评分。[技能正文](../../src/personal_agent/bundled_skills/longds-bench/SKILL.md) · [运行器交接](../../evals/longDS/skill_session.py) · [沙箱契约](../adr/0056-bash-workspace.md#longds-任务级持久-bash) |
+
+Task 2 的旧核验反馈组在第 11 轮保存 `launch_stats.pkl`，第 12 轮读回后再改权重。定向复验以旧组封存的 Runtime、评测核验 Hook、原题、MiniMax 和预算从空会话运行，只替换 `SKILL.md`。首轮实发请求载入精简后的正文。34 轮的 69 次 `exec` 使用同一连接文件。第 11 轮将四个合格市场留在 `pool`，第 12 轮通过 `gp = pool.copy()` 直接复用该表并完成重算。两次独立评分均为 6/34，第 12 轮均通过。[旧第 12 轮](../../.tmp/longds-task2-verifier-feedback-20261127/retry/turn-12.trace.json) · [实发技能回执](../../.tmp/longds-task2-skill-reuse-20261127/retry/sdk/d96e4af96bdc47dfa386b07ce6f5bcd9.http.request.json) · [复验第 12 轮](../../.tmp/longds-task2-skill-reuse-20261127/retry/turn-12.trace.json) · [独立评分](../../.tmp/longds-task2-skill-reuse-20261127/score-personal/graded/report.json)
 
 ## 6. 实发请求示例
 

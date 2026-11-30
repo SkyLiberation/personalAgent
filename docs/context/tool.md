@@ -6,7 +6,7 @@
 
 ### Conversation 的本地工具
 
-下表使用模型请求中的调用名。普通注册工具通常由注册名加 `tool_` 得到调用名。`write_artifact` 由 Conversation 投影为 `tool_create_artifact` 和可用的 `tool_edit`。本轮工具集由部署装配、主体权限、[工具组配置](local-tools.md#conversation-工具组配置)、目标阶段、执行控制及预算共同决定。[能力筛选](../../src/personal_agent/application/conversation/service.py) · [工具组定义](../../src/personal_agent/application/conversation/tool_groups.py) · [模型动作声明](../../src/personal_agent/application/conversation/model_actions.py)
+下表使用模型请求中的调用名。普通注册工具通常由注册名加 `tool_` 得到调用名。`write_artifact` 由 Conversation 投影为 `tool_create_artifact` 和可用的 `tool_edit`。普通工具声明由部署装配、主体权限、工具组、目标阶段和执行控制决定。普通工具次数额度在派发前检查，耗尽时保留这些声明。[工具组配置](local-tools.md#conversation-工具组配置) · [模型动作声明](../../src/personal_agent/application/conversation/model_actions.py) · [额度收尾反馈](agent-loop.md#11-普通工具额度耗尽后的收尾反馈)
 
 | 工具组 | 模型调用名 | 用途及可见条件 |
 | --- | --- | --- |
@@ -59,7 +59,7 @@ LongDS Task 3 第 34 轮第 6 步的同源回放验证了附件检查工具退�
 
 验收使用上述真实阶段输入。重新渲染中英文主提示，核对正文仅变更读搜说明，工具声明、消息顺序和原续读回执保持。用完整英文阶段输入和同一模型做一次请求回放，记录读搜选择、实际参数及停止原因。该回放以复现合法文件参数为目标，评分和整题表现独立计算。
 
-同一契约也用于搜索分页、阅读反馈和摘要恢复。搜索分页沿用原 `file_path`；续读指向实际声明的 `tool_read_file`。工具额度耗尽会撤下对应声明，已发生的读搜调用和回执仍按原身份接续。
+同一契约也用于搜索分页、阅读反馈和摘要恢复。搜索分页沿用原 `file_path`。续读指向本步可执行的 `tool_read_file`。工具额度耗尽时，已发生的读搜调用和回执仍按原身份接续，续读由执行预算拦截。
 
 首次回放核对中英文的主提示与读搜 Schema。该次英文拟发请求仅改动 System Prompt 的读搜说明，原工具声明和续读位置均保留。MiniMax 用 `tool_read_file` 对 `/tmp/out/report.md` 发出合法的 `file_path` 参数，从第 34 行读取。该次回放止于模型提议。[请求核对](../../.tmp/file-schema-prompt-20261119/audit.json) · [模型回放](../../.tmp/file-schema-prompt-20261119/replay-report.json)
 
@@ -90,9 +90,13 @@ Runtime 从执行时的完整文本生成 `observation_excerpt`。优先使用�
 
 `k8s-redis-helm-upgrade` 的第 31 个模型请求包含 45 条原生工具消息，每条都同时展示 `data.content`、`data.raw.content` 和从同一内容块拼接的 `data.text`。一次 7,568 字符的文件读取形成 24,136 字符的工具消息，随后随历史重复进入模型请求。实发请求归档（`.tmp/ta27-1113-k8s/final-redis-helm-upgrade/k8s-redis-helm-upgrade/product-data/interaction_runs/irun_e4434c8b063b4519/ed48ae1b648a41e887e782f395735a45/request.json`）
 
-- **TOOL-CTX-01 正文只展示一次。** 对 MCP 适配器生成的回执，Conversation 在回执渲染处投影模型所需内容。保留 `data.content` 及各内容块，省略完全相同的 `data.raw.content`、由这些文本块原样拼接的 `data.text`，以及与 `data.structured_content` 相同的原始结构化副本。保留不同值、结构化结果、状态、错误和原始回包中的独有元数据。比较采用完整值等价，正文相似或部分相同不触发省略。
+BrowseComp-Plus `773` 第 18 次实发请求中，`get_document` 将同一文档同时放进 `data.structured_content.result` 和 `data.content[0].text`。同一运行的 `search` 回执也重复了整组搜索结果。DeepSeek Harness 的 MCP 执行器保留内部结构化值，文本回执由 `content` 渲染。本工程采用内容块作为正文来源，并保留只在结构化表示中出现的数据。[本 Agent 实发请求](../../.tmp/browsecomp-plus-2026-11-26/run-paired-budget-773/773/personal/sdk/7d56b358027146c39be6ce1f2b71387a.http.request.json) · [DeepSeek Harness 的回执渲染](https://github.com/deepseek-ai/deepseek-harness/blob/4b399c39a6d1479cd84ca591b4d7c88e24d38a96/packages/mcp/mcp-client/src/tools.ts#L364-L380)
+
+- **TOOL-CTX-01 正文只展示一次。** Conversation 复用现有回执投影，原样保留 `data.content` 中的内容块和顺序。若所有块都是可解析的 JSON 文本，且单块解码值或按块顺序组成的数组完整等于 `data.structured_content`，则省略结构化副本。只含 `result` 的结构化包装同样比较其内层值。保留独有的结构化数据、其他内容块、状态、错误和元数据。原始副本及由文本块原样拼接的 `data.text` 沿用现有去重规则。正文相似或部分相同不触发省略。
 - **TOOL-CTX-02 保留结果来源和原件位置。** 展示与历史摘要读取同一去重投影。未配对回执也使用这一投影。工具适配器继续拥有 MCP 校验和完整回包，Conversation 只生成请求内投影。Journal、审计、外置原件、读取授权及预算边界沿用现行契约。
-- **验收。** 复用 Redis 样本 31 次已封存模型请求及同轨迹 45 条原始回执，验证调用 ID 和消息顺序、正文与结构化数据保真、重复字段消除以及原件位置保真。用已有 Toolathlon 结构化回执及一份超限 PDF 回执核对结构化结果和原件预览。对比相同历史上重新组装的 SDK 请求 UTF-8 字节数。回放通过后使用原评测入口及预算复跑 Redis 一次，单独记录实际模型用量和官方评分。不同模型轨迹的总量和得分按各自结果解读。
+- **本次验收。** 回放 BrowseComp-Plus `773` 同预算试次的 46 份完整实发请求及 90 条原始回执。基线应重现文档和搜索的重复。修正后，预期 2 条内联文档回执和 39 条内联搜索回执只保留原样的内容块，48 条外置回执及 1 条失败回执继续保持原投影。核对每次请求的调用 ID、角色、顺序和其余字段，记录同一请求的 UTF-8 字节数变化。回放不调用模型或工具，局部判据全部通过后结束。若内容块、独有数据或原件位置丢失，撤回本次规则变动。模型用量和整题评分由独立实跑证明。
+
+2026-11-26，BrowseComp-Plus `773` 的离线回放通过。41 条内联回执在 46 份请求中共出现 966 次，各次均只删除了等价的结构化副本。48 条外置回执和 1 条失败回执的渲染逐字一致。按紧凑 JSON 重编码，请求体总量从 34,405,983 字节降至 25,970,711 字节，减少 24.5%。第 18 次请求里的目标工具消息从 6,622 字符降至 3,511 字符。整题评分和模型 token 未复测。[回放报告](../../.tmp/mcp-context-20261126/verify-report.json)
 
 离线回放通过。Redis 31 轮请求体累计从 7,008,709 字节降至 4,301,925 字节，减少 38.6%。末轮从 422,699 字节降至 239,745 字节，减少 43.3%。45 条 Redis 回执、8 条结构化回执和 1 条超限 PDF 回执均通过对应检查。请求体字节用于同输入对照，实际 token 用量由模型服务统计。回放报告（`.tmp/mcp-model-dedup-1113/report.json`）
 

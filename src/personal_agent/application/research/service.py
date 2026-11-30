@@ -31,7 +31,7 @@ from personal_agent.kernel.contracts.research import (
     ResearchSubscriptionRecord,
     ResearchToolCallTrace,
 )
-from personal_agent.kernel.contracts.scope import interaction_execution_scope
+from personal_agent.kernel.contracts.scope import standalone_execution_scope
 from personal_agent.application.research.extraction import (
     HeuristicResearchEventExtractor,
     ResearchEventExtractor,
@@ -1500,10 +1500,10 @@ class ResearchService:
         outcome = self.tools.invoke_direct(
             name,
             kwargs,
-            execution_scope=interaction_execution_scope(
+            execution_scope=standalone_execution_scope(
                 tenant_id="personal-agent",
                 user_id=user_id,
-                execution_id=run_id,
+                run_id=run_id,
                 task_id=trace_decision_id or name,
             ),
             source_platform=None,

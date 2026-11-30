@@ -1,6 +1,6 @@
 # N2 首稿的恢复预检
 
-日期：2026-10-20。身份：`claim-n2-continuation-preflight-20261020-v1`。结论：**原状态和完整组反馈消费输入可以恢复；直接接续实验尚未就绪。** 新增被测模型、writer、评分器调用为 0，生产改动为 0，未执行 A4 或 A5。后续设计由[CLM-02](../optimization/to_verify/research-goal-coverage.md#clm-02-n2-恢复预检)拥有。
+日期：2026-10-20。身份：`claim-n2-continuation-preflight-20261020-v1`。结论：**原状态和完整组反馈消费输入可以恢复；直接接续实验尚未就绪。** 新增被测模型、writer、评分器调用为 0，生产改动为 0，未执行 A4 或 A5。后续设计由[CLM-02](../../research-goal-coverage.md#clm-02-n2-恢复预检)拥有。
 
 N2 是学校体育政策与公开调查任务；首稿指原归档的 `N2-first`。其来源为正式 `POST /api/conversation/turn`，运行 `irun_9e6a96d411cb4052`。本轮只读核对旧数据，并在隔离目录使用逐字相同的原源码执行确定性物化、准入和请求构造。
 
@@ -16,7 +16,7 @@ N2 是学校体育政策与公开调查任务；首稿指原归档的 `N2-first`
 | 移除组本次反馈 | 空报告保留独立消融版本。原完整契约的适用性检查拒绝复用该版本；本轮没有把它改写成完整组的通过记录 |
 | 截断资料资源 | `artg_143d63e6e90ef8d62b16` 的 34,853 字节正文、摘要、owner 和版本可恢复，内容摘要与原记录一致；本轮检查文件没有使研究轨迹中的未读状态变成已读 |
 
-可复查的[结果数据](claim-n2-continuation-preflight-20261020.json)、[完整组下一选证请求](../../.tmp/claim-n2-continuation-preflight-20261020/full-next-selection-request.json)、[完整组原报告](../../.tmp/claim-n2-continuation-preflight-20261020/full-report-origin.json)及[移除组原报告](../../.tmp/claim-n2-continuation-preflight-20261020/no_claim-report-origin.json)均已封存。协议检查通过不代表七条反馈语义全对；其中的答案问题、claim 独有问题、同步和未决项仍按[完整 AI 初审](claim-complete-review-20261020.md)分别解释。
+可复查的[结果数据](../../../../../.tmp/claim-verifier-history-202610/claim-n2-continuation-preflight-20261020.json)、[完整组下一选证请求](../../../../../.tmp/claim-n2-continuation-preflight-20261020/full-next-selection-request.json)、[完整组原报告](../../../../../.tmp/claim-n2-continuation-preflight-20261020/full-report-origin.json)及[移除组原报告](../../../../../.tmp/claim-n2-continuation-preflight-20261020/no_claim-report-origin.json)均已封存。协议检查通过不代表七条反馈语义全对；其中的答案问题、claim 独有问题、同步和未决项仍按[完整 AI 初审](claim-complete-review-20261020.md)分别解释。
 
 ## 直接续跑还缺什么
 
@@ -30,7 +30,7 @@ N2 是学校体育政策与公开调查任务；首稿指原归档的 `N2-first`
 
 ## 历史成本与可复用范围
 
-只统计 SDK 中带 `kwargs` 的物理请求；26 个响应 ID 唯一，排除逻辑请求的重复日志，与原 Trace 和 receipt 总量一致。逐项见[物理调用账本](../../.tmp/claim-n2-continuation-preflight-20261020/physical-call-ledger.json)。
+只统计 SDK 中带 `kwargs` 的物理请求；26 个响应 ID 唯一，排除逻辑请求的重复日志，与原 Trace 和 receipt 总量一致。逐项见[物理调用账本](../../../../../.tmp/claim-n2-continuation-preflight-20261020/physical-call-ledger.json)。
 
 | 范围 | 物理调用 | 已知 tokens |
 | --- | ---: | ---: |
@@ -55,4 +55,4 @@ N2 是学校体育政策与公开调查任务；首稿指原归档的 `N2-first`
 .\.venv\Scripts\python.exe -m ruff check --select F401,F811,F821 .tmp/claim-n2-continuation-preflight-20261020/preflight.py
 ```
 
-第一条为已执行的封存命令，拒绝覆盖已有结果；日后复查使用第二条。原始文件由[来源清单](../../.tmp/claim-n2-continuation-preflight-20261020/source-checksums.json)核对，新增数据和脚本由[输出校验和](../../.tmp/claim-n2-continuation-preflight-20261020/checksums.json)保护。Ruff、归档校验、文档链接与锚点、空白检查及 `scripts/check_dev_spec.py` 均通过；工程规范检查为 69/69 条主路由、9/9 条目录路由。前次完整 AI 初审的八项数据与脚本校验和保持，旧成绩未改。未新增或运行单元测试、产品 E2E 或被测模型。
+第一条为已执行的封存命令，拒绝覆盖已有结果；日后复查使用第二条。原始文件由[来源清单](../../../../../.tmp/claim-n2-continuation-preflight-20261020/source-checksums.json)核对，新增数据和脚本由[输出校验和](../../../../../.tmp/claim-n2-continuation-preflight-20261020/checksums.json)保护。Ruff、归档校验、文档链接与锚点、空白检查及 `scripts/check_dev_spec.py` 均通过；工程规范检查为 69/69 条主路由、9/9 条目录路由。前次完整 AI 初审的八项数据与脚本校验和保持，旧成绩未改。未新增或运行单元测试、产品 E2E 或被测模型。

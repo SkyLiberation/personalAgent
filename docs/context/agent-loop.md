@@ -2,7 +2,7 @@
 
 日期：2026-11-03。本文拥有本次用户指定的主循环上下文模式及其检索维护对照。范围是执行用户任务的 agent loop 主模型；目标定义和目标遵循核验的输入分别由[目标核验器模式](goal-verifier.md)和[目标遵循核验器模式](goal-compliance-verifier.md)拥有。
 
-实验组 1 的 feature flags 默认开启两类核验。关闭目标核验时仍须先维护目标，主循环根据真实操作说明“已保存、未核验”；关闭结果核验时不注入相应拒绝或修复历史，也不能声明通过。两个开关在对话内固定，引用、执行和交付检查继续生效。具体接入和验证状态由[实验组 1](../ablation/experiment.md#接入规格2026-11-05)拥有。
+实验组 1 的 feature flags 默认开启两类核验。关闭目标核验时仍须先维护目标，主循环根据真实操作说明“已保存、未核验”；关闭结果核验时不注入相应拒绝或修复历史，也不能声明通过。两个开关在对话内固定，引用、执行和交付检查继续生效。具体接入和验证状态由[实验组 1](../evals/feature-flag-experiments.md#接入规格2026-11-05)拥有。
 
 **状态：容量治理切片已接入，完整交互的确定性阶段回放36/36通过，已取得连续链局部证据、完整产品验证未完成；下表全部目标维护与修复模式尚未整体验收。** 下述事件表示实际发生后应如何进入上下文，不把未发生的调用、核验通过或修复写成历史事实。普通 Conversation 默认使用目标维护路径。历史验收按对应运行的配置及证据解释。
 
@@ -12,9 +12,9 @@
 
 主模型在同一任务中持续消费用户原话、真实工具结果、核验判决与修复过程。目标维护后的工作解释可被纠正，用户原始要求仍是权威；工具执行、核验通过和最终接受分别消费各自真实事实。
 
-首条 System Prompt 表达主模型职责、通用规则和本步能力约束。工具定义声明本次可用动作。当前目标、维护状态及修复要求按本步已发生的事实装配。[System Prompt 组成与条件](systemPrompt.md)
+首条 System Prompt 表达主模型职责、通用规则和本步能力约束。工具定义提供本次可识别的动作和参数，派发时检查执行权限和额度。当前目标、维护状态及修复要求按本步已发生的事实装配。[System Prompt 组成与条件](systemPrompt.md)
 
-**会话接续。** 主循环从 SQLite Journal 读取当前 Turn 冻结的有序前驱。它从已提交修订取用户原话、已交付答复和原生工具交互，再按可见性、任务选择和压缩规则物化模型请求。稳定 System Prompt 和工具声明位于历史前。需要计划恢复或技能目录时，Step Context 接在原生工具交换和反馈之后。[Session、Turn 与 Step 生命周期](../optimization/to_verify/conversation-loop-boundaries.md#320-sessionturn-与-step-生命周期)
+**会话接续。** 主循环从 SQLite Journal 读取当前 Turn 冻结的有序前驱。它从已提交修订取用户原话、已交付答复和原生工具交互，再按可见性、任务选择和压缩规则物化模型请求。稳定 System Prompt 和工具声明位于历史前。Step Context 以 `user` 消息接在原生工具交换和反馈之后，按需承载计划恢复、技能目录或额度收尾反馈。[Session、Turn 与 Step 生命周期](../optimization/to_verify/conversation-loop-boundaries.md#320-sessionturn-与-step-生命周期)
 
 **执行中的补充指令。** 普通 Web 轮次已开始执行时可以提交同轮用户消息。Journal 在下一步边界接续原文，模型看到的原生序列按「已完成的助手及工具交换、补充用户原话、后续步骤」排列。开启 Goal 时根据新增原话确认或更新目标，已绑定任务继续使用该任务的目标上下文，任务选择数据仅在建立首次目标时显示。关闭 Goal 时模型根据补充原话和工具结果决定下一步。此前已保存的响应、工具结果和目标证据保持各自原 Step 的绑定。[同轮补充指令契约](../adr/0054-session-run-step-journal.md#同轮补充指令)
 
@@ -32,11 +32,9 @@ MCP 工具结果在请求内展示一份正文。工具调用与结果按原顺�
 
 当压缩覆盖当前版本的回执，或当前任务的 Journal 状态更新后尚无同版本回执，Runtime 在原生历史之后的 Step Context 从当前清单派生接续信息。接续信息保留计划 ID、修订号、未完成事项、完成数量、进行中项以及已选定的下一步。已选定的下一步取当前进行中项。没有进行中项时说明下一步待选择。模型可用空参数读回完整清单。待确定任务归属的请求等待目标选择后再展示接续信息。
 
-`tool_load_skill` 可用时，Step Context 附加技能目录。完整正文按原调用 ID 在工具历史中接续，重复调用提醒随对应批次回执发送。Step Context 仅在有计划恢复信息或技能目录时发送，角色为 `user`。[Skill 请求、回执与历史保留](skill.md)
+`tool_load_skill` 可执行时，Step Context 附加技能目录。完整正文按原调用 ID 在工具历史中接续，重复调用提醒随对应批次回执发送。[Skill 请求、回执与历史保留](skill.md)
 
-主决策的硬上限由 Runtime 在能力物化前检查。配置有限次工具额度时，额度耗尽会使下一次请求撤下已无额度的工具，剩余主决策可继续处理已取得的结果。配置 `unlimited` 时，已提交的工具次数不会触发撤下声明。履行权限和任务范围要求后的实际工具集变化时，工具声明随之更新。[预算执行](../budge/README.md#主决策与工具额度独立)
-
-**LOOP-BUDGET-3 移除主请求预算提醒。** Netflix Task 2 第 2 轮首份实发请求的 `messages[31]` 以 `## Current step: runtime budget` 开头，依次包含额度、剩余秒数和技能目录。Conversation 主请求构造处移除预算投影和低余额提醒，双语 System Prompt 删除对应说明。预算组件继续依据已提交用量、授权和原截止执行准入。额度导致的实际动作拒绝仍随工具调用反馈。[旧实发请求](../../.tmp/longds-openblas-one-20261125/personal/sdk/5eed166d148742f6abe40bd35b57134f.http.request.json) · [预算组件职责](../budge/README.md)
+**LOOP-BUDGET-3 移除主请求的预算数值和低余额提醒。** Netflix Task 2 第 2 轮首份实发请求的 `messages[31]` 以 `## Current step: runtime budget` 开头，依次包含额度、剩余秒数和技能目录。Conversation 主请求构造处移除预算数值和低余额提醒，双语 System Prompt 删除对应说明。预算组件继续依据已提交用量、授权和原截止执行准入。已发生的动作拒绝仍按调用回传。[旧实发请求](../../.tmp/longds-openblas-one-20261125/personal/sdk/5eed166d148742f6abe40bd35b57134f.http.request.json) · [预算组件职责](../budge/README.md)
 
 以封存的 Netflix Task 2 第 1 轮首步、第 2 轮首步及后一模型步各做一次真实阶段回放。通过现有主请求构造和 Provider 序列化核对开场和跨轮请求，预期仅删预算提示、修改对应 System Prompt，保留原用户消息、工具定义、原生配对与技能目录。以同一阶段关闭技能目录的对照核对空尾部不会生成消息，并核对旧 Journal 开关字段可以读取。完成双语 Catalog、配置和适用静态检查后，使用第 2 轮首步完整候选请求发一次真实模型请求，保留原模型、工具和 32,768 输出上限，取得实际请求与返回后停止，不派发工具。此次验证覆盖请求契约，LongDS 得分及缓存收益待单独评测。
 
@@ -47,6 +45,28 @@ MCP 工具结果在请求内展示一份正文。工具调用与结果按原顺�
 评测入口在首轮对话前上传本题原件，随用户请求提供 Artifact 引用。模型通过[现有附件访问入口](tool.md#会话附件)发现和读取原件。绑定共享卷时直接使用卷内的工作文件，额外只读输入为当前任务中的用户附件与通过[Skill 加载回执](skill.md#21-随包脚本)获得的脚本文件。[共享输入契约](../optimization/to_verify/python-data-analysis-tool.md#共享工作区的命令输入) · [评测原件准备](../evals/04-running-and-release.md#测试原件准备)
 
 工作区的原模型调用由实际执行回执配对。每条回执证据同时包含状态和完整路径，供模型引用给核验。审批事实与执行回执在后续快照保留。[工作区确认契约](../mcpDesign/README.md#523-工作区变更确认与接续)
+
+### 1.1 普通工具额度耗尽后的收尾反馈
+
+普通工具次数上限为 `0` 或已用尽时，若主决策仍可继续，Conversation 根据 Journal 的已提交用量，在请求末尾的 Step Context 追加 `conversation.context.tool_calls_exhausted`。该消息使用 `user` 角色，来源是 Runtime。它要求主模型依据已有结果直接作答，并指出尚无法核实的部分。恢复后重建请求使用届时的已提交用量。配置 `unlimited` 时，普通工具次数不触发这条反馈。[请求构造](../../src/personal_agent/application/conversation/service.py) · [执行边界与验收](../budge/README.md#主决策与工具额度独立)
+
+普通工具声明保留，以免耗尽状态本身改写工具表和首条 System Prompt 的能力说明。原有调用与回执继续按历史规则配对。技能目录和原件续读指引按本步可执行的工具生成。权限、目标阶段、执行控制和压缩仍可影响请求前缀。模型再次提议普通工具时，执行预算在派发前拦截并按原调用回传拒绝。[拦截反馈](runtime-feedback.md#4-工具知识操作与委托准入)
+
+BrowseComp-Plus `773` 从 Web 入口提交题目，要求用 2014 至 2018 年的多次失踪报道核实人物。首轮第 1 步已完成两次检索。对原第 2 步的真实阶段按两次工具上限重建主请求，并用同一 MiniMax 模型实发一次。原请求和回放的 5 项 `tools` 及 `messages[0..4]` 逐项一致。回放只追加了 `messages[5]`。[原第 2 步请求](../../.tmp/browsecomp-plus-2026-11-26/personal-10m-773-r1/capture/773/personal/sdk/19ca3f0018fd42f3a2f36cecd4d57c15.http.request.json) · [收尾实发请求](../../.tmp/tool-call-exhausted-feedback/live/sdk/90d18119c70047bfb0d43d45895fe5d0.http.request.json)
+
+| 消息索引与角色 | 来源与实发片段 |
+| --- | --- |
+| `0` · `system` | 首条 System Prompt，首个标题为 `## Goal and output`。 |
+| `1` · `user` | 原题，以 `A child was reported missing several times between January 1, 2014, and December 31, 2018.` 开头。 |
+| `2` · `assistant` | 上一步模型响应中的两次 `tool_browsecomp_search_50a85fe195656c3d` 调用。 |
+| `3`、`4` · `tool` | 按各自 `tool_call_id` 配对的检索回执，均以 ``Tool `browsecomp.search` execution status is succeeded.`` 开头。 |
+| `5` · `user` | 仅收尾回放中出现，由 Runtime 追加。实发原文见下。 |
+
+```text
+The ordinary tool-call limit for this turn has been reached. The tools are still listed, but you cannot call ordinary tools again this turn. Answer directly from the results already obtained and state what remains unverified.
+```
+
+原第 2 步继续提议检索。收尾回放直接返回 `answer`，说明无法核实多次报道是否指向同一人，已执行工具数仍为两次。现有证据覆盖该阶段的请求布局与收尾。原请求命中 2,304 / 8,145 个输入 token，独立回放命中 0 / 8,192 个。两次请求无同一热缓存条件下的对照，缓存收益尚未测量。[交付记录](../../.tmp/tool-call-exhausted-feedback/live/report.json)
 
 ## 2. 每轮接续顺序
 
@@ -182,6 +202,8 @@ Toolathlon `notion-hr` 第 16 至 17 次请求曾在工具历史前重复发送�
 
 ## 3. 角色、历史与压缩边界
 
+主循环触发请求准备 Hook，再通过历史读取接口取得用户消息、原生工具交换和附加上下文。`AgentRuntime` 为这两个入口挂载历史插件。插件负责压力、裁剪、摘要和候选校验。[接入边界](../architecture/hooks.md#模型请求准备与历史压缩)
+
 - 保留原生消息角色、工具调用身份与配对结果，并在产生它的交互之后追加相应 Runtime／核验反馈，再接后续实际修复。不能按类型把全部工具结果或全部核验集中到前面，也不能把动态 system 反馈全部搬到稳定前缀。
 - 主循环继承同一可见分支中的历轮实际过程；核对主体、会话、run、用户轮次和调用身份，不能仅凭重复的局部动作编号消耗或去重反馈。只读取当时已发生且当前可见的材料，不恢复越权内容或未来判决。
 - 主循环收到目标／结果核验反馈，不因此共享核验器的全部内部消息或推理记录。核验器的职责历史继续遵守[职责分离契约](../optimization/to_verify/analysis-goal-maintenance.md#914-分离目标核验与回答核验的职责及历史)；原生协议要求的推理块按服务方规则保留，不伪造隐藏推理。
@@ -201,7 +223,7 @@ Toolathlon `notion-hr` 第 16 至 17 次请求曾在工具历史前重复发送�
 
 覆盖计划工具交换的摘要同时记录仍未完成的事项、当时进度和下一步。摘要是历史工作视图。主循环以同一任务当前版本的原生回执或 Step Context 的 Journal 恢复信息为准。
 
-旧工具回执被工作摘要覆盖后，主模型仍需要知道从哪里找回某轮的完整结果。Runtime 在每次组装主请求时，从压缩检查点覆盖范围内被移出请求的可见回执和原调用重建定位。首次压缩与后续压缩沿用同一构造路径。Journal 保存调用和回执，Artifact 保存结果原文及历史快照。工具可用性以当次请求的工具声明为准。
+旧工具回执被工作摘要覆盖后，主模型仍需要知道从哪里找回某轮的完整结果。Runtime 在每次组装主请求时，从压缩检查点覆盖范围内被移出请求的可见回执和原调用重建定位。首次压缩与后续压缩沿用同一构造路径。Journal 保存调用和回执，Artifact 保存结果原文及历史快照。定位取决于本步可执行的读搜工具，包括普通工具的次数额度。
 
 每条定位用一行说明运行、决策轮次、来源工具、调用 ID、会话文件路径和本次可用的读取工具。简短的原调用参数另起一行保留原样，供辨认来源。参数超长时按调用身份到历史快照查找。
 
@@ -213,7 +235,7 @@ Toolathlon `notion-hr` 第 16 至 17 次请求曾在工具历史前重复发送�
 
 主请求说明调用限制和当前目标状态。计划按步骤列出工作描述与状态，保留可用于修订的步骤 ID。工具参数 Schema、执行权限和预算门禁继续消费原 typed 契约。工具结果和产物路径随原生回执接续。无法与原生调用配对但仍可见的反馈、结果或当前候选答复，作为独立的 Runtime 消息在当前运行的原生交换后提供。已授权来源的原文和可操作引用按原值交给模型。
 
-原件定位按运行和决策逐项列出原调用、可用工具和文件路径。读取建议从当轮工具声明与已提交的可用来源生成。工作摘要只说明覆盖范围，恢复指引由原件定位区提供。两个消费者读取同一压缩检查点，Journal、快照内容与执行许可仍由原责任主体维护。
+原件定位按运行和决策逐项列出原调用、可用工具和文件路径。读取建议从本步可执行的读搜工具与已提交的可用来源生成。工作摘要只说明覆盖范围，恢复指引由原件定位区提供。两个消费者读取同一压缩检查点，Journal、快照内容与执行许可仍由原责任主体维护。
 
 摘要模型按历史运行和决策读取新增交互，区分用户原话、调用与原参数、工具回执、修复、目标维护和交付。上一摘要和当前目标分区展示。持久快照继续保存原结构。用真实 Toolathlon 第 4、13、17、18、27 轮以及两次压缩输入验收预算与能力展示、无合法读工具、拒绝反馈、来源定位及原生配对。用已封存目标维护和核验轨迹核对待验对象、失败理由和原文保真。模型选择与完整任务结果单独验证。
 
@@ -250,7 +272,7 @@ Netflix Task 2 的 2 GiB 正式轨迹在第 1 轮末次请求与第 2 轮首请�
 | 目标正文、版本与维护回执 | [目标维护](../../src/personal_agent/application/conversation/goal_maintenance.py)：查找 `goal_context`、`goal_decision_outcome` 与 `goal_tool_result` |
 | 多轮原生调用、结果及核验反馈顺序 | [历史投影](../../src/personal_agent/application/conversation/model_history.py)：查找 `project_model_history`、`project_conversation_history` 与 `runtime_feedback` |
 | 可见输入和最终发送消息 | [输入物化](../../src/personal_agent/application/conversation/context_materialization.py)、[模型契约](../../src/personal_agent/capabilities/contracts/model.py)、[服务方适配](../../src/personal_agent/infra/structured_model.py)：核对选材、模型历史交换及最终角色和顺序 |
-| 主循环压缩后的原件定位 | [历史压缩](../../src/personal_agent/application/conversation/history_compaction.py)的 `HistoryCompactor.project` 关联回执与原件，[主请求](../../src/personal_agent/application/conversation/service.py)的 `_build_decision_request` 将定位加入执行上下文，[服务方适配](../../src/personal_agent/infra/structured_model.py)的 `_chat_kwargs` 按角色和顺序发送 |
+| 主循环压缩后的原件定位 | [历史插件](../../src/personal_agent/application/conversation/history_compaction.py)关联回执与原件，将已渲染的定位交给历史读取接口。[主请求](../../src/personal_agent/application/conversation/service.py)追加该接口返回的上下文，[服务方适配](../../src/personal_agent/infra/structured_model.py)按角色和顺序发送。 |
 | 核验器输入职责与压缩 | [目标定义核验](goal-verifier.md#3-历史范围与压缩)使用独立摘要检查点，[目标遵循核验](goal-compliance-verifier.md#3-历史范围与压缩)在执行前和回答交付前共享历史覆盖边界 |
 | 稳定职责、工具说明及动态反馈文字 | [主循环 Prompt](../../src/personal_agent/kernel/prompt_templates/conversation.py)、[目标维护 Spec](../optimization/to_verify/analysis-goal-maintenance.md)：追踪实际版本与构造链，不能只搜索模板目录 |
 

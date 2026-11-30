@@ -29,9 +29,10 @@ from personal_agent.adapters.web.routes.conversation import (
     ConversationTurnResponse,
     PendingConversationTurn,
 )
-from personal_agent.application.bash_execution.models import BashExecutionAuthorization
+from personal_agent.application.bash_execution.models import BashExecutionAuthorization, BashExecutionLimits
 from personal_agent.infra.skill_files import BUNDLED_SKILL_ROOT
 from .skill_session import SKILL_NAME, SKILL_REVISION, first_question
+from personal_agent.application.conversation.budget import execution_budget
 from personal_agent.infra.storage.sqlite_conversation_journal import SqliteInteractionJournal
 from personal_agent.infra.bash_execution.deployment import BashExecutionDeploymentConfig
 from personal_agent.kernel.config import Settings
@@ -124,18 +125,18 @@ def _checkpoint(directory: Path, *, result: ConversationTurnResponse,
     if (trace is None or trace.final_message is None or trace.final_message.disposition != "answer"
             or trace.bash_authorization_digest != authorization.authorization_digest
             or trace.principal != authorization.authorized_principal
-            or trace.interaction_run_ref != result.turn_id
-            or trace.conversation_id != result.session_id or result.session_id != authorization.conversation_id
+            or trace.turn_id != result.turn_id
+            or trace.session_id != result.session_id or result.session_id != authorization.conversation_id
             or len(trace.messages) != 33 or trace.input_artifact_refs != references
             or result.message.role != "assistant" or result.message.content != trace.final_message.message
-            or journal.execution_budget(trace).unsettled_action_ids):
+            or execution_budget(trace, journal).unsettled_action_ids):
         raise ValueError("第17轮尚无完整Final或仍存在未决工具执行，不能建立恢复检查点")
     snapshot = directory / "checkpoint-17"
     snapshot.mkdir(exist_ok=False)
     shutil.copytree(directory / "server-data", snapshot / "server-data")
     shutil.copyfile(directory / "bash-deployment.json", snapshot / "bash-deployment.json")
     shutil.copyfile(directory / "configuration.json", snapshot / "configuration.json")
-    recovery = LongDSRecoveryInput(principal=trace.principal, session_id=trace.conversation_id,
+    recovery = LongDSRecoveryInput(principal=trace.principal, session_id=trace.session_id,
         input_artifact_refs=references,
         preparation_sha256=sha256((materials / "preparation.json").read_bytes()).hexdigest(),
         source_digest=json.loads((directory / "repository.json").read_bytes())["source_digest"],
@@ -258,12 +259,17 @@ def baseline(materials: Path, directory: Path, *, purpose: Literal["baseline", "
              task_token_limit: int | None = None, stop_after_checkpoint: bool = False,
              retain_task_workspace: bool = False,
              persistent_bash: bool = False,
-             goal_mode: ConversationGoalMode = ConversationGoalMode.ENABLED) -> LongDSCapture:
+             session_event_hooks: tuple[Path, ...] = (),
+             goal_mode: ConversationGoalMode = ConversationGoalMode.ENABLED,
+             model_turn_limit: int = 40, turn_timeout_seconds: int = 3600,
+             bash_timeout_seconds: int = 60) -> LongDSCapture:
     prepared = verify_preparation(materials)
     total_turns = len(prepared.turns)
     if not 2 <= user_turns <= total_turns or (purpose == "baseline" and user_turns != 2):
         raise ValueError("baseline固定两轮；target须显式选择2至原题总轮数的连续前缀")
     goal_mode = ConversationGoalMode(goal_mode)
+    if min(model_turn_limit, turn_timeout_seconds, bash_timeout_seconds) <= 0:
+        raise ValueError("LongDS 轮次和执行时限须为正数")
     if goal_mode is ConversationGoalMode.DISABLED and not (retain_task_workspace or recovery_checkpoint is not None):
         raise ValueError("关闭 Goal 须启用 LongDS 任务工作区")
     if retain_task_workspace and (not enable_bash or stop_after_checkpoint):
@@ -291,6 +297,9 @@ def baseline(materials: Path, directory: Path, *, purpose: Literal["baseline", "
             (recovery_checkpoint / "bash-deployment.json").read_bytes()).authorization
         if original_authorization.persistent_bash:
             raise ValueError("持久 Bash 内存状态无法从检查点恢复，须从第 1 轮重跑")
+        if (original_authorization.turn_timeout_seconds != turn_timeout_seconds
+                or original_authorization.limits.timeout_seconds != bash_timeout_seconds):
+            raise ValueError("恢复必须沿用原轮次和 Bash 执行时限")
         if task_token_limit is not None and task_token_limit != original_authorization.max_total_tokens:
             raise ValueError("恢复不能更换原任务额度")
         effective_task_limit = original_authorization.max_total_tokens
@@ -314,8 +323,8 @@ def baseline(materials: Path, directory: Path, *, purpose: Literal["baseline", "
             raise ValueError("基线需要显式真实模型及容量配置")
         if model.model != model.capacity.model or urlsplit(model.base_url or "").hostname != model.capacity.provider_host:
             raise ValueError("模型身份与容量配置不符")
-    if settings.interaction_loop.max_model_turns != 40:
-        raise ValueError("LongDS 单轮主决策上限须为 40 次")
+    if settings.interaction_loop.max_model_turns != model_turn_limit:
+        raise ValueError("LongDS 实际单轮主决策上限与运行计划不符")
     directory = directory.resolve()
     directory.mkdir(parents=True, exist_ok=False)
     _source_identity(directory)
@@ -337,7 +346,8 @@ def baseline(materials: Path, directory: Path, *, purpose: Literal["baseline", "
         "session_id": session_id,
         "preparation_sha256": sha256((materials / "preparation.json").read_bytes()).hexdigest(),
         "checksums_sha256": sha256((materials / "checksums.json").read_bytes()).hexdigest(),
-        "case_total_token_limit": effective_task_limit, "per_user_turn_timeout_seconds": 3600,
+        "case_total_token_limit": effective_task_limit, "per_user_turn_timeout_seconds": turn_timeout_seconds,
+        "per_bash_timeout_seconds": bash_timeout_seconds,
         "stop_after_checkpoint": stop_after_checkpoint,
         "persistent_bash": persistent_bash,
         "skill_revision": SKILL_REVISION if persistent_bash else None,
@@ -355,7 +365,8 @@ def baseline(materials: Path, directory: Path, *, purpose: Literal["baseline", "
     if enable_bash:
         authorization = BashExecutionAuthorization(
             authorized_principal=principal, conversation_id=session_id,
-            max_total_tokens=effective_task_limit, max_execution_seconds=user_turns * 3600,
+            max_total_tokens=effective_task_limit, max_execution_seconds=user_turns * turn_timeout_seconds,
+            turn_timeout_seconds=turn_timeout_seconds, limits=BashExecutionLimits(timeout_seconds=bash_timeout_seconds),
             allow_network=False,
             hidden_directories=(Path(__file__).resolve().parents[2], materials.resolve(), directory.resolve()),
             retain_task_workspace=True if retain_task_workspace else None,
@@ -373,7 +384,8 @@ def baseline(materials: Path, directory: Path, *, purpose: Literal["baseline", "
     process = None
     started = monotonic()
     try:
-        with product(directory, env, sdk_directory=directory / "sdk", log_name="server.log") as (base, process):
+        with product(directory, env, sdk_directory=directory / "sdk", log_name="server.log",
+                     session_event_hooks=session_event_hooks) as (base, process):
             if not wait_for_product(base, process, 45):
                 raise RuntimeError("正式 Web 进程启动失败")
             web_settings = WebSettingsSnapshot.model_validate_json((directory / "web-settings.json").read_bytes())
@@ -416,7 +428,7 @@ def baseline(materials: Path, directory: Path, *, purpose: Literal["baseline", "
                     prefix = directory / f"turn-{turn.turn_id:02}"
                     _write(prefix.with_suffix(".request.json"), request.model_dump(mode="json"))
                     requested += 1
-                    response = submit_turn(base, request, timeout=3600, api_key=api_key)
+                    response = submit_turn(base, request, timeout=turn_timeout_seconds, api_key=api_key)
                     prefix.with_suffix(".response.json").write_bytes(response.content)
                     _write(prefix.with_suffix(".http.json"), {"status_code": response.status_code})
                     response.raise_for_status()
@@ -481,6 +493,7 @@ def main() -> None:
     run.add_argument("--stop-after-checkpoint", action="store_true")
     run.add_argument("--task-workspace", action="store_true")
     run.add_argument("--persistent-bash", action="store_true")
+    run.add_argument("--session-event-hook", type=Path, action="append", default=[])
     run.add_argument("--goal-mode", type=ConversationGoalMode, choices=tuple(ConversationGoalMode),
                      default=ConversationGoalMode.ENABLED)
     args = parser.parse_args()
@@ -494,6 +507,7 @@ def main() -> None:
                           recovery_checkpoint=args.recovery_checkpoint,
                           task_token_limit=args.task_token_limit, stop_after_checkpoint=args.stop_after_checkpoint,
                           retain_task_workspace=args.task_workspace, persistent_bash=args.persistent_bash,
+                          session_event_hooks=tuple(args.session_event_hook),
                           goal_mode=args.goal_mode)
         print(result.model_dump_json())
 

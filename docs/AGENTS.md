@@ -23,7 +23,7 @@
 - `architecture/` 拥有现行全局架构、代码地图和横切装配事实。开发细则维护设计与开发约束，专题文档维护详细契约。框架变化按 [ARC](devSpec/architecture-ownership.md#8-架构基线与持续演进)同步。
 - Future 的准入状态、收敛与退出由 [Future 规则](future/README.md)拥有。
 - 过程记录、候选保留、失效清理与成果固化由[优化规则](optimization/README.md)拥有。
-- ADR 结构由[写作规范](chinese-writing-spec.md#6-各类文档的附加要求)拥有；评测分类与归档分别遵守 [QLT](devSpec/quality-security.md#1-测试职责与覆盖)和 [EVM](../evals/AGENTS.md#5-比较身份与归档)，不在文档中重建发布清单。
+- ADR 结构由[写作规范](chinese-writing-spec.md#6-各类文档的附加要求)拥有；评测分类与归档分别遵守 [QLT](devSpec/quality-security.md#1-测试职责与覆盖)和 [EVM](devSpec/evaluation.md#5-比较身份与归档)，不在文档中重建发布清单。
 
 移动、重命名或删除正文时，同步索引和全部引用，保留支撑有效结论的原始证据及用户改动。已无独立正文、导航或历史证据职责的文件按此规则清理。
 

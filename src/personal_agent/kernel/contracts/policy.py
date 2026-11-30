@@ -54,7 +54,7 @@ class PolicyDecisionEvent:
     session_id: str | None = None
     source_platform: str | None = None
     execution_mode: str | None = None
-    thread_id: str | None = None
+    turn_id: str | None = None
     run_id: str | None = None
     langsmith_run_id: str | None = None
 

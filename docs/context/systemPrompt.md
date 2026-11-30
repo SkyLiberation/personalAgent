@@ -4,7 +4,7 @@ Conversation 主模型的首条 `system` 消息由主决策模板、当前任务
 
 ## 首条系统消息的组成
 
-`ConversationService._build_decision_request()` 先计算本步可用工具，再构造首条系统消息。运行时将下列区块拼成一条 `system` 消息，顺序和出现条件如下。[请求构造](../../src/personal_agent/application/conversation/service.py) · [主模板渲染](../../src/personal_agent/application/conversation/interaction_prompt.py)
+`ConversationService._build_decision_request()` 先生成本步的工具声明，再构造首条系统消息。运行时按下表顺序将区块拼成一条 `system` 消息。[请求构造](../../src/personal_agent/application/conversation/service.py) · [主模板渲染](../../src/personal_agent/application/conversation/interaction_prompt.py)
 
 | 顺序 | 区块 | 内容与出现条件 |
 | --- | --- | --- |
@@ -26,7 +26,7 @@ Conversation 主模型的首条 `system` 消息由主决策模板、当前任务
 | 取证与读取 | 说明如何获得和使用实际证据，如何理解预览、截断和续读。 |
 | 运行数据 | 插入当前能力的选择约束，例如计划审阅前允许使用的工具、可能写入的动作和委派允许的范围。 |
 
-运行数据从本步最终动作声明和有效能力构造。部署装配、权限、工具组、目标阶段、执行控制或预算使可用动作变化时，这段文字可能随之变化。工具参数类型、必填项及具体调用方式由各自的工具声明提供。[能力规则投影](../../src/personal_agent/application/conversation/model_actions.py) · [当前工具契约](tool.md#当前本地工具列表)
+运行数据从本步最终动作声明和有效能力构造。部署装配、权限、工具组、目标阶段和执行控制改变声明时，这段文字可能随之变化。普通工具次数耗尽时保留普通工具声明，收尾指令由末尾的 Step Context 承载。工具参数类型、必填项及具体调用方式由各自的工具声明提供。[能力规则投影](../../src/personal_agent/application/conversation/model_actions.py) · [普通工具额度反馈](agent-loop.md#11-普通工具额度耗尽后的收尾反馈)
 
 个人知识与委派的调用说明由各自的工具描述承载。工具关闭或当前阶段未声明时，这些说明随工具一起退出请求。复用 LongDS Task 3 同一步历史检查正式请求构造。关闭这些能力时，首条系统消息由 12,008 字节缩至 9,771 字节，9 项业务和控制工具声明逐项一致。启用知识和委派时，中英文请求均从对应工具描述提供调用说明。[清理前的实发请求](../../.tmp/nyc3u-1120/c/sdk/2efc03d42dd442e5bfe5b4026af033b0.http.request.json) · [三组请求回放](../../.tmp/longds-tool-guidance-20261121/report.json)
 
@@ -39,7 +39,7 @@ Conversation 主模型的首条 `system` 消息由主决策模板、当前任务
 | 用户原话 | 原话沿 `user` 消息接续。模型通过[附件访问入口](tool.md#会话附件)发现和读取用户上传的文件。 |
 | 当前目标与任务选择 | 装配 Goal 时，Runtime 用有标题的 `user` 消息提供当前目标。需要维护且本步声明目标动作时追加任务选择。关闭模式沿用普通用户历史。 |
 | 已有决策与回执 | Provider Adapter 按历史位置接续 `assistant` 调用和配对的 `tool` 回执。工具定义单独序列化到请求的 `tools`。 |
-| 本步计划恢复与技能目录 | 有接续信息或可用技能目录时，用请求末尾的 `user` 消息承载。 |
+| Step Context | 本步计划恢复、可执行技能的目录或普通工具额度耗尽后的收尾指令，按需进入请求末尾的 `user` 消息。 |
 | 压缩恢复与运行反馈 | 需要定位压缩覆盖的原件时，Runtime 可追加独立的 `system` 消息。未随原生交换接续的拒绝原件，以及 Adapter 投影的部分运行反馈，也可占用独立的 `system` 消息。 |
 
 首条系统消息中的能力约束可以随可用动作变化。目标正文和步骤接续信息由后续消息承载。配置和可用能力相同的相邻步骤可以接续原有前缀。缓存实际命中率由服务方用量单独记录。[主循环接续顺序](agent-loop.md) · [Provider 序列化](../../src/personal_agent/infra/structured_model.py) · [反馈位置](runtime-feedback.md#1-反馈进入-context-的位置)

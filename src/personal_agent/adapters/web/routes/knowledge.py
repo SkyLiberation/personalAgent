@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from io import BytesIO
+
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -121,7 +123,7 @@ def register_knowledge_routes(
         resource_ref = artifact_service.save_upload(
             filename=file.filename or "upload",
             content_type=file.content_type,
-            file_bytes=file_bytes,
+            content=BytesIO(file_bytes),
             uploads_dir=settings.data_dir / "uploads",
             principal=principal,
             owner=principal,

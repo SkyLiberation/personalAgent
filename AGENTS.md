@@ -22,7 +22,7 @@
 - 优化以真实 E2E 或其真实中间产物为依据，按实现前已确定用例验收。达到条件即关闭对应问题，不追加泛化、稳定性或范围外门槛；后续新真实 E2E 复现同一失败时再重新打开。执行 [EVD 闭环规则](docs/devSpec/change-evidence.md#14-真实用例驱动优化与验收闭环)。
 - Product E2E 必须由目标用户的自然表达进入正式入口，经过生产 Composition Root、真实模型和 canonical 决策、执行、Verification、Completion 链路。脚本替代模型决策、直调组件或注入中间结果只能证明其实际边界，不能作为产品 E2E、baseline 或发布证据。
 - E2E 自动断言用户结果与必要反事实；对象、调用、Trace、状态或局部通过不能替代用户结果。原始用户结果与局部检查点分别计分，按最早责任与因果关系归因；内部路径只有属于公开契约时才能作为产品通过条件，独立后续失败不否定已成立机制。
-- 默认产品语言为中文。生产 Prompt 的任务逻辑，以及 Product E2E、Golden Set 与 Offline Eval 的用户输入、目标、成功标准、失败反馈和结果解释以中文为主。明确的多语言契约按相同语义建立自然表达镜像，分别验证与报告，不跨语言外推；代码、协议、命令与 URL 保留原文。
+- 默认产品语言为中文。生产 Prompt 的任务逻辑及仓库编写的评测 Prompt、说明和结果报告以中文为主。公开数据集的题面、材料和标签沿用上游版本。明确的多语言产品契约按同一语义分别验证和报告，结论以实际验证的语言为限。代码、协议、命令与 URL 保留原文。
 - 模型语义设计或异常定位按 [CTX 输入审计](docs/devSpec/context-memory-retrieval.md#12-system-prompt-与-context-的设计及问题分析)核对实际请求、构造链及同轨迹 think；依据不清时中立追问或反问。模型依赖链按 [EVD 连续验证](docs/devSpec/change-evidence.md#11-模型依赖链必须连续验证)消费实际输出。
 - 局部语义判断类修复的重复次数、组级验收与停止规则，按[方案推进验证规则](.agents/skills/analyze-proposal-progress/SKILL.md#3-方案验证与重复次数)执行。
 - 核验漏放按 [QLT](docs/devSpec/quality-security.md#21-核验漏放先验证最小充分上下文)检查最小充分输入；按预声明判据仍不满足核验契约时，停止对应生产准入并重审任务设计。核验点通用，每次未识别归类到明确判据与真实轨迹用例。
@@ -90,7 +90,7 @@
 | `CTX` | 审计 Context、System Prompt、模型输入、模型推理记录、中立追问和反馈执行异常；调整 Memory、RAG、Artifact、检索、权限过滤、预算物化；核对 Capability Projection 与服务提供方等价绑定 | [上下文、记忆与检索](docs/devSpec/context-memory-retrieval.md) |
 | `COD` | 改善可读性、功能模块化与 Code Agent 开发上下文，进行类或模块拆分；修改内部类型、payload、依赖注入、错误分类、命名；设计横切关注点、AOP、生产 Prompt、文本引用、文字复述或 LangGraph、Router、Planner、Workflow 编排 | [代码组织与实现约束](docs/devSpec/code-structure.md) |
 | `DOC` | Markdown、Mermaid、AGENTS.md、CLAUDE.md 与 ADR 正文；维护评测说明、架构说明、中文写作、文档索引；规范正文增补、规范整理与引用清理 | [文档模块规范](docs/AGENTS.md) |
-| `QLT` | Real E2E、Offline Eval、Golden Set 与真实环境 smoke 的验证设计；局部语义判断类修复、重复验证；解释停用范围与历史证据：单元测试、tests/、Contract、Integration；定位 E2E 阻塞、核验漏放、最小充分上下文；核对 Trace、安全、权限、审计与评测职责 | [测试、评估、观测与安全](docs/devSpec/quality-security.md) |
+| `QLT` | 公开数据集的 Real E2E、Offline Eval 与真实环境 smoke 的验证设计；局部语义判断类修复、重复验证；解释停用范围与历史证据：单元测试、tests/、Contract、Integration；定位 E2E 阻塞、核验漏放、最小充分上下文；核对 Trace、安全、权限、审计与评测职责 | [测试、评估、观测与安全](docs/devSpec/quality-security.md) |
 | `REL` | 实施 Schema 迁移、协议迁移与兼容窗口；记录 ADR；执行发布评审、合并验收与完成门禁 | [迁移、ADR 与完成门禁](docs/devSpec/migration-release.md) |
 
 数据集对照运行与失败归因用 `compare-dataset-agents`，已有结果汇总用 `compare-agent-benchmark-performance`。上下文模式修改必须用[上下文管理](.agents/skills/manage-model-context/SKILL.md)并维护对应文档。方法归 skill，门禁归细则。
@@ -109,7 +109,7 @@
 | 目标目录 | 修改前追加读取 |
 | --- | --- |
 | `docs/**` | [DOC](docs/AGENTS.md)，再按文档类型读取对应索引 |
-| `evals/**` | [EVM](evals/AGENTS.md) |
+| `evals/**` | [EVM](docs/devSpec/evaluation.md) |
 | `src/personal_agent/kernel/prompt_templates/**` | [Prompt 模块规范](src/personal_agent/kernel/prompt_templates/AGENTS.md) |
 
 读取目录入口时只加载它要求的适用细则；遇到其他目录新增入口，按第 1 节检查，不以此表替代文件发现。
@@ -132,7 +132,7 @@
 | 权限、副作用、持久化、迁移或恢复协议变更 | 当前契约及受影响边界，必要拒绝、冲突、故障和恢复判据 | 对应反事实及适用真实 E2E，跨模块或协议决定按 REL 记录 ADR；不能按普通代码重组验收 |
 | 纯文档修正 | 代码、配置、既有证据或权威规范坐标；规范整理定位重复、冲突或过期条款 | 正文归属、入口同步、本地链接与锚点、适用结构和路由检查；不制造产品测试 |
 
-证据选择与升级由 [EVD](docs/devSpec/change-evidence.md#12-按实际影响选择证据)拥有，历史证据身份由 [EVM](evals/AGENTS.md#5-比较身份与归档)拥有。只读分析无需制造失败或产品测试；模型可见 Prompt、配置和评测判据的行为变更不按纯文档验收。独立随机轨迹不充当确定性修复消融，实验路径留在独立身份或归档。
+证据选择与升级由 [EVD](docs/devSpec/change-evidence.md#12-按实际影响选择证据)拥有，历史证据身份由 [EVM](docs/devSpec/evaluation.md#5-比较身份与归档)拥有。只读分析无需制造失败或产品测试；模型可见 Prompt、配置和评测判据的行为变更不按纯文档验收。独立随机轨迹不充当确定性修复消融，实验路径留在独立身份或归档。
 
 ## 5. 实现与评审行为
 

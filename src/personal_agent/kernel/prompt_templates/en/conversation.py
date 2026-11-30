@@ -231,6 +231,16 @@ For this experiment, decide from actual results whether to gather more evidence,
         "v2-list-control", "v2-list-control-en.1",
         "Track complex, multi-stage, or cross-turn work, or a plan the user asked to see. Record work when it helps prevent omissions or repetition. Call with no arguments to read the current list. Passing steps replaces the list by default. With merge=true, update by step_id and keep omitted items. Omit step_id for new items and use IDs returned by the runtime. Supply goal and nonempty steps for a new plan. Updates can retain the existing goal and grounding. Describe the verifiable result and its completion condition for each step. Update progress from new evidence or rejection feedback. Keep at most one in_progress, mark verified work completed, and use cancelled for dropped steps. When the user asks to review before execution, gather any needed facts using tools allowed before planning, then submit the plan alone with wait_for_user=true and keep unfinished items pending. Otherwise continue the work.",
     ),
+    'conversation.context.tool_calls_exhausted': PromptTranslation(
+        'v1-tool-calls-exhausted', 'v1-tool-calls-exhausted-en.1',
+        'The ordinary tool-call limit for this turn has been reached. The tools are still listed, but you cannot call ordinary tools again this turn. Answer directly from the results already obtained and state what remains unverified.',
+    ),
+    'conversation.context.tool_call_limit_rejected': PromptTranslation(
+        'v1', 'v1-en.1', 'This call exceeded the ordinary tool-call limit for this turn and was not executed.',
+    ),
+    'conversation.context.tool_call_limit_repair': PromptTranslation(
+        'v1', 'v1-en.1', 'Use the available results from this batch. If no tool calls remain, answer directly and explain gaps in the evidence.',
+    ),
     'conversation.plan.empty': PromptTranslation('v1', 'v1-en.1', 'The current task list is empty.'),
     'conversation.plan.recovery': PromptTranslation('v1', 'v1-en.1', '''## Plan continuation for the current step
 

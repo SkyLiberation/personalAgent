@@ -11,9 +11,10 @@ from types import SimpleNamespace
 import httpx
 from pydantic import BaseModel
 
+from evals.conversation_http import WebSettingsSnapshot
 from evals.longDS.run_longds_harness import write_record
 
-from .agents import Delivery, personal_delivery
+from .agents import Delivery, RunBudget, personal_delivery
 from .data import Reference, select
 from .retrieval import siliconflow
 
@@ -54,6 +55,19 @@ def grade(client: httpx.Client, rules: SimpleNamespace, question: Reference, ans
     return JudgeResult.model_validate({**rules.parse_judge_response(text), "judge_response": text})
 
 
+def budget_matched(case: Path) -> bool:
+    try:
+        personal = WebSettingsSnapshot.model_validate_json((case / "personal/web-settings.json").read_bytes()).budget
+        deepseek = RunBudget.model_validate_json(
+            (case / "deepseek/runtime-records/effective-budget.json").read_bytes(),
+        )
+    except FileNotFoundError:
+        return False
+    return (personal.max_model_turns, personal.max_total_tokens, personal.max_tool_calls) == (
+        deepseek.max_model_steps, deepseek.max_total_tokens, None,
+    )
+
+
 def score(upstream: Path, values: Mapping[str, str | None], capture: Path, output: Path,
           query_ids: tuple[str, ...]) -> dict:
     references = {item.query_id: item for item in select(upstream, include_answers=True)}
@@ -68,7 +82,7 @@ def score(upstream: Path, values: Mapping[str, str | None], capture: Path, outpu
         if positive.parse_error or positive.correct is not True or negative.parse_error or negative.correct is not False:
             raise RuntimeError("The hosted upstream judge failed its scoring controls")
         for query_id in query_ids:
-            record = {"query_id": query_id}
+            record = {"query_id": query_id, "budget_matched": budget_matched(capture / query_id)}
             for side in ("personal", "deepseek"):
                 path = capture / query_id / side / "delivery.json"
                 if not path.is_file():
@@ -109,7 +123,8 @@ def score(upstream: Path, values: Mapping[str, str | None], capture: Path, outpu
         "pass": {side: sum(row[side]["status"] == "pass" for row in rows) for side in ("personal", "deepseek")},
         "scored": {side: sum(row[side]["status"] in {"pass", "fail"} for row in rows) for side in ("personal", "deepseek")},
         "scored_pairs": sum(
-            all(row[side]["status"] in {"pass", "fail"} for side in ("personal", "deepseek")) for row in rows
+            row["budget_matched"] and all(row[side]["status"] in {"pass", "fail"} for side in ("personal", "deepseek"))
+            for row in rows
         ),
     }
     write_record(output / "summary.json", summary)

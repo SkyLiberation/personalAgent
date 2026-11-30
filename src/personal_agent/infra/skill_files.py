@@ -4,7 +4,7 @@ from pathlib import Path
 
 import yaml
 
-from personal_agent.application.bash_execution.models import INPUT_MAX_BYTES, validate_workspace_path
+from personal_agent.application.bash_execution.models import validate_workspace_path
 from personal_agent.application.conversation.skills import InstalledSkill, SkillCatalog, SkillLibrary, SkillScript
 from personal_agent.kernel.config_models import SkillScopesConfig
 from personal_agent.kernel.contracts.derivation import canonical_digest
@@ -12,6 +12,7 @@ from personal_agent.kernel.contracts.derivation import canonical_digest
 
 BUNDLED_SKILL_ROOT = Path(__file__).resolve().parents[1] / "bundled_skills"
 _MAX_SKILL_BYTES = 64 * 1024
+_MAX_SKILL_SCRIPT_BYTES = 64 * 1024 * 1024
 _SKILL_SUBDIRECTORIES = (Path(".dsh/skills"), Path(".agents/skills"))
 
 
@@ -95,7 +96,7 @@ def read_skill_scripts(directory: Path) -> tuple[SkillScript, ...]:
         raise ValueError("Skill scripts must be installed in a directory")
     pending = [root]
     paths: set[str] = set()
-    remaining = INPUT_MAX_BYTES
+    remaining = _MAX_SKILL_SCRIPT_BYTES
     files = []
     for parent in pending:
         for path in sorted(parent.iterdir()):

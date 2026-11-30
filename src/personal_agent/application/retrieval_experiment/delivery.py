@@ -227,8 +227,9 @@ def manifest_bytes(manifest: ReproductionManifest) -> bytes:
 def _same_run(left: ExecutionScope, right: ExecutionScope) -> bool:
     return (
         left.principal == right.principal
-        and left.execution_id == right.execution_id
-        and left.thread_id == right.thread_id
+        and left.turn_id == right.turn_id
+        and left.run_id == right.run_id
+        and left.session_id == right.session_id
     )
 
 

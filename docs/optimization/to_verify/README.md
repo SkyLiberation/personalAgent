@@ -10,6 +10,7 @@
 | --- | --- | --- |
 | Prompt 语言及生成／评分配置替换 | [封存输入与验证](verify_results/prompt-language-mimo.md) | [语言与 MiMo 配置 Spec](prompt-language-selection.md)；已固化的工程提示与动态反馈见[完成记录](../completed/english-owned-feedback.md) |
 | `CONVERSATION-LOOP-BOUNDARIES-001`：模型交互 Schema、原生动作、交付与恢复 | [完整运行结果及适用边界](conversation-loop-schema.md#16-完整运行结果与实际边界) | [统一交互契约](conversation-loop-schema.md)、[终答职责收窄候选](conversation-loop-schema.md#17-终答入口的框架分析与职责收窄候选) |
+| `CONVERSATION-JOURNAL-BOUNDARIES-001`：Journal 同时装配给会话和工具执行 | [现行会话与轮次](../../architecture/core-architecture-current-state.md#32-会话运行与主决策的现状) | [拆分 Conversation Journal 的职责](conversation-loop-boundaries.md#拆分-conversation-journal-的职责) |
 | `KNOWLEDGE-DECISION-DELIVERY-001`：实验、自主分析与长程分析状态 | [LongDS 设计与事实依据](longds-analysis.md#longds-长程数据分析-spec) | [执行目标维护 Spec](analysis-goal-maintenance.md)；此前约束呈现及核验尝试见[长程语义记录](longtask-semantic-consistency.md)，原件成文独立推进 |
 | `KNOWLEDGE-DECISION-DELIVERY-001`：模型自主 Python 数据分析 | [执行链与成文边界](verify_results/research-experiment.md#deepseek-接续-e1-的实际结果与错例分析缺口) | [Python 数据分析工具 Spec](python-data-analysis-tool.md)、[Bash 跨轮任务工作区](python-data-analysis-tool.md#bash-跨轮任务工作区候选) |
 
@@ -38,12 +39,14 @@
 
 | 具体问题 | 上位问题与事实入口 | 唯一候选正文 |
 | --- | --- | --- |
+| `CONVERSATION-SKILL-LOADING-001`：重复解析可见技能与加载来源 | [Skill 现状](../../context/skill.md) | [Skill 加载与目录投影重构 Spec](skill-loading-refactor.md) |
+| `WEB-CALLER-IDENTITY-001`：单 owner Web 实例的请求来源、登录与会话接续 | [Web 入口](../../topics/entry.md#web-api-入口) | [Web 实例所有者与调用者身份 Spec](web-owner-identity.md) |
 | `CONVERSATION-LOOP-BOUNDARIES-001`：主循环、答复与核验适用性 | [现行主循环](../../architecture/core-architecture-current-state.md#32-会话运行与主决策的现状) | [主循环与核验边界 Spec](conversation-loop-boundaries.md) |
 | `MODEL-PROVIDER-DIAGNOSTICS-001`：模型服务失败的具体诊断在异常转换中丢失 | [原研究 E2E 429 与失败边界](model-provider-diagnostics.md#失败事实与最早责任) | [有界诊断交接](model-provider-diagnostics.md) |
 
 ## 旧 Conversation 研究链证据
 
-[ADR 0055](../../adr/0055-unified-conversation-answer.md)已退役旧 Conversation claim。以下入口用于追溯当时的机制、失败和取舍。原指标见[历史消融](../../ablation/claim-verifier.md)，正式结果见[当轮评测记录](../../evals/02-current-case-inventory.md#2026-10-16-统一研究与最终回答的正式验证)。
+[ADR 0055](../../adr/0055-unified-conversation-answer.md)已退役旧 Conversation claim。以下入口用于追溯当时的机制、失败和取舍。原指标见[历史消融](verify_results/claim-history/claim-verifier.md)，正式结果见[当轮评测记录](../../evals/02-current-case-inventory.md#2026-10-16-统一研究与最终回答的正式验证)。
 
 | 具体问题 | 原事实入口 | 历史方案 |
 | --- | --- | --- |

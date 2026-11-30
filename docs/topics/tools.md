@@ -37,6 +37,10 @@ MCP 工具在宿主启动时发现。客户端握手后逐页请求 `tools/list`
 
 `list_interaction_tools()` 和 `validate_interaction_call()` 都只接受 `public_agent`，`validate_workflow_call()` 和 `invoke_workflow()` 都只接受 `workflow_activity`。工具注册、模型可见与获准执行是三个不同事实。资源可见性与能力投影的现行实现边界见 [Context](context-engineering.md#visibility-的定义与分层)。
 
+`GET /api/capabilities/inventory` 由 Web 经 `AgentService` 读取 Runtime 的只读投影。已注册的工具由 `capability_from_tool()` 解析一次，投影根据返回的 `MCPCapability` 类型归入远端工具。清单使用工具注册表、MCP 宿主映射和 Agent Gateway 档案。涉及外部网络的工具和 Agent 在清单中使用 `not_observed` 标记可用性。[清单投影](../../src/personal_agent/orchestration/capability_inventory.py) · [能力解析](../../src/personal_agent/tools/mcp_capability.py)
+
+以 `.venv` Python 对照重构前后的 `AgentRuntime.capability_inventory()`，默认注册表和混合注册表的清单 JSON 均逐字节一致。混合注册表复用 `yahoo-analysis` 归档的 22 项 MCP 映射和 Schema，另覆盖停用的 MCP 映射及已注册的 A2A 档案。原投影先单独判定 MCP，本地工具随后在通用解析器中再次判定。`sys.setprofile` 显示，去除重复判定后，默认注册表的 MCP 判定由 70 次降为 35 次，混合注册表由 92 次降为 57 次。[归档映射](../../.tmp/ya18-20261118/paired/yahoo-analysis/personal/mcp-tools.json) · [归档 Schema](../../.tmp/ya18-20261118/paired/yahoo-analysis/personal/tools.json)
+
 HTTP 直接执行通过 `invoke_direct()` 复用 Gateway；它有独立的身份及作用域入口，接口见 [API](../api.md#post-apitoolsnameexecute)。注册工具清单不等于普通模型可选工具清单。
 
 Conversation 在 [`_effective_capabilities()`](../../src/personal_agent/application/conversation/service.py)中加入知识、文件和工作区动作，并按部署与当轮权限筛选注册工具。Runtime 从初始材料、已提交回执及外置结果恢复当前可读范围。主请求还接收适用的控制动作及已配置的 Agent 委托动作。现行调用名及其可见条件见[本地工具列表](../context/tool.md#当前本地工具列表)。

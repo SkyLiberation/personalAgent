@@ -55,7 +55,7 @@ Toolathlon 启动配置关闭 `answer_citations`。该配置沿现有 Settings�
 
 ## 实施与证据
 
-首版统一提交已删除 claim 路径和写作切换配置。以下为首版及 Toolathlon 当时的验证记录。LongDS 和 Toolathlon 共用正式 HTTP 评测链路；新增会话评测遵守[评测入口规范](../../evals/AGENTS.md#2-canonical-owner-与写入口)。旧 Canvas 快照与新 LongDS 快照的只读回放确认，同目录可打开新会话、旧会话恢复显式冲突，原始文件校验和保持一致。
+首版统一提交已删除 claim 路径和写作切换配置。以下为首版及 Toolathlon 当时的验证记录。LongDS 和 Toolathlon 共用正式 HTTP 评测链路；公开数据集的会话评测接入见[评测入口规范](../devSpec/evaluation.md#2-公开数据集与运行适配)。旧 Canvas 快照与新 LongDS 快照的只读回放确认，同目录可打开新会话、旧会话恢复显式冲突，原始文件校验和保持一致。
 
 LongDS 定向验证两轮均返回正式答复，实际发送 7 次模型请求，记录 142,063 token。两类语义核验均关闭，未运行独立评分。共享启动器按记录确认真实 Web 进程已经退出。[LongDS 采集报告](../../.tmp/td1115/ld-pilot/report.json)
 

@@ -247,10 +247,10 @@ class RetrievalExperimentService:
                 snapshot.record.execution_scope is None
                 or snapshot.record.execution_scope.principal
                 != view.execution_scope.principal
-                or snapshot.record.execution_scope.execution_id
-                != view.execution_scope.execution_id
-                or snapshot.record.execution_scope.thread_id
-                != view.execution_scope.thread_id
+                or snapshot.record.execution_scope.turn_id != view.execution_scope.turn_id
+                or snapshot.record.execution_scope.run_id != view.execution_scope.run_id
+                or snapshot.record.execution_scope.session_id
+                != view.execution_scope.session_id
             )
             or snapshot.record.content_type != mime
         ):

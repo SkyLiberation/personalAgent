@@ -566,7 +566,7 @@ JSON 是参数或数据编码，Markdown 是正文表达，两者不作为结果
 
 [OpenAI 工具选择契约](https://developers.openai.com/api/docs/guides/function-calling#tool-choice)的 `required` 表示调用一个或多个可用工具，指定函数则是另一种选择模式。工具表同时有 Python、读取和提交时，`required` 不保证调用 `control_submit_final`。要求下一次直接调用提交函数，与允许继续工作、但最终只接受某个提交操作，也是不同契约。当前 Model Port 的 action choice 只声明 `none／auto／required`，没有已接入的指定函数对象模式；不能将未来支持写成改一个配置值即可。
 
-§11 的两次真实失败已沿原件重新审计：内部请求均声明 `required`，原始响应却均没有工具调用。快速识别、具体反例及证据边界归入[MiniMax required 排查经验](../../experience/minimax-tool-choice-required.md)，原件与校验和仍由[历史审计](../../../.tmp/tool-choice-boundary-20261025/required-history-audit.json)拥有。当时端到端没有建立强制调用保证；缺少实际 HTTP 出站抓包，不能直接归因服务端或外推全部 MiniMax 模型。
+§11 的两次真实失败经历史审计确认，内部请求均声明 `required`，原始响应均没有工具调用。当时的端到端证据无法确立强制调用保证。由于缺少实际 HTTP 出站抓包，具体失效环节仍待核实。结论限于当时的受测模型和入口。原件与校验和的历史坐标为 `.tmp/tool-choice-boundary-20261025/required-history-audit.json`，当前工作区缺少这份归档。[MiniMax required 排查经验](../../interviewExercise/cases/minimax-tool-choice-required.md)
 
 若后续产品决定要求特定终答操作，先以同 endpoint、模型、thinking 和完整输入，对比 auto、required、供应商实际支持的指定函数选择或只开放目标工具的方式。保存真实 SDK／HTTP 出站与原始响应，分别检查参数是否发出、调用是否存在、函数名是否匹配、参数是否合法及恢复行为；本地拒绝、提示后改正、单次碰巧调用均不直接证明服务端硬约束。该供应商协议诊断按其实际边界计证，不冒充 Agent 产品 E2E。本轮零新增模型请求，未改主循环策略，也未执行这些新对照。
 

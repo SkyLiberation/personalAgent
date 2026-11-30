@@ -25,7 +25,7 @@ def current_question_inputs(trace: InteractionTrace) -> tuple[InteractionInput, 
 
 
 def goal_submission_id(trace: InteractionTrace, call_id: str, turn: int) -> str:
-    return goal_verification_action_id(trace.interaction_run_ref, turn, call_id)
+    return goal_verification_action_id(trace.turn_id, turn, call_id)
 
 
 def verification_checkpoint(trace: InteractionTrace, previous: tuple[InteractionTrace, ...],
@@ -94,7 +94,7 @@ def verification_events(trace: InteractionTrace) -> tuple[VerificationEvent, ...
                             submission_id=submission_id, content=active)
         for item in items:
             if isinstance(item, SubmittedFinal):
-                events.append(VerificationEvent(kind="answer", submission_id=f"{trace.interaction_run_ref}:{item.action_id}",
+                events.append(VerificationEvent(kind="answer", submission_id=f"{trace.turn_id}:{item.action_id}",
                     content=item.final.message, disposition=item.final.disposition,
                     verified_goal=verified_goal, unverified_goal=unverified_goal))
             elif isinstance(item, ActionObservation):
@@ -105,7 +105,7 @@ def verification_events(trace: InteractionTrace) -> tuple[VerificationEvent, ...
                         raise ConversationOperationConflict("answer verdict is not paired with its actual submission")
                     events[-1] = events[-1].model_copy(update={"verdict": receipt})
     if trace.final_message is not None and (not events or events[-1].content != trace.final_message.message):
-        events.append(VerificationEvent(kind="answer", submission_id=f"{trace.interaction_run_ref}:delivered",
+        events.append(VerificationEvent(kind="answer", submission_id=f"{trace.turn_id}:delivered",
             content=trace.final_message.message, disposition=trace.final_message.disposition,
             verified_goal=verified_goal, unverified_goal=unverified_goal))
     return tuple(events)
@@ -156,8 +156,8 @@ def build_verification_context(*, trace: InteractionTrace, history: tuple[Intera
             events=tuple(event for event in events if event.kind == kind)))
         for operation in source.goal_operations:
             if operation.operation != "read":
-                active_goal = operation.goal.verification_text(trace.interaction_run_ref, operation.execution_control)
-    binding = sha256(json.dumps({"run": trace.interaction_run_ref, "kind": kind,
+                active_goal = operation.goal.verification_text(trace.turn_id, operation.execution_control)
+    binding = sha256(json.dumps({"run": trace.turn_id, "kind": kind,
         "principal": trace.principal.model_dump(mode="json"),
         "messages": [message.model_dump(mode="json") for message in trace.goal_messages()],
         "task_review": task_review.model_dump(mode="json") if task_review else None,

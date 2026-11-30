@@ -14,9 +14,9 @@ from urllib.parse import urlsplit
 from dotenv import dotenv_values
 
 from evals.longDS.run_longds_harness import write_record
-from evals.run_deepseek_harness import sha256
+from evals.run_deepseek_harness import positive_int, sha256
 
-from .agents import Delivery, ModelSettings, harness, personal
+from .agents import Delivery, ModelSettings, RunBudget, harness, personal
 from .data import CORPUS_REV, IDS, INDEX_REV, QUESTION_REV, UPSTREAM, Question, artifacts, select
 from .grade import score
 from .retrieval import MODEL, serve, siliconflow
@@ -93,6 +93,7 @@ def probe_succeeded(result: Delivery, side: Path) -> bool:
 
 
 def capture(args: argparse.Namespace) -> None:
+    budget = RunBudget(max_model_steps=args.max_model_steps, max_total_tokens=args.max_total_tokens)
     questions = tuple(
         question for question in select(args.upstream) if args.query_id is None or question.query_id == args.query_id
     )
@@ -110,6 +111,7 @@ def capture(args: argparse.Namespace) -> None:
         "chat_model": model.model, "chat_host": urlsplit(model.base_url).hostname,
         "embedding_model": MODEL, "embedding_host": urlsplit(embedding_url).hostname,
         "personal_goal_mode": "disabled", "personal_tool_call_limit": None, "harness_image": args.harness_image,
+        "budget": budget.model_dump(mode="json"),
         "preflight_only": args.preflight_only,
     })
     try:
@@ -117,11 +119,11 @@ def capture(args: argparse.Namespace) -> None:
             def pair(question: Question) -> dict[str, Delivery]:
                 result = {
                     "personal": run_side(
-                        lambda directory: personal(question, directory, port, args.model_env, model),
+                        lambda directory: personal(question, directory, port, args.model_env, model, budget),
                         output / question.query_id / "personal", log,
                     ),
                     "deepseek": run_side(
-                        lambda directory: harness(question, directory, port, values, model, args.harness_image),
+                        lambda directory: harness(question, directory, port, values, model, args.harness_image, budget),
                         output / question.query_id / "deepseek", log,
                     ),
                 }
@@ -150,8 +152,11 @@ def main() -> None:
             command.add_argument("--output", type=Path, required=True)
             command.add_argument("--model-env", type=Path, default=Path(".env"))
         if mode == "run":
+            defaults = RunBudget()
             command.add_argument("--harness-image", default=IMAGE)
             command.add_argument("--query-id", choices=IDS)
+            command.add_argument("--max-model-steps", type=positive_int, default=defaults.max_model_steps)
+            command.add_argument("--max-total-tokens", type=positive_int, default=defaults.max_total_tokens)
             command.add_argument("--preflight-only", action="store_true")
         if mode == "grade":
             command.add_argument("--capture", type=Path, required=True)

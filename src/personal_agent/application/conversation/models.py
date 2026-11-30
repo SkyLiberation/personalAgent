@@ -21,7 +21,7 @@ from personal_agent.kernel.contracts.resource import ResourceRef
 from personal_agent.kernel.contracts.answer_result import AnswerProtocolVersion, AnswerResultConfig
 from personal_agent.kernel.contracts.goal import ConversationGoalMode
 from personal_agent.kernel.feature_flags import FeatureFlags
-from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal, ExecutionScope
+from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal, ExecutionScope, SessionId, TurnId
 from personal_agent.kernel.contracts.tool import ConversationToolProfile
 from personal_agent.application.conversation.workspace_changes import WorkspaceChangeConfirmation, WorkspaceChangeOperation
 from personal_agent.application.artifacts.models import (
@@ -55,7 +55,6 @@ class _StrictModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
-SessionId = Annotated[str, Field(min_length=1)]
 
 
 _USER_MESSAGE_CONTENT = TypeAdapter(Annotated[str, Field(max_length=20_000)])
@@ -90,6 +89,39 @@ class TurnSteeringRequest(_StrictModel):
 
 class TurnSteering(TurnSteeringRequest):
     after_step: int = Field(ge=0)
+
+
+class TurnStartEvent(_StrictModel):
+    """Live notification that a Conversation Turn has been registered."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    type: Literal["turn/start"] = "turn/start"
+    scope: ExecutionScope
+
+
+class UserMessageEvent(_StrictModel):
+    """Live notification of original user text committed to a Conversation Turn."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    type: Literal["user/message"] = "user/message"
+    scope: ExecutionScope
+    content: str = Field(min_length=1)
+    source: Literal["user", "steering"]
+
+
+class StepEndEvent(_StrictModel):
+    """Live notification that a journaled Conversation Step has closed."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    type: Literal["step/end"] = "step/end"
+    scope: ExecutionScope
+    step: int = Field(ge=1)
+
+
+ConversationEvent = TurnStartEvent | UserMessageEvent | StepEndEvent
 
 
 WORKING_PLAN_MAX_STEPS = 12
@@ -521,7 +553,7 @@ class ConversationKnowledgeSaveCommand(_StrictModel):
 
     command_id: str
     action_id: str
-    interaction_run_ref: str
+    turn_id: TurnId
     tenant_id: str
     owner_id: str
     user_id: str
@@ -825,8 +857,8 @@ class InteractionTrace(_StrictModel):
     history_tool_pruning: tuple[HistoryToolPruningBoundary, ...] = ()
     verification_history_compactions: tuple[VerificationHistoryCheckpoint, ...] = Field(default=(), max_length=2)
     revision: int = Field(default=1, ge=1)
-    interaction_run_ref: str
-    conversation_id: SessionId
+    turn_id: TurnId
+    session_id: SessionId
     principal: AuthenticatedPrincipal
     messages: tuple[ConversationMessage, ...]
     steering: tuple[TurnSteering, ...] = ()
@@ -927,8 +959,8 @@ class InteractionTrace(_StrictModel):
 
 class ConversationTurnView(_StrictModel):
     resources: tuple[ArtifactResourceItem, ...] = ()
-    interaction_run_ref: str = ""
-    conversation_id: str
+    turn_id: TurnId
+    session_id: SessionId
     disposition: Literal[
         "answer",
         "clarification_required",

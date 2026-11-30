@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from io import BytesIO
 import logging
 import re
 import threading
@@ -149,7 +150,7 @@ class FeishuService(FeishuClientMixin):
         artifact_refs = self._conversation_artifact_refs(incoming_message, principal, turn_id)
         try:
             return self.agent_service.converse(
-                conversation_id=session_id,
+                session_id=session_id,
                 message=message,
                 client_request_id=request_id,
                 create_session=None,
@@ -165,11 +166,11 @@ class FeishuService(FeishuClientMixin):
         self, session_id: str, turn_id: str, principal: AuthenticatedPrincipal
     ) -> ConversationTurnView:
         trace = self.agent_service.conversation_trace(turn_id, principal=principal)
-        if trace is None or trace.conversation_id != session_id:
+        if trace is None or trace.session_id != session_id:
             raise ConversationOperationNotFound("轮次不存在。")
         return self.agent_service.converse(
-            conversation_id=session_id,
-            interaction_run_ref=turn_id,
+            session_id=session_id,
+            turn_id=turn_id,
             principal=principal,
             source_platform="feishu",
         )
@@ -296,7 +297,7 @@ class FeishuService(FeishuClientMixin):
         artifact = self.agent_service.artifact_service.save_upload(
             filename=filename,
             content_type=None,
-            file_bytes=file_bytes,
+            content=BytesIO(file_bytes),
             uploads_dir=upload_dir,
             principal=principal,
             owner=principal,

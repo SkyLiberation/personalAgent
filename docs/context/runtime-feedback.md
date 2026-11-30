@@ -1,6 +1,6 @@
 # Runtime 拦截反馈
 
-本文盘点 Runtime 在拦截动作、阻止交付或返回执行失败后交给模型的反馈。每项按触发场景、模型实际可见的信息和处理出口整理。固定文案按原意摘录，运行时才产生的字段值、异常详情和核验意见按其来源说明。审查以整次请求为单位，包括原动作、同批结果、当前工具声明及动态反馈。[上下文管理 skill](../../.agents/skills/manage-model-context/SKILL.md) · [上下文细则](../devSpec/context-memory-retrieval.md#12-system-prompt-与-context-的设计及问题分析)
+本文盘点 Runtime 在运行受限、拦截动作、阻止交付或返回执行失败时交给模型的反馈。每项按触发场景、模型实际可见的信息和处理出口整理。固定文案按原意摘录，运行时才产生的字段值、异常详情和核验意见按其来源说明。审查以整次请求为单位，包括原动作、同批结果、当前工具声明及动态反馈。[上下文管理 skill](../../.agents/skills/manage-model-context/SKILL.md) · [上下文细则](../devSpec/context-memory-retrieval.md#12-system-prompt-与-context-的设计及问题分析)
 
 盘点依据为本次工作树，基于提交 `88ae1c1`，包含工作树中的目标文稿与核验开关实现。静态枚举了 58 处对话 `DecisionFeedback` 构造点，并补查模型适配层、失败工具回执、语义核验、读取投影和停止路径。按调用方与模型消费者判断可达性。外部服务的动态错误按承载路径记录，具体内容取决于实际响应。
 
@@ -28,6 +28,7 @@ Toolathlon `detect-revised-terms` 再次运行时，第 10、11 轮在原生工�
 - **批次协议拒绝发生在执行前。** 调用身份、名称、封套或独占关系不合法时整批未执行。有合法调用身份时，原调用及配对结果进入下一次主循环请求。原交换无法配对时，在原生交换后发出独立 Runtime 反馈，并在适用分支保留被拒原响应。目标待维护时遇到未声明动作，在原决策位置说明实际名称、整批状态和当次允许动作。[原生历史投影](../../src/personal_agent/application/conversation/model_history.py) · [主请求构造](../../src/personal_agent/application/conversation/service.py)
 - **符合条件的只读批次按调用反馈参数错误。** 结构已通过批次检查、所有成员均为当前可独立处理的只读工具且至少一项参数合法时，失败工具的回执只说明该调用未执行，并带对应字段诊断。合法项仍受 Admission 和预算约束。模型按原调用顺序收到拒绝及实际结果。总预算或运行截止在派发前阻断时，同批按调用保存参数和预算拒绝，供后续历史接续。 [只读工具批次](../optimization/completed/readonly-tool-batch-decoding.md)
 - **业务准入可逐项拒绝。** 同批其他获准动作仍可能执行。被拒项、同批实际结果和未接纳的控制动作各自沿原调用回传。需要单独确认的知识操作混入其他业务动作时，运行系统在派发前拒绝整批业务动作。[动作准入与派发](../../src/personal_agent/application/conversation/service.py)
+- **普通工具额度耗尽时追加收尾反馈。** 只要还能发起主决策，Runtime 就在原生工具交换之后的 Step Context 提供本轮额度状态及作答指引。该反馈不需要先发生拒绝。随后仍提交的超额动作按原调用接收拒绝回执。[收尾反馈与实发请求](agent-loop.md#11-普通工具额度耗尽后的收尾反馈)
 - **执行与核验反馈跟随实际观察。** 工具失败、资料不可用和核验退回可以进入主循环的执行输入或原交互后的系统反馈。仍然有效的失败及其修复按原时间顺序继承。任务核验开启时，目标核验与回答核验各自接收本职责的判决及后续修复。[上下文模式](agent-loop.md#3-角色历史与压缩边界) · [核验反馈组装](../../src/personal_agent/application/conversation/verification_context.py)
 - **适配层修复使用原请求及同次被拒响应。** 结构化输出修复将原响应与校验信息放入下一次模型请求。有原生调用时保留配对，无合法调用身份时保留可用的原响应数据。主循环关闭适配层的自动动作修复额度，应用层负责该循环的动作纠正。[模型适配](../../src/personal_agent/infra/structured_model.py) · [主循环请求](../../src/personal_agent/application/conversation/service.py)
 
@@ -84,9 +85,11 @@ Toolathlon `detect-revised-terms` 再次运行时，第 10、11 轮在原生工�
 | 知识等应用操作的业务校验拒绝，或缺少业务输入 | 返回实际异常文字。要求说明拒绝或询问缺失业务输入，保持用户目标。 |
 | 同一 Agent 已返回产物，又重复委托 | 先使用已有产物综合。确需独立下游任务时，选择不同可用 Agent 并绑定已观察的产物引用。 |
 | 已有成功产物，但后续委托没有绑定该产物 | 要求为真实依赖任务填写已提供的产物引用，否则综合现有成果。 |
-| 本批剩余工具或 Agent 调用额度不足 | 指明耗尽的额度类别，提示停止或请求追加。全局预算已经达到上限时运行系统可直接结束，未必存在下一次模型调用。 |
+| 本批普通工具调用超出次数额度 | 超额项按原调用返回 `budget_exhausted`，说明该调用未执行。反馈要求先使用本批已取得的结果，额度用尽后直接作答并说明证据缺口。 |
+| 本批 Agent 委派超出次数额度 | 超额项按原动作返回 `budget_exhausted`，指明委派额度耗尽，提示停止或请求追加。 |
+| 发起下一主决策时普通工具次数额度为零或已用尽 | 普通工具声明保留。末尾的 Step Context 提示依据已有结果直接作答，并说明仍无法核实的部分。步数、累计 token 或截止时间阻止主决策时，本次反馈没有可发送的模型请求。 |
 
-[工具和委托准入](../../src/personal_agent/application/conversation/service.py) · [知识保存准入](../../src/personal_agent/application/conversation/knowledge_save.py) · [工具参数校验](../../src/personal_agent/governance/registry.py)
+[工具和委托准入](../../src/personal_agent/application/conversation/service.py) · [批次额度分配](../../src/personal_agent/application/conversation/budget.py) · [知识保存准入](../../src/personal_agent/application/conversation/knowledge_save.py) · [工具参数校验](../../src/personal_agent/governance/registry.py)
 
 ## 5. 原件、执行结果与治理拦截
 

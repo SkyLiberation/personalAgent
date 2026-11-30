@@ -8,13 +8,13 @@ from personal_agent.kernel.prompts import DEFAULT_PROMPTS
 import hashlib
 from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 from personal_agent.kernel.contracts.resource import ResourceRef
 from personal_agent.kernel.contracts.scope import ExecutionScope
 from personal_agent.kernel.contracts.tool_runtime import accepted_tool_request_digest
 from .models import (
     BASH_STREAM_PREVIEW_BYTES,
-    INPUT_MAX_BYTES,
     PROGRAM_MAX_BYTES,
     BashArgs,
     BashBackendOutcome,
@@ -22,7 +22,6 @@ from .models import (
     BashExecutionFact,
     BashExecutionProfile,
     BashExecutionReceipt,
-    BashInputContent,
     BashInputIdentity,
     BashInputManifest,
     BashJournalView,
@@ -125,7 +124,7 @@ class BashExecutionService:
                 fact=BashExecutionFact(status="dispatching", output_available=False),
             )
             outcome = self.execution.execute(
-                command, lambda item: self._read_input(item, execution_scope), run_deadline_at=view.run_deadline_at,
+                command, lambda item: self._locate_input(item, execution_scope), run_deadline_at=view.run_deadline_at,
             )
         if view.execution is None or view.execution.status in {
             "dispatching",
@@ -145,7 +144,7 @@ class BashExecutionService:
         return self._response(receipt, execution_scope, stdout=outcome.stdout, stderr=outcome.stderr)
 
     def _input_identity(
-        self, name: str, ref: ResourceRef, scope: ExecutionScope, *, max_bytes: int
+        self, name: str, ref: ResourceRef, scope: ExecutionScope, *, max_bytes: int | None = None
     ) -> BashInputIdentity:
         if ref.resource_type != "artifact" or ref.owner != scope.principal:
             raise PermissionError(self._prompts.render('bash_execution.input_owner'))
@@ -154,24 +153,23 @@ class BashExecutionService:
             principal=scope.principal,
             owner=scope.principal,
         )
-        if metadata.resource_ref != ref or metadata.size_bytes > max_bytes:
+        if metadata.resource_ref != ref or (max_bytes is not None and metadata.size_bytes > max_bytes):
             raise ValueError(self._prompts.render('bash_execution.input_boundary'))
         return BashInputIdentity.model_validate({
             "name": name, "resource_ref": ref,
             "content_digest": metadata.content_digest, "size_bytes": metadata.size_bytes,
         }, context=self._prompts)
 
-    def _read_input(self, identity: BashInputIdentity, scope: ExecutionScope) -> BashInputContent:
-        stored, content = self.artifacts.read_upload(
+    def _locate_input(self, identity: BashInputIdentity, scope: ExecutionScope) -> Path:
+        stored, path = self.artifacts.locate_upload(
             identity.resource_ref,
             principal=scope.principal,
             owner=scope.principal,
         )
-        if stored.resource_ref != identity.resource_ref or stored.size_bytes != identity.size_bytes:
+        if (stored.resource_ref != identity.resource_ref or stored.size_bytes != identity.size_bytes
+                or stored.content_digest != identity.content_digest):
             raise ValueError(self._prompts.render('bash_execution.input_changed'))
-        return BashInputContent.model_validate({
-            **identity.model_dump(), "content": content,
-        }, context=self._prompts)
+        return path
 
     def _publish(
         self,
@@ -214,12 +212,7 @@ class BashExecutionService:
         source = self._input_identity(
             "command.sh", program_ref, scope, max_bytes=PROGRAM_MAX_BYTES
         )
-        inputs: list[BashInputIdentity] = []
-        available = INPUT_MAX_BYTES
-        for file in view.workspace_files:
-            item = self._input_identity(file.name, file.resource_ref, scope, max_bytes=available)
-            inputs.append(item)
-            available -= item.size_bytes
+        inputs = tuple(self._input_identity(file.name, file.resource_ref, scope) for file in view.workspace_files)
         now = self.clock()
         reserved = min(
             self.profile.limits.timeout_seconds,
@@ -243,7 +236,7 @@ class BashExecutionService:
             deployment_digest=view.deployment_digest,
             limits=limits,
             program=source,
-            inputs=tuple(inputs),
+            inputs=inputs,
             workdir=view.arguments.workdir,
             accepted_at=now,
             deadline_at=deadline,

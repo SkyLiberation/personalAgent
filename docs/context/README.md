@@ -19,5 +19,6 @@
 | Agent loop 主决策循环 | [Agent loop 上下文模式](agent-loop.md) | [同一对话中的任务切换](agent-loop.md#同一对话中的任务切换)、当前 Goal、待澄清事项及压缩后的原件恢复 |
 | 目标核验器 | [目标核验器上下文模式](goal-verifier.md) | 用户原话、目标维护结果、判决及 agent loop 修订后的复验；强制修复的实现差异见正文 |
 | 目标遵循核验器 | [目标遵循核验器上下文模式](goal-compliance-verifier.md) | 以生效 goal 为判据，按同一条时间线接续动作、执行结果、回答、判决和实际修订 |
+| 数据分析核验器 | [数据分析核验器上下文模式](data-analysis-verifier.md) | 评测 Hook 采集工具步骤，闭环模式把失败意见与原工具回执配对送入主模型 |
 
 本文档集合不保存第二份会话历史。实际消息、目标、执行及核验事实由原 Journal 与对应责任主体拥有；权限与输入审计由 [CTX](../devSpec/context-memory-retrieval.md)拥有，生产行为及评测状态沿正文链接核对。

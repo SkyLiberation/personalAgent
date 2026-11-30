@@ -2,6 +2,10 @@
 
 当前 `evals/` 保留以下公开数据集的评测及其共用工具。数据集发布者提供原始问题、语料与评分参考，仓库维护加载、执行适配和指标计算。
 
+各套件的运行额度、扩大预算的更新顺序及跨 Agent 对照要求见[测试限制](../../evals/TEST_LIMITS.md)。
+
+[Feature flag 实验组](feature-flag-experiments.md)登记开关语义、比较条件和执行证据。
+
 ## 公开数据集评测
 
 | 评测入口 | 数据来源 |
@@ -10,6 +14,7 @@
 | [MultiHopRAG](../../evals/multihoprag/README.md) | [MultiHopRAG 数据集](https://huggingface.co/datasets/yixuantt/MultiHopRAG) |
 | [Galileo RAGBench](../../evals/galileo_ragbench/README.md) | [Galileo 数据集](https://huggingface.co/datasets/galileo-ai/ragbench) |
 | [LongDS](04-running-and-release.md#公开数据集运行) | [LongDS 数据集](https://huggingface.co/datasets/zjunlp/LongDS) |
+| [LongMemEval-S 五题对照](../../evals/LongMemEval-S/README.md) | [LongMemEval cleaned S](https://huggingface.co/datasets/xiaowu0162/longmemeval-cleaned) |
 | [Agent Durability Lab 对照](../problems/Agent-Durability-Lab/ambiguous-effect.md) | [公开故障用例 `ambiguous-effect`](https://github.com/sjarmak/agent-durability-lab/blob/68a3d73a9d1bafe12d5be188624a802fc11404df/benchmarks/agent-durability/contract-v1.json#L31-L36) |
 | [DynaRev 对照](04-running-and-release.md#dynarev-同轮补充对照) | [DynaRev 公开原题](https://github.com/zsq259/DynaRev)：邮轮追加要求、Apple 换型号、AKC 条件覆盖 |
 | [Marathon 对照](../problems/marathon/marathon-0.md) | [CTXAgent 公开用例 `marathon:0`](https://github.com/MatthiasHBusch/CTXAgent/blob/77ec7a9e9127e3258b035af32dc7f13730979902/bench/tasks_mix.py) |
@@ -34,10 +39,12 @@ Toolathlon 配对运行使用[共用 MCP 工具清单](04-running-and-release.md
 
 ## Conversation 用户结果采集
 
-LongDS 和 Toolathlon 从同一[正式 HTTP 流程](04-running-and-release.md#conversation-评测共用入口)准备原件并提交对话，各自保留数据集材料清单、环境和评分。新增 Conversation 用户结果评测沿用这条链路，见[评测模块规范](../../evals/AGENTS.md#2-canonical-owner-与写入口)。
+LongDS 和 Toolathlon 从同一[正式 HTTP 流程](04-running-and-release.md#conversation-评测共用入口)准备原件并提交对话，各自保留数据集材料清单、环境和评分。接入公开数据集的 Conversation 评测沿用这条链路。[公开数据集与运行适配](../devSpec/evaluation.md#2-公开数据集与运行适配)
+
+LongDS 可通过[评测 Hook](04-running-and-release.md#评测-hook-装配)采集工具步骤，随后独立运行[数据分析核验](../context/data-analysis-verifier.md)。
 
 ## 验证与结果边界
 
 现行运行范围以上述公开数据集为准。历史自建用例、夹具、评分和晋级记录按原版本查阅。发布资格按目标版本的实际证据判断。[评测盘点](02-current-case-inventory.md) · [运行与归档](04-running-and-release.md#公开数据集运行) · [证据分类](01-evidence-classes.md)
 
-历史方法和结果见 [baseline-first 审计](03-baseline-first-audit.md)、[旧 E2E 矩阵观测记录](05-observability-metrics.md)与 [Open / Galileo 历史检索报告](retrieval-benchmark-20260709.md)。
+历史方法和结果可从以下记录查阅。[baseline-first 审计](03-baseline-first-audit.md) · [旧 E2E 矩阵观测记录](05-observability-metrics.md) · [Open / Galileo 历史检索报告](retrieval-benchmark-20260709.md)

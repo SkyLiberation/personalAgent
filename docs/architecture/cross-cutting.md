@@ -50,7 +50,7 @@ Conversation 的普通核验工作流由 Runtime 注入按受信 `ExecutionScope
 
 MiMo策略在最终出站工具参数中，对缺少显式type且可证明为对象的直接参数采用有限本地引用展开；仅支持无环、纯defs引用且无作用域变化的闭包，其他Schema保持原样。复用既有LangChain helper，保留definitions、联合约束和canonical本地校验，不再strictify，也不接纳字符串参数。其他Provider不消费该适配；实际容量仍按最终wire计算。采用依据及局部验收见[引用投影方案](../optimization/completed/tool-schema-reference-projection.md)。
 
-HTTPX 观测状态附着在单次 Request 的 extensions，随 deadline 工作线程中的实际请求建立，不从调用线程的 `ContextVar` 或共享“最后一次请求”取值。response hook 在正文读取前记录状态和白名单头；透明正文包装计数并转发原字节及关闭，失败快照保持原状态码与独立的 SDK 失败分类。`llm.http.headers`、`llm.http.failed`、`llm.http.body_closed` 通过请求内 `attempt_id` 关联；首末时间指 HTTPX 正文块交付，不能用来推算 tokens 或证明 SDK／任务完成。详细字段由[Runtime](../topics/runtime.md)拥有。
+HTTPX 请求内观测的装配、回调顺序与失败投影见[模型传输 Hook](hooks.md#模型传输-hook)。
 
 原生工具续接通过原 Model Port 的 typed envelope／exchange 传递完整 assistant 字段及按原 ID 配对的 tool 结果。Adapter 绑定实际请求端点与请求模型，保留服务方回执的模型名及思考字段；非法原生消息不能执行，但完整回执的费用仍通过原 typed failure 交接。Conversation Journal 保存不可变决策响应，业务结果、拒绝及控制接纳仍由各自 owner 产生；派生消息不成为新执行事实。恢复与完整组压缩见 [ADR 0042](../adr/0042-native-model-tool-continuation.md)，局部验证不替代参数或用户结果验收。
 
@@ -60,7 +60,7 @@ Loop 已将逐响应记录和续接接入同一 Port：response_sink 在 typed �
 
 正式 [SSE 入口](../../src/personal_agent/adapters/web/routes/conversation.py)调用 `AgentService.converse()`，将 Conversation 已验收答案分块返回，协议见 [API](../api.md)。子 Agent 的事件流由 [AgentGateway](../../src/personal_agent/agents/gateway.py)承接。旧模型 token 流 Port 与包装器没有当前消费者，已退役，删除及行为保持证据见[完成记录](../optimization/completed/model-streaming-retirement.md)。
 
-主模型调用用 Turn 标识和 `invocation_id` 定位请求及响应原件。文件 Journal 内部沿用 `interaction_run_ref` 字段保存 Turn 标识。`step_no` 为轮内主决策顺序，响应记录与 HTTP 诊断各有 `attempt_id`。[生命周期 Spec](../optimization/to_verify/conversation-loop-boundaries.md#320-sessionturn-与-step-生命周期)
+主模型调用用 `turn_id` 和 `invocation_id` 定位请求及响应原件。`step_no` 为轮内主决策顺序，响应记录与 HTTP 诊断各有 `attempt_id`。[生命周期 Spec](../optimization/to_verify/conversation-loop-boundaries.md#320-sessionturn-与-step-生命周期)
 
 生成式 Provider 在构造时由配置与[唯一策略工厂](../../src/personal_agent/infra/model_providers/__init__.py)选定，SDK 请求过程只调用注入的 `ModelProviderPolicy.prepare_chat_parameters()`。未显式声明时识别已知官方 hostname；自定义服务可以使用注册 ID。未注册 ID 在装配时明确拒绝，不能静默降为通用服务。配置加载器只向相同实际 provider/endpoint/model 的消费者继承 canonical 附加参数；独立绑定、显式空对象和非法 JSON 仍分别表示独立配置、清空与拒绝。`model_override` 选择不同模型时使用该模型的服务方默认值，环境契约由[环境说明](../env.md#provider-选择与参数绑定)拥有。
 
@@ -83,7 +83,9 @@ Loop 已将逐响应记录和续接接入同一 Port：response_sink 在 typed �
 
 按[编码质量 skill 的机制选择表](../../.agents/skills/write-quality-code/SKILL.md#2-隔离切面保持业务主流程清楚)选择最小隔离方式，并沿本页第 1、2 节核对现行实现与装配。
 
-能力模块的可装配性与调用 middleware、生命周期 hook 是三个扩展维度：前者组织业务协作者，中者包装明确调用，后者通知事实消费者。当前已有模型包装器和工具注册，尚未实现统一能力插件协议或通用 HookBus。目标装配、切入点、顺序及失败语义由[主循环扩展设计](../optimization/to_verify/conversation-loop-boundaries.md#35-扩展架构能力模块middleware-与-hook)拥有；它是候选，不改变本页现行组合或 COD 强制边界。
+能力模块组织业务协作者，middleware 包装明确的调用，生命周期 hook 通知事实消费者。能力装配及其余扩展位置见[主循环扩展设计](../optimization/to_verify/conversation-loop-boundaries.md#35-扩展架构能力模块middleware-与-hook)。
+
+Conversation 的 `turn/start`、`user/message`、`step/end` 订阅和各适配边界的回调见[现行 Hook 清单](hooks.md)。
 
 ## 4. 横切实现的强制边界
 

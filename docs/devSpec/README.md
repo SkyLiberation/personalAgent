@@ -17,10 +17,10 @@
 | [EXE：智能体决策与受治理执行](agentic-execution.md) | Proposal、Plan 及其审阅与 planning-safe 边界、Admission、执行、Verification、Completion、Command 与恢复协议 |
 | [CTX：上下文、记忆与检索](context-memory-retrieval.md) | 实际模型输入与 think 审计、中立追问、反馈表达、存储边界、能力投影与服务方等价绑定 |
 | [COD：代码组织与实现约束](code-structure.md) | 可读性与模块职责门禁、类型与不变量、已有文字引用、职责与编排、错误、依赖注入、横切实现边界、命名与通用 Prompt 契约；编码方法归属由正文链接至项目 skill |
-| [QLT：测试、评估、观测与安全](quality-security.md) | 验证方式、替身边界、Golden Set、语义修复的证据资格、E2E 阻塞、核验漏放的最小充分上下文诊断与任务设计复审、安全与审计 |
+| [QLT：测试、评估、观测与安全](quality-security.md) | 验证方式、替身边界、语义修复的证据资格、E2E 阻塞、核验漏放的最小充分上下文诊断与任务设计复审、安全与审计 |
 | [REL：迁移、ADR 与完成门禁](migration-release.md) | 兼容例外、迁移、ADR 与分类完成检查 |
 | [DOC：文档模块规范](../AGENTS.md) | 文档事实治理、生命周期与检查 |
-| [EVM：评测模块规范](../../evals/AGENTS.md) | 用例登记、比较身份、归档、历史证据复用、运行声明与成本控制 |
+| [EVM：评测模块规范](evaluation.md) | 公开数据集适配、选样、评分、比较归档与运行成本控制 |
 | [生产 Prompt 模块规范](../../src/personal_agent/kernel/prompt_templates/AGENTS.md) | `PromptSpec` 注册、序列化、版本与消费检查 |
 | [REF：优秀智能体能力组件参考](../agentRef/README.md) | 外部机制检索坐标、重复阻塞的同类方法检索与证据范围，不拥有工程规则或采用结论 |
 
