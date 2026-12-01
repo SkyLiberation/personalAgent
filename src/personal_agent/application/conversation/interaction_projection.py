@@ -5,7 +5,6 @@ import json
 
 from pydantic import BaseModel, ConfigDict
 
-from personal_agent.application.capture.web_source import WebSearchArgs, WebSearchOutput
 from personal_agent.capabilities.contracts.verification_prompt import verification_judgment_text
 from personal_agent.kernel.contracts.resource import ResourceRef
 from personal_agent.kernel.prompt_registry import PromptCatalog
@@ -15,33 +14,23 @@ from .context_materialization import (
     GREP_FILE_CAPABILITY,
 )
 from .goal_models import GOAL_PENDING_ACTION_REJECTED
-from .mcp_result_projection import project_mcp_result
 from .models import ActionObservation, ArtifactSourceInput, DecisionFeedback, InteractionInput
-from .skills import LOAD_SKILL_CAPABILITY, LoadedSkill
 from .verification_admission import INTERACTION_VERIFICATION_CAPABILITY, observed_receipts
 from personal_agent.application.artifacts.models import artifact_file_path, supports_text_snapshot
-from personal_agent.application.bash_execution.models import BashToolResult
 from .file_search import GrepFileArguments
 class ProjectedInteractionInput(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
     observation: InteractionInput
-    executed_query: WebSearchArgs | GrepFileArguments | None = None
+    executed_query: GrepFileArguments | None = None
 
 
 def _separate_executed_query(
     item: InteractionInput,
-) -> tuple[InteractionInput, WebSearchArgs | GrepFileArguments | None]:
+) -> tuple[InteractionInput, GrepFileArguments | None]:
     """Keep the executed search query beside the results."""
     if not isinstance(item, ActionObservation) or item.status != "succeeded":
         return item, None
-    if item.capability_id == "web_search":
-        output = WebSearchOutput.model_validate(item.payload["data"])
-        query = WebSearchArgs(query=output.query, limit=output.limit)
-        payload = {
-            **item.payload,
-            "data": output.model_dump(mode="json", exclude={"query", "limit"}),
-        }
-    elif item.capability_id == GREP_FILE_CAPABILITY:
+    if item.capability_id == GREP_FILE_CAPABILITY:
         query = GrepFileArguments.model_validate(
             {key: item.payload[key] for key in GrepFileArguments.model_fields if key in item.payload}
         )
@@ -102,23 +91,16 @@ def _render_observation(
     observation: ActionObservation, item: ProjectedInteractionInput, *, prompts: PromptCatalog, native_tool_result: bool,
 ) -> str:
     data = observation.payload.get("data")
-    if observation.capability_id == "bash" and isinstance(data, dict) and "receipt" in data:
-        return BashToolResult.model_validate(data).shell_output()
-    skill_result = (observation.capability_id == LOAD_SKILL_CAPABILITY
-                    and observation.status == "succeeded" and native_tool_result)
-    skill_resources = (prompts.render("skills.resource_base", path=observation.skill_scripts.resource_base)
-                       if skill_result and observation.skill_scripts is not None else None)
-    if skill_result and not isinstance(observation.payload.get("retrieval"), dict):
-        skill = LoadedSkill.model_validate(data)
-        content = prompts.render("skills.loaded", skill_name=skill.name, instructions=skill.instructions)
-        return f"{skill_resources}\n\n{content}" if skill_resources else content
+    view = observation.result_view
+    if view is not None and view.text is not None and (native_tool_result or not view.native_only):
+        return f"{view.leading_text}\n\n{view.text}" if view.leading_text else view.text
     if observation.status == "unknown":
         parts = [prompts.render("conversation.context.tool.outcome_unknown", tool_name=observation.capability_id)]
     else:
         status = prompts.get(f"conversation.context.state.{observation.status}").template
         parts = [prompts.render("conversation.context.tool.status", tool_name=observation.capability_id, status=status)]
-    if skill_resources is not None:
-        parts.insert(0, skill_resources)
+    if native_tool_result and view is not None and view.leading_text:
+        parts.insert(0, view.leading_text)
     if not native_tool_result:
         parts.append(prompts.render("conversation.context.tool.call", action_id=observation.action_id))
     if observation.plan_step_id is not None:
@@ -129,7 +111,15 @@ def _render_observation(
             parts.append(verification_judgment_text(receipts[0], prompts=prompts))
             return "\n".join(parts)
 
-    payload = dict(project_mcp_result(observation.payload))
+    payload = dict(observation.payload)
+    payload.pop("dispatch_settled", None)
+    if view is not None:
+        if view.hide_evidence:
+            payload.pop("evidence", None)
+        if view.hide_data_fields and isinstance(data, dict):
+            payload["data"] = {key: value for key, value in data.items() if key not in view.hide_data_fields}
+        if view.presentation_error:
+            parts.append(view.presentation_error)
     payload.pop("ok", None)
     error = payload.pop("error", None)
     error_kind = payload.pop("error_kind", None)
@@ -178,6 +168,9 @@ def _render_observation(
     if item.executed_query is not None:
         parts.append(prompts.render("conversation.context.tool.query",
             query=item.executed_query.model_dump_json(exclude_none=True)))
+    elif view is not None and view.query is not None:
+        parts.append(prompts.render("conversation.context.tool.query",
+            query=json.dumps(view.query, ensure_ascii=False, separators=(",", ":"))))
     if isinstance(preview, str) and preview:
         parts.append(prompts.render("conversation.tool_result.preview", preview=preview))
     return "\n\n".join(parts)

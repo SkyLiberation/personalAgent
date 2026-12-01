@@ -14,9 +14,7 @@ import logging
 from time import monotonic, sleep
 from typing import Any
 
-from pydantic import BaseModel, ValidationError
-
-from personal_agent.application.capture.web_source import WEB_SOURCE_FORMAT, WebReadOutput, WebSearchOutput
+from pydantic import BaseModel, JsonValue, ValidationError
 
 from personal_agent.capabilities.contracts.grants import (
     DelegationGrant,
@@ -44,14 +42,13 @@ from personal_agent.application.retrieval_experiment.models import (
     ExperimentToolArgs, PublishedExperimentResult, RetrievalDeployment,
 )
 from personal_agent.application.bash_execution.models import (
-    BashArgs, BashExecutionAuthorization, BashInputScope, BashToolResult, BashWorkspaceFile,
+    BashArgs, BashExecutionAuthorization, BashInputScope, BashWorkspaceFile,
 )
 from personal_agent.application.retrieval_experiment.delivery import DeliveryIncomplete
 from .research_delivery import (
     ResearchExperimentCompletionUseCase, experiment_submission, pending_experiment_submission,
 )
 from .tool_requests import WriteArtifactArgs
-from personal_agent.application.artifacts.text_coordinates import TextCoordinates
 from .artifact_sources import input_resource_refs, trace_goal_draft_refs, trace_resource_refs
 from .analysis_tasks import (
     GoalTaskCandidate, select_goal_task, task_message_indices, task_observations, task_switch_turn, task_traces,
@@ -68,26 +65,17 @@ from personal_agent.kernel.contracts.scope import (
     AuthenticatedPrincipal,
 )
 from personal_agent.kernel.contracts.tool import ConversationToolProfile
+from personal_agent.kernel.contracts.tool_result import JSON_TOOL_RESULT, ToolResultContract, ToolResultView
 from personal_agent.kernel.observability import PolicyDecisionRecorder
 from personal_agent.kernel.contracts.policy import PolicyDecisionEvent
 from personal_agent.kernel.logging_utils import log_event
 
-from .observation_bounds import (
-    MAX_TOOL_OBSERVATION_BYTES,
-    fit_observation_preview,
-    select_offload_text,
-    serialized_length,
-    serialized_utf8_size,
-)
+from .tool_results import prepare_tool_result
 from .context_materialization import (
     select_visible_successful_observations,
-    READ_FILE_CAPABILITY,
-    GREP_FILE_CAPABILITY,
     FILE_READ_CAPABILITIES,
     materialize_interaction_inputs,
 )
-from .file_search import ArtifactSearchPort, GrepFileArguments, grep_file_text
-from .file_reading import ReadFileArguments, read_file_text
 from .interaction_projection import project_interaction_inputs, render_interaction_input
 from .interaction_prompt import build_interaction_system_prompt
 from .budget import ConversationBudget, deadline_elapsed, execution_budget
@@ -96,7 +84,10 @@ from .model_invocations import ConversationModelInvocations, InMemoryModelInvoca
 from .tool_admission import ConversationToolAdmission, check_tool_binding
 from .bash_authorization import require_bash_authorization
 from .answer_results import DirectAnswerResult
-from .tool_groups import conversation_tool_group
+from .mcp_loading import (
+    MCP_LOAD_BRANCH, MCPLoadArguments, MCPLoadReceipt, project_on_demand_tools,
+    render_mcp_directories, select_mcp_tools,
+)
 from .skills import LOAD_SKILL_CAPABILITY, InstalledSkill, LoadedSkill, PublishedSkillScripts, SkillCatalog, render_skill_summaries
 from personal_agent.kernel.contracts.answer_result import AnswerProtocolVersion, AnswerResultConfig
 from personal_agent.kernel.contracts.goal import ConversationGoalMode
@@ -144,7 +135,6 @@ from .workspace_changes import (
 from .journal import (
     InMemoryInteractionJournal,
 )
-from .knowledge_save import ConversationKnowledgeSaveUseCase
 from .models import (
     TurnSteeringRequest,
     OFFLOADED_OUTPUT_REFETCH,
@@ -159,8 +149,9 @@ from .models import (
     CommittedUsage,
     ContinueTurnProposal,
     ConversationInteractionMode,
-    ConversationKnowledgeSaveOperation,
+    ConversationHistoryTurn,
     ConversationMessage,
+    ConversationSessionSummary,
     ConversationTurnView,
     ConversationWorkingPlan,
     DecisionFeedback,
@@ -176,21 +167,13 @@ from .models import (
     TurnStartEvent,
     UserMessageEvent,
     InteractionInput,
-    KnowledgeDeleteConfirmation,
-    KnowledgeSaveArguments,
-    ListPersonalKnowledgeArguments,
     LoopBudgetPolicy,
     MCPWriteDispatch,
-    PrepareKnowledgeDeleteArguments,
     SessionId,
-    SearchPersonalKnowledgeArguments,
     ToolCallProposal,
     TurnContextComposition,
 )
 from .ports import (
-    ConversationKnowledgeLifecyclePort,
-    ConversationKnowledgeWriter,
-    ConversationKnowledgeReadPort,
     InteractionAgentPort,
     InteractionArtifactPort,
     InteractionToolPort,
@@ -210,26 +193,9 @@ from .working_plan import (
 )
 
 
-_KNOWLEDGE_SAVE_CAPABILITY = "prepare_conversation_knowledge_save"
-
-_LIST_PERSONAL_KNOWLEDGE_CAPABILITY = "list_personal_knowledge"
-_SEARCH_PERSONAL_KNOWLEDGE_CAPABILITY = "search_personal_knowledge"
-_PREPARE_KNOWLEDGE_DELETE_CAPABILITY = "prepare_knowledge_delete"
-_CONFIRMATION_TOOL_NAMES = frozenset({
-    _KNOWLEDGE_SAVE_CAPABILITY, _PREPARE_KNOWLEDGE_DELETE_CAPABILITY, WORKSPACE_CHANGES,
-})
 _LOGGER = logging.getLogger(__name__)
 
 ConversationEventListener = Callable[[ConversationEvent], None]
-
-_RAW_NOTE_READ_CAPABILITIES = frozenset(
-    {
-        "find_similar_notes",
-        "get_note",
-        "list_recent_notes",
-    }
-)
-
 
 @dataclass(frozen=True, slots=True)
 class _ActionResult:
@@ -256,10 +222,6 @@ class ConversationService:
         tool_port: InteractionToolPort | None = None,
         agent_port: InteractionAgentPort | None = None,
         artifact_port: InteractionArtifactPort | None = None,
-        artifact_search: ArtifactSearchPort | None = None,
-        knowledge_writer: ConversationKnowledgeWriter | None = None,
-        knowledge_reader: ConversationKnowledgeReadPort | None = None,
-        knowledge_lifecycle: ConversationKnowledgeLifecyclePort | None = None,
         workspace_changes: WorkspaceChangeService | None = None,
         budget: ConversationBudget | None = None,
         journal: InMemoryInteractionJournal | None = None,
@@ -293,7 +255,6 @@ class ConversationService:
         self._skill_scripts = skill_scripts
         self._agent_port = agent_port
         self._artifact_port = artifact_port
-        self._artifact_search = artifact_search
         self._experiment_deployment = experiment_deployment
         self._verification_input_budget = verification_input_budget
         self._experiment_model_capacity_valid = experiment_model_capacity_valid
@@ -309,9 +270,6 @@ class ConversationService:
         self._goal_mode = ConversationGoalMode.ENABLED if goal_module is not None else ConversationGoalMode.DISABLED
         if goal_module is None and self._answer_result.verification_enabled:
             raise ValueError("Answer verification requires the Conversation Goal module")
-        self._knowledge_writer = knowledge_writer
-        self._knowledge_reader = knowledge_reader
-        self._knowledge_lifecycle = knowledge_lifecycle
         self._workspace_changes = workspace_changes
         self._action_diagnostics_reveal_field_names = (
             action_diagnostics_reveal_field_names
@@ -333,11 +291,6 @@ class ConversationService:
             generate=lambda request, run_ref: self._generate_model(request, run_ref=run_ref, usage=self._journal.get(run_ref).usage),
             record_usage=self._record_model_usage,
         ) if context_hooks_factory is not None else ConversationContextHooks()
-        self._knowledge_save = ConversationKnowledgeSaveUseCase(
-            writer=self._knowledge_writer,
-            journal=self._journal,
-            prompts=self._prompts,
-        )
 
     def respond(
         self,
@@ -588,8 +541,9 @@ class ConversationService:
 
     def _recorded_turn_view(
         self, prior: InteractionTrace, working_plan: ConversationWorkingPlan | None,
+        *, validate_delivery: bool = True,
     ) -> ConversationTurnView | None:
-        session_id, run_ref, principal = prior.session_id, prior.turn_id, prior.principal
+        session_id, run_ref = prior.session_id, prior.turn_id
         pending_workspace = next((item for item in prior.workspace_changes if item.receipt is None), None)
         if pending_workspace is not None:
             if self._workspace_changes is None:
@@ -607,29 +561,9 @@ class ConversationService:
                     session_id=session_id, turn_id=run_ref, disposition="limitation",
                     message=ConversationMessage(role="assistant", content=message), working_plan=working_plan,
                 )
-        if prior.knowledge_save_operation is not None:
-            return self._knowledge_save.turn_view(
-                session_id,
-                run_ref,
-                prior.knowledge_save_operation,
-            )
-        if prior.knowledge_delete_command_ref is not None:
-            operation = (
-                self._knowledge_lifecycle.get_delete(
-                    prior.knowledge_delete_command_ref,
-                    user_id=principal.user_id,
-                )
-                if self._knowledge_lifecycle is not None
-                else None
-            )
-            if operation is None:
-                raise ConversationOperationNotFound(
-                    "knowledge delete operation not found"
-                )
-            return self._knowledge_delete_turn_view(session_id, run_ref, operation)
         if prior.final_message is not None:
             resources = ()
-            if prior.deployment_digest is not None and prior.final_message.disposition == "answer":
+            if validate_delivery and prior.deployment_digest is not None and prior.final_message.disposition == "answer":
                 if self._experiment_completion is None:
                     raise ConversationFailure(self._prompts.render('conversation.service.experiment_restore_validation_unavailable'))
                 self._experiment_completion.validate(prior)
@@ -790,7 +724,6 @@ class ConversationService:
                 tool_profile_binding=self._tool_profile,
                 skill_scope_digest=skill_scope_digest,
                 goal_mode=self._goal_mode,
-                mcp_write_dispatches=(),
                 turn_id=run_ref, session_id=session_id, principal=principal,
                 messages=tuple(messages), input_artifact_refs=tuple(input_artifact_refs), inputs=tuple(sources),
                 usage=CommittedUsage(provider_usage_complete=True, model_calls=0, input_tokens=0, output_tokens=0),
@@ -900,7 +833,7 @@ class ConversationService:
             if decision is None:
                 decision, model_response, composition, protocol_feedback = self._decide(
                     run_ref=run_ref, messages=messages, source_platform=source_platform,
-                    capabilities=self._model_visible_capabilities_for_turn(capabilities, inputs, run_ref=run_ref),
+                    capabilities=capabilities,
                     inputs=inputs, usage=usage, turn_index=usage.model_turns, working_plan=working_plan)
                 usage = self._record_model_usage(self._journal.get(run_ref).usage, model_response, model_turn=True, run_ref=run_ref)
                 if not any(item.turn_index == composition.turn_index for item in context_composition):
@@ -1148,7 +1081,7 @@ class ConversationService:
 
             wait_feedback = admit_plan_wait_boundary(decision)
             if (wait_feedback is None and plan_review_required and decision.actions
-                    and not self._actions_are_planning_safe(decision.actions, capabilities)):
+                    and not self._actions_are_planning_safe(decision.actions)):
                 wait_feedback = required_plan_review_feedback()
             if wait_feedback is not None:
                 inputs.append(wait_feedback)
@@ -1278,139 +1211,6 @@ class ConversationService:
                 )
                 return self._plan_review_view(run_ref, session_id, working_plan, decision.message)
 
-            confirmation_actions: dict[str, ToolCallProposal] = {}
-            if not self._budget.tool_calls_exhausted(usage):
-                for candidate in decision.actions:
-                    if isinstance(candidate, ToolCallProposal) and candidate.tool_name in _CONFIRMATION_TOOL_NAMES:
-                        confirmation_actions.setdefault(candidate.tool_name, candidate)
-
-            action = confirmation_actions.get(_KNOWLEDGE_SAVE_CAPABILITY)
-            if action is not None:
-                feedback, arguments = self._knowledge_save.admit(
-                    action,
-                    all_actions=decision.actions,
-                    messages=messages,
-                )
-                if feedback is not None:
-                    inputs.append(self._name_action_feedback(
-                        feedback,
-                        decision.actions,
-                    ))
-                    self._commit(
-                        run_ref,
-                        principal,
-                        messages,
-                        inputs,
-                        usage,
-                        execution_order,
-                        concurrent_batches,
-                        context_composition,
-                        working_plan=working_plan,
-                    )
-                    continue
-                operation = self._knowledge_save.prepare(
-                    action,
-                    arguments=arguments,
-                    run_ref=run_ref,
-                    messages=messages,
-                    principal=principal,
-                    owner=owner,
-                )
-                self._commit(
-                    run_ref,
-                    principal,
-                    messages,
-                    inputs,
-                    usage,
-                    execution_order,
-                    concurrent_batches,
-                    context_composition,
-                    knowledge_save_operation=operation,
-                    working_plan=working_plan,
-                    call_dispositions=(ModelCallDisposition(call_id=action.action_id,
-                        operation="knowledge_save", status="prepared", operation_ref=operation.command.command_id),
-                        ),
-                )
-                return self._knowledge_save.turn_view(
-                    session_id,
-                    run_ref,
-                    operation,
-                )
-
-            action = confirmation_actions.get(_PREPARE_KNOWLEDGE_DELETE_CAPABILITY)
-            if action is not None:
-                feedback, arguments = self._admit_knowledge_delete(
-                    action,
-                    all_actions=decision.actions,
-                    principal=principal,
-                    owner=owner,
-                )
-                if feedback is not None:
-                    inputs.append(self._name_action_feedback(
-                        feedback,
-                        decision.actions,
-                    ))
-                    self._commit(
-                        run_ref,
-                        principal,
-                        messages,
-                        inputs,
-                        usage,
-                        execution_order,
-                        concurrent_batches,
-                        context_composition,
-                        working_plan=working_plan,
-                    )
-                    continue
-                try:
-                    operation = self._knowledge_lifecycle.prepare_delete(
-                        owner_id=owner.principal_id,
-                        user_id=principal.user_id,
-                        target_note_id=arguments.target_knowledge_item_id,
-                        reason=arguments.reason,
-                        idempotency_key=sha256(
-                            f"{run_ref}:{action.action_id}".encode("utf-8")
-                        ).hexdigest(),
-                    )
-                except (KeyError, PermissionError, ValueError) as error:
-                    inputs.append(self._name_action_feedback(
-                        self._application_operation_feedback(action, error),
-                        decision.actions,
-                    ))
-                    self._commit(
-                        run_ref,
-                        principal,
-                        messages,
-                        inputs,
-                        usage,
-                        execution_order,
-                        concurrent_batches,
-                        context_composition,
-
-                    )
-                    continue
-                execution_order.append(action.action_id)
-                self._commit(
-                    run_ref,
-                    principal,
-                    messages,
-                    inputs,
-                    usage,
-                    execution_order,
-                    concurrent_batches,
-                    context_composition,
-                    knowledge_delete_command_ref=operation.command.command_id,
-                    working_plan=working_plan,
-                    call_dispositions=(ModelCallDisposition(call_id=action.action_id,
-                        operation="knowledge_delete", status="prepared", operation_ref=operation.command.command_id),
-                        ),
-                )
-                return self._knowledge_delete_turn_view(
-                    session_id,
-                    run_ref,
-                    operation,
-                )
-
             # Persist billed usage and admitted work state before durable acceptance.
             self._commit(
                 run_ref,
@@ -1433,13 +1233,18 @@ class ConversationService:
                 return self._budget_exhausted(session_id, run_ref, principal, messages, inputs,
                     latest.usage, execution_order, concurrent_batches, context_composition, working_plan,
                     partially_decoded=partially_decoded)
-            workspace_action = confirmation_actions.get(WORKSPACE_CHANGES)
+            workspace_action = next((
+                action for action in decision.actions
+                if isinstance(action, ToolCallProposal) and action.tool_name == WORKSPACE_CHANGES
+            ), None) if not self._budget.tool_calls_exhausted(usage) else None
             if workspace_action is not None:
                 try:
                     if self._workspace_changes is None or len(decision.actions) != 1:
                         raise ValueError("请单独提交完整的工作区变更清单")
                     if workspace_action.action_id in committed_call_ids:
                         raise ValueError("工作区调用标识已经使用")
+                    if workspace_action.binding != self._workspace_changes.tool_binding:
+                        raise PermissionError(self._prompts.get("mcp.workspace.changed_binding").template)
                     operation = self._workspace_changes.prepare(
                         latest, source_platform=source_platform, action_id=workspace_action.action_id,
                         arguments=WorkspaceChangeArguments.model_validate(workspace_action.arguments),
@@ -1454,7 +1259,7 @@ class ConversationService:
                     continue
                 self._workspace_changes.store(operation)
                 return self._workspace_confirmation(operation, working_plan)
-            results, usage, concurrent = self._execute_actions(
+            results, usage, parallel_batches = self._execute_actions(
                 decision,
                 session_id=session_id,
                 run_ref=run_ref,
@@ -1466,7 +1271,6 @@ class ConversationService:
                 committed_inputs=self._task_inputs(self._task_turns(run_ref), inputs),
                 plan_step_id=active_working_plan_step_id(working_plan),
                 partially_decoded=partially_decoded,
-                replaying_model_response=paid_main,
             )
             inputs.extend(item.interaction_input for item in results)
             executed_results = [
@@ -1475,10 +1279,7 @@ class ConversationService:
                 if isinstance(item.interaction_input, ActionObservation)
             ]
             execution_order.extend(item.action_id for item in executed_results)
-            if concurrent:
-                concurrent_batches.append(
-                    tuple(item.action_id for item in executed_results)
-                )
+            concurrent_batches.extend(parallel_batches)
             self._commit(
                 run_ref,
                 principal,
@@ -1647,6 +1448,7 @@ class ConversationService:
                 action_id=accepted.action_id,
                 tool_name=accepted.tool_name,
                 arguments=accepted.arguments.model_dump(mode="json"),
+                binding=accepted.binding,
             )
             if (
                 isinstance(accepted, AcceptedArtifactToolRequest)
@@ -1708,6 +1510,37 @@ class ConversationService:
             )
         self._append_artifact_sources(run_ref, inputs)
         return inputs, usage, execution_order
+
+    def list_sessions(self, *, principal: AuthenticatedPrincipal) -> tuple[ConversationSessionSummary, ...]:
+        return self._journal.list_sessions(principal=principal)
+
+    def session_history(
+        self, session_id: SessionId, *, principal: AuthenticatedPrincipal,
+    ) -> tuple[ConversationHistoryTurn, ...]:
+        traces = self._journal.session_runs(principal=principal, session_id=session_id)
+        if not traces:
+            raise ConversationOperationNotFound("会话不存在")
+        history: list[ConversationHistoryTurn] = []
+        for trace in traces:
+            view = self._recorded_turn_view(trace, trace.working_plan, validate_delivery=False)
+            messages = [trace.messages[-1], *(
+                ConversationMessage(role="user", content=item.text) for item in trace.steering
+            )]
+            if view is not None:
+                messages.append(view.message)
+            input_refs = set(trace.input_artifact_refs)
+            history.append(ConversationHistoryTurn(
+                turn_id=trace.turn_id,
+                messages=tuple(messages),
+                input_artifacts=tuple(
+                    item.resource for item in trace.inputs
+                    if isinstance(item, ArtifactSourceInput)
+                    and item.resource.resource_ref in input_refs
+                    and item.resource.resource_ref.owner == principal
+                ),
+                disposition=view.disposition if view is not None else "pending",
+            ))
+        return tuple(history)
 
     def trace(
         self,
@@ -1788,125 +1621,14 @@ class ConversationService:
             self._require_goal_mode(trace)
             return self._workspace_changes.decide(trace, digest=command_digest, decision=decision)
 
-    def decide_knowledge_save(
-        self,
-        *,
-        turn_id: str,
-        principal: AuthenticatedPrincipal,
-        decision: str,
-        confirmation_ref: str,
-    ) -> ConversationKnowledgeSaveOperation:
-        return self._knowledge_save.decide(
-            turn_id=turn_id,
-            principal=principal,
-            decision=decision,
-            confirmation_ref=confirmation_ref,
-        )
-
-    def _admit_knowledge_delete(
-        self,
-        action,
-        *,
-        all_actions,
-        principal,
-        owner,
-    ):
-        if len(all_actions) != 1:
-            return DecisionFeedback(
-                action_id=action.action_id,
-                reason_code="knowledge_delete_requires_independent_confirmation",
-                message=self._prompts.render("conversation.knowledge.exclusive", count=len(all_actions)),
-                repairable_fields=("actions",),
-                immutable_fields=("action_id",),
-                required_repair=self._prompts.get("conversation.knowledge.exclusive_repair").template,
-            ), None
-        if self._knowledge_reader is None or self._knowledge_lifecycle is None:
-            return DecisionFeedback(
-                action_id=action.action_id,
-                reason_code="capability_missing",
-                message=self._prompts.get("conversation.knowledge.delete_unavailable").template,
-                immutable_fields=("action_id",),
-                required_repair=self._prompts.get("conversation.knowledge.delete_unavailable_repair").template,
-                disposition="fail_closed",
-            ), None
-        try:
-            arguments = PrepareKnowledgeDeleteArguments.model_validate(action.arguments)
-        except ValidationError as error:
-            return self._invalid_special_arguments(action, error), None
-        candidates = self._knowledge_reader.list_personal_knowledge(
-            owner_id=owner.principal_id,
-            user_id=principal.user_id,
-            limit=50,
-        )
-        if arguments.target_knowledge_item_id not in {
-            item.knowledge_item_id for item in candidates
-        }:
-            return DecisionFeedback(
-                action_id=action.action_id,
-                reason_code="target_not_observed_in_scope",
-                message=self._prompts.render("conversation.knowledge.delete_target_missing",
-                    target_id=arguments.target_knowledge_item_id),
-                repairable_fields=("target_knowledge_item_id",),
-                immutable_fields=("action_id", "reason"),
-                required_repair=self._prompts.get("conversation.knowledge.delete_target_stop").template,
-            ), None
-        return None, arguments
-
-    def _project_action_feedback(self, feedback, actions, *, knowledge_inventory_observed=False):
-        if feedback.reason_code == "target_not_observed_in_scope":
-            declared = {action.target_name: action.name for action in actions if action.kind == "tool"}
-            inventory = declared.get(_LIST_PERSONAL_KNOWLEDGE_CAPABILITY)
-            delete = declared.get(_PREPARE_KNOWLEDGE_DELETE_CAPABILITY)
-            if delete is not None and knowledge_inventory_observed:
-                return feedback.model_copy(update={"required_repair": self._prompts.render(
-                    "conversation.knowledge.delete_target_reuse", delete_tool=delete)})
-            if inventory is not None and delete is not None:
-                return feedback.model_copy(update={"required_repair": self._prompts.render(
-                    "conversation.knowledge.delete_target_retry", inventory_tool=inventory, delete_tool=delete)})
-        return feedback
-
-    def _invalid_special_arguments(self, action, error):
-        return DecisionFeedback(
-            action_id=action.action_id,
-            reason_code="invalid_arguments",
-            message=str(error),
-            repairable_fields=("arguments",),
-            immutable_fields=("action_id", "tool_name"),
-            required_repair=self._prompts.get("conversation.knowledge.arguments_repair").template,
-        )
-
     def _application_operation_feedback(self, action, error):
         return DecisionFeedback(
             action_id=action.action_id,
             reason_code="application_operation_rejected",
             message=str(error),
             immutable_fields=("action_id", "tool_name"),
-            required_repair=self._prompts.get("conversation.knowledge.operation_repair").template,
+            required_repair=self._prompts.get("conversation.service.operation_repair").template,
             disposition="fail_closed",
-        )
-
-    def _knowledge_delete_turn_view(self, session_id, run_ref, operation):
-        messages = {
-            "awaiting_confirmation": self._prompts.render('conversation.service.knowledge_delete_confirmation'),
-            "rejected": self._prompts.render('conversation.service.knowledge_delete_rejected'),
-            "executed": self._prompts.render('conversation.service.knowledge_deleted'),
-        }
-        return ConversationTurnView(
-            turn_id=run_ref,
-            session_id=session_id,
-            disposition=(
-                "confirmation_required"
-                if operation.status == "awaiting_confirmation"
-                else "answer"
-            ),
-            message=ConversationMessage(
-                role="assistant", content=messages[operation.status]
-            ),
-            pending_confirmation=(
-                KnowledgeDeleteConfirmation(operation=operation)
-                if operation.status == "awaiting_confirmation"
-                else None
-            ),
         )
 
     @staticmethod
@@ -2148,7 +1870,7 @@ class ConversationService:
         # Canonical verification receipts stay complete; context projection owns display budgeting.
         payload = result
         if not result.get("ok") and arguments.get("task_context") is None:
-            payload = self._fit_observation_payload(
+            payload, _ = self._fit_observation_payload(
                 result, capability_id=_VERIFICATION_CAPABILITY, execution_scope=scope,
             )
         observation = ActionObservation(kind="tool_result", action_id=action_id,
@@ -2241,14 +1963,11 @@ class ConversationService:
                     return None
         return inputs[index].final
 
-    def _decide(self, *, run_ref: str, **arguments):
+    def _decide(self, *, run_ref: str, source_platform: str, **arguments):
         def current_runtime_inputs():
             return {
                 "usage": self._journal.get(run_ref).usage,
-                "capabilities": self._model_visible_capabilities_for_turn(
-                    self._effective_capabilities(run_ref=run_ref, source_platform=arguments["source_platform"]),
-                    arguments["inputs"], run_ref=run_ref,
-                ),
+                "capabilities": self._effective_capabilities(run_ref=run_ref, source_platform=source_platform),
             }
 
         def build(*, history_reader: LoopHistoryReader | None = None,
@@ -2272,7 +1991,6 @@ class ConversationService:
         *,
         run_ref,
         messages,
-        source_platform,
         capabilities,
         inputs,
         usage,
@@ -2297,8 +2015,11 @@ class ConversationService:
         ))
         control = current_goal.execution_control if current_goal is not None else None
         if control is not None and control.mode != "running":
-            capabilities = EffectiveCapabilities(tools=tuple(
-                tool for tool in capabilities.tools if control.mode == "read_only" and tool.read_only))
+            capabilities = EffectiveCapabilities(
+                tools=tuple(tool for tool in capabilities.tools if control.mode == "read_only" and tool.read_only),
+                skill_summaries=capabilities.skill_summaries,
+                mcp_directories=capabilities.mcp_directories,
+            )
         tool_calls_exhausted = self._budget.tool_calls_exhausted(usage)
         action_definitions = build_model_action_definitions(capabilities,
             experiment_run=decision_trace.deployment_digest is not None,
@@ -2341,12 +2062,8 @@ class ConversationService:
         visible_messages.extend(messages[index].model_dump(mode="json") for index in message_indices)
         latest_submission_index = next((index for index in range(len(inputs) - 1, -1, -1)
                                         if isinstance(inputs[index], SubmittedFinal)), None)
-        knowledge_inventory_observed = self._has_knowledge_inventory(inputs)
         decision_inputs = tuple(
-            self._project_action_feedback(item, guidance_actions,
-                knowledge_inventory_observed=knowledge_inventory_observed)
-            if isinstance(item, DecisionFeedback) else item
-            for index, item in enumerate(inputs)
+            item for index, item in enumerate(inputs)
             if not isinstance(item, SubmittedFinal) or index == latest_submission_index
         )
         visible_inputs = project_interaction_inputs(materialize_interaction_inputs(
@@ -2375,24 +2092,37 @@ class ConversationService:
                 visible_messages.append({"role": "user", "content": content})
                 prompt_version += "+" + version
         step_sections: list[str] = []
+        attachment_refs = {ref for source in (*previous_turns, decision_trace) for ref in source.input_artifact_refs}
+        if attachment_refs:
+            attachment_refs.intersection_update(readable_resource_refs(decision_trace, self._journal))
+        attached = tuple(
+            item for item in history.unpaired if isinstance(item.observation, ArtifactSourceInput)
+            and item.observation.resource.resource_ref in attachment_refs
+        )
+        if attached:
+            step_sections.extend(render_interaction_input(item, prompts=self._prompts) for item in attached)
+            prompt_version += "+" + self._prompts.get("conversation.context.attachment.text").version
+            prompt_version += "+" + self._prompts.get("conversation.context.attachment.metadata").version
         if working_plan is not None and not goal_required and not history.working_plan_visible:
             step_sections.append(render_working_plan_recovery(working_plan, prompts=self._prompts))
             prompt_version += "+" + self._prompts.get("conversation.plan.recovery").version
-        if self._skill_catalog is not None and any(
+        if capabilities.skill_summaries and any(
             action.kind == "tool" and action.target_name == LOAD_SKILL_CAPABILITY
             for action in guidance_actions
         ):
             prompt = self._prompts.get("skills.catalog")
-            summaries = render_skill_summaries(
-                self._skill_catalog.visible(decision_trace.principal, decision_trace.session_id,
-                                            source_platform=source_platform)
-            )
-            step_sections.append(prompt.render(catalog=summaries))
+            step_sections.append(prompt.render(catalog=capabilities.skill_summaries))
             prompt_version += "+" + prompt.version
         if self._skill_catalog is not None:
             prompt_version += "+" + self._prompts.get("skills.repeat_notice").version
         if self._skill_scripts is not None:
             prompt_version += "+" + self._prompts.get("skills.resource_base").version
+        visible_tool_names = {action.target_name for action in guidance_actions if action.kind == "tool"}
+        directories = tuple(item for item in capabilities.mcp_directories if item.loader_name in visible_tool_names)
+        if directories:
+            prompt = self._prompts.get("mcp.load.catalog")
+            step_sections.append(prompt.render(catalog=render_mcp_directories(directories)))
+            prompt_version += "+" + prompt.version
         if tool_calls_exhausted:
             feedback = self._prompts.get("conversation.context.tool_calls_exhausted")
             step_sections.append(feedback.template)
@@ -2696,7 +2426,9 @@ class ConversationService:
         trace = self._journal.get(run_ref)
         principal = trace.principal
         tools: list[EffectiveToolCapability] = []
-        if self._workspace_changes is not None and self._workspace_changes.visible(trace, source_platform):
+        skill_summaries = ""
+        if (self._tool_profile.enables("workspace_changes") and self._workspace_changes is not None
+                and self._workspace_changes.visible(trace, source_platform)):
             tools.append(EffectiveToolCapability(
                 name=WORKSPACE_CHANGES,
                 description=("提交一份有序的工作区变更清单供用户一次确认。"
@@ -2704,84 +2436,23 @@ class ConversationService:
                              "确认后按序执行，回执会交回本次对话。请单独调用此动作。"),
                 input_schema=WorkspaceChangeArguments.model_json_schema(),
                 strict=False, read_only=False, planning_safe=False, safely_retryable=False,
+                binding=self._workspace_changes.tool_binding,
             ))
-        if self._knowledge_writer is not None:
-            tools.append(
-                EffectiveToolCapability(
-                    name=_KNOWLEDGE_SAVE_CAPABILITY,
-                    description=self._prompts.get("conversation.knowledge.save_description").template,
-                    input_schema=KnowledgeSaveArguments.model_json_schema(),
-                    read_only=False,
-                    planning_safe=False,
-                    safely_retryable=False,
-                )
-            )
-        if self._artifact_port is not None:
-            tools.append(
-                EffectiveToolCapability(
-                    name=READ_FILE_CAPABILITY,
-                    description=self._prompts.get("conversation.read_file.description").template,
-                    input_schema=ReadFileArguments.model_json_schema(),
-                    read_only=True,
-                    planning_safe=True,
-                    safely_retryable=True,
-                )
-            )
-        if self._artifact_port is not None and self._artifact_search is not None:
-            tools.append(EffectiveToolCapability(
-                name=GREP_FILE_CAPABILITY,
-                description=self._prompts.get("conversation.grep_file.description").template,
-                input_schema=GrepFileArguments.model_json_schema(),
-                read_only=True, planning_safe=True, safely_retryable=True,
-            ))
-        if self._knowledge_reader is not None:
-            tools.append(
-                EffectiveToolCapability(
-                    name=_SEARCH_PERSONAL_KNOWLEDGE_CAPABILITY,
-                    description=self._prompts.get("conversation.knowledge.search_description").template,
-                    input_schema=SearchPersonalKnowledgeArguments.model_json_schema(),
-                    read_only=True,
-                    planning_safe=True,
-                    safely_retryable=True,
-                )
-            )
-            tools.append(
-                EffectiveToolCapability(
-                    name=_LIST_PERSONAL_KNOWLEDGE_CAPABILITY,
-                    description=self._prompts.get("conversation.knowledge.list_description").template,
-                    input_schema=ListPersonalKnowledgeArguments.model_json_schema(),
-                    read_only=True,
-                    planning_safe=True,
-                    safely_retryable=True,
-                )
-            )
-        if self._knowledge_reader is not None and self._knowledge_lifecycle is not None:
-            tools.append(
-                EffectiveToolCapability(
-                    name=_PREPARE_KNOWLEDGE_DELETE_CAPABILITY,
-                    description=self._prompts.get("conversation.knowledge.delete_description").template,
-                    input_schema=PrepareKnowledgeDeleteArguments.model_json_schema(),
-                    read_only=False,
-                    planning_safe=False,
-                    safely_retryable=False,
-                )
-            )
-        tools = [
-            tool for tool in tools
-            if self._tool_profile.enables(conversation_tool_group(tool.name))
-        ]
         if self._tool_port is not None:
             for candidate in self._tool_port.list_interaction_tools(
                 principal=principal, source_platform=source_platform,
             ):
-                if not self._tool_profile.enables(conversation_tool_group(candidate.name)):
+                if not self._tool_profile.enables(candidate.group):
                     continue
-                if candidate.name == LOAD_SKILL_CAPABILITY and (
-                    self._skill_catalog is None or not self._skill_catalog.visible(
+                if candidate.name == LOAD_SKILL_CAPABILITY:
+                    if self._skill_catalog is None:
+                        continue
+                    visible_skills = self._skill_catalog.visible(
                         principal, trace.session_id, source_platform=source_platform,
                     )
-                ):
-                    continue
+                    if not visible_skills:
+                        continue
+                    skill_summaries = render_skill_summaries(visible_skills)
                 if candidate.name == "retrieval_experiment" and (
                     run_ref is None or self._journal.get(run_ref).deployment_digest is None):
                     continue
@@ -2798,11 +2469,6 @@ class ConversationService:
                         continue
                     if not self._budget.execution_available(trace, budget):
                         continue
-                if (
-                    self._knowledge_reader is not None
-                    and candidate.name in _RAW_NOTE_READ_CAPABILITIES
-                ):
-                    continue
                 tools.append(
                     EffectiveToolCapability(
                         name=candidate.name,
@@ -2814,6 +2480,9 @@ class ConversationService:
                         planning_safe=candidate.planning_safe,
                         safely_retryable=candidate.safely_retryable,
                         emits_verified_artifact=candidate.emits_verified_artifact,
+                        binding=candidate.binding,
+                        concurrency=candidate.concurrency,
+                        tool_loading=candidate.tool_loading,
                     )
                 )
         agents = tuple(
@@ -2828,34 +2497,48 @@ class ConversationService:
                 if self._agent_port and self._tool_profile.enables("delegation") else ()
             )
         )
+        task_switch = task_switch_turn(trace)
+        task_start = next((step.input_start for step in trace.responded_steps if step.step_no > task_switch),
+                          len(trace.inputs)) if task_switch else 0
+        task_receipts = trace.inputs[task_start:]
+        if trace.goal_mode is not ConversationGoalMode.DISABLED:
+            task_history = self._task_turns(run_ref)
+            task_receipts = self._task_inputs(task_history, task_receipts)
+            goal = current_analysis_goal(trace, task_history)
+            control = goal.execution_control if goal is not None else None
+            if control is not None and control.mode != "running":
+                tools = [tool for tool in tools if tool.tool_loading is None
+                         or (control.mode == "read_only" and tool.read_only)]
+        exposed_tools, mcp_directories = project_on_demand_tools(
+            tools, (item for item in task_receipts if isinstance(item, ActionObservation)), prompts=self._prompts,
+        )
         return EffectiveCapabilities(
-            tools=tuple(tools),
+            tools=exposed_tools,
             agents=agents,
+            skill_summaries=skill_summaries,
+            mcp_directories=mcp_directories,
         )
 
-    def _model_visible_capabilities_for_turn(
-        self,
-        capabilities: EffectiveCapabilities,
-        inputs,
-        *, run_ref: str | None = None,
-    ) -> EffectiveCapabilities:
-        """Remove actions whose interaction-scoped success contract is exhausted."""
-        if run_ref is not None:
-            trace = self._journal.get(run_ref)
-            previous = selected_analysis_turns(trace, task_traces(trace, self._journal))
-            inputs = self._task_inputs(previous, inputs)
-        personal_search_succeeded = any(
-            isinstance(item, ActionObservation)
-            and item.capability_id == _SEARCH_PERSONAL_KNOWLEDGE_CAPABILITY
-            and item.status == "succeeded"
-            for item in inputs
+    def _mcp_load_receipt(self, action: ToolCallProposal, run_ref: str, source_platform: str) -> MCPLoadReceipt | None:
+        capabilities = self._effective_capabilities(run_ref=run_ref, source_platform=source_platform)
+        if not any(tool.name == action.tool_name and tool.binding is not None and tool.binding.accepts_recorded(action.binding)
+                   for tool in capabilities.tools):
+            return None
+        directory = next((item for item in capabilities.mcp_directories if item.loader_name == action.tool_name), None)
+        if directory is None:
+            return None
+        try:
+            arguments = MCPLoadArguments.model_validate(action.arguments)
+        except ValidationError:
+            return None
+        return select_mcp_tools(directory, arguments)
+
+    def _mcp_load_feedback(self, action: ToolCallProposal) -> DecisionFeedback:
+        return DecisionFeedback(
+            action_id=action.action_id, action_name=action.tool_name, reason_code="mcp_load_selection_unavailable",
+            message=self._prompts.get("mcp.load.rejected").template,
+            repairable_fields=("arguments",), immutable_fields=("action_id", "tool_name"),
         )
-        return capabilities.model_copy(update={
-            "tools": tuple(
-                tool for tool in capabilities.tools
-                if not (personal_search_succeeded and tool.name == _SEARCH_PERSONAL_KNOWLEDGE_CAPABILITY)
-            ),
-        })
 
     def _task_inputs(self, previous, inputs):
         inherited = [*task_observations(previous)]
@@ -2898,13 +2581,9 @@ class ConversationService:
         )
 
     @staticmethod
-    def _actions_are_planning_safe(actions, capabilities) -> bool:
-        planning_safe = {
-            tool.name for tool in capabilities.tools if tool.planning_safe
-        }
+    def _actions_are_planning_safe(actions) -> bool:
         return bool(actions) and all(
-            isinstance(action, ToolCallProposal)
-            and action.tool_name in planning_safe
+            isinstance(action, ToolCallProposal) and action.planning_safe
             for action in actions
         )
 
@@ -3014,12 +2693,12 @@ class ConversationService:
         committed_inputs,
         plan_step_id,
         partially_decoded: PartiallyDecodedToolBatch | None = None,
-        replaying_model_response: bool = False,
     ):
         admitted = [
             self._admit(
                 action,
                 run_ref=run_ref,
+                source_platform=source_platform,
                 usage=usage,
                 committed_action_ids=committed_action_ids,
                 committed_inputs=committed_inputs,
@@ -3034,14 +2713,12 @@ class ConversationService:
                 feedback is not None
                 or not isinstance(action, ToolCallProposal)
                 or action.tool_name == LOAD_SKILL_CAPABILITY
-                or not (
-                    action.tool_name in FILE_READ_CAPABILITIES
-                    or self._safe_for_concurrency(action)
-                )
+                or not action.deduplicate
             ):
                 continue
             request_digest = canonical_digest({
                 "tool_name": action.tool_name,
+                "binding": action.binding.model_dump(mode="json"),
                 "arguments": action.arguments,
             })
             first_action_id = first_safe_request.setdefault(
@@ -3088,9 +2765,6 @@ class ConversationService:
             runnable = [item for item in runnable if item.action_id not in action_feedback]
         if reviewed and runnable:
             self._admit_research_model_call(run_ref, usage)
-        concurrent = len(runnable) > 1 and all(
-            self._safe_for_concurrency(item) for item in runnable
-        )
         context = (
             session_id,
             run_ref,
@@ -3102,9 +2776,12 @@ class ConversationService:
         history = selected_analysis_turns(trace, task_traces(trace, self._journal))
         goal = current_analysis_goal(trace, history)
         bash_input_scope = self._bash_input_scope(trace)
-        for action in runnable:
+        dispatched_ids = set()
+
+        def accept_request(action):
+            dispatched_ids.add(action.action_id)
             if not isinstance(action, ToolCallProposal) or action.tool_name not in {"write_artifact", "retrieval_experiment", "bash"}:
-                continue
+                return
             argument_type = {"write_artifact": WriteArtifactArgs,
                              "retrieval_experiment": ExperimentToolArgs,
                              "bash": BashArgs}[action.tool_name]
@@ -3112,6 +2789,7 @@ class ConversationService:
                 execution_scope=ExecutionScope(principal=principal, turn_id=run_ref,
                                                 session_id=session_id, task_id=action.action_id),
                 action_id=action.action_id,
+                binding=action.binding,
                 arguments=(reviewed[action.action_id].arguments if action.action_id in reviewed else
                            argument_type.model_validate(action.arguments, context=self._prompts)),
                 plan_step_id=plan_step_id,
@@ -3119,27 +2797,15 @@ class ConversationService:
                 goal_ref=goal.reference if goal is not None else None,
                 bash_input_scope=bash_input_scope,
             )
-        if concurrent:
-            with ThreadPoolExecutor(
-                max_workers=min(len(runnable), self._budget.limits.max_concurrency)
-            ) as pool:
-                futures = [
-                    pool.submit(self._execute_one, item, context,
-                                replaying_model_response=replaying_model_response)
-                    for item in runnable
-                ]
-                executed = [future.result() for future in futures]
-        else:
-            executed = [
-                self._execute_one(item, context, replaying_model_response=replaying_model_response)
-                for item in runnable
-            ]
+        executed, parallel_batches = self._dispatch_action_batches(
+            runnable, context, before_dispatch=accept_request,
+        )
         usage = usage.model_copy(
             update={
                 "tool_calls": usage.tool_calls
-                + sum(isinstance(item, ToolCallProposal) for item in runnable),
+                + sum(isinstance(item, ToolCallProposal) and item.action_id in dispatched_ids for item in runnable),
                 "agent_calls": usage.agent_calls
-                + sum(isinstance(item, AgentDelegationProposal) for item in runnable),
+                + sum(isinstance(item, AgentDelegationProposal) and item.action_id in dispatched_ids for item in runnable),
             }
         )
         by_id = {item.action_id: item for item in (*executed, *denied)}
@@ -3161,8 +2827,52 @@ class ConversationService:
         return (
             [by_id[call.action_id] for call in ordered_calls],
             usage,
-            concurrent,
+            parallel_batches,
         )
+
+    def _dispatch_action_batches(self, actions, context, *, before_dispatch=None):
+        executed = []
+        parallel_batches = []
+        remaining = iter(actions)
+        action = next(remaining, None)
+        limit = self._budget.limits.max_concurrency
+        while action is not None:
+            group = [action]
+            if limit > 1 and self._safe_for_concurrency(action):
+                action = next(remaining, None)
+                while action is not None and len(group) < limit and self._safe_for_concurrency(action):
+                    group.append(action)
+                    action = next(remaining, None)
+            else:
+                action = next(remaining, None)
+
+            if before_dispatch is not None:
+                for item in group:
+                    before_dispatch(item)
+            if len(group) == 1:
+                results = (self._execute_one(
+                    group[0], context,
+                ),)
+            else:
+                with ThreadPoolExecutor(max_workers=len(group)) as pool:
+                    futures = tuple(pool.submit(
+                        self._execute_one, item, context,
+                    ) for item in group)
+                    results = tuple(future.result() for future in futures)
+                parallel_batches.append(tuple(item.action_id for item in group))
+            executed.extend(results)
+            if action is not None and any(
+                isinstance(result.interaction_input, ActionObservation)
+                and result.interaction_input.payload.get("dispatch_settled") is False
+                for result in results
+            ):
+                executed.extend(_ActionResult(item.action_id, DecisionFeedback(
+                    action_id=item.action_id, reason_code="prior_dispatch_unsettled",
+                    message=self._prompts.get("conversation.dispatch.unsettled").template,
+                    immutable_fields=("action_id",),
+                )) for item in (action, *remaining))
+                break
+        return executed, parallel_batches
 
     @staticmethod
     def _committed_call_ids(trace: InteractionTrace) -> frozenset[str]:
@@ -3175,12 +2885,9 @@ class ConversationService:
             immutable_fields=("action_id", "kind"),
             required_repair=self._prompts.get("conversation.service.duplicate_call_repair").template)
 
-    @staticmethod
-    def _has_knowledge_inventory(inputs) -> bool:
-        return any(isinstance(item, ActionObservation) and item.capability_id == _LIST_PERSONAL_KNOWLEDGE_CAPABILITY
-                   and item.status == "succeeded" for item in inputs)
-
-    def _admit(self, action, *, run_ref, usage: CommittedUsage, committed_action_ids, committed_inputs):
+    def _admit(
+        self, action, *, run_ref, source_platform, usage: CommittedUsage, committed_action_ids, committed_inputs,
+    ):
         if isinstance(action, ToolCallProposal) and action.tool_name in {"retrieval_experiment", "bash"}:
             trace = self._journal.get(run_ref)
             binding = (trace.bash_profile_digest if action.tool_name == "bash"
@@ -3191,40 +2898,27 @@ class ConversationService:
                     required_repair=self._prompts.render('conversation.service.execution_permission_repair'), disposition="fail_closed")
         if action.action_id in committed_action_ids:
             return self._duplicate_call_feedback(action.action_id)
-        if (isinstance(action, ToolCallProposal) and action.tool_name in _CONFIRMATION_TOOL_NAMES
+        if isinstance(action, ToolCallProposal) and action.binding.branch_id == MCP_LOAD_BRANCH:
+            if self._mcp_load_receipt(action, run_ref, source_platform) is None:
+                return self._mcp_load_feedback(action)
+            return None
+        if (isinstance(action, ToolCallProposal) and action.tool_name == WORKSPACE_CHANGES
                 and self._budget.tool_calls_exhausted(usage)):
             return self._budget.action_limit_feedback(action, prompts=self._prompts)
+        if isinstance(action, ToolCallProposal):
+            if any(item.action_id == action.action_id for item in self._journal.get(run_ref).mcp_write_dispatches):
+                return None
+            feedback = self._validate_tool_binding(action)
+            if feedback is not None:
+                return feedback
         if (
             isinstance(action, ToolCallProposal)
             and action.tool_name in FILE_READ_CAPABILITIES
         ):
-            # Service-owned: the artifact port serves it, so the tool registry has no
-            # entry to validate against and its schema is the contract.
-            if self._artifact_port is None or (action.tool_name == GREP_FILE_CAPABILITY and self._artifact_search is None):
-                return DecisionFeedback(
-                    action_id=action.action_id,
-                    reason_code="capability_missing",
-                    message=f"Tool {action.tool_name!r} is not currently available.",
-                    repairable_fields=("tool_name", "arguments"),
-                    immutable_fields=("action_id",),
-                    required_repair="Choose an available tool or explain the capability limitation.",
-                )
-            try:
-                argument_type = GrepFileArguments if action.tool_name == GREP_FILE_CAPABILITY else ReadFileArguments
-                arguments = argument_type.model_validate(action.arguments, context=self._prompts)
-            except ValidationError as error:
-                return DecisionFeedback(
-                    action_id=action.action_id,
-                    reason_code="invalid_arguments",
-                    message=str(error),
-                    repairable_fields=("arguments",),
-                    immutable_fields=("action_id", "tool_name"),
-                    required_repair="Revise only the arguments to satisfy the declared tool schema.",
-                )
             try:
                 trace = self._journal.get(run_ref)
                 resource_ref = resolve_artifact_file(
-                    arguments.file_path,
+                    action.arguments["file_path"],
                     readable_resource_refs(trace, self._journal),
                     principal=trace.principal,
                     prompts=self._prompts,
@@ -3262,104 +2956,7 @@ class ConversationService:
                     message=self._prompts.get("conversation.service.artifact_refetch").template,
                     immutable_fields=("action_id",),
                 )
-        if (
-            isinstance(action, ToolCallProposal)
-            and action.tool_name == _SEARCH_PERSONAL_KNOWLEDGE_CAPABILITY
-        ):
-            if self._knowledge_reader is None:
-                return DecisionFeedback(
-                    action_id=action.action_id,
-                    reason_code="capability_missing",
-                    message=f"Tool {action.tool_name!r} is not currently available.",
-                    immutable_fields=("action_id",),
-                    required_repair="Explain the capability limitation.",
-                    disposition="fail_closed",
-                )
-            try:
-                SearchPersonalKnowledgeArguments.model_validate(action.arguments)
-            except ValidationError as error:
-                return self._invalid_special_arguments(action, error)
-            if any(
-                isinstance(item, ActionObservation)
-                and item.capability_id == _SEARCH_PERSONAL_KNOWLEDGE_CAPABILITY
-                and item.status == "succeeded"
-                for item in committed_inputs
-            ):
-                return DecisionFeedback(
-                    action_id=action.action_id,
-                    reason_code="personal_knowledge_already_searched",
-                    message=(
-                        "The current interaction already has a successful authoritative "
-                        "personal-knowledge search Observation."
-                    ),
-                    immutable_fields=("action_id", "tool_name"),
-                    required_repair=(
-                        "Use the committed search Observation to continue or answer; do not "
-                        "repeat the read in this interaction."
-                    ),
-                )
-            return None
-        if (
-            isinstance(action, ToolCallProposal)
-            and action.tool_name == _LIST_PERSONAL_KNOWLEDGE_CAPABILITY
-        ):
-            if self._knowledge_reader is None:
-                return DecisionFeedback(
-                    action_id=action.action_id,
-                    reason_code="capability_missing",
-                    message=f"Tool {action.tool_name!r} is not currently available.",
-                    immutable_fields=("action_id",),
-                    required_repair="Explain the capability limitation.",
-                    disposition="fail_closed",
-                )
-            try:
-                ListPersonalKnowledgeArguments.model_validate(action.arguments)
-            except ValidationError as error:
-                return self._invalid_special_arguments(action, error)
-            if self._has_knowledge_inventory(committed_inputs):
-                return DecisionFeedback(
-                    action_id=action.action_id,
-                    reason_code="knowledge_list_already_observed",
-                    message=self._prompts.get("conversation.knowledge.inventory_already_returned").template,
-                    immutable_fields=("action_id", "tool_name"),
-                    required_repair=self._prompts.get("conversation.knowledge.inventory_reuse").template,
-                )
-            return None
         if isinstance(action, ToolCallProposal):
-            if self._tool_port is None:
-                return DecisionFeedback(
-                    action_id=action.action_id,
-                    reason_code="capability_missing",
-                    message=f"Tool {action.tool_name!r} is not currently available.",
-                    repairable_fields=("tool_name", "arguments"),
-                    immutable_fields=("action_id",),
-                    required_repair="Choose an available tool or explain the capability limitation.",
-                )
-            validation = self._tool_port.validate_interaction_call(
-                action.tool_name,
-                action.arguments,
-            )
-            if validation.status != "accepted":
-                return DecisionFeedback(
-                    action_id=action.action_id,
-                    reason_code=validation.status,
-                    message=validation.message,
-                    repairable_fields=(
-                        ("tool_name", "arguments")
-                        if validation.status == "capability_missing"
-                        else ("arguments",)
-                    ),
-                    immutable_fields=(
-                        ("action_id",)
-                        if validation.status == "capability_missing"
-                        else ("action_id", "tool_name")
-                    ),
-                    required_repair=(
-                        "Choose an available tool or explain the capability limitation."
-                        if validation.status == "capability_missing"
-                        else "Revise only the arguments to satisfy the declared tool schema."
-                    ),
-                )
             return None
         profile = (
             self._agent_port.profile(action.agent_id) if self._agent_port else None
@@ -3427,29 +3024,59 @@ class ConversationService:
             )
         return None
 
+    def _validate_tool_binding(self, action: ToolCallProposal) -> DecisionFeedback | None:
+        if self._tool_port is None:
+            return DecisionFeedback(
+                action_id=action.action_id,
+                reason_code="capability_missing",
+                message=f"Tool {action.tool_name!r} is not currently available.",
+                repairable_fields=("tool_name", "arguments"),
+                immutable_fields=("action_id",),
+                required_repair="Choose an available tool or explain the capability limitation.",
+            )
+        validation = self._tool_port.validate_interaction_call(
+            action.tool_name,
+            action.arguments,
+            expected_binding=action.binding,
+        )
+        if validation.status != "accepted":
+            return DecisionFeedback(
+                action_id=action.action_id,
+                reason_code=validation.status,
+                message=validation.message,
+                repairable_fields=(
+                    ("tool_name", "arguments")
+                    if validation.status == "capability_missing"
+                    else ("arguments",)
+                ),
+                immutable_fields=(
+                    ("action_id",)
+                    if validation.status == "capability_missing"
+                    else ("action_id", "tool_name")
+                ),
+                required_repair=(
+                    "Choose an available tool or explain the capability limitation."
+                    if validation.status == "capability_missing"
+                    else "Revise only the arguments to satisfy the declared tool schema."
+                ),
+            )
+        return None
+
     def _safe_for_concurrency(self, action):
         if isinstance(action, ToolCallProposal):
-            if action.tool_name == _LIST_PERSONAL_KNOWLEDGE_CAPABILITY:
-                return True
-            return bool(
-                self._tool_port
-                and self._tool_port.interaction_call_is_safe_for_concurrency(
-                    action.tool_name
-                )
-            )
+            return action.concurrency == "parallel"
         profile = (
             self._agent_port.profile(action.agent_id) if self._agent_port else None
         )
         return bool(profile and set(profile.allowed_operations) <= {"delegate", "read"})
 
     def _load_skill_scripts(
-        self, trace: InteractionTrace, scope: ExecutionScope, *, source_platform: str, result: dict[str, Any],
+        self, trace: InteractionTrace, scope: ExecutionScope, *, source_platform: str, loaded: LoadedSkill,
     ) -> PublishedSkillScripts | None:
         if (self._skill_scripts is None or self._skill_catalog is None
                 or trace.bash_profile_digest is None or not self._tool_profile.enables("bash")):
             return None
-        loaded = LoadedSkill.model_validate(result["data"])
-        skill = self._skill_catalog.visible(scope.principal, scope.session_id, source_platform=source_platform)[loaded.name]
+        skill = self._skill_catalog.resolve_loaded(loaded, scope, source_platform=source_platform)
         return self._skill_scripts(skill, scope, loaded_skill_workspace_files(trace, self._journal))
 
     def _fit_observation_payload(
@@ -3458,105 +3085,48 @@ class ConversationService:
         *,
         capability_id: str,
         execution_scope: ExecutionScope,
-    ) -> dict[str, Any]:
-        """Keep a bounded preview and save the full tool text as a session file."""
-
-        data = payload.get("data")
-        if capability_id == "bash" and isinstance(data, dict) and "receipt" in data:
-            # Bash already bounds both stream previews and publishes their original files.
-            BashToolResult.model_validate(data)
-            return payload
-        original_bytes = serialized_utf8_size(payload)
-        if original_bytes <= MAX_TOOL_OBSERVATION_BYTES:
-            return payload
-        retrieval: dict[str, Any] = {
-            "original_bytes": original_bytes,
-            "original_chars": serialized_length(payload),
-        }
-        # 抓取契约在读取边界校验；明确选择来源载荷，不依赖最长叶子或工具名注册表。
-        source_output = (
-            WebReadOutput.model_validate(data)
-            if isinstance(data, dict) and data.get("format") == WEB_SOURCE_FORMAT
-            else None
-        )
-        search_output = (
-            WebSearchOutput.model_validate(data)
-            if capability_id == "web_search" and payload.get("ok") else None
-        )
-        skill_output = (
-            LoadedSkill.model_validate(data)
-            if capability_id == LOAD_SKILL_CAPABILITY and payload.get("ok") else None
-        )
-        full_text = (
-            source_output.source_text if source_output and source_output.source_text
-            else search_output.model_dump_json(exclude={"query", "limit"}) if search_output
-            else skill_output.instructions if skill_output is not None
-            else select_offload_text(payload)
-        )
-        try:
+        result_contract: ToolResultContract[Any] = JSON_TOOL_RESULT,
+        fallback_data: dict[str, JsonValue] | None = None,
+        text_prefix: str | None = None,
+    ) -> tuple[dict[str, Any], ToolResultView | None]:
+        def save_original(content: str) -> ResourceRef:
             if self._artifact_port is None:
                 raise RuntimeError("Tool output storage is unavailable")
-            resource_ref = self._artifact_port.write_tool_output(
-                execution_scope=execution_scope, capability_id=capability_id, content=full_text,
+            return self._artifact_port.write_tool_output(
+                execution_scope=execution_scope, capability_id=capability_id, content=content,
             )
-        except Exception as error:  # offload failure must be visible, not silent
-            retrieval["unavailable_reason"] = (
-                f"Offload failed ({type(error).__name__}); the omitted part cannot be "
-                "re-read in this turn."
-            )
-        else:
-            retrieval["resource_ref"] = resource_ref.model_dump(mode="json")
-            retrieval["total_lines"] = len(TextCoordinates(full_text).lines)
 
-        # Keep source metadata once. The complete protocol payload is already in
-        # the artifact, so repeated representations do not compete for preview space.
-        fitted = {key: value for key, value in payload.items()
-                  if key in {"ok", "error", "error_kind", "status"}}
-        if source_output is not None:
-            fitted["data"] = source_output.model_copy(update={"source_text": ""}).model_dump(mode="json")
-        elif search_output is not None:
-            fitted["data"] = search_output.model_copy(update={"results": ()}).model_dump(mode="json")
-        elif skill_output is not None:
-            fitted["data"] = skill_output.model_dump(mode="json", exclude={"instructions"})
-        fitted["retrieval"] = retrieval
-        tool_text = data.get("text") if isinstance(data, dict) else None
-        preview = tool_text if isinstance(tool_text, str) and tool_text else full_text
-        return fit_observation_preview(fitted, preview, previously_omitted=0)
+        return prepare_tool_result(
+            payload, contract=result_contract, save_original=save_original,
+            fallback_data=fallback_data, text_prefix=text_prefix,
+        )
 
-    def _execute_file_tool(self, action: ToolCallProposal, *, principal, owner, run_ref: str) -> _ActionResult:
-        trace = self._journal.get(run_ref)
-        try:
-            searching = action.tool_name == GREP_FILE_CAPABILITY
-            argument_type = GrepFileArguments if searching else ReadFileArguments
-            arguments = argument_type.model_validate(action.arguments, context=self._prompts)
-            ref = resolve_artifact_file(
-                arguments.file_path, readable_resource_refs(trace, self._journal),
-                principal=principal, prompts=self._prompts,
+    def _execute_artifact_read(
+        self, action: ToolCallProposal, scope: ExecutionScope, source_platform: str,
+    ) -> _ActionResult:
+        trace = self._journal.get(scope.turn_id)
+        result = self._tool_port.invoke_interaction(
+            action.tool_name, action.arguments, execution_scope=scope,
+            tool_call_id=action.action_id, source_platform=source_platform,
+            allowed_resource_refs=readable_resource_refs(trace, self._journal),
+            expected_binding=action.binding,
+        )
+        success = result["ok"] is True
+        payload = result["data"] if success else result
+        eligible = False
+        if success:
+            ref = ResourceRef.model_validate(payload["resource_ref"])
+            eligible = (
+                ref not in recorded_history_artifact_refs(task_traces(trace, self._journal))
+                and ref not in trace_goal_draft_refs(trace)
             )
-            snapshot = self._artifact_port.read_snapshot(ref, principal=principal, owner=owner)
-            if isinstance(arguments, GrepFileArguments):
-                result = grep_file_text(snapshot, arguments=arguments, matcher=self._artifact_search, prompts=self._prompts)
-            else:
-                result = read_file_text(snapshot, arguments=arguments, prompts=self._prompts)
-            observation = ActionObservation(
-                kind="tool_result", action_id=action.action_id, capability_id=action.tool_name,
-                evidence_eligible=ref not in recorded_history_artifact_refs(task_traces(trace, self._journal))
-                    and ref not in trace_goal_draft_refs(trace),
-                status="succeeded", payload={"ok": True, **result.model_dump(mode="json")},
-            )
-        except (ValidationError, ValueError) as error:
-            observation = ActionObservation(
-                kind="tool_result", action_id=action.action_id, capability_id=action.tool_name,
-                status="failed", payload={"ok": False, "error_kind": "invalid_param", "error": str(error)},
-            )
-        except (OSError, RuntimeError) as error:
-            observation = ActionObservation(
-                kind="tool_result", action_id=action.action_id, capability_id=action.tool_name,
-                status="failed", payload={"ok": False, "error_kind": "execution_failure", "error": str(error)},
-            )
-        return _ActionResult(action.action_id, observation)
+            payload = {"ok": True, **payload}
+        return _ActionResult(action.action_id, ActionObservation(
+            kind="tool_result", action_id=action.action_id, capability_id=action.tool_name,
+            status="succeeded" if success else "failed", payload=payload, evidence_eligible=eligible,
+        ))
 
-    def _execute_one(self, action, context, *, replaying_model_response: bool = False):
+    def _execute_one(self, action, context):
         session_id, run_ref, principal, owner, source_platform = context
         execution_scope = ExecutionScope(
             principal=principal,
@@ -3564,71 +3134,33 @@ class ConversationService:
             session_id=session_id,
             task_id=action.action_id,
         )
-        if (
-            isinstance(action, ToolCallProposal)
-            and action.tool_name in FILE_READ_CAPABILITIES
-        ):
-            return self._execute_file_tool(action, principal=principal, owner=owner, run_ref=run_ref)
-        if (
-            isinstance(action, ToolCallProposal)
-            and action.tool_name == _SEARCH_PERSONAL_KNOWLEDGE_CAPABILITY
-        ):
-            arguments = SearchPersonalKnowledgeArguments.model_validate(action.arguments)
-            evidence = self._knowledge_reader.select_personal_evidence(
-                question=arguments.query,
-                owner_id=owner.principal_id,
-                user_id=principal.user_id,
-                limit=arguments.limit,
-            )
-            return _ActionResult(
-                action.action_id,
-                ActionObservation(
-                    kind="tool_result",
-                    action_id=action.action_id,
-                    capability_id=action.tool_name,
-                    status="succeeded",
-                    payload=evidence.model_dump(mode="json"),
-                ),
-            )
-        if (
-            isinstance(action, ToolCallProposal)
-            and action.tool_name == _LIST_PERSONAL_KNOWLEDGE_CAPABILITY
-        ):
-            arguments = ListPersonalKnowledgeArguments.model_validate(action.arguments)
-            items = self._knowledge_reader.list_personal_knowledge(
-                owner_id=owner.principal_id,
-                user_id=principal.user_id,
-                limit=arguments.limit,
-            )
-            return _ActionResult(
-                action.action_id,
-                ActionObservation(
-                    kind="tool_result",
-                    action_id=action.action_id,
-                    capability_id=action.tool_name,
-                    status="succeeded",
-                    payload={
-                        "items": [item.model_dump(mode="json") for item in items],
-                        "count": len(items),
-                    },
-                ),
-            )
+        if isinstance(action, ToolCallProposal) and action.binding.branch_id == MCP_LOAD_BRANCH:
+            selection = self._mcp_load_receipt(action, run_ref, source_platform)
+            if selection is None:
+                return _ActionResult(action.action_id, self._mcp_load_feedback(action))
+            return _ActionResult(action.action_id, ActionObservation(
+                kind="tool_result", action_id=action.action_id, capability_id=action.tool_name,
+                status="succeeded", evidence_eligible=False, mcp_load_receipt=selection,
+                payload={"loaded_tools": [item.remote_name for item in selection.tools]},
+            ))
+        if isinstance(action, ToolCallProposal) and action.tool_name in FILE_READ_CAPABILITIES:
+            return self._execute_artifact_read(action, execution_scope, source_platform)
         if isinstance(action, ToolCallProposal):
             trace = self._journal.get(run_ref)
             request_digest = canonical_digest({"tool_name": action.tool_name, "arguments": action.arguments})
             mcp_write = (
-                any(item.action_id == action.action_id for item in trace.mcp_write_dispatches or ())
-                or self._tool_port.interaction_call_is_mcp_write(action.tool_name)
+                action.binding.remote_name is not None and not action.read_only
             )
             if mcp_write and not begin_mcp_write_dispatch(
                 self._journal,
                 execution_scope,
-                MCPWriteDispatch(action_id=action.action_id, tool_name=action.tool_name, request_digest=request_digest),
-                replaying_model_response=replaying_model_response,
+                MCPWriteDispatch(action_id=action.action_id, tool_name=action.tool_name,
+                                 request_digest=request_digest, binding=action.binding),
             ):
                 return _ActionResult(action.action_id, ActionObservation(
                     kind="tool_result", action_id=action.action_id, capability_id=action.tool_name,
                     status="unknown", evidence_eligible=False, execution_request_digest=request_digest,
+                    payload={"ok": False, "error_kind": "unknown", "error": self._prompts.get("mcp.write.unknown").template},
                 ))
             accepted = next((item for item in trace.accepted_tool_requests if item.action_id == action.action_id), None)
             if isinstance(accepted, AcceptedArtifactToolRequest) and accepted.receipt is None and accepted.failure is None:
@@ -3639,10 +3171,14 @@ class ConversationService:
                 isinstance(item, AcceptedBashToolRequest) and item.action_id == action.action_id
                 and item.command is not None for item in trace.accepted_tool_requests
             )
+            result_contract = JSON_TOOL_RESULT
             if action.tool_name in {"write_artifact", "retrieval_experiment", "bash"} and (
                 deadline_elapsed(trace.run_deadline_at) and not known_execution):
                 result = {"ok": False, "error": self._prompts.render('conversation.service.experiment_mutation_deadline'), "error_kind": "permission", "data": None, "evidence": []}
             else:
+                result_contract = self._tool_port.interaction_result_contract(
+                    action.tool_name, expected_binding=action.binding,
+                )
                 result = self._tool_port.invoke_interaction(
                 action.tool_name,
                 action.arguments,
@@ -3650,42 +3186,62 @@ class ConversationService:
                 tool_call_id=action.action_id,
                 source_platform=source_platform,
                 allowed_resource_refs=readable_resource_refs(self._journal.get(run_ref), self._journal),
+                expected_binding=action.binding,
                 accepted_request_digest=next((item.request_digest for item in self._journal.get(run_ref).accepted_tool_requests
                                               if item.action_id == action.action_id), None),
             )
             skill_scripts = None
+            loaded_skill = None
             if action.tool_name == LOAD_SKILL_CAPABILITY and result.get("ok"):
                 try:
+                    if result["ok"] is not True:
+                        raise ValueError("Invalid skill result status")
+                    loaded_skill = LoadedSkill.model_validate(result.get("data"))
+                    if loaded_skill.name != action.arguments.get("name"):
+                        raise ValueError("The loaded skill does not match the admitted name")
                     skill_scripts = self._load_skill_scripts(
-                        trace, execution_scope, source_platform=source_platform, result=result,
+                        trace, execution_scope, source_platform=source_platform, loaded=loaded_skill,
                     )
-                except (OSError, ValueError):
+                except (OSError, RuntimeError, ValueError):
+                    loaded_skill = None
                     result = {
                         "ok": False, "error": self._prompts.get("skills.scripts_unavailable").template,
                         "error_kind": "unrecoverable", "data": None, "evidence": [],
                     }
+            artifact_write = action.tool_name == "write_artifact"
+            succeeded = result.get("ok") is True
+            if artifact_write and succeeded:
+                record_artifact_result(
+                    self._journal, execution_scope=execution_scope, action_id=action.action_id,
+                    receipt=ArtifactWriteReceipt.model_validate(result["data"]),
+                )
+            fitted, result_view = self._fit_observation_payload(
+                result, capability_id=action.tool_name, execution_scope=execution_scope,
+                result_contract=result_contract,
+                fallback_data=loaded_skill.model_dump(mode="json", exclude={"instructions"}) if loaded_skill else None,
+                text_prefix=self._prompts.render("skills.resource_base", path=skill_scripts.resource_base)
+                if skill_scripts else None,
+            )
+            status = "succeeded" if succeeded else "unknown" if result.get("error_kind") == "unknown" else "failed"
             completed = _ActionResult(
                 action.action_id,
                 ActionObservation(
                     kind="tool_result",
                     action_id=action.action_id,
                     capability_id=action.tool_name,
-                    status="succeeded" if result.get("ok") else "failed",
+                    status=status,
                     execution_request_digest=request_digest,
                     skill_scripts=skill_scripts,
-                    payload=self._fit_observation_payload(
-                        result,
-                        capability_id=action.tool_name,
-                        execution_scope=execution_scope,
-                    ),
+                    evidence_eligible=status != "unknown" and not (result_view and result_view.presentation_error),
+                    payload=fitted,
+                    result_view=result_view,
                 ),
             )
-            if action.tool_name == "write_artifact":
+            if artifact_write and not succeeded:
                 record_artifact_result(
                     self._journal,
                     execution_scope=execution_scope, action_id=action.action_id,
-                    receipt=ArtifactWriteReceipt.model_validate(result["data"]) if result.get("ok") else None,
-                    failure=completed.interaction_input if not result.get("ok") else None,
+                    failure=completed.interaction_input,
                 )
             return completed
         gateway_context = AgentGatewayContext(
@@ -3936,8 +3492,6 @@ class ConversationService:
         concurrent_batches,
         context_composition,
         final_message=None,
-        knowledge_save_operation=None,
-        knowledge_delete_command_ref=None,
         working_plan=None,
         model_response=None,
         call_dispositions=(),
@@ -4008,12 +3562,6 @@ class ConversationService:
                 response=model_response, dispositions=call_dispositions)),
 
             "final_message": final_message,
-            "knowledge_save_operation": knowledge_save_operation,
-            "knowledge_delete_command_ref": (
-                knowledge_delete_command_ref
-                if knowledge_delete_command_ref is not None
-                else prior.knowledge_delete_command_ref
-            ),
             "working_plan": (working_plan if working_plan is not None or (
                 goal_operation is not None and goal_operation.patch is not None
                 and goal_operation.patch.task is not None

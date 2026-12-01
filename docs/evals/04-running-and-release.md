@@ -20,6 +20,28 @@ LongDS 和 Toolathlon 共用普通 Markdown 答复及来源链接契约。旧归
 
 LongDS `baseline` 支持重复传入 `--session-event-hook`。闭环核验使用 `--session-event-hook evals/data_analysis_loop_hook.py`。独立观察使用 `evals/data_analysis_verifier.py` 采集证据，采集结束后用独立命令生成核验报告。[数据分析核验命令](../context/data-analysis-verifier.md#1-hook-接入)
 
+12 月 1 日的 LongDS Lite 全量闭环评测计划覆盖 personalAgent 的 24 题英文原稿，共 777 轮。全量常规预算为每题 60M token、每轮 40 次主决策和 3,600 秒。这次全量复用大原件复跑的 120M token、80 次主决策和工具调用、7,200 秒及单次 Bash 120 秒。已完成的 Big Data Derby 基线使用约 104M token，闭环还会增加步骤核验和历史压缩请求。整题额度计入同一采集的主模型和评测 Hook 请求。运行使用 MiniMax M3.1 Flash medium、2 GiB 容器和最多 3 题并发。Goal、目标核验和回答核验关闭。每题从新会话开始，封存答复后以原独立评分器评分。遇供应商额度拒绝时停止派发，保留已交付答复和缺分位置。[既有基线](../problems/longds/lite-24-summary.md)
+
+首次闭环运行完成 `t02`、`t03` 的全轮交付及独立评分，分别通过 32/36 轮和 15/32 轮。两个用例的实发请求均包含紧随对应工具回执的核验失败意见。MiniMax Token Plan 返回 429/2056，`t01`、`t04`、`t05` 分别封存 17、17、6 轮答复，未评分。其余 19 题未派发。首次运行交付 108/777 轮，68 轮获有效评分。[首次运行报告](../../.tmp/ld-vr-1201/report.json) · [闭环反馈证据](../../.tmp/ld-vr-1201/feedback-smoke.json)
+
+12 月 1 日上午沿用 `t02`、`t03` 的完整评分。`t04`、`t05` 复跑并评完，分别通过 11/33 轮和 14/30 轮。MiniMax 在 `t01` 第 27 轮、`t06` 第 21 轮、`t07` 第 20 轮再次返回 429/2056。`t08` 至 `t24` 未派发。汇总中 4/24 题已完整评分，累计交付 196/777 轮，131 轮有评分，其中 72 轮通过。[接续汇总](../../.tmp/ld-vc-1201/report.json)
+
+12 月 1 日午后接续新增 13 题完整评分，累计 17/24 题。`t21` 已交付全轮，第 30 轮评分因连接中断缺失。`t11`、`t19` 分别交付 10、12 轮后达到单轮决策上限。MiniMax 再次达到额度上限，`t20` 和 `t22` 分别留下 23、1 轮，`t23` 和 `t24` 未派发。汇总记录交付 617/777 轮，580 轮有评分，其中 325 轮通过。[午后接续汇总](../../.tmp/ld-vd-1201/report.json)
+
+闭环评测的 `t11` 第 11 轮在 64 PID 的容器中记录了 `fork` 和线程创建失败，最终用完 80 次主决策。容器也记录了内存不足终止进程的事件。该题的定向复跑计划只把容器进程和线程总数上限从 64 调到 128。内存仍是 2 GiB，沿用封存代码、闭环 Hook、模型、原件和评分器。分别核对是否越过原第 11 轮和能否交付全 30 轮，记录两个资源限制的实际事件。[原第 11 轮工具证据](../../.tmp/ld-vd-1201/t11/personal-volume/personal/data-analysis-evidence.jsonl)
+
+`t11` 在 128 PID 的复跑中，首轮采样记录进程上限触发次数为 0，内存不足导致的进程终止已发生 12 次。Python 内核反复退出，首轮用完 80 次主决策。随后保持 128 PID，只把该题容器内存由 2 GiB 调到 4 GiB。同题 Harness 曾在 4 GiB 完成交付，作为本次内存取值依据。这次复跑使用原模型、Hook、轮次预算和评分器。[128 PID 采样](../../.tmp/ld-ve-1201/t11-cgroup-samples.jsonl) · [同题 Harness 记录](../../.tmp/ld-close-1130/t11/harness/report.json) · [4 GiB 容器配置](../../.tmp/ld-vm-1201/live-resources.json)
+
+`t19` 原题第 13 轮明确指定 NLTK 英文停用词。运行镜像缺少 NLTK，工具沙箱拒绝联网安装，随后连续的词表重建耗尽 80 次主决策。该题的定向复跑在相同镜像中只读装入 NLTK 3.9.2 及官方 Stopwords Corpus，保留禁网执行、原题、原件和评分器。零模型沙箱检查已成功调用 `stopwords.words('english')`，返回 198 个条目。随后从新会话核对第 13 轮和全 30 轮的交付。[原第 13 轮工具证据](../../.tmp/ld-vd-1201/t19/personal-volume/personal/data-analysis-evidence.jsonl) · [依赖摘要](../../.tmp/ld-vn-1201/artifact-identity.json) · [预检](../../.tmp/ld-vn-1201/preflight.json) · [NLTK 数据安装说明](https://www.nltk.org/data.html) · [官方语料清单](https://github.com/nltk/nltk_data/blob/gh-pages/index.xml)
+
+`t19` 复跑在第 13 轮成功读取 NLTK 词表并交付，全题 30 轮均获评分，通过 18 轮。`t21` 只对原封存答复追加第 30 轮评分，该轮得 0 分，合计通过 15/30 轮。[t19 结果](../../.tmp/ld-ve-1201/t19/outcome.json) · [t21 补评分](../../.tmp/ld-ve-1201/t21/score-personal/supplement/report.json)
+
+`t23` 的采集器在第 32 轮答复保存后记录退出异常。采集进程停止后封存了全部 32 份正常答复，独立评分全部有效，通过 5 轮。[t23 采集报告](../../.tmp/ld-ve-1201/t23/personal-volume/personal/report.json) · [t23 评分](../../.tmp/ld-ve-1201/t23/score-personal/graded/report.json)
+
+`t11` 的 4 GiB 定向复跑越过原第 11 轮，交付并评完 30 轮，通过 19 轮。容器最后一次采样记录 7 次内存不足导致的进程终止和 0 次进程数触顶。[t11 定向复跑](../../.tmp/ld-vm-1201/report.json) · [容器采样](../../.tmp/ld-vm-1201/cgroup-samples.jsonl)
+
+最终汇总覆盖 24 题、777 轮，全部交付并完成独立评分，其中 409 轮通过（52.6%）。在仓库根运行 `.\.venv\Scripts\python.exe -B -X utf8 .tmp/ld-final-v-1201/aggregate.py`，按题核对封存答复、评分绑定和补评分的轮次。完整题沿用封存结果，`t21` 只合并第 30 轮补评分。[24 题汇总](../../.tmp/ld-final-v-1201/report.json) · [汇总校验和](../../.tmp/ld-final-v-1201/archive-sha256.json)
+
 验收采用隔离的 PostgreSQL 和本机离线模型回放。从共用 `product` 启动两次正式 Web 应用，在同一封存用户请求上比较带 Hook 和空装配。核对 HTTP 答复和模型请求一致、监听器在首轮前注册、模型结束事件可读已提交 Trace、有效配置包含实际加载代码的摘要。用两个 Hook 文件核对装配顺序及监听器失败隔离。子进程只访问本机离线模型服务，外部模型请求预算为零。本次验证覆盖评测装配和 HTTP 观察链。
 
 **验证结果。** 使用 Netflix Task 2 第 2 轮封存的输入和回复，通过本机模型回放运行两个正式 Web 子进程。带 Hook 和空装配各收到一个相同的模型请求，HTTP 答复相同。带 Hook 的运行按顺序捕获 `turn/start`、`user/message`、`step/end`。第一位监听器在用户消息事件抛错，第二位仍收到事件，并在 Step 结束时读到已提交的模型回复。有效配置记录了两个 Hook 文件的归档位置及校验和。外部模型调用为零。[接线验证报告](../../.tmp/eval-session-hooks-20261127/report.json)
@@ -184,6 +206,13 @@ $toolathlonRun = ".tmp/toolathlon-paired-$(Get-Date -Format yyyyMMdd-HHmmss)"
 & ./.venv/Scripts/python.exe -B -X utf8 -m evals.Toolathlon.compare.suite --workers 1 --output $toolathlonRun apply-phd-email
 ```
 
+在同一准备好的隔离模拟邮箱内比较本 Agent 的两种工具曝光方式。各组使用独立输出目录并串行运行。
+
+```powershell
+& ./.venv/Scripts/python.exe -B -X utf8 -m evals.Toolathlon.compare.suite --workers 1 --arm personal --mcp-tool-loading eager --output "$toolathlonRun-eager" apply-phd-email
+& ./.venv/Scripts/python.exe -B -X utf8 -m evals.Toolathlon.compare.suite --workers 1 --arm personal --mcp-tool-loading on-demand --output "$toolathlonRun-on-demand" apply-phd-email
+```
+
 #### 剩余差异题的盲测复验
 
 已有双侧探测确认 `dietary-health` 的容器内评分资料已隔离，公网答案仍可达。本轮用 `dietary-health` 和 `travel-exchange` 验证同一配对入口上的出网隔离。每题每方使用独立工作区和 Docker 内部网络，网络桥使用 `isolated` 模式。HTTPS 代理只转发该用例批准的模型与原始数据服务域名。官方 Agent 的模型请求经此网络。本 Agent 的正式 HTTP 入口连接模型，本地网页读取权限按同一数据来源约束。两边的工具服务及 Bash 使用同一镜像依赖，评分器在独立网络和目录消费封存产物。[旧隔离探测](../../.tmp/ta-compare-1118/boundary-probe/report.json) · [Docker 内部网络](https://docs.docker.com/reference/cli/docker/network/create/#network-internal-mode---internal)
@@ -222,10 +251,9 @@ $env:PERSONAL_AGENT_PRODUCT_EVIDENCE_DIR = "$evaluationEvidenceRoot/product"
 uv run --extra dev --dev python -m evals.open_ragbench.runner --strategies keyword --num-queries 1 --corpus-mode relevant --output "$evaluationEvidenceRoot/open.json"
 uv run --extra dev --dev python -m evals.multihoprag.runner --strategies keyword --num-queries 1 --corpus-mode relevant --output "$evaluationEvidenceRoot/multihop.json"
 uv run --extra dev --dev python -m evals.galileo_ragbench.runner --strategy galileo_keyword_sentence --subset covidqa --split test --num-queries 1 --output "$evaluationEvidenceRoot/galileo.json"
-uv run --extra dev --dev pytest --collect-only -q evals/open_ragbench
 ```
 
-CI 核对三个命令行入口和 Open RAGBench 的用例收集。词法样本可使用缓存数据运行，指标代表对应检索策略。
+CI 核对三个词法评测的命令行入口。词法样本可使用缓存数据运行，指标代表对应检索策略。
 
 LongDS 的现行入口位于 `evals/longDS/`，使用公开题面和语料，采集和独立评分各自封存。先核对官方题目与文件清单：
 
@@ -321,6 +349,8 @@ $env:PERSONAL_AGENT_PRODUCT_EVIDENCE_DIR = "$evaluationEvidenceRoot/product"
 | 至少一方已开始，未交付全轮或缺少成对评分 | t04、t06、t07、t09、t16 |
 
 复跑双方每个用户轮的主决策及工具调用从 40 扩大到 80，每题已知 token 从 60M 扩大到 120M，每用户轮等待从 3,600 秒扩大到 7,200 秒，单次 Bash 从 60 秒扩大到 120 秒。已知 Big Data Derby 和 LearnPlatform Task 2 在首轮耗尽 40 步，放宽两侧执行空间。单次模型输出 32,768、工具并发上限 4、容器 2 GiB 和独立评分额度保持原配对条件。此配置仅用于失败任务复跑。两侧分别封存预算生效值、终态、答复及评分，按原计划记录未交付和无效评分。整合按任务展示原结果及复跑结果，计算分数时保留各自代码及预算身份。
+
+11 月 30 日晚间只补跑 t11 的 DeepSeek Harness 和 t22 的 personalAgent。Docker 在 t11 的首轮分析记录了容器内存耗尽和退出码 137。这次 t11 单侧诊断将整容器内存上限从 2 GiB 调到 4 GiB，检查能否越过首轮阻塞并交付全 30 轮。同题 personalAgent 沿用既有结果，两次运行按各自预算归档。t22 的 personalAgent 复用 2 GiB 环境和原执行预算。两题使用原题、封存代码和原评分器。遇上游额度拒绝时停止新增请求并保留已有答复。[t11 容器事件](../../.tmp/ld-rem-1130/t11/container-events.jsonl)
 
 先用已封存 Kiva 和 March Madness 原件核对新的上传和只读工作区，验证大附件的摘要、跨轮可用性及权限边界，通过后才启动复跑。以原结果和新结果分别记录未交付、有效评分与得分。两边均须走正式入口。零模型的装配证据只证明其覆盖的文件边界。[大原件只读挂载](../adr/0056-bash-workspace.md#大原件的只读挂载)
 

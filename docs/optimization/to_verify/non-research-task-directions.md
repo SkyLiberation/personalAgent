@@ -25,7 +25,7 @@
 ### 1.2 当前可复用基础与缺口
 
 - [Conversation](../../../src/personal_agent/application/conversation/service.py)及其工作清单、已提交执行事实，提供跨轮消费与继续推进的基础；已有收益仅限[原用例证据](../../interview/06-evidence-and-release.md#5-成对证据只支持对应设计)，不转计新场景成绩。
-- [KnowledgeService](../../../src/personal_agent/application/knowledge/service.py)及资料读取提供个人项目事实；原始材料、Claim、稿件和执行记录分别沿现行 owner 管理。读取许可不等于可以向参会人公开全部内容。
+- 附件及经授权的外部资料提供项目事实。原始材料、稿件和执行记录分别由现有模块管理。读取许可不等于可以向参会人公开全部内容。
 - [ArtifactService](../../../src/personal_agent/application/artifacts/service.py)已有作用域读取和生成内容提交，但用户侧读取、版本接续及对外分享要分别核实。会议业务候选将完整准备稿交给用户，日历只放其批准的议题摘要。
 - [当前架构](../../architecture/core-architecture-current-state.md#6-工具mcp-与智能体)允许受治理的 MCP 能力映射。生产源码未发现日历业务接入；通用 MCP 存在不等于已能查询、改期或邀请。会议业务候选选了飞书测试日历，实际租户、身份、权限及接入仍待准备，不因此进入长任务主线。
 - [后台边界](../../architecture/core-architecture-current-state.md#4-后台持续运行边界)只支持已定义周期业务，不提供任意目标的响应后接续。会议业务规格仅按前台交互及用户后续输入推进；主场景重选不自动获得后台生命周期，也不以周期研究代替动态事项看护。

@@ -12,14 +12,15 @@ from __future__ import annotations
 
 import time
 from collections import defaultdict, deque
+from threading import Lock
 from typing import Callable, Protocol
 
 
 class RateLimiter(Protocol):
-    """Per-key fixed-window rate limiter."""
+    """Per-key sliding window with atomic admission and reservation."""
 
     def allow(self, key: str, *, limit: int, window_seconds: float = 60.0) -> bool:
-        """Record a hit for ``key`` and return whether it is within ``limit``."""
+        """Reserve a hit for ``key`` only if it is within ``limit``."""
         ...
 
     def retry_after(self, key: str, *, window_seconds: float = 60.0) -> int:
@@ -37,24 +38,27 @@ class InMemoryRateLimiter:
     def __init__(self, *, clock: Callable[[], float] = time.monotonic) -> None:
         self._windows: dict[str, deque[float]] = defaultdict(deque)
         self._clock = clock
+        self._lock = Lock()
 
     def allow(self, key: str, *, limit: int, window_seconds: float = 60.0) -> bool:
         if limit <= 0:
             return True
-        now = self._clock()
-        window = self._windows[key]
-        while window and now - window[0] >= window_seconds:
-            window.popleft()
-        if len(window) >= limit:
-            return False
-        window.append(now)
-        return True
+        with self._lock:
+            now = self._clock()
+            window = self._windows[key]
+            while window and now - window[0] >= window_seconds:
+                window.popleft()
+            if len(window) >= limit:
+                return False
+            window.append(now)
+            return True
 
     def retry_after(self, key: str, *, window_seconds: float = 60.0) -> int:
-        window = self._windows.get(key)
-        if not window:
-            return 1
-        return max(1, int(window[0] + window_seconds - self._clock()) + 1)
+        with self._lock:
+            window = self._windows.get(key)
+            if not window:
+                return 1
+            return max(1, int(window[0] + window_seconds - self._clock()) + 1)
 
 
 __all__ = ["InMemoryRateLimiter", "RateLimiter"]

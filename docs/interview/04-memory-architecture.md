@@ -1,5 +1,7 @@
 # 智能体 Memory：跨时间的上下文与事实治理
 
+> 涉及应用内知识库、笔记或图谱的章节记录退役前机制。[退役决定](../adr/0061-remove-local-knowledge-management.md)
+
 > **当前工程的 Memory 不只有长期个人知识。** 智能体还需要维持本轮工作状态、跨轮复用已提交事实，并通过外部产物保存超出模型上下文的大内容。长期语义记忆和真实跨轮工作记忆已经分别形成定向产品证据；通用情景记忆、经验学习、动态程序记忆和滚动摘要尚未形成生产闭环。
 
 ## 1. Memory 是受治理的跨时间上下文
@@ -122,7 +124,7 @@
 
 补设计必须先核对当前正式入口真正需要的保存、纠错、删除、恢复和身份隔离契约，再与带元数据和日志的最简单文件方案比较。已有 E2E 只按其原范围复用；仍缺证据的真实场景要固定自然请求、初始事实、用户结果和必要恢复反事实，不把必须落库或必须出现某张表写成用户成功标准。若文件方案以更低总成本满足同一契约，应据此简化；若数据库有可证明的必要约束，须说明最小存储范围，并单独论证 PostgreSQL 的部署选择。
 
-当前缺口在存储选型论证。机制事实见 [Memory 权威正文](../topics/memory.md)，设计补充与待证需求按[材料维护规范](00-material-maintenance.md#3-从通用设计映射到当前工程)处理。当前事务实现见[知识删除确认](../../src/personal_agent/infra/storage/postgres_knowledge_lifecycle_store.py)。
+当前缺口在存储选型论证。机制事实见 [Memory 权威正文](../topics/memory.md)，设计补充与待证需求按[材料维护规范](00-material-maintenance.md#3-从通用设计映射到当前工程)处理。当前事务实现见[知识删除确认](https://github.com/SkyLiberation/personalAgent/blob/d17db563c55eb2f3531949e29fb2dd1dd67c769c/src/personal_agent/infra/storage/postgres_knowledge_lifecycle_store.py)。
 
 ## 5. 上下文物化是 Memory 影响模型的出口
 

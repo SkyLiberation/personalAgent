@@ -107,39 +107,4 @@ PROMPTS: dict[str, PromptSpec] = {
 {validation_feedback}"""
         ),
     ),
-    "delete_candidate_resolve.user": PromptSpec(
-        name="delete_candidate_resolve.user",
-        version='v2-md1',
-        output_contract="DeleteCandidate",
-        template=(
-            """
-
-## 任务与约束
-你负责从已有知识笔记候选中定位用户明确要求删除的目标。只在目标与候选明显对应时选择一条；不确定或有多个可能目标时返回 null。不要执行删除，也不要生成不存在的 ID。输出必须符合 schema，note_id 只能是候选 ID 或 null。
-
-## 输入
-用户删除请求：{delete_request}
-候选笔记：{prompt_candidates}"""
-        ),
-    ),
-    "solidify_draft.user": PromptSpec(
-        name="solidify_draft.user",
-        version='v2-md1',
-        output_contract="SolidifyDraft",
-        template=(
-            """
-
-## 任务与范围
-你负责决定哪些会话事实属于用户本次指定的固化范围，并将它们整理为一条可独立入库的中文知识笔记。候选会话可能同时包含多个无关主题，必须根据当前保存请求进行语义选择；不要仅因为某段出现在上下文中就写入笔记，也不要写入操作指令本身。当当前保存请求使用‘该知识’‘这个内容’‘上述回答’等指代且未另行指定主题时，只提炼保存请求之前最近一轮助手回答所表达的知识，不要选择更早的其他主题。如果候选会话中没有足以支撑本次请求的知识，请将正文留空。
-
-## 输出
-请输出符合 schema 的 JSON，其中 content 仅包含被选择知识的正文。
-
-## 输入
-当前保存请求：{entry_text}
-
-候选会话：
-{dialogue}"""
-        ),
-    ),
 }

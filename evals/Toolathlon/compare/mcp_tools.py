@@ -7,6 +7,7 @@ from pydantic import RootModel
 
 from evals.Toolathlon.confirmation_probe import mapping
 from personal_agent.kernel.config_models import MCPToolConfig
+from personal_agent.kernel.mcp_names import mcp_tool_name
 
 
 class ToolInventoryAudit(TypedDict):
@@ -17,7 +18,7 @@ class ToolInventoryAudit(TypedDict):
 
 
 def audit_model_tools(expected: frozenset[str], inventories: Iterable[set[str]]) -> ToolInventoryAudit:
-    actual = [names for names in inventories if names]
+    actual = list(inventories)
     return ToolInventoryAudit(
         request_count=len(actual),
         matched_request_count=sum(names == expected for names in actual),
@@ -35,9 +36,8 @@ class ComparisonMCPTools(RootModel[tuple[MCPToolConfig, ...]]):
     def remote_names(self) -> frozenset[str]:
         return frozenset(tool.remote_name for tool in self.root)
 
-    @property
-    def product_names(self) -> frozenset[str]:
-        return frozenset(tool.name or tool.remote_name for tool in self.root)
+    def product_names(self, server_id: str) -> frozenset[str]:
+        return frozenset(mcp_tool_name(server_id, remote) for remote in self.remote_names)
 
     def require_available(self, tools: Iterable[Mapping[str, object]]) -> None:
         missing = self.remote_names - {tool["name"] for tool in tools}
@@ -121,7 +121,6 @@ def tool_mappings(health: dict, tools: list[dict]) -> list[dict[str, object]]:
             if next((owner for owner in owners if exposed.startswith(owner + "-")), None) != server:
                 continue
             name = exposed[len(prefix):]
-            canonical = f"{server.replace('-', '_')}.{name.replace('-', '_')}"
             public_read = (
                 server == "fetch" and name.startswith("fetch")
                 or server in {"arxiv-latex", "youtube-transcript", "rail_12306"}
@@ -132,21 +131,22 @@ def tool_mappings(health: dict, tools: list[dict]) -> list[dict[str, object]]:
                 operation = KUBERNETES_OPERATIONS.get(normalized)
                 if operation is not None:
                     options = {} if operation == "read" else {"risk_level": "medium", "data_egress_class": "content"}
-                    mappings.append(mapping(exposed, canonical, operation, "external_network", timeout_seconds=120,
+                    mappings.append(mapping(exposed, operation, "external_network",
+                                            business_effect="read" if operation == "read" else "write", timeout_seconds=120,
                                             credential_mode="service_token", **options))
                 continue
             if server == "canvas":
                 operation = normalized.removeprefix("canvas_")
                 if operation.startswith(("get_", "search_", "list_")):
-                    mappings.append(mapping(exposed, canonical, "read", "external_network", timeout_seconds=120,
+                    mappings.append(mapping(exposed, "read", "external_network", business_effect="read", timeout_seconds=120,
                                             credential_mode="service_token", data_egress_class="metadata"))
                 elif operation in WRITE["canvas"]:
-                    mappings.append(mapping(exposed, canonical, "update", "external_network", risk_level="medium",
+                    mappings.append(mapping(exposed, "update", "external_network", business_effect="write", risk_level="medium",
                                             timeout_seconds=120, credential_mode="service_token",
                                             data_egress_class="content"))
                 continue
             if server == "google_map" and normalized.startswith("maps_"):
-                mappings.append(mapping(exposed, canonical, "read", "external_network",
+                mappings.append(mapping(exposed, "read", "external_network", business_effect="read",
                                         semantic_domains=["maps"], resource_types=["route"],
                                         output_contract="route_directions", credential_mode="service_token",
                                         data_egress_class="metadata", timeout_seconds=35))
@@ -156,41 +156,41 @@ def tool_mappings(health: dict, tools: list[dict]) -> list[dict[str, object]]:
                 or server == "woocommerce" and (normalized.endswith(("_get", "_list")) or normalized.startswith("woo_reports_") or normalized == "woo_system_status")
                 or server == "notion" and normalized.startswith(("api_get_", "api_retrieve_", "api_list_", "api_search_", "api_post_search", "api_post_database_query", "api_post_data_source_query"))
                 or server in SERVICE_PREFIX_READ and normalized.startswith(("get_", "list_", "search_", "read_", "find_", "query_", "retrieve_"))):
-                mappings.append(mapping(exposed, canonical, "read", "external_network", timeout_seconds=120,
+                mappings.append(mapping(exposed, "read", "external_network", business_effect="read", timeout_seconds=120,
                                         credential_mode="service_token", data_egress_class="metadata"))
                 continue
             if server == "emails" and normalized in {"send_email", "reply_email", "forward_email", "reply_to_email", "forward_emails", "reply_to_emails"}:
-                mappings.append(mapping(exposed, canonical, "create", "external_network", risk_level="medium",
+                mappings.append(mapping(exposed, "create", "external_network", business_effect="write", risk_level="medium",
                                         credential_mode="service_token", data_egress_class="content", timeout_seconds=120))
                 continue
             if server == "notion" and normalized == "api_delete_a_block":
-                mappings.append(mapping(exposed, canonical, "delete", "external_network", risk_level="medium",
+                mappings.append(mapping(exposed, "delete", "external_network", business_effect="write", risk_level="medium",
                                         credential_mode="service_token", data_egress_class="content", timeout_seconds=120))
                 continue
             if server == "notion" and normalized == "api_create_a_comment":
-                mappings.append(mapping(exposed, canonical, "create", "external_network", risk_level="medium",
+                mappings.append(mapping(exposed, "create", "external_network", business_effect="write", risk_level="medium",
                                         credential_mode="service_token", data_egress_class="content", timeout_seconds=120))
                 continue
             if (server in SERVICE_PREFIX_WRITE and normalized.startswith(("create_", "update_", "add_", "append_", "edit_", "batch_update_", "rename_", "copy_", "patch_", "api_patch_", "api_post_page", "api_post_database", "api_update_", "api_create_a_database"))
                 or server == "woocommerce" and normalized.endswith(("_create", "_update"))):
-                mappings.append(mapping(exposed, canonical, "update", "external_network", risk_level="medium", timeout_seconds=120,
+                mappings.append(mapping(exposed, "update", "external_network", business_effect="write", risk_level="medium", timeout_seconds=120,
                                         credential_mode="service_token", data_egress_class="content"))
                 continue
             if name in READ.get(server, ()) or public_read:
                 if server == "github":
-                    mappings.append(mapping(exposed, canonical, "read", "external_network", timeout_seconds=120,
+                    mappings.append(mapping(exposed, "read", "external_network", business_effect="read", timeout_seconds=120,
                                             credential_mode="service_token", data_egress_class="metadata"))
                 else:
-                    mappings.append(mapping(exposed, canonical, "read", "read_local", timeout_seconds=120))
+                    mappings.append(mapping(exposed, "read", "read_local", business_effect="read", timeout_seconds=120))
             if name in WRITE.get(server, ()):
                 if server == "playwright_with_chunk":
-                    mappings.append(mapping(exposed, canonical, "update", "external_network", risk_level="medium",
+                    mappings.append(mapping(exposed, "update", "external_network", business_effect="write", risk_level="medium",
                                             timeout_seconds=120, data_egress_class="content"))
                 elif server == "github":
-                    mappings.append(mapping(exposed, canonical, "update", "external_network", risk_level="medium",
+                    mappings.append(mapping(exposed, "update", "external_network", business_effect="write", risk_level="medium",
                                             timeout_seconds=120, credential_mode="service_token",
                                             data_egress_class="content"))
                 else:
-                    mappings.append(mapping(exposed, canonical, "update", "write_local", risk_level="medium",
+                    mappings.append(mapping(exposed, "update", "write_local", business_effect="write", risk_level="medium",
                                             timeout_seconds=120))
     return mappings

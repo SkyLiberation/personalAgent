@@ -9,11 +9,8 @@ from __future__ import annotations
 
 import math
 import re
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
-from typing import Iterable, Literal
-
-from pydantic import BaseModel, Field
+from typing import Iterable
 
 
 @dataclass(frozen=True)
@@ -50,35 +47,6 @@ class PreparedEvidenceCorpus:
     unit_by_id: dict[str, EvidenceUnit]
     avg_len: float
     original_count: int
-
-
-class SharedEvidencePolicy(BaseModel):
-    should_intervene: bool = False
-    action: Literal[
-        "no_op",
-        "promote_primary_evidence",
-        "reorder_within_top5",
-        "request_more_retrieval",
-    ] = "no_op"
-    primary_candidate_id: str | None = None
-    confidence: float = Field(default=0.0, ge=0.0, le=1.0)
-    evidence_status: Literal[
-        "direct_support",
-        "partial_support",
-        "background_only",
-        "insufficient_evidence",
-        "no_ambiguity",
-    ] = "no_ambiguity"
-    rationale: str = ""
-
-
-@dataclass(frozen=True)
-class SharedEvidencePolicyDecision:
-    policy: SharedEvidencePolicy = field(default_factory=SharedEvidencePolicy)
-    retry_attempts: int = 0
-    retry_errors: list[str] = field(default_factory=list)
-    response_model: str | None = None
-    error: str | None = None
 
 
 def select_shared_evidence(
@@ -248,160 +216,6 @@ def _add_parent_companions(
         if len(expanded) >= limit:
             break
     return expanded[:limit]
-
-
-def apply_shared_evidence_policy(
-    ranked_ids: list[str],
-    policy: SharedEvidencePolicy,
-    *,
-    limit: int,
-    confidence_threshold: float = 0.7,
-    preserve_top_k: int = 5,
-) -> tuple[list[str], str]:
-    if not ranked_ids:
-        return [], "empty_ranking"
-    if not policy.should_intervene or policy.action == "no_op":
-        return ranked_ids[:limit], "no_op"
-    if policy.action == "request_more_retrieval":
-        return ranked_ids[:limit], "request_more_retrieval_recorded"
-    if policy.confidence < confidence_threshold:
-        return ranked_ids[:limit], "low_confidence_ignored"
-    primary = policy.primary_candidate_id
-    if not primary or primary not in ranked_ids:
-        return ranked_ids[:limit], "invalid_primary_candidate"
-    if policy.action == "reorder_within_top5":
-        top_k = ranked_ids[:preserve_top_k]
-        if primary not in top_k:
-            return ranked_ids[:limit], "primary_outside_preserve_top_k"
-        reranked = [primary, *[note_id for note_id in top_k if note_id != primary], *ranked_ids[preserve_top_k:]]
-        return _dedupe(reranked)[:limit], "reordered_within_top5"
-    if policy.action == "promote_primary_evidence":
-        reranked = [primary, *[note_id for note_id in ranked_ids if note_id != primary]]
-        return reranked[:limit], "promoted_primary_evidence"
-    return ranked_ids[:limit], "unsupported_action"
-
-
-def shared_policy_prompt(question: str, candidate_ids: list[str], unit_by_id: dict[str, EvidenceUnit]) -> str:
-    lines = [
-        "Question:",
-        question,
-        "",
-        "Candidate evidence units:",
-    ]
-    for index, candidate_id in enumerate(candidate_ids, 1):
-        unit = unit_by_id[candidate_id]
-        text = re.sub(r"\s+", " ", unit.text).strip()[:900]
-        lines.append(f"{index}. id={candidate_id} kind={unit.kind} parent={unit.parent_id or ''}")
-        lines.append(f"   title={unit.title[:160]}")
-        lines.append(f"   text={text}")
-    lines.extend([
-        "",
-        "Decide whether the current ranking needs a small bounded intervention.",
-        "Prefer direct supporting evidence over background-only or merely topical matches.",
-        "For Galileo-style data, direct_support means the sentence supports or is usable in the answer.",
-        "For Open-style data, direct_support means the section or document directly answers the question.",
-        "Return one JSON object matching the schema.",
-    ])
-    return "\n".join(lines)
-
-
-def select_shared_evidence_policy(
-    question: str,
-    candidate_ids: list[str],
-    unit_by_id: dict[str, EvidenceUnit],
-    model_client: object,
-) -> tuple[SharedEvidencePolicy, int, list[str], str | None]:
-    from personal_agent.infra.structured_model import StructuredModelRequest
-
-    valid_ids = [candidate_id for candidate_id in candidate_ids if candidate_id in unit_by_id]
-    if len(valid_ids) <= 1:
-        return SharedEvidencePolicy(), 0, [], None
-    response = model_client.generate(StructuredModelRequest(
-        operation="shared_evidence_policy_selector",
-        version="v1",
-        temperature=0,
-        max_tokens=1000,
-        kind="structured",
-        messages=[
-            {
-                "role": "system",
-                "content": (
-                    "You are a dataset-agnostic evidence selection policy. "
-                    "Judge whether candidate evidence directly supports answering "
-                    "the question. Prefer no_op when the current ranking is already "
-                    "reasonable. Return JSON only."
-                ),
-            },
-            {
-                "role": "user",
-                "content": shared_policy_prompt(question, valid_ids, unit_by_id),
-            },
-        ],
-        output_type=SharedEvidencePolicy,
-        metadata={"component": "shared_evidence_policy_selector", "candidate_count": len(valid_ids)},
-    ))
-    policy = response.value
-    if policy.primary_candidate_id not in set(valid_ids):
-        policy = policy.model_copy(update={"primary_candidate_id": None})
-    return (
-        policy,
-        int(getattr(response, "retry_attempts", 0) or 0),
-        list(getattr(response, "retry_errors", []) or []),
-        getattr(response, "model", None),
-    )
-
-
-def select_shared_evidence_policies(
-    policy_inputs: Iterable[tuple[str, str, list[str]]],
-    unit_by_id: dict[str, EvidenceUnit],
-    model_client: object,
-    *,
-    max_workers: int = 3,
-) -> dict[str, SharedEvidencePolicyDecision]:
-    """Run shared policy selection with bounded concurrency.
-
-    Each input tuple is ``(request_id, question, candidate_ids)``. Failures are
-    captured per request so callers can fall back to the pre-policy ranking
-    without aborting the whole eval run.
-    """
-    inputs = list(policy_inputs)
-    if not inputs:
-        return {}
-    worker_count = max(1, int(max_workers))
-
-    def _run(item: tuple[str, str, list[str]]) -> tuple[str, SharedEvidencePolicyDecision]:
-        request_id, question, candidate_ids = item
-        try:
-            policy, retry_attempts, retry_errors, response_model = select_shared_evidence_policy(
-                question,
-                candidate_ids,
-                unit_by_id,
-                model_client,
-            )
-            return request_id, SharedEvidencePolicyDecision(
-                policy=policy,
-                retry_attempts=retry_attempts,
-                retry_errors=retry_errors,
-                response_model=response_model,
-            )
-        except Exception as exc:  # pragma: no cover - live defensive path
-            return request_id, SharedEvidencePolicyDecision(error=str(exc))
-
-    if worker_count == 1 or len(inputs) == 1:
-        return dict(_run(item) for item in inputs)
-    with ThreadPoolExecutor(max_workers=worker_count) as executor:
-        return dict(executor.map(_run, inputs))
-
-
-def _dedupe(ids: list[str]) -> list[str]:
-    seen: set[str] = set()
-    result: list[str] = []
-    for item in ids:
-        if item in seen:
-            continue
-        seen.add(item)
-        result.append(item)
-    return result
 
 
 def _rank_by_text_support(

@@ -10,6 +10,8 @@ from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_serializer, model_validator
 
+from personal_agent.kernel.contracts.tool import ToolBindingIdentity
+
 StructuredOutputT = TypeVar("StructuredOutputT", bound=BaseModel)
 ModelRequestKind = Literal[
     "structured",
@@ -47,6 +49,18 @@ StructuredOutputFailureCode = Literal[
 ]
 
 
+class ModelToolBranch(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    variant: Literal["direct", "artifact_read", "artifact_create", "artifact_edit", "workspace_read", "workspace_edit"]
+    target_name: str
+    binding: ToolBindingIdentity
+    concurrency: Literal["parallel", "exclusive"]
+    deduplicate: bool = False
+    read_only: bool = False
+    planning_safe: bool = False
+
+
 class ModelActionDefinition(BaseModel):
     """One provider-neutral action exposed to a model for this invocation.
 
@@ -66,6 +80,7 @@ class ModelActionDefinition(BaseModel):
     input_schema: dict[str, Any]
     strict: bool = True
     model_integer_string_fields: tuple[str, ...] = ()
+    tool_branches: tuple[ModelToolBranch, ...] = ()
 
     @model_serializer(mode="wrap")
     def _serialize_reading_contract(self, handler):
@@ -73,6 +88,8 @@ class ModelActionDefinition(BaseModel):
         if not self.model_integer_string_fields:
             # Preserve the sealed identity of declarations with the original read contract.
             serialized.pop("model_integer_string_fields", None)
+        if not self.tool_branches:
+            serialized.pop("tool_branches", None)
         return serialized
 
     @model_validator(mode="after")

@@ -25,6 +25,7 @@ from personal_agent.application.conversation.models import InteractionTrace
 from personal_agent.infra.storage.sqlite_conversation_journal import SqliteInteractionJournal
 from personal_agent.kernel.config_models import InteractionLoopConfig
 from personal_agent.kernel.feature_flags import FeatureFlags, load_feature_flags, write_feature_flags
+from personal_agent.kernel.mcp_names import mcp_loader_name, mcp_tool_name
 
 
 _SYSTEM_ENV = (
@@ -82,6 +83,7 @@ class TimeRunReport(TypedDict, total=False):
     tool_result: dict[str, Any]
     after_disconnect: dict[str, Any]
     restarted_implicitly: bool
+    reconnect_result: dict[str, Any]
     conversation: dict[str, Any]
     conversation_error: dict[str, Any]
     journal_model_actions: list[dict[str, Any]]
@@ -89,8 +91,6 @@ class TimeRunReport(TypedDict, total=False):
     expected_startup_error: bool
     server_running_after_product_exit: bool
     second_running_after_product_exit: bool
-    restart_result: dict[str, Any] | None
-    server_running_after_restart_exit: bool
     environment_error: str
     protocol_and_lifecycle_passed: bool
 
@@ -180,9 +180,8 @@ def product_environment(
     env.update(
         PERSONAL_AGENT_DATA_DIR=str(output / "product-data"),
         PERSONAL_AGENT_POSTGRES_URL=db_url,
-        PERSONAL_AGENT_API_KEYS="",
-        PERSONAL_AGENT_ADMIN_API_KEYS="",
-        PERSONAL_AGENT_GRAPHITI_GROUP_PREFIX="toolathlon-" + uuid4().hex,
+        PERSONAL_AGENT_WEB_OWNER_KEY=uuid4().hex,
+        PERSONAL_AGENT_WEB_ADMIN_KEY="",
         PERSONAL_AGENT_BASH_EXECUTION_CONFIG=str(bash_deployment.resolve()) if bash_deployment else "",
         PERSONAL_AGENT_RETRIEVAL_EXPERIMENT_CONFIG="",
         PERSONAL_AGENT_FEATURE_FLAGS_CONFIG=str(flags_path),
@@ -197,10 +196,6 @@ def product_environment(
         PERSONAL_AGENT_NOTION_MCP_ENABLED="false",
         PERSONAL_AGENT_GPT_RESEARCHER_A2A_ENABLED="false",
         PERSONAL_AGENT_FEISHU_ENABLED="false",
-        PERSONAL_AGENT_REVIEW_DIGEST_ENABLED="false",
-        PERSONAL_AGENT_REVIEW_DIGEST_SCHEDULER_ENABLED="false",
-        PERSONAL_AGENT_KNOWLEDGE_GAP_SCHEDULER_ENABLED="false",
-        PERSONAL_AGENT_RESEARCH_SCHEDULER_ENABLED="false",
         PERSONAL_AGENT_LANGSMITH_ENABLED="false",
         PERSONAL_AGENT_WEB_SEARCH_API_KEY="",
         PERSONAL_AGENT_URL_CAPTURE_PROVIDER="builtin",
@@ -215,11 +210,10 @@ def server(container_id: str, server_id: str, mapping: dict) -> dict:
     }
 
 
-def invoke(base: str) -> dict:
+def invoke(base: str, api_key: str) -> dict:
     return request(base, f"/api/tools/{TOOL}/execute", {
-        "tenant_id": "personal-agent", "user_id": "toolathlon",
         "kwargs": {"source_timezone": "Asia/Shanghai", "target_timezone": "Asia/Tokyo", "time": "09:00"},
-    }, timeout=25)
+    }, timeout=25, api_key=api_key)
 
 
 def run(args: argparse.Namespace, report: TimeRunReport) -> None:
@@ -237,12 +231,13 @@ def run(args: argparse.Namespace, report: TimeRunReport) -> None:
             second = resources.enter_context(container(args.time_image, "-i", "--network", "none"))
             if args.scenario == "partial":
                 servers.append(server(second, "missing-time", {
-                    **MAPPING, "remote_name": "missing", "name": "time.missing",
+                    **MAPPING, "remote_name": "missing",
                 }))
             else:
-                servers.append(server(second, "duplicate-time", MAPPING))
+                servers.append(server(second, SERVER_ID.replace("-", "_"), MAPPING))
 
         env = product_environment(args.output, db_url, servers, args.model_env)
+        api_key = env["PERSONAL_AGENT_WEB_OWNER_KEY"]
         report["containers"] = {"time": time_server, "postgres": database}
         report["image_id"] = docker("image", "inspect", args.time_image, "--format", "{{.Id}}")
         report["model"] = None
@@ -251,26 +246,33 @@ def run(args: argparse.Namespace, report: TimeRunReport) -> None:
             report["release_eligible"] = False
             report["feature_flags"] = load_feature_flags(Path(env["PERSONAL_AGENT_FEATURE_FLAGS_CONFIG"])).model_dump()
         report["mapped_remote_tools"] = [
-            {"server_id": entry["server_id"], "remote_name": tool["remote_name"], "local_name": tool["name"]}
+            {"server_id": entry["server_id"], "remote_name": tool["remote_name"],
+             "local_name": mcp_tool_name(entry["server_id"], tool["remote_name"])}
             for entry in servers for tool in entry["tools"]
         ]
         with product(args.output, env) as (base, process):
             report["started"] = wait_for_product(base, process, args.startup_timeout)
             if report["started"]:
-                inventory = request(base, "/api/capabilities/inventory")
+                inventory = request(base, "/api/capabilities/inventory", api_key=api_key)
                 report["mcp_connectors"] = inventory["mcp_connectors"]
-                report["tool_result"] = invoke(base)
+                report["tool_result"] = invoke(base, api_key)
                 if args.scenario == "disconnect":
                     docker("stop", time_server)
-                    report["after_disconnect"] = invoke(base)
+                    report["after_disconnect"] = invoke(base, api_key)
+                    reconnect_deadline = time.monotonic() + args.startup_timeout
+                    recovered = report["after_disconnect"]
+                    while not converted_time_matches(recovered) and time.monotonic() < reconnect_deadline:
+                        time.sleep(0.5)
+                        recovered = invoke(base, api_key)
+                    report["reconnect_result"] = recovered
                     report["restarted_implicitly"] = running(time_server)
                 if args.model_env is not None:
                     report["model"] = effective_structured_model(args.output)
                     body = ConversationTurnRequest(
-                        session_id=session_id, user_id="toolathlon", text=QUESTION,
+                        session_id=session_id, text=QUESTION,
                         client_request_id=uuid4().hex, create_session=True,
                     )
-                    response = submit_turn(base, body, timeout=90)
+                    response = submit_turn(base, body, timeout=90, api_key=api_key)
                     if response.is_success:
                         report["conversation"] = response.json()
                     else:
@@ -293,15 +295,11 @@ def run(args: argparse.Namespace, report: TimeRunReport) -> None:
             report["second_running_after_product_exit"] = running(second)
             expected = (
                 "does not expose tool 'missing'" if args.scenario == "partial"
-                else "Invalid or duplicate MCP tool name"
+                else f"MCP tool or loader name '{mcp_loader_name(SERVER_ID)}' collides"
             )
             report["expected_startup_error"] = expected in (
                 args.output / "web.log"
             ).read_text(encoding="utf-8")
-        if args.scenario == "disconnect" and report["started"]:
-            with product(args.output / "restart", env) as (base, restarted):
-                report["restart_result"] = invoke(base) if wait_for_product(base, restarted, args.startup_timeout) else None
-            report["server_running_after_restart_exit"] = running(time_server)
 
 
 def converted_time_matches(result: dict) -> bool:
@@ -336,10 +334,8 @@ def passed(report: TimeRunReport) -> bool:
         return False
     if scenario == "disconnect":
         return (
-            report["after_disconnect"].get("ok") is False
-            and report["restarted_implicitly"] is False
-            and converted_time_matches(report.get("restart_result") or {})
-            and report["server_running_after_restart_exit"] is False
+            report.get("restarted_implicitly") is True
+            and converted_time_matches(report.get("reconnect_result") or {})
         )
     return True
 
@@ -355,8 +351,6 @@ def main() -> int:
     args = parser.parse_args()
     args.output = args.output.resolve()
     args.output.mkdir(parents=True)
-    if args.scenario == "disconnect":
-        (args.output / "restart").mkdir()
     report: TimeRunReport = {"scenario": args.scenario, "toolathlon_revision": UPSTREAM_REVISION}
     try:
         run(args, report)

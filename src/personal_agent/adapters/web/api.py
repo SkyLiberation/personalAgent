@@ -6,69 +6,59 @@ from pathlib import Path
 from typing import AsyncIterator
 
 from fastapi import FastAPI, HTTPException
-from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from personal_agent.kernel.config import Settings
 from personal_agent.kernel.logging_utils import setup_logging
-from personal_agent.adapters.web.auth import AuthMiddleware, RateLimiter
+from personal_agent.adapters.web.auth import AuthMiddleware, WEB_OWNER_PRINCIPAL, WebCredentials, register_auth_routes
+from personal_agent.adapters.web.browser_sessions import BrowserSessions
+from personal_agent.adapters.web.request_trust import WebRequestTrust
 from personal_agent.adapters.web.context import WebAppContext, build_web_app_context
 from personal_agent.adapters.web.routes import register_api_routes
+from personal_agent.adapters.web.routes.owner_request import OwnerRequestRoute
+
 logger = logging.getLogger(__name__)
 
 
-def create_app() -> FastAPI:
-    settings = Settings.from_env()
+def create_app(settings: Settings | None = None, *, skill_home: Path | None = None) -> FastAPI:
+    settings = settings if settings is not None else Settings.from_env()
+    credentials = WebCredentials(WEB_OWNER_PRINCIPAL, settings.web.owner_key, settings.web.admin_key)
+    trust = WebRequestTrust(settings.web.origins, settings.web.development_origin)
     log_file = setup_logging(settings.log_level)
-    context = build_web_app_context(settings, logger)
+    context = build_web_app_context(
+        settings, owner=credentials.principal,
+        skill_home=skill_home if skill_home is not None else Path.home(),
+    )
     try:
         logger.info("Logging initialized at %s", log_file)
-        return _assemble_app(context)
+        return _assemble_app(context, credentials, trust)
     except BaseException:
         context.service.close()
         raise
 
 
-def _assemble_app(context: WebAppContext) -> FastAPI:
+def _assemble_app(
+    context: WebAppContext, credentials: WebCredentials, trust: WebRequestTrust,
+) -> FastAPI:
     settings = context.settings
     app = FastAPI(
         title="Personal Agent API",
         version="0.2.0",
-        description="FastAPI backend for the personal knowledge management agent.",
+        description="FastAPI backend for Personal Agent.",
         lifespan=_lifespan(context),
     )
     context.attach_to(app)
 
-    # Auth + rate limiting (applied before CORS)
-    api_keys = settings.web.api_keys
-    admin_api_keys = settings.web.admin_api_keys
-    if api_keys or admin_api_keys:
-        rate_limiter = RateLimiter(
-            max_requests=settings.web.rate_limit_requests,
-            window_seconds=settings.web.rate_limit_window_seconds,
-        )
-        app.add_middleware(
-            AuthMiddleware,
-            api_keys=api_keys,
-            rate_limiter=rate_limiter,
-            admin_api_keys=admin_api_keys,
-        )
-        logger.info(
-            "Auth enabled with %d API keys (%d admin) and rate limiting",
-            len(api_keys), len(admin_api_keys),
-        )
-    else:
-        logger.info("Auth disabled — no API keys configured")
-
+    sessions = BrowserSessions()
+    app.state.browser_sessions = sessions
+    app.router.route_class = OwnerRequestRoute
     app.add_middleware(
-        CORSMiddleware,
-        allow_origins=settings.web.cors_origins,
-        allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
+        AuthMiddleware, credentials=credentials, sessions=sessions, trust=trust,
+        rate_limit_requests=settings.web.rate_limit_requests,
+        rate_limit_window_seconds=settings.web.rate_limit_window_seconds,
     )
-
+    register_auth_routes(app, credentials, sessions)
     register_api_routes(app, context)
 
     @app.api_route(
@@ -81,9 +71,9 @@ def _assemble_app(context: WebAppContext) -> FastAPI:
             detail=f"API route not found: /api/{unknown_path}",
         )
 
-    frontend_dist = _frontend_dist_dir()
+    frontend_dist = frontend_dist_dir().resolve()
     assets_dir = frontend_dist / "assets"
-    if frontend_dist.exists() and assets_dir.exists():
+    if (frontend_dist / "index.html").is_file() and assets_dir.is_dir():
         app.mount("/assets", StaticFiles(directory=assets_dir), name="assets")
 
         @app.get("/")
@@ -94,15 +84,20 @@ def _assemble_app(context: WebAppContext) -> FastAPI:
         def serve_spa(full_path: str) -> FileResponse:
             if full_path == "api" or full_path.startswith("api/"):
                 raise HTTPException(status_code=404, detail="API route not found")
-            candidate = frontend_dist / full_path
-            if candidate.exists() and candidate.is_file():
+            candidate = (frontend_dist / full_path).resolve()
+            if not candidate.is_relative_to(frontend_dist):
+                raise HTTPException(status_code=404)
+            if candidate.is_file():
                 return FileResponse(candidate)
             return FileResponse(frontend_dist / "index.html")
 
     return app
 
 
-def _frontend_dist_dir() -> Path:
+def frontend_dist_dir() -> Path:
+    workspace_frontend = Path.cwd() / "frontend"
+    if (workspace_frontend / "vite.config.ts").is_file():
+        return workspace_frontend / "dist"
     return Path(__file__).resolve().parents[4] / "frontend" / "dist"
 
 
@@ -116,6 +111,3 @@ def _lifespan(context: WebAppContext):
             context.shutdown()
 
     return lifespan
-
-
-app = create_app()

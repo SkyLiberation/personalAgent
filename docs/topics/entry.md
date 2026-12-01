@@ -9,8 +9,8 @@
 入口层的目标是让不同来源的请求都能进入同一个 Agent 运行时，而不是各入口各写一套业务逻辑：
 
 - Web API 负责 HTTP 参数接收、鉴权、响应和 SSE 推送
-- 前端工作台通过 Web API 使用采集、问答、图谱、记忆和确认能力
-- CLI 提供文本对话、周期研究、复习简报和固定流程管理入口
+- 前端工作台通过 Web API 对话、上传附件和确认工作区变更
+- CLI 提供文本对话和固定流程管理入口
 - 飞书长连接把 IM 事件转为内部 `EntryInput`
 - `AgentService` 保持薄 facade，最终委托 `AgentRuntime` 中明确的 Conversation 或 Application
   use case
@@ -27,11 +27,11 @@
 
 - 创建 FastAPI 应用
 - 初始化 settings 和 logging
-- 通过 `WebAppContext` 装配 `CaptureService`、`AgentService`、`FeishuService` 和 Review Digest 运行依赖
+- 通过 `WebAppContext` 装配 `AgentService` 和 `FeishuService`
 - 通过 `routes.register_api_routes()` 注册分组 API 路由
-- 启用可选 API Key 鉴权和限流
+- 校验 Web 来源，通过浏览器会话或请求头认证固定 owner，并按凭据授权管理能力
 - 配置 CORS
-- 通过 FastAPI lifespan 拉起飞书长连接监听和 Review Digest scheduler
+- 通过 FastAPI lifespan 启动飞书长连接监听
 - 托管构建后的前端静态资源
 
 ### 2. `AgentService`
@@ -46,10 +46,7 @@
 
 当前入口层主要通过这些方法进入运行时：
 
-- `execute_capture()`
-- `digest()`
 - `converse()`
-- `list_notes()`
 - `list_tools()`
 - `execute_tool()`
 
@@ -67,9 +64,6 @@
 当前 CLI 命令：
 
 - `entry`：文本对话
-- `worker`：持久任务队列消费
-- `research-once`、`research-subscribe`、`research-schedule`：一次性研究、订阅和调度
-- `review-digest`：复习简报生成与投递
 - `procedure-eval-record`、`procedure-deploy`、`procedure-dry-run`：固定流程评测登记、部署与试运行
 
 ### 4. `FeishuService`
@@ -88,7 +82,7 @@
 
 ## Web API 入口
 
-Web 提供 Conversation、知识摄取与生命周期、Artifact、工具、简报和管理接口。端点、字段、鉴权及失败响应由 [API](../api.md)统一维护，本页只说明入口适配与调用路径。
+Web 提供 Conversation、Artifact、工具和管理接口。端点、字段、鉴权及失败响应由 [API](../api.md)统一维护，本页只说明入口适配与调用路径。
 
 ## 统一入口路径
 
@@ -136,17 +130,17 @@ CLI command
 
 ## 当前能力
 
-Web SSE、CLI 文本和飞书文本对话都调用 `AgentService.converse()`。文件、知识确认、简报和周期研究由各自业务入口处理；入口适配保留协议差异，业务事实及恢复仍由对应服务维护。
+Web SSE、CLI 文本和飞书文本对话都调用 `AgentService.converse()`。Artifact 和工作区变更通过各自入口处理；入口适配保留协议差异，业务事实及恢复仍由对应服务维护。
 
 ## 已知限制
 
 ### 1. 统一的是契约与边界，不是一个总编排图
 
-Conversation 使用统一消息、身份、scope 与结果契约；`digest`、capture 和周期 Research 拥有各自 Application 入口。依赖装配与状态责任见[当前核心架构](../architecture/core-architecture-current-state.md)。
+Conversation 使用统一消息、身份、作用域和结果契约。Artifact 有独立入口。依赖装配与状态责任见[当前核心架构](../architecture/core-architecture-current-state.md)。
 
 ### 2. CLI 与 HTTP 的操作范围不同
 
-CLI 命令见上文。文件上传、知识生命周期确认和图谱重同步由 HTTP API 提供，CLI 没有对应管理命令。
+CLI 命令见上文。独立文件上传和工作区变更确认通过 HTTP API 提供。
 
 ### 3. 飞书入口是后台线程处理，缺少更完整的任务状态反馈
 
@@ -154,11 +148,11 @@ CLI 命令见上文。文件上传、知识生命周期确认和图谱重同步�
 
 ### 4. 用户身份模型仍较轻量
 
-Web 侧通过 API Key 映射用户，SSE 使用同一请求头鉴权。飞书侧可配置是否使用默认用户。身份及隔离的实际边界见 [Context](context-engineering.md#visibility-的定义与分层)，不从入口数量推导组织级权限能力。
+Web 通过固定 owner 访问实例业务，SSE 与普通请求共享同源校验和认证。飞书侧可配置是否使用默认用户。Web 与飞书各自认证。CLI 与飞书的独立用户 ID 中禁止使用冒号，它是完整主体键的分隔符。身份及隔离的实际边界见 [Context](context-engineering.md#visibility-的定义与分层)，不从入口数量推导组织级权限能力。
 
 ### 5. 流式语义仍有限
 
-SSE 在 Turn 登记后返回原轮次身份，交付完成后再发送答案分块。断连后，浏览器重试会沿用原请求。已收到轮次身份时，也可以显式选择恢复执行。[SSE 响应](../api.md#sse-响应)
+SSE 在 Turn 登记后返回原轮次身份，交付完成后再发送答案分块。断连后，已认证客户端可使用原请求键重试。已收到轮次身份时，也可以显式选择恢复执行。[SSE 响应](../api.md#sse-响应)
 
 ## 证据与后续准入
 

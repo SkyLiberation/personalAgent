@@ -351,7 +351,6 @@ class ExperimentExecutionRecords:
 
 def begin_mcp_write_dispatch(
     journal: ConversationRevisionStore, scope: ExecutionScope, dispatch: MCPWriteDispatch,
-    *, replaying_model_response: bool,
 ) -> bool:
     if scope.task_id != dispatch.action_id:
         raise ConversationOperationConflict("MCP write dispatch is bound to another action")
@@ -360,17 +359,15 @@ def begin_mcp_write_dispatch(
     def record(latest: InteractionTrace) -> InteractionTrace:
         nonlocal registered
         previous = latest.mcp_write_dispatches
-        existing = next((item for item in previous or () if item.action_id == dispatch.action_id), None)
+        existing = next((item for item in previous if item.action_id == dispatch.action_id), None)
         if existing is not None:
             if existing != dispatch:
                 raise ConversationOperationConflict("MCP write dispatch already has a different binding")
             return latest
-        if previous is None and replaying_model_response:
-            return latest
         registered = True
         return latest.model_copy(update={
             "revision": latest.revision + 1,
-            "mcp_write_dispatches": (*(previous or ()), dispatch),
+            "mcp_write_dispatches": (*previous, dispatch),
         })
 
     journal.update(scope, record)

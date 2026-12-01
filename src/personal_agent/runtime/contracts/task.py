@@ -1,4 +1,4 @@
-"""Goal, context, skill, and event-projected ledger contracts."""
+"""Task and goal definitions, context contracts, and runtime projections."""
 
 from __future__ import annotations
 
@@ -525,24 +525,6 @@ def materialize_goals(
     return tuple(views)
 
 
-class ExecutionEvent(BaseModel):
-    event_id: str = Field(default_factory=_short_id)
-    sequence: int = Field(ge=1)
-    task_id: str
-    event_type: Literal[
-        "task_created", "goal_added", "goal_activated", "goal_blocked",
-        "goal_candidate_complete", "goal_verified", "goal_degraded", "goal_abandoned",
-        "goal_criterion_added",
-        "goal_dependency_added", "goal_dependency_removed", "goal_dependency_updated",
-        "skill_activated", "attempt_recorded", "coverage_recorded",
-        "verification_recorded", "plan_revised", "completion_rejected", "task_completed",
-        "accepted_intent_created", "execution_command_resolved",
-        "task_paused", "task_resumed", "task_terminated",
-    ]
-    goal_id: str | None = None
-    payload: dict[str, Any] = Field(default_factory=dict)
-
-
 __all__ = [
     "AttemptRef",
     "BudgetAllocation",
@@ -559,7 +541,6 @@ __all__ = [
     "CriterionSource",
     "EvidencePolicy",
     "EvidenceRequirements",
-    "ExecutionEvent",
     "ArtifactId",
     "GoalStatus",
     "GoalRef",

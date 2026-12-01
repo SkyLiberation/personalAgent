@@ -24,16 +24,15 @@ ALLOWED_DEPENDENCIES: dict[str, frozenset[str]] = {
     "capabilities": frozenset({"kernel"}),
     "execution": frozenset({"capabilities", "kernel"}),
     "runtime": frozenset({"capabilities", "execution", "kernel"}),
-    "memory": frozenset({"kernel"}),
-    "application": frozenset({"capabilities", "domain", "kernel", "memory"}),
+    "application": frozenset({"capabilities", "domain", "kernel"}),
     "infra": frozenset({"application", "capabilities", "domain", "kernel", "runtime"}),
-    "tools": frozenset({"application", "capabilities", "infra", "kernel", "memory"}),
+    "tools": frozenset({"application", "capabilities", "infra", "kernel"}),
     "governance": frozenset({"capabilities", "kernel", "runtime", "tools"}),
     "planning": frozenset({"capabilities", "execution", "governance", "kernel", "runtime", "tools"}),
     "agents": frozenset({"capabilities", "governance", "infra", "kernel", "runtime"}),
     "orchestration": frozenset({
         "agents", "application", "capabilities", "execution", "governance",
-        "domain", "infra", "kernel", "memory", "planning", "runtime", "tools",
+        "domain", "infra", "kernel", "planning", "runtime", "tools",
     }),
     "adapters": frozenset({
         "application", "domain", "infra", "kernel", "orchestration", "tools"

@@ -8,7 +8,7 @@
 
 `KnowledgeLifecycleService` 拥有删除和恢复的 Application 写入口。准备阶段冻结 immutable Command；决策入口校验认证主体、状态、命令 ID 和确认引用。服务端摘要绑定命令和回执，确认后在同一事务提交知识状态变化及 Receipt。重复确认返回原结果，恢复只接受已执行的删除 Receipt，按其中记录还原原状态。Personal Knowledge 继续拥有 Item、Claim 与状态事件。
 
-分别保留 typed 删除和恢复契约，共用 operation 与 receipt 表。删除通用 Procedure、无消费的生命周期事件和第二套 digest。原快照表只保留运维导出与清理责任。[存储实现](../../src/personal_agent/infra/storage/postgres_knowledge_lifecycle_store.py)
+分别保留 typed 删除和恢复契约，共用 operation 与 receipt 表。删除通用 Procedure、无消费的生命周期事件和第二套 digest。原快照表只保留运维导出与清理责任。[存储实现](https://github.com/SkyLiberation/personalAgent/blob/d17db563c55eb2f3531949e29fb2dd1dd67c769c/src/personal_agent/infra/storage/postgres_knowledge_lifecycle_store.py)
 
 ## 验证与迁移例外
 

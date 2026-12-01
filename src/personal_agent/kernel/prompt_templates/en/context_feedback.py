@@ -11,7 +11,4 @@ TRANSLATIONS = {
     "conversation.history.source_changed": PromptTranslation(source_version="2026-10-27.v1", version="2026-10-27.en.v1", template="The history or checkpoint changed during summarization; usage is retained and the new state is not overwritten."),
     "conversation.history.activation_conflict": PromptTranslation(source_version="2026-10-27.v1", version="2026-10-27.en.v1", template="The Journal revision conflicted while activating the history summary."),
     "conversation.history.no_safe_range": PromptTranslation(source_version="2026-10-27.v1", version="2026-10-27.en.v1", template="There is no safe coverage range for history summarization."),
-    "conversation.knowledge_save.awaiting_confirmation": PromptTranslation(source_version="2026-10-27.v1", version="2026-10-27.en.v1", template="Please confirm whether to save the selected content. No long-term knowledge will be written before confirmation."),
-    "conversation.knowledge_save.rejected": PromptTranslation(source_version="2026-10-27.v1", version="2026-10-27.en.v1", template="Saving was cancelled; no long-term knowledge was written."),
-    "conversation.knowledge_save.executed": PromptTranslation(source_version="2026-10-27.v1", version="2026-10-27.en.v1", template="The selected content has been saved."),
 }

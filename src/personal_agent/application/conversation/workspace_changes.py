@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from personal_agent.kernel.contracts.derivation import canonical_digest
 from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal, ExecutionScope
+from personal_agent.kernel.contracts.tool import ToolBindingIdentity
 
 from .errors import ConversationOperationConflict, ConversationOperationNotFound
 
@@ -150,6 +151,17 @@ class WorkspaceChangeService:
         self.binding = binding
         self._port = port
         self._journal = journal
+
+    @property
+    def tool_binding(self) -> ToolBindingIdentity:
+        return ToolBindingIdentity(
+            operation_id=WORKSPACE_CHANGES, branch_id="workspace_approval",
+            definition_digest=canonical_digest({
+                "operation": WORKSPACE_CHANGES,
+                "workspace": self.binding.digest,
+                "input_schema": WorkspaceChangeArguments.model_json_schema(),
+            }),
+        )
 
     def visible(self, trace: InteractionTrace, source_platform: str) -> bool:
         if (source_platform != "web" or trace.principal != self.binding.principal

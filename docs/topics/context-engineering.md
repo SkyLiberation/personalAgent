@@ -1,20 +1,18 @@
 # Context 工程
 
-本文拥有当前模型上下文收集、过滤和物化规则。Context 是一次模型调用的受控输入；Conversation、个人长期知识和周期研究继续由各自事实责任主体维护。
+本文拥有当前模型上下文收集、过滤和物化规则。Context 是一次模型调用的受控输入。会话记录和 Artifact 分别由各自的业务入口维护。
 
 ## Visibility 的定义与分层
 
-**结论：当前不存在 workspace visibility 层。资源 Visibility 是 Application 在 retrieval 前，根据
-`AuthenticatedPrincipal`、canonical resource ownership 和当前执行缩权计算出的可见候选集合。**长期个人知识
-直接归属 tenant 内的 principal；Conversation、Execution、Project 和 Task 只关联上下文或执行，不能授予另一用户的资源。
+Application 在检索前根据 `AuthenticatedPrincipal`、资源归属和当前执行授权计算可见集合。Conversation、Execution、Project 和 Task 用于关联上下文或执行，资源跨主体访问仍受原归属和权限约束。
 
 资源侧只有四类边界；每类只控制自己的事实，不能向下游转让决策权：
 
 | 层 | 控制什么 | 不控制什么 | 当前实现状态 |
 | --- | --- | --- | --- |
-| Tenant | 顶层组织隔离、租户级身份与策略边界 | 不直接拥有某个用户的个人知识 | `AuthenticatedPrincipal.tenant_id` 是 typed 边界；Application 校验 tenant 一致性 |
-| Principal / User | 操作者身份，以及个人长期知识、Artifact 和偏好的 canonical owner | 不拥有另一 principal 的资源，也不等于一次 Conversation | API key 解析为 `AuthenticatedPrincipal(tenant_id,user_id)`；资源 owner 使用同一 typed principal |
-| Thread / Conversation | 本次会话的 committed messages、Observation 和会话内引用 | 不授予长期知识，也不改变资源 owner | Interaction journal 按 conversation/thread 恢复；跨 Conversation 的长期知识仍按 principal 读取 |
+| Tenant | 顶层组织隔离、租户级身份与策略边界 | 资源归属由具体主体和业务契约持有 | `AuthenticatedPrincipal.tenant_id` 是 typed 边界；Application 校验 tenant 一致性 |
+| Principal / User | 操作者身份以及 Artifact 的资源归属 | 不拥有另一 principal 的资源，也不等于一次 Conversation | API key 解析为 `AuthenticatedPrincipal(tenant_id,user_id)`；资源 owner 使用同一 typed principal |
+| Thread / Conversation | 本次会话的 committed messages、Observation 和会话内引用 | 资源归属和授权保持在各自业务边界 | Interaction Journal 按主体与会话恢复 |
 | Execution / Project / Task | 当前运行可使用的资源、Tool、预算和父级关联 | 不成为资源 owner，也不能扩大 principal 原有权限 | `ExecutionScope` 绑定 principal、execution 与可选 project/thread/task；授权只能保持或缩小 |
 
 存储中的内部 owner key 由认证 principal 确定性派生。HTTP 请求中的 `owner_id` 或其他分区 ID 不能改写资源归属。
@@ -33,10 +31,7 @@
 获权。原文“visibility 必须先于 retrieval”具体指：**先由前三类权威事实产生 authorized set，再在
 集合内按需求检索；不能先全局召回后过滤。**
 
-**当前实现边界**：资源链已按 Principal 先过滤；Conversation 的 capability projection 只消费
-definition/availability/exposure，没有 Principal/Policy 输入，也没有 capability requirement retrieval。
-因此 `EffectiveCapabilities` 只能称“模型可见集合”，不能称 authorized set。调用时仍必须由
-Admission/Gateway 校验 Authorization。模型可见集合与已授权集合应分别解释。
+工具注册表按认证主体、来源平台和 Policy 筛选可见工具。Conversation 再按部署、任务、目标和执行控制生成本步声明。Admission 和 Gateway 在实际调用时继续检查工具绑定与适用授权。[工具投影与策略筛选](../../src/personal_agent/governance/registry.py)
 
 ## 四阶段协议
 
@@ -50,7 +45,7 @@ Admission/Gateway 校验 Authorization。模型可见集合与已授权集合应
 ### Visibility
 
 入口先解析 authenticated principal；Application 再从 canonical ownership 和 policy 得到可见资源集合，并用
-`ExecutionScope` 表达本次运行的关联与缩权。Repository、Tool、Artifact、Memory 和 Retrieval Adapter 必须先在
+`ExecutionScope` 表达本次运行的关联与缩权。Repository、Tool、Artifact 和 Retrieval Adapter 必须先在
 这个授权集合内过滤；禁止相信请求体中的裸 owner key，也禁止先取回全部内容再让 Prompt 隐藏不可见数据。
 
 ### Requirement Retrieval
@@ -58,8 +53,7 @@ Admission/Gateway 校验 Authorization。模型可见集合与已授权集合应
 Application 根据当前用户目标调用明确能力：
 
 - Conversation 历史：读取 committed message/observation；
-- 个人长期知识/local：检索当前 principal 拥有的 Artifact、EvidenceSpan、Claim 或 Note；
-- Graph：检索 fact、edge、episode 和 citation ref；
+- 会话附件及工具原件可按现有资源引用读取。
 - Web/Tool：只经过 Policy/Gateway 获取当前执行结果；
 
 该阶段只产生候选和执行事实，不生成业务答案。
@@ -127,7 +121,7 @@ Intent 与主循环均在实际发送前使用同一容量门禁；因上下文�
 
 选定范围后，原解析器按原文顺序连接内联文本，以块、表格单元格和定义项为边界输出，普通段落只折叠 HTML 空白，`pre` 保留换行和缩进；不全局去重文本节点、词语或段落。`script/style/noscript` 仍排除。该实现不运行 JavaScript、不计算 CSS 可见性，不承担来源权威判断或事实校验。新正文使用自身 Artifact 身份和行坐标，不重写历史版本。确定性反事实、最终代码的正式 Capture 消费与精确读取检查点已成立；完整研究仍有修订、预算和成文解析阻塞，不能将局部验收写成 Product E2E 通过。验证与保留边界见[正文提取第 110 节](../optimization/source-extraction.md#110-唯一主区域选择的保真与正式消费验证)。
 
-`web_search(query, limit)` 的 `results/evidence` 只保存发现摘要，`WebSearchOutput` 同时保存执行使用的 `query/limit`，不再接受 `scrape` 或隐式抓取前两个结果。`web_read(url)` 由模型直接选择来源，经同一 `CaptureService` 返回 `WebReadOutput(source_url, provider, source_text)`；失败由 `ToolArtifact` 表达，不返回伪成功正文。原 `capture_url` 仍服务确定性 Research 采集流程，不进入普通模型可见工具面，两者共用抓取事实 owner。
+`web_search(query, limit)` 的 `results/evidence` 只保存发现摘要，`WebSearchOutput` 同时保存执行使用的 `query/limit`，不再接受 `scrape` 或隐式抓取前两个结果。`web_read(url)` 由模型直接选择来源，经同一 `CaptureService` 返回 `WebReadOutput(source_url, provider, source_text)`；失败由 `ToolArtifact` 表达，不返回伪成功正文。
 
 成功正文由 `application/capture/web_source.py` 原样保存在 `source_text`，URL 与服务方由外层 `WebReadOutput` 拥有；不把 JSON 元数据混入正文搜索。网页格式为 `web-source-text-v2`。网络响应上限仍为 4 MiB，提取正文上限为 16 MiB；超限显式失败，不宣称全局容量。
 
@@ -161,11 +155,11 @@ capability 投影、system prompt 其余部分、committed messages、typed inpu
 
 该记录在 `generate` 调用后生成，可从已提交输入重算。字符直接来自发出的字符串，不另用 tokenizer 估算；它不参与 Context 选择、预算、Admission 或终止判断，也不改变 `context_projection_ref`。
 
-Conversation 从原 Interaction Journal 恢复消息、工作清单和已提交执行资料。周期 Research 从自己的业务存储及 worker queue 恢复，具体生命周期见 [Memory](memory.md#恢复边界)。
+Conversation 从原 Interaction Journal 恢复消息、工作清单和已提交执行资料。[持久执行契约](runtime.md#durable-execution)
 
 ## 有证据的对话上下文
 
-个人知识由模型按需选择 `search_personal_knowledge`，以只读证据进入 Conversation；外部工具返回实际执行结果与可见来源。主模型按同一答复协议消费两类材料，并可在结构化提交时选择其实际读取的引用。检索与组件评测见[检索专题](retrieval-reasoning.md)，产品链路见 [Grounded Answer](../workflow/capture-ask-model-flow.md)。
+附件、网页和获准的 MCP 工具结果通过各自的读取边界进入 Context。模型使用当前可见的正文和来源引用提交答复。[检索与证据推理](retrieval-reasoning.md)
 
 ## 上下文腐化防护
 
@@ -174,7 +168,7 @@ Conversation 从原 Interaction Journal 恢复消息、工作清单和已提交�
 - ContextPack 的 item 必须能回指 canonical source 或 execution fact；
 - verifier 只能引用本次 admitted evidence；
 - repair 使用原 Goal、当前候选和 typed verification feedback，不修改权限或 Command；
-- summary 只能是非权威的上下文压缩视图，不能覆盖原消息或 Claim；
+- summary 只能是非权威的上下文压缩视图，原消息及工具回执仍由 Journal 持有；
 - Prompt 不承担授权、唯一性、幂等和状态迁移。
 
 ## 持久化规则
@@ -185,14 +179,10 @@ Conversation 从原 Interaction Journal 恢复消息、工作清单和已提交�
 | 数据 | 是否持久化 | 原因 |
 | --- | --- | --- |
 | Interaction committed input | 是 | Conversation 恢复与审计 |
-| Personal Knowledge Claim/EvidenceSpan | 是 | 长期知识事实 |
-| ResearchRun 与执行引用 | 是 | 周期研究恢复、审计与投递关联 |
 | 被卸载的 Observation 正文 | 是，作为 Artifact | 本次交互内需可重读；`producer_key` 幂等，身份是 `ResourceRef` |
 | Artifact-backed Observation 的紧凑模型投影 | 否 | 可从 committed Observation 确定性重建；只用于本次调用 |
 | `TurnContextComposition` | 是，随 `InteractionTrace` | 与 committed inputs 同生命周期，可由其重算 |
 | Retrieval candidate pool | 默认否 | 可重建的单次运行视图 |
 | LLM Context/Prompt | 默认否 | 临时物化；必要时只保存 digest/ref |
-| embedding / graph index | 可持久化投影 | 可失效并从 canonical source 重建 |
 
-Memory 生命周期和事实 owner 见 [Memory 与知识事实边界](memory.md)；验证后的关闭条件见
-[Verification 与 Completion](verification-and-completion.md)。
+最终答复的验收条件见 [Verification 与 Completion](verification-and-completion.md)。

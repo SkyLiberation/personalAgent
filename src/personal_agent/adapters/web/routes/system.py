@@ -6,31 +6,14 @@ from fastapi import FastAPI, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 from personal_agent.adapters.web.routes._shared import (
-    auth_is_disabled,
     is_admin,
-    require_entry_identity,
     resolve_principal,
 )
-from personal_agent.kernel.config import Settings
 from personal_agent.kernel.contracts.policy import EntryPolicyDenied
-from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal, TenantId, standalone_execution_scope
+from personal_agent.kernel.contracts.scope import ExecutionScope
 from personal_agent.orchestration.service import AgentService
-from personal_agent.tools import tool_governance
 
 logger = logging.getLogger(__name__)
-
-
-class ResetDebugDataResponse(BaseModel):
-    deleted_notes: int = 0
-    deleted_reviews: int = 0
-    deleted_upload_files: int = 0
-    deleted_graph_nodes: int = 0
-    deleted_checkpoints: int = 0
-    deleted_checkpoint_blobs: int = 0
-    deleted_checkpoint_writes: int = 0
-    deleted_checkpoint_migrations: int = 0
-    truncated_postgres_tables: int = 0
-    deleted_postgres_rows: int = 0
 
 
 class ToolDescriptionResponse(BaseModel):
@@ -42,8 +25,6 @@ class ToolDescriptionResponse(BaseModel):
 class ToolExecuteRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    tenant_id: TenantId
-    user_id: str = Field(min_length=1)
     kwargs: dict[str, object] = Field(default_factory=dict)
 
 
@@ -51,13 +32,11 @@ class ToolExecuteResponse(BaseModel):
     ok: bool
     data: object = None
     error: str | None = None
-    deleted_graph_episodes: int = 0
 
 
 def register_system_routes(
     app: FastAPI,
     *,
-    settings: Settings,
     service: AgentService,
 ) -> None:
     @app.get("/api/health")
@@ -72,7 +51,7 @@ def register_system_routes(
             {
                 "name": s.name,
                 "description": s.description,
-                "exposure": tool_governance(s).exposure,
+                "exposure": s.governance.exposure,
             }
             for s in specs
         ]
@@ -87,42 +66,19 @@ def register_system_routes(
         body: ToolExecuteRequest,
         request: Request,
     ) -> dict[str, object]:
-        try:
-            require_entry_identity(request, settings)
-        except EntryPolicyDenied as exc:
-            raise HTTPException(status_code=403, detail=str(exc)) from exc
-        if auth_is_disabled(settings):
-            principal = AuthenticatedPrincipal(
-                tenant_id=body.tenant_id,
-                user_id=body.user_id,
-            )
-        else:
-            principal = resolve_principal(request, settings)
-            if (
-                principal.tenant_id != body.tenant_id
-                or principal.user_id != body.user_id
-            ):
-                raise HTTPException(status_code=404, detail="Resource not found.")
+        principal = resolve_principal(request)
         try:
             result = service.execute_tool(
                 name,
                 body.kwargs,
-                execution_scope=standalone_execution_scope(
-                    tenant_id=principal.tenant_id,
-                    user_id=principal.user_id,
+                execution_scope=ExecutionScope(
+                    principal=principal,
                     run_id=f"direct:{name}",
                     task_id=name,
                 ),
                 source_platform="web",
+                admin_tool_access=is_admin(request),
             )
         except EntryPolicyDenied as exc:
             raise HTTPException(status_code=403, detail=str(exc)) from exc
         return {"ok": result.get("ok", False), "data": result.get("data"), "error": result.get("error")}
-
-    @app.post("/api/debug/reset-database", response_model=ResetDebugDataResponse)
-    def reset_debug_data(request: Request) -> ResetDebugDataResponse:
-        if not auth_is_disabled(settings) and not is_admin(request):
-            raise HTTPException(status_code=403, detail="Admin access required.")
-        logger.warning("Full debug data reset requested")
-        result = service.reset_debug_data()
-        return ResetDebugDataResponse(**result.model_dump())

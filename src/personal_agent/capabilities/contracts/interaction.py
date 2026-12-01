@@ -4,6 +4,13 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
+from personal_agent.kernel.contracts.tool import (
+    ConversationToolGroup,
+    ToolBindingIdentity,
+    ToolConcurrency,
+    ToolLoading,
+)
+
 
 class InteractionToolDefinition(BaseModel):
     """Read-only capability facts exposed by a governed tool registry."""
@@ -19,6 +26,10 @@ class InteractionToolDefinition(BaseModel):
     planning_safe: bool
     safely_retryable: bool
     emits_verified_artifact: bool = False
+    binding: ToolBindingIdentity
+    concurrency: ToolConcurrency
+    group: ConversationToolGroup
+    tool_loading: ToolLoading | None = None
 
 
 class InteractionToolCallValidation(BaseModel):

@@ -147,11 +147,6 @@ PROMPTS: dict[str, PromptSpec] = {
         owner='conversation', output_contract='ModelCallDisposition',
         template='本轮尚未接纳该控制动作；已发生的其他执行以其回执为准。根据当前运行状态决定后续动作。',
     ),
-    'conversation.native_control.prepared': PromptSpec(
-        name='conversation.native_control.prepared', version='v1-native-control-zh',
-        owner='conversation', output_contract='ModelCallDisposition',
-        template='业务操作已准备，执行与确认状态以对应业务回执为准；不表示已完成保存或删除。',
-    ),
     'conversation.history_compaction.direct': PromptSpec(
         name='conversation.history_compaction.direct', version='v1',
         owner='conversation', output_contract='HistorySummary',
@@ -430,7 +425,6 @@ PROMPTS.update({
         'conversation.context.execution_data': '以下是本轮执行或交付的结构化记录。kind 表示记录类型，observation 保存事实。\n{data}',
         'conversation.context.feedback.schema_enum_value': '字段 `{path}` 的实际值为 {value}，不在本次工具声明的允许列表中。请选用允许值。',
         'conversation.context.control.plan': '计划 ID 为 `{plan_id}`，修订号为 {revision}。',
-        'conversation.context.control.operation': '待处理操作的引用为 `{operation_ref}`。',
         'conversation.context.history_run': '## 运行 `{run_ref}`\n\n用户原话\n\n{question}',
         'conversation.context.history_decision': '### 第 {turn} 次模型决策',
         'conversation.context.history_assistant': '模型当时的正文\n\n{text}',

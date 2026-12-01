@@ -12,7 +12,7 @@
 
 历史复用绑定两份真实正式入口资料：`data/e2e_traces/20260828T122504.790664Z-16248-f5733c42/` 的个人知识召回原结果为 `1/1`，3 个归档文件的 checksum 有效；`.tmp/research-unified-production-e2e-20261016/product-plan.json` 中 Runtime 与辅助文件的 SHA-256 均与实现前工作树一致，该次研究 E2E 的原结果仍为 `0/1`。前者只支持既有知识召回边界，后者只核对正式装配身份，均不记作本轮新版本通过。模型构造链与实际消费者由本轮源码／契约对照证明保持。
 
-现有知识读取适配器已迁至 [`application/conversation/knowledge_reading.py`](../../../src/personal_agent/application/conversation/knowledge_reading.py)，名称为 `ConversationKnowledgeReadAdapter`，仍由组合根注入 `ConversationService` 的 `ConversationKnowledgeReadPort`。原定义、旧别名和无消费者路径均已删除；知识 owner、过滤规则、typed 输入输出、模型可见内容、权限、状态、副作用和恢复契约保持。
+现有知识读取适配器已迁至 [`application/conversation/knowledge_reading.py`](https://github.com/SkyLiberation/personalAgent/blob/d17db563c55eb2f3531949e29fb2dd1dd67c769c/src/personal_agent/application/conversation/knowledge_reading.py)，名称为 `ConversationKnowledgeReadAdapter`，仍由组合根注入 `ConversationService` 的 `ConversationKnowledgeReadPort`。原定义、旧别名和无消费者路径均已删除；知识 owner、过滤规则、typed 输入输出、模型可见内容、权限、状态、副作用和恢复契约保持。
 
 ## 外部机制与本工程取舍
 

@@ -17,9 +17,6 @@ Prompt Registry 拥有可复用的版本化模板；业务事实、权限、执�
 | `web_search.description`、`web_read.description` | 工具的发现与正文读取契约；选择与回答来自当前用户任务 |
 | `conversation.read_artifact.description`、`conversation.search_output.description` | 实际正文坐标、读取覆盖、搜索续页及超长行边界 |
 | `python_execution.description`、`python_execution.parameter.*` | Python 工具及参数说明；解释完整源码、可选输入文件绑定、实际输出和失败边界，具体程序来自当前任务 |
-| `answer_generation.system` | `RuntimeLlmClient` 的文本调用，不承担 Conversation 的独立完成判断 |
-| `evidence_rerank.system/user` | 显式装配的 LLM reranker 只排序已有 evidence ID |
-| `graphiti.custom_extraction` | Graphiti 抽取适配；知识准入仍由 Personal Knowledge 拥有 |
 
 Conversation 的主要消费者位于 [interaction_prompt.py](../src/personal_agent/application/conversation/interaction_prompt.py)、[service.py](../src/personal_agent/application/conversation/service.py)及 [model_actions.py](../src/personal_agent/application/conversation/model_actions.py)。分层与实际模型请求的构造边界见 [Runtime](topics/runtime.md)、[Context](topics/context-engineering.md)与[核验专题](topics/verification-and-completion.md)。注册项是否被消费须从调用链核实。
 

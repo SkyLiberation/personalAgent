@@ -1,7 +1,7 @@
 [project]
 name = "personal-agent"
 version = "0.1.0"
-description = "A governed personal knowledge agent runtime."
+description = "A governed personal agent runtime."
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
@@ -10,7 +10,6 @@ dependencies = [
   "pywin32>=306; sys_platform == 'win32'",
   "beautifulsoup4>=4.12.0",
   "fastapi>=0.121.0",
-  "graphiti-core>=0.29.0",
   "lark-oapi>=1.6.2",
   "langgraph>=0.2.0",
   "openai>=2.36.0",
@@ -26,17 +25,20 @@ dependencies = [
   "uvicorn>=0.38.0",
   "langgraph-checkpoint-postgres>=2.0.0",
   "markdown>=3.6",
-  "neo4j>=6.0.0",
-  "langextract>=1.5.0",
   "jsonschema>=4.23.0",
-  "unstructured>=0.18.0",
 ]
 
 [project.scripts]
 personal-agent = "personal_agent.main:app"
 
 [project.optional-dependencies]
-dev = ["pytest>=8.0.0", "pytest-asyncio>=0.24.0", "huggingface_hub>=0.28.0"]
+dev = [
+  "pytest>=8.0.0",
+  "pytest-asyncio>=0.24.0",
+  "huggingface_hub>=0.28.0",
+  "numpy>=2.4.4",
+  "pandas>=2.3.3",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["evals/open_ragbench", "evals/multihoprag", "evals/galileo_ragbench"]

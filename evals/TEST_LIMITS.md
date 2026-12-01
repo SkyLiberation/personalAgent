@@ -14,9 +14,9 @@
 | [DynaRev](DynaRev/agents.py) | personalAgent 每题 1,600,000。Harness 适配器未设对应总额 | Harness 32,768，personalAgent 读取模型配置 | personalAgent 100 个模型步骤、100 次工具调用、并发 1。双方浏览步骤按原题上限，邮轮用例为 100 | 两侧等待 600 秒，单次 MCP 调用 150 秒。浏览步骤由独立计数器执行 |
 | [Marathon](marathon/README.md) | 双方整题 600,000,000，用户轮之间检查。personalAgent 另有每用户轮 10,000,000 | Harness 32,768，personalAgent 读取模型配置 | 双方每用户轮 100 个模型步骤。personalAgent 每轮另有 100 次工具调用、并发 1 | 每轮 HTTP 或 SDK 请求等待 1,500 秒，personalAgent 的 Bash 轮次授权也使用 1,500 秒 |
 | [Skill-Use-Bench](Skill-Use-Bench/run.py) | 复用 Marathon 的单轮入口。personalAgent 每题 10,000,000，适配器未为 Harness 设置相同累计额度 | Harness 32,768，personalAgent 读取模型配置 | 双方每题 100 个模型步骤。personalAgent 另有 100 次工具调用、并发 1 | HTTP 或 SDK 请求等待 1,500 秒 |
-| [Open RAGBench](open_ragbench/runner.py) | 检索组件，无 Agent 整题额度 | 依检索策略 | 每题默认返回 10 个候选（`--limit`） | `--num-queries` 控制抽样，省略时使用所选数据范围 |
-| [MultiHopRAG](multihoprag/runner.py) | 检索组件，无 Agent 整题额度 | 依检索策略 | 每题默认返回 10 个候选（`--limit`） | `--num-queries` 控制抽样，省略时使用所选数据范围 |
-| [Galileo RAGBench](galileo_ragbench/runner.py) | 检索组件，无 Agent 整题额度 | 依检索策略 | 每题默认返回 10 个候选（`--limit`） | 默认从 `covidqa/test` 抽 10 题，可用 `--num-queries` 调整 |
+| [Open RAGBench](open_ragbench/runner.py) | 纯词法检索，无模型调用 | — | 每题默认返回 10 个候选（`--limit`） | `--num-queries` 控制抽样，省略时使用所选数据范围 |
+| [MultiHopRAG](multihoprag/runner.py) | 纯词法检索，无模型调用 | — | 每题默认返回 10 个候选（`--limit`） | `--num-queries` 控制抽样，省略时使用所选数据范围 |
+| [Galileo RAGBench](galileo_ragbench/runner.py) | 纯词法检索，无模型调用 | — | 每题默认返回 10 个候选（`--limit`） | 默认从 `covidqa/test` 抽 10 题，可用 `--num-queries` 调整 |
 
 ## 先更新文档再扩大预算
 

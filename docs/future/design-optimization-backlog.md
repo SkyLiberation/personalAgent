@@ -10,6 +10,8 @@
 
 | 编号 | 尚未解决的问题 | 当前准入 | 设计与推进记录 |
 | --- | --- | --- | --- |
+| `CONVERSATION-TOOL-EXTENSION-001` | Skill、文件门面与 MCP 加载器的专属规则分布在多个主循环方法 | `A1`，已定位耦合，先以普通查询和 Skill 验证候选边界 | [工具扩展与主循环解耦](../optimization/to_verify/conversation-tool-contributions.md) |
+| `CONVERSATION-STEP-TOOL-OBS-001` | 单步工具请求、网关尝试、会话回执和下一步携带情况需要人工跨记录关联 | `A1`，已核对邮件基线，显式调用来源和步骤查询待验证 | [按模型步骤查看工具调用](../optimization/to_verify/conversation-step-tool-observability.md) |
 | `CONVERSATION-LOOP-BOUNDARIES-001` | 原 C6 的非空未决项保护、压缩后跨进程复用和原 E3 交付仍未覆盖 | `A2`：保留原 C6／E3 剩余验收 | [压缩验收](../optimization/to_verify/conversation-loop-boundaries.md#311-context-压力与压缩)、[实际结果与边界](../optimization/to_verify/conversation-loop-schema.md#16-完整运行结果与实际边界)、[会话与轮次接续证据](../optimization/to_verify/conversation-loop-boundaries.md#320-sessionturn-与-step-生命周期) |
 | `CONVERSATION-JOURNAL-BOUNDARIES-001` | 缺检索实验 E1 原始检查点，迁移后的恢复回放尚未覆盖 | `A2`，等待 revision 75 原件 | [职责拆分与验收](../optimization/to_verify/conversation-loop-boundaries.md#拆分-conversation-journal-的职责) |
 | `KNOWLEDGE-DECISION-DELIVERY-001` | 长程目标解释、约束遵守及完整任务的用户结果仍有失败 | `A2`：目标维护与完整交互压缩已接入，按原场景分别验收语义与交付 | [目标维护](../optimization/to_verify/analysis-goal-maintenance.md)、[实际结果](../evals/02-current-case-inventory.md) |
@@ -21,7 +23,6 @@
 | `AGENT-DELEGATION-DELIVERY-001` | 用户明确要求委托外部研究智能体时，子级运行与父级最终交付都不稳定 | `A1`：子级超时与父级未交付是独立失败阶段；当前没有活动候选 | — |
 | `INTERACTION-INTENT-DELEGATION-BOUNDARY-001` | 旧前置分类曾把当次答复内的委托误判为跨响应后台工作 | `A1`：需确认统一主循环是否复现 | [原反例](../evals/02-current-case-inventory.md#1-conversation-与-knowledge)、[统一主循环](../optimization/to_verify/analysis-goal-maintenance.md#统一-conversation-主循环) |
 | `BACKGROUND-CONTINUATION-LIMITATION-001` | 旧前置分类曾将明确要求响应后继续的请求送入执行 | `A1`：需确认统一主循环能否返回明确限制并保持零后台执行 | [原反例](../adr/0015-withdraw-investigation-project.md)、[现行后台边界](../architecture/core-architecture-current-state.md#4-后台持续运行边界) |
-| `E2E-USER-OUTCOME-CONTRACT-001` | `ASK-001B` 尚未验收回答是否基于官方来源解释工具使用机制 | `A1`：概率性语义 grader 按约定后置；当前没有活动候选 | [E2E 用户结果契约对齐方案](e2e-user-outcome-contract-alignment.md) |
 | `CONVERSATION-VERIFICATION-FALSE-POSITIVE-001` | 旧链对来源归属、列举范围和目标条件的误判在统一答复中是否复现尚待确认 | `A1`：按历史失败判据检查现行轨迹 | [现行核验准入](conversation-verification-false-positive.md)、[旧链反例](../optimization/claim-revision-nonconvergence.md) |
 | `TOOL-MODEL-USAGE-HANDOFF-001` | 普通核验合法接受及契约失败的当前版本回放待验 | `A2`：逐调用计量已接入 | [计量证据与剩余边界](../optimization/tool-model-usage-handoff.md) |
 | `ANSWER-NORMATIVE-SCOPE-001` | 旧链曾将流程归给错误来源，否定范围也有反例 | `A1`：需确认统一答复是否复现 | [来源归属反例](../optimization/normative-scope-attribution.md) |

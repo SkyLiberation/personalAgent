@@ -22,6 +22,8 @@ DraftContentType = Literal["text/x-python", "application/json", "text/markdown"]
 DRAFT_SUFFIXES = {"text/x-python": ".py", "application/json": ".json", "text/markdown": ".md"}
 ContentDigest = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
 TOOL_OUTPUT_ID_PATTERN = re.compile(r"out_([0-9a-f]{24})_([0-9a-f]{32})")
+ARTIFACT_FILE_ROOT = "artifacts"
+TOOL_OUTPUT_ROOT = "tool-output"
 
 TextPositionInput = (
     Annotated[int, Field(ge=1)]
@@ -34,7 +36,7 @@ class _ArtifactModel(BaseModel):
 
 
 def tool_output_directory(session_digest: str) -> str:
-    return f"tool-output/session-{session_digest}"
+    return f"{TOOL_OUTPUT_ROOT}/session-{session_digest}"
 
 
 def supports_text_snapshot(content_type: str | None) -> bool:
@@ -48,7 +50,7 @@ def artifact_file_path(ref: ResourceRef) -> str:
     spill = TOOL_OUTPUT_ID_PATTERN.fullmatch(ref.resource_id)
     if spill:
         return f"{tool_output_directory(spill[1])}/{spill[2]}.txt"
-    return f"artifacts/{ref.resource_id}"
+    return f"{ARTIFACT_FILE_ROOT}/{ref.resource_id}"
 
 
 def resolve_artifact_file(

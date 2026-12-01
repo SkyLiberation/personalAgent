@@ -11,7 +11,4 @@ PROMPTS = {
     "conversation.history.source_changed": PromptSpec(name="conversation.history.source_changed", version="2026-10-27.v1", template="摘要期间历史或检查点已变化，费用保留但不覆盖新状态。", owner="conversation"),
     "conversation.history.activation_conflict": PromptSpec(name="conversation.history.activation_conflict", version="2026-10-27.v1", template="历史摘要激活时 Journal revision 冲突。", owner="conversation"),
     "conversation.history.no_safe_range": PromptSpec(name="conversation.history.no_safe_range", version="2026-10-27.v1", template="历史摘要没有安全覆盖区间。", owner="conversation"),
-    "conversation.knowledge_save.awaiting_confirmation": PromptSpec(name="conversation.knowledge_save.awaiting_confirmation", version="2026-10-27.v1", template="请确认是否保存所选内容。确认前不会写入长期知识。", owner="conversation"),
-    "conversation.knowledge_save.rejected": PromptSpec(name="conversation.knowledge_save.rejected", version="2026-10-27.v1", template="已取消保存，未写入长期知识。", owner="conversation"),
-    "conversation.knowledge_save.executed": PromptSpec(name="conversation.knowledge_save.executed", version="2026-10-27.v1", template="已保存所选内容。", owner="conversation"),
 }

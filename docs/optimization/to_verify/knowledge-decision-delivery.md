@@ -8,7 +8,7 @@
 
 目标用户需要在获准材料上完成实验比较或持续数据分析。SciFact 用例面向知识／RAG 开发者；LongDS 用例面向反复调整条件、核对敏感性并形成市场建议的数据分析者。Agent 自行选择工具、编写及修订程序，消费真实输出，再回答当前问题。公开题目是能力验证材料，不把公开数据结论用于当前私人知识库或实际商业决策。
 
-已有方法和结论是方案起点。[历史检索评测](../../evals/retrieval-benchmark-20260709.md)已有 Open／Galileo 的局部比较，现有 [Graph 策略](../../../src/personal_agent/memory/graphiti/search_strategies.py)也提供混合检索实现；它们的材料、实现和产品消费边界各按原身份解释。本任务据已知方向完成指定委托的工程验证与交付，交付质量看选中方案实际可运行、配置及结果一致、用户可复用，不以再次介绍 BM25／向量／混合检索或必须发现新算法结论验收。当前 E1 使用 SciFact，验收对象是该实验方案；当前个人知识库的效果由其正式读取链及真实问题另行验收，不将公开实验配置自动装入该链。
+已有方法和结论是方案起点。[历史检索评测](../../evals/retrieval-benchmark-20260709.md)已有 Open／Galileo 的局部比较，原 [Graph 策略](https://github.com/SkyLiberation/personalAgent/blob/d17db563c55eb2f3531949e29fb2dd1dd67c769c/src/personal_agent/memory/graphiti/search_strategies.py)也提供混合检索实现；它们的材料、实现和产品消费边界各按原身份解释。本任务据已知方向完成指定委托的工程验证与交付，交付质量看选中方案实际可运行、配置及结果一致、用户可复用，不以再次介绍 BM25／向量／混合检索或必须发现新算法结论验收。当前 E1 使用 SciFact，验收对象是该实验方案；公开评测方案消费固定实验材料。原应用内知识库已退役。[退役决定](../../adr/0061-remove-local-knowledge-management.md)
 
 直接价值是由Agent完成必要实验、消费证据并给出可追溯结论；减少多少人工协调、时间或成本，需要与满足同一契约的脚本加普通模型比较后再作主张。
 

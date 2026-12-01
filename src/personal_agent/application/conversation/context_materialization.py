@@ -6,23 +6,18 @@ from collections.abc import Iterable, Sequence
 
 from personal_agent.application.artifacts.models import artifact_file_path
 from personal_agent.kernel.contracts.resource import ResourceRef
-from personal_agent.application.capture.web_source import (
-    WEB_SOURCE_FORMAT,
-    WebReadOutput,
-    WebSearchOutput,
-)
+from personal_agent.kernel.contracts.tool_result import ToolResultView
 from personal_agent.application.conversation.models import (
     OFFLOADED_OUTPUT_REFETCH,
     ActionObservation,
     DecisionFeedback,
     InteractionInput,
 )
-from personal_agent.application.conversation.observation_bounds import fit_observation_preview
+from personal_agent.application.conversation.observation_bounds import fit_observation_preview, tool_payload_max_bytes
 from personal_agent.capabilities.contracts.model import ModelActionDefinition
 from personal_agent.kernel.prompt_registry import PromptCatalog
 from personal_agent.kernel.prompts import DEFAULT_PROMPTS
 
-from .skills import LOAD_SKILL_CAPABILITY, LoadedSkillIdentity
 
 READ_FILE_CAPABILITY = "read_file"
 GREP_FILE_CAPABILITY = "grep_file"
@@ -64,12 +59,7 @@ def _materialize_artifact_repair(
 
 def _observation_preview(payload: dict) -> str | None:
     excerpt = payload.get("observation_excerpt")
-    if isinstance(excerpt, str) and excerpt:
-        return excerpt
-    data = payload.get("data")
-    if isinstance(data, dict):
-        data = data.get("source_text" if data.get("format") == WEB_SOURCE_FORMAT else "text")
-    return data if isinstance(data, str) and data else None
+    return excerpt if isinstance(excerpt, str) and excerpt else None
 
 
 def _with_offloaded_preview(
@@ -79,12 +69,14 @@ def _with_offloaded_preview(
     *,
     previously_omitted: int | None,
     prompts: PromptCatalog,
+    result_view: ToolResultView | None,
 ) -> dict:
     retrieval = compact_payload["retrieval"]
     path = artifact_file_path(ResourceRef.model_validate(retrieval["resource_ref"]))
     guide = _file_reading_guidance(path, actions, prompts=prompts)
     projected = {**compact_payload, "retrieval": {**retrieval, "read_more": guide}}
-    return fit_observation_preview(projected, preview or "", previously_omitted=previously_omitted)
+    return fit_observation_preview(projected, preview or "", previously_omitted=previously_omitted,
+                                   max_bytes=tool_payload_max_bytes(result_view))
 
 
 def materialize_interaction_inputs(
@@ -100,10 +92,6 @@ def materialize_interaction_inputs(
     Evidence-only projections retain the resource reference and omission facts.
     Read windows are already bounded evidence and remain visible verbatim.
 
-    ``web_search`` stores both result rows and audit evidence in the canonical
-    ToolArtifact. Those collections repeat the same title, URL, and snippet.
-    The model sees ``data.results`` once; the journal retains full evidence for
-    attribution and Completion.
     """
 
     materialized: list[InteractionInput] = []
@@ -125,30 +113,6 @@ def materialize_interaction_inputs(
         if not isinstance(item, ActionObservation):
             materialized.append(item)
             continue
-        if item.capability_id == "web_search":
-            data = item.payload.get("data")
-            evidence = item.payload.get("evidence")
-            results = data.get("results") if isinstance(data, dict) else None
-            if isinstance(results, list) and isinstance(evidence, list):
-                result_urls = {
-                    str(result.get("url", ""))
-                    for result in results
-                    if isinstance(result, dict) and result.get("url")
-                }
-                evidence_urls = {
-                    str(candidate.get("url") or candidate.get("source_id") or "")
-                    for candidate in evidence
-                    if isinstance(candidate, dict)
-                    and (candidate.get("url") or candidate.get("source_id"))
-                }
-                if evidence_urls.issubset(result_urls):
-                    item = item.model_copy(update={
-                        "payload": {
-                            key: value
-                            for key, value in item.payload.items()
-                            if key != "evidence"
-                        },
-                    })
         retrieval = item.payload.get("retrieval")
         if (
             item.capability_id in FILE_READ_CAPABILITIES
@@ -160,27 +124,12 @@ def materialize_interaction_inputs(
         compact_payload = {
             key: value
             for key, value in item.payload.items()
-            if key in {"ok", "error", "error_kind", "status"}
+            if key in {"ok", "error", "error_kind", "status", "data"}
         }
         compact_payload.update({
             "observation_excerpt_removed": True,
             "retrieval": retrieval,
         })
-        data = item.payload.get("data")
-        if isinstance(data, dict) and data.get("format") == WEB_SOURCE_FORMAT:
-            source_output = WebReadOutput.model_validate(data)
-            # 只卸载正文；已提交的来源和抓取 Provider 仍是决策所需事实。
-            # 空正文由 omission 标记和同一 retrieval ref 明确解释，不代表未抓取。
-            compact_payload["data"] = source_output.model_copy(
-                update={"source_text": ""},
-            ).model_dump(mode="json")
-        elif item.capability_id == "web_search" and item.status == "succeeded":
-            search_output = WebSearchOutput.model_validate(data)
-            compact_payload["data"] = search_output.model_copy(
-                update={"results": ()},
-            ).model_dump(mode="json")
-        elif item.capability_id == LOAD_SKILL_CAPABILITY and data is not None:
-            compact_payload["data"] = LoadedSkillIdentity.model_validate(data).model_dump(mode="json")
         if actions is not None:
             omitted = item.payload.get("observation_excerpt_omitted_chars")
             compact_payload = _with_offloaded_preview(
@@ -188,6 +137,7 @@ def materialize_interaction_inputs(
                 actions if item.status == "succeeded" else (),
                 previously_omitted=omitted if isinstance(omitted, int) and omitted >= 0 else None,
                 prompts=prompts,
+                result_view=item.result_view,
             )
         materialized.append(item.model_copy(update={"payload": compact_payload}))
     return tuple(materialized)

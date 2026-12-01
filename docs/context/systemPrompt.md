@@ -28,7 +28,7 @@ Conversation 主模型的首条 `system` 消息由主决策模板、当前任务
 
 运行数据从本步最终动作声明和有效能力构造。部署装配、权限、工具组、目标阶段和执行控制改变声明时，这段文字可能随之变化。普通工具次数耗尽时保留普通工具声明，收尾指令由末尾的 Step Context 承载。工具参数类型、必填项及具体调用方式由各自的工具声明提供。[能力规则投影](../../src/personal_agent/application/conversation/model_actions.py) · [普通工具额度反馈](agent-loop.md#11-普通工具额度耗尽后的收尾反馈)
 
-个人知识与委派的调用说明由各自的工具描述承载。工具关闭或当前阶段未声明时，这些说明随工具一起退出请求。复用 LongDS Task 3 同一步历史检查正式请求构造。关闭这些能力时，首条系统消息由 12,008 字节缩至 9,771 字节，9 项业务和控制工具声明逐项一致。启用知识和委派时，中英文请求均从对应工具描述提供调用说明。[清理前的实发请求](../../.tmp/nyc3u-1120/c/sdk/2efc03d42dd442e5bfe5b4026af033b0.http.request.json) · [三组请求回放](../../.tmp/longds-tool-guidance-20261121/report.json)
+委派调用说明随该工具的声明进入请求。应用内知识退役前，曾用 LongDS Task 3 同一步的请求核对知识和委派说明。该历史回放中，关闭两个工具组后，首条系统消息由 12,008 字节缩至 9,771 字节，9 项业务与控制工具声明逐项一致。[清理前的实发请求](../../.tmp/nyc3u-1120/c/sdk/2efc03d42dd442e5bfe5b4026af033b0.http.request.json) · [三组请求回放](../../.tmp/longds-tool-guidance-20261121/report.json)
 
 目标维护的通用操作说明由 `submit_goal_patch` 的工具描述和参数 Schema 承载，覆盖每轮开始、执行中修订、任务选择、引用与接受条件。当前目标、可选任务和待澄清事项是 Runtime 提供的状态。LongDS 封存请求的待维护与已接受阶段回放确认，工具可见条件与补丁 Schema 一致。另核对了中英文在两种目标核验配置下的工具描述，三份原补丁均能绑定跨轮引文。[原始首步请求](../../.tmp/nyc3u-1120/c/sdk/85e6d359c0004c1f8923b38c12a5431d.http.request.json) · [目标工具回放](../../.tmp/longds-goal-tool-description-20261121/report.json)
 

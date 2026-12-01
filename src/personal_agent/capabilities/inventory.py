@@ -6,6 +6,7 @@ never persisted and does not claim release trust or live provider health.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Literal
 from typing import Any
 
@@ -15,6 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field
 ConfigurationState = Literal["enabled", "disabled"]
 DiscoveryState = Literal["discovered", "registered_profile", "not_observed"]
 ProviderAvailability = Literal["not_applicable", "not_observed"]
+MCPSourceState = Literal["connecting", "ready", "refreshing", "reconnecting", "failed", "waiting_credentials", "closed"]
 
 
 class _InventoryModel(BaseModel):
@@ -30,6 +32,7 @@ class LocalToolInventoryItem(_InventoryModel):
     authorization_scope: str = ""
     implementation_present: Literal[True] = True
     exposure: str
+    conversation_only: bool = False
     risk_level: str
     input_schema: dict[str, Any]
     configuration_state: ConfigurationState = "enabled"
@@ -52,6 +55,18 @@ class MCPConnectorInventoryItem(_InventoryModel):
     provider_availability: ProviderAvailability = "not_observed"
     remote_definition_owner: Literal["mcp_tools_list"] = "mcp_tools_list"
     host_policy_owner: Literal["mcp_host_config"] = "mcp_host_config"
+
+
+@dataclass(frozen=True, slots=True)
+class MCPSourceStatus:
+    server_id: str
+    state: MCPSourceState
+    discovered_tools: int
+    mapped_tools: int
+    refresh: Literal["stdio", "http_events", "response_only"]
+    last_error: str | None
+    cleanup_confirmed: bool
+    in_flight: int
 
 
 class A2AAssemblyDefinition(_InventoryModel):
@@ -79,6 +94,7 @@ class A2AAgentInventoryItem(_InventoryModel):
 class RuntimeCapabilityInventory(_InventoryModel):
     local_tools: tuple[LocalToolInventoryItem, ...]
     mcp_connectors: tuple[MCPConnectorInventoryItem, ...]
+    mcp_sources: tuple[MCPSourceStatus, ...]
     a2a_agents: tuple[A2AAgentInventoryItem, ...]
 
 
@@ -87,5 +103,6 @@ __all__ = [
     "A2AAssemblyDefinition",
     "LocalToolInventoryItem",
     "MCPConnectorInventoryItem",
+    "MCPSourceStatus",
     "RuntimeCapabilityInventory",
 ]

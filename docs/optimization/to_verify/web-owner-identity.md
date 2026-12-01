@@ -1,6 +1,6 @@
 # Web 实例所有者与调用者身份 Spec
 
-**问题编号** `WEB-CALLER-IDENTITY-001`　**日期** 2026-11-30　**状态** 候选设计，待验证与实现
+**问题编号** `WEB-CALLER-IDENTITY-001`　**日期** 2026-11-30　**状态** 后端已实现，验证按第 6 节记录
 
 个人版默认把 **Agent Runtime 和 Web 页面部署在用户自己的电脑上**。FastAPI 同时托管构建后的页面和 API，用户用本机浏览器打开。一个实例服务一位所有者，后端把有效凭据解析成固定主体 `personal-agent:owner`。同一所有者有跨设备需求时，可以让其他设备访问同一个实例。各所有者使用独立实例及独立数据存储。
 
@@ -13,8 +13,8 @@ DeepSeek Harness 默认 Web 认证成功后为连接分配 `kind: "owner"`。Gat
 | personalAgent 当前行为 | 已核实的影响 |
 | --- | --- |
 | 已配置鉴权时，Web 从 API Key 查找主体，浏览器同时提供可编辑的用户标识。 | 部分路由校验两者是否一致，浏览器还用手填值划分会话恢复记录。一次身份设置要经过凭据和业务请求两条路径。[后端身份解析](../../../src/personal_agent/adapters/web/routes/_shared.py#L10) · [浏览器状态](../../../frontend/src/App.tsx#L140) |
-| 空密钥配置下 Web 跳过鉴权。部分旧读接口直接按请求中的 `user_id` 选取范围，直接工具调用也从请求体收取主体字段。 | 认证和身份选择规则散落在路由。源码证明存在这些分支，实际跨主体访问结果待取证。[鉴权装配](../../../src/personal_agent/adapters/web/api.py#L43) · [摘要](../../../src/personal_agent/adapters/web/routes/digest.py#L24) · [图谱](../../../src/personal_agent/adapters/web/routes/graph.py#L12) · [工具执行](../../../src/personal_agent/adapters/web/routes/system.py#L84) |
-| 当前前端把 API Key 写入 `localStorage`。现行部署示例以 `0.0.0.0` 启动 Uvicorn，应用装配使用 CORS 配置。 | 浏览器长期保留了可供脚本读取的凭据。个人版需要从正式启动方式约束监听地址，并在接收请求时校验来源。[前端凭据存储](../../../frontend/src/api.ts#L117) · [现行启动](../../deploy.md#6-启动后端) · [Web 装配](../../../src/personal_agent/adapters/web/api.py#L64) |
+| 空密钥配置下 Web 跳过鉴权。部分旧读接口直接按请求中的 `user_id` 选取范围，直接工具调用也从请求体收取主体字段。 | 认证和身份选择规则散落在路由。源码证明存在这些分支，实际跨主体访问结果待取证。[鉴权装配](../../../src/personal_agent/adapters/web/api.py#L43) · [摘要](https://github.com/SkyLiberation/personalAgent/blob/d17db563c55eb2f3531949e29fb2dd1dd67c769c/src/personal_agent/adapters/web/routes/digest.py#L24) · [图谱](https://github.com/SkyLiberation/personalAgent/blob/d17db563c55eb2f3531949e29fb2dd1dd67c769c/src/personal_agent/adapters/web/routes/graph.py#L12) · [工具执行](../../../src/personal_agent/adapters/web/routes/system.py#L84) |
+| 当前前端把 API Key 写入 `localStorage`。现行部署示例以 `0.0.0.0` 启动 Uvicorn，应用装配使用 CORS 配置。 | 浏览器长期保留了可供脚本读取的凭据。个人版需要从正式启动方式约束监听地址，并在接收请求时校验来源。[前端凭据存储](../../../frontend/src/api.ts#L117) · [现行启动](../../deploy.md#5-启动后端) · [Web 装配](../../../src/personal_agent/adapters/web/api.py#L64) |
 | 用户级和工程级 Skill 需要配置认证主体。会话、Artifact、任务执行和恢复继续消费 typed 主体。 | 单 owner 可以收敛部署映射与目录配置。内部资源归属仍用于判定会话、任务、审批与脚本可见性。[主体与作用域类型](../../../src/personal_agent/kernel/contracts/scope.py#L19) · [Skill 作用域决定](../../adr/0057-conversation-skill-scope.md) |
 | Web 已能按已知 `turn_id` 查询一个 Turn。侧栏从内存历史与浏览器保存的摘要构造会话列表。 | 现有查询可用于恢复已知任务。首次登录的浏览器还需要从服务端发现已有会话，该需求随跨设备切片验收。[Turn 查询](../../../src/personal_agent/adapters/web/routes/conversation.py#L325) · [侧栏会话摘要](../../../frontend/src/App.tsx#L1559) |
 
@@ -42,7 +42,7 @@ LongDS 的实发 HTTP 请求中 `user_id` 为 `null`。Skill-Use-Bench 的正例
 | `AuthMiddleware` 与 Web 路由 | Web 层统一检查请求来源，管理浏览器登录会话，并把 Cookie 或请求头解析成 typed 主体与权限。路由把受信主体和业务参数交给现有应用能力。会话失效由 Web 层落实到已经打开的 SSE 订阅。 |
 | CLI 启动入口 | 复用已有 `personal-agent` 命令装配 Web 服务。启动器管理监听、就绪与打开浏览器，凭据签发和核销由 Web 层管理。[现行命令入口](../../../pyproject.toml#L35) |
 | Conversation、Artifact、Policy 与 ToolGateway | Journal 拥有会话和 Turn 的归属及已提交历史。跨设备读取通过 Conversation 应用入口查询 Journal。Artifact 服务校验原件和版本，Policy 与 ToolGateway 检查审批、许可和执行范围。工具策略、Bash 许可和工作区绑定随 Web 主体更新。 |
-| Runtime 与 `SkillCatalog` | Runtime 装配受信目录，`SkillCatalog` 按主体、入口和会话确定可见 Skill。目录解析由 [Skill 目录 Spec](skill-loading-refactor.md#7-个人-web-实例的-skill-目录)维护。 |
+| Runtime 与 `SkillCatalog` | Runtime 装配受信目录，`SkillCatalog` 按主体、入口和会话确定可见 Skill。目录解析由 [Skill 目录契约](../../context/skill.md#1-部署与可见范围)维护。 |
 
 沿用多用户 Key 表能服务多个相互隔离的应用账户，也要继续维护用户映射、Skill 配对和相关存储隔离。用一个裸 `owner` 布尔值贯穿 Runtime 会丢失现有的资源及任务绑定。选定方案在 Web 入口简化配置，并让 Application 沿现有 typed 边界工作。[现行入口分层](../../topics/entry.md#组件分层) · [现行架构入口](../../architecture/README.md)
 
@@ -98,7 +98,7 @@ DeepSeek Harness 的 `dsh web` 默认在运行 Harness 的机器监听 `127.0.0.
 
 ### 4.4 Skill 目录
 
-启动时读取后端进程主目录下的用户级 Skill。目录通过已认证的 Web owner 进入 `SkillCatalog`。工程级 Skill 继续由部署者把可信根目录绑定到会话，随包 Skill 继续供适用入口使用。目录与脚本契约见 [Skill 目录 Spec](skill-loading-refactor.md#7-个人-web-实例的-skill-目录)。
+启动时读取后端进程主目录下的用户级 Skill。目录通过已认证的 Web owner 进入 `SkillCatalog`。工程级 Skill 继续由部署者把可信根目录绑定到会话，随包 Skill 继续供适用入口使用。目录与脚本契约见 [Skill 目录契约](../../context/skill.md#1-部署与可见范围)。
 
 ### 4.5 跨设备发现与恢复
 
@@ -106,10 +106,23 @@ DeepSeek Harness 的 `dsh web` 默认在运行 Harness 的机器监听 `127.0.0.
 
 新浏览器登录后从该列表选择会话，之后用已有 Turn 查询和 SSE 提交、续接任务。DeepSeek 的 `follow` 将历史快照和后续增量编排到同一条流。首版使用现有 SSE 及已提交历史查询，跨设备验收覆盖会话发现、查看和继续对话，实时同步等需求另取证据。[DeepSeek 历史与增量](https://github.com/deepseek-ai/deepseek-harness/blob/841f76d3c51966375ebed9b25512ebce4ac02079/packages/api/session-controller/src/web/controller.ts#L26-L76)
 
+### 本轮后端切换
+
+本轮按确认范围实施 Web 服务、CLI 安装入口、配置和直接调用 HTTP 的评测客户端。浏览器的 Cookie 使用、登录表单、侧栏和已呈现状态清理由前端后续接入。本轮后端独立提供登录、撤销、流失效、启动码兑换和 Journal 查询契约。后端在启动本机浏览器时传递启动码，前端接入后负责清除片段和兑换。目标版本使用空白业务存储，移除旧配置与请求契约，无兼容路径或迁移操作。
+
+- Web 组合根构造一个固定主体，创建应用实例级凭据服务。认证层判定访问来源与权限，作用域由既有 Application 所有者校验。GET 登录状态与业务请求同样验证 Cookie，登录 POST 和退出 DELETE 校验浏览器来源。
+- 普通路由拒绝废弃的身份字段。Conversation 和 Artifact 消费完整主体。仍使用单字段归属的存储边界须使用明确的实例归属，隔离其他入口的同名主体。审计端点经管理 Key 授权后保留其目标过滤契约。
+- Conversation 通过 Journal 按完整主体读取服务器会话和已提交历史。Web 投影只输出用户可见输入、结果与恢复标识，历史查询不驱动模型或执行。
+- 以归档 LongDS 请求确定废弃字段的正常形状，以归档 SF03 确定 Skill 目录与交付目标。现有中间件验证显示有效 Key 从陌生 Host 仍得到 200，登录端点返回 401。此次基线只覆盖 Web 传输层。实现后先做零模型 HTTP 工程检查，再用原 SF03 验证正式入口，并单独记录未覆盖项。
+
+本地参考源码是 `evals/agents/deepseek-harness` 的 `841f76d3c51966375ebed9b25512ebce4ac02079`。来源校验沿 Connection 的 Host 检查、Fetch Metadata 和浏览器 Origin 判定，personalAgent 同时从精确部署来源确定协议，并约束 Cookie 写操作。浏览器凭据交换参考 Web App 与 Host 的职责交接，personalAgent 采用单次启动码和进程内可撤销 Cookie。Session Controller 的 `list` 在可见记录上过滤授权，不唤醒 Agent，personalAgent 用 Journal 的完整主体前置过滤实现同一只读边界。源码坐标见第 4 节。
+
+信任边界决定见 [ADR 0059](../../adr/0059-web-owner-identity.md)。
+
 ## 5. 实施与删除计划
 
 1. **确认正式入口和消费者。** 用封存的 LongDS 请求及 Skill-Use-Bench 样本核对对应路由、浏览器恢复和评测客户端。核查应用存储的 owner 条件及专用管理范围。先按[证据选择](../../devSpec/change-evidence.md#12-按实际影响选择证据)补齐受影响的权限基线，跨模块信任边界决定按 [ADR 准入](../../devSpec/migration-release.md#2-adr-准入)记录。
-2. **先确立来源边界，再替换身份与登录契约。** 实施 `WEB-ID-1` 至 `WEB-ID-5`，在隔离实例先接通对话、原件和 Skill，再核对其余普通路由。后端、前端、评测客户端和部署配置同版切换。删除 `PERSONAL_AGENT_API_KEYS`、`PERSONAL_AGENT_ADMIN_API_KEYS`、匿名身份回落、路由内主体选择、查询字符串取 Key、前端用户选择和 API Key 持久化。目标版本启用空白存储。
+2. **先确立来源边界，再替换身份与登录契约。** 实施 `WEB-ID-1` 至 `WEB-ID-5`，在隔离实例先接通对话、原件和 Skill，再核对其余普通路由。完整发布时，后端、前端、评测客户端和部署配置同版切换。删除 `PERSONAL_AGENT_API_KEYS`、`PERSONAL_AGENT_ADMIN_API_KEYS`、匿名身份回落、路由内主体选择、查询字符串取 Key、前端用户选择和 API Key 持久化。目标版本启用空白存储。
 3. **更新活跃评测。** LongDS、Marathon 等新运行使用固定 owner 的请求头凭据，并同步更新 Bash 授权、工具策略及 fixture。旧运行的复现由封存代码与环境承担。Toolathlon 的第二把 Key 在正式单 owner 实例验证 `401`。原有真实审批输入另做作用域回放，核对不同主体在执行边界被拒。[LongDS 环境](../../../evals/longDS/run_longds.py#L211) · [Marathon Skill 环境](../../../evals/marathon/agents.py#L148) · [Toolathlon 审批反例](../../../evals/Toolathlon/workspace_case.py#L138)
 4. **接通本机启动。** 按 `WEB-ID-6` 复用静态页面托管和现有登录入口，先验收单命令启动与浏览器打开，再单独验证一次性登录凭证。同步 [API](../../api.md)、[入口层](../../topics/entry.md)、[部署](../../deploy.md)、[环境变量](../../env.md)、[架构入口](../../architecture/README.md)与受影响评测说明。
 5. **按跨设备目标推进会话发现。** `WEB-ID-7` 是独立切片。先用同一 owner 的新浏览器核对侧栏不能发现原会话的基线，再接通服务端查询。侧栏改为消费服务端会话摘要后，删除浏览器持久化的会话摘要及本地历史合并逻辑。
@@ -125,4 +138,25 @@ DeepSeek Harness 的 `dsh web` 默认在运行 Harness 的机器监听 `127.0.0.
 | `WEB-ID-6` | 本机交互、`--no-open`、SSH 启动各验证一次。确认仅适用场景打开浏览器，失败的端口或应用启动不会打开其他进程的页面。验证启动码时检查 URL 清理、过期、重放与并发兑换，确认同一码最多签发一个会话，凭据未出现在终端访问地址或应用日志。 |
 | `WEB-ID-7` | 用无站点数据的新浏览器连接同一实例。用户从侧栏找到已有会话、展开已提交历史并提交下一轮。用现有正式任务的历史和 Artifact 对照原结果，断言列表或历史查询不会触发 Agent 执行。其他主体的会话不会出现在列表，直接请求其历史返回 `404`。 |
 
-第一轮每类确定性边界执行一次，模型预算为零。正式入口复用一条既有自然任务及其原运行预算，跨设备切片复用该任务的历史和原件。认证绕过、资源串读或恢复重执行均阻止对应切片启用。启动码或跨设备验证失败时，停止对应切片，分别回到普通浏览器登录或已知 Turn 的恢复。候选尚未实施与运行。
+第一轮每类确定性边界执行一次，模型预算为零。正式入口复用一条既有自然任务及其原运行预算，跨设备切片复用该任务的历史和原件。认证绕过、资源串读或恢复重执行均阻止对应切片启用。启动码或跨设备验证失败时，停止对应切片，分别回到普通浏览器登录或已知 Turn 的恢复。本轮后端已切换；浏览器客户端及完整发布验收留在后续切片。
+
+### 后端工程结果
+
+- 正式 Web 应用在隔离 Postgres 完成 47 项零模型检查。覆盖缺失或无效凭据、废弃参数、Cookie 来源与退出、轮换、启动码并发兑换、原件字节和已登记任务数。[HTTP 工程检查](../../../.tmp/web-owner-identity-20261130/http-engineering-smoke.json)
+- 普通业务和管理工具完成 84 项归属检查与 12 项管理能力检查。隔离 SQLite 对照确认历史按完整主体查询，Cookie 退出断开 SSE，原 Turn 继续提交并可读取，恢复不新增模型调用或提交修订。Toolathlon 的异主体输入在相同作用域契约下拒绝执行。[审批阶段回放](../../../.tmp/web-owner-identity-20261130/toolathlon-approval-scope-replay.json)
+- 隔离 Neo4j 查询了三组数据，普通和管理凭据的普通图谱路由只返回同一 Web owner 下的两个节点与一条边。子应用挂载继续鉴权，业务配额耗尽仍能退出，时钟前移后到期凭据无法重放。[图谱](../../../.tmp/web-owner-identity-20261130/neo4j-engineering-smoke.json) · [复核反例](../../../.tmp/web-owner-identity-20261130/review-regression-smoke.json)
+- 实际 CLI 进程在就绪后打印无凭据的地址，占用端口拒绝启动。用替代的系统浏览器启动器确认了就绪后的启动码片段与一次兑换。[CLI](../../../.tmp/web-owner-identity-20261130/cli-engineering-smoke.json) · [启动交接](../../../.tmp/web-owner-identity-20261130/launcher-handoff-smoke.json)
+
+### 正式入口验证环境修正
+
+SF03 首轮在 WSL 中运行，Bash 绑定的工作目录位于 Windows 盘的 9p 挂载。项目 Skill 已进入真实模型请求，PDFtk 的多条页数检查达到原 60 秒命令时限。对同一 492 页 PDF，保留文件 SHA-256、PDFtk、Java 与命令参数。WSL 原生 ext4 在 2 秒内返回页数，9p 在独立诊断的 25 秒上限内没有返回。旧封存对照在 Linux 卷上以 11.52 秒完成五份文件页数检查。
+
+首轮在已确认的环境瓶颈下再次达到命令时限时，游标为修订 327，尚无 PDF 或 FinalMessage。已接收 Turn 没有提前终止并封存的入口，首轮继续按原截止条件归档。在独立身份上将运行输出及 Bash 工作目录移到 WSL 原生 ext4，执行一次最终候选验证。两次保留相同样本、模型、产品开关、命令时限、运行预算和结果判据，各自封存源码。文件系统因果结论只来自同字节文件计时。
+
+### 正式入口定向结果
+
+首轮 9p 运行没有生成指定 PDF 或 FinalMessage。采集器在关闭阶段返回 `Product did not shut down gracefully` 并退出 1。实发 70 次模型请求，共 888,629 tokens。原始失败按单独身份保留。[首轮运行](../../../.tmp/web-owner-identity-20261130/sf03-project-9p-grade/report.json) · [文件系统对照](../../../.tmp/web-owner-identity-20261130/sf03-filesystem-diagnostic.json)
+
+最终候选通过 1/1 条 SF03 原题。固定 owner 通过正式 Web 和真实 MiniMax-M3.1-Flash 加载工程级 Skill，实发输入只出现一次该技能目录项，且消费原技能全文。原生 Bash 完成合并，交付指定 926 页 PDF。确定性检查确认字母顺序、各原页文字和几何属性及五份输入哈希。实际 15 次模型请求，已知 86,761 tokens，模型评分项未调用。[定向验收报告](../../../.tmp/web-owner-identity-20261130/sf03-project-ext4-grade/report.json)
+
+使用新 Key 启动同一封存 Journal 的只读复验，发现 1 个会话和 1 个原 Turn，用户输入与交付答复一致。原请求重提返回同一 Turn，模型调用数为零，提交修订、工具调用数与工作区哈希未变。此样本的 PDF 位于 Bash 工作区。[历史与重复提交](../../../.tmp/web-owner-identity-20261130/sf03-project-ext4-history/report.json)

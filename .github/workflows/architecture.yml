@@ -36,7 +36,7 @@ jobs:
         run: uv sync --extra dev --dev
       - name: Ruff (unused imports / undefined names)
         run: uv run ruff check --select F401,F811,F821 src scripts
-      - name: Import health and public benchmark collection
+      - name: Import health and public benchmark entry points
         run: |
           uv run python -m evals.open_ragbench.runner --help
           uv run python -m evals.multihoprag.runner --help

@@ -6,12 +6,10 @@ from typing import TYPE_CHECKING
 
 from pydantic import ValidationError
 
-from personal_agent.tools import tool_governance
 from personal_agent.execution.contracts.invocation import ExecutableInvocation
 
 if TYPE_CHECKING:
     from personal_agent.governance import ToolExecutor
-    from langchain_core.tools import BaseTool
 
 logger = logging.getLogger(__name__)
 
@@ -89,25 +87,16 @@ class StepProjectionValidator:
     def __init__(self, tool_executor: "ToolExecutor | None" = None) -> None:
         self._tool_executor = tool_executor
 
-    def _get_known_tools(self) -> set[str]:
-        if self._tool_executor is not None:
-            return {s.name for s in self._tool_executor.list_tools()}
-        return set()
-
-    def _get_tool_spec(self, name: str) -> "BaseTool | None":
-        if self._tool_executor is not None:
-            tool = self._tool_executor.get(name)
-            if tool is not None:
-                return tool
-        return None
-
     def validate(
         self,
         steps: list[ExecutableInvocation],
     ) -> StepProjectionValidationResult:
         issues: list[str] = []
         warnings: list[str] = []
-        known_tools = self._get_known_tools()
+        known_tools = {
+            tool.name: tool for tool in self._tool_executor.list_definitions()
+            if not tool.conversation_only
+        } if self._tool_executor is not None else {}
 
         # --- A. Tool executability checks ---
         for i, s in enumerate(steps):
@@ -134,15 +123,17 @@ class StepProjectionValidator:
                         f"{prefix} tool_name={s.tool_name!r} 无法校验（ToolExecutor 未注入）。"
                     )
 
-            # Deep parameter validation against the LangChain tool schema.
+            # The executable definition owns input validation.
             if s.action_type == "tool_call" and s.tool_name and s.tool_name in known_tools:
-                tool_spec = self._get_tool_spec(s.tool_name)
-                if tool_spec is not None and tool_spec.args_schema is not None:
+                tool_spec = known_tools[s.tool_name]
+                if tool_spec is not None:
                     try:
-                        tool_spec.args_schema.model_validate(s.tool_input)
+                        tool_spec.validate_arguments(s.tool_input)
                         schema_errors: list[str] = []
                     except ValidationError as exc:
                         schema_errors = exc.errors()
+                    except ValueError as exc:
+                        schema_errors = [{"type": "invalid_arguments", "loc": (), "msg": str(exc)}]
                     for err in schema_errors:
                         # Procedure/action dependencies may supply a required field at
                         # runtime. This is a structural rule, not a business-route
@@ -156,7 +147,7 @@ class StepProjectionValidator:
 
                 # --- Governance cross-checks ---
                 if tool_spec is not None:
-                    governance = tool_governance(tool_spec)
+                    governance = tool_spec.governance
                     # Tool requires confirmation but step doesn't
                     if governance.requires_confirmation and not s.requires_confirmation:
                         warnings.append(

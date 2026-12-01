@@ -168,17 +168,6 @@ class FeishuClientMixin:
             reply_uuid=reply_uuid,
         )
 
-    def send_text_to_chat(self, chat_id: str, text: str) -> None:
-        """Send a proactive text message to a Feishu chat."""
-        if not (self.settings.feishu.app_id and self.settings.feishu.app_secret):
-            logger.info("Skip Feishu proactive send because app credentials are not configured chat_id=%s", chat_id)
-            return
-        self._create_chat_message(chat_id=chat_id, text=text)
-
-    def send_digest(self, chat_id: str, digest_text: str) -> None:
-        """Send a review digest to a Feishu chat."""
-        self.send_text_to_chat(chat_id, digest_text)
-
     def _reply_via_message_id(
         self, incoming_message: FeishuIncomingMessage, reply_text: str, *, reply_uuid: str | None
     ) -> None:

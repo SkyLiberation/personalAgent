@@ -95,6 +95,7 @@ def decode_revision(
             break
         data = json.loads(payload)
         if "format" not in data:
+            _project_current_trace_metadata(data)
             base = InteractionTrace.model_validate({**data, "messages": messages})
             if base.revision != number:
                 break
@@ -103,6 +104,7 @@ def decode_revision(
             facts = base.model_dump(mode="json", exclude={"messages"})
             for delta in reversed(deltas):
                 _apply_delta(facts, delta)
+            _project_current_trace_metadata(facts)
             return InteractionTrace.model_validate({**facts, "revision": revision, "messages": messages})
         delta = _RevisionDelta.model_validate(data)
         if delta.base_revision != number - 1:
@@ -110,6 +112,29 @@ def decode_revision(
         deltas.append(delta)
         expected = delta.base_revision
     raise ConversationOperationConflict("轮次修订链不完整")
+
+
+def _project_current_trace_metadata(facts: dict[str, JsonValue]) -> None:
+    profile = facts.get("tool_profile_binding")
+    if isinstance(profile, dict) and isinstance(groups := profile.get("enabled_groups"), list):
+        profile["enabled_groups"] = [
+            group for group in groups if group not in ("knowledge", "research_and_operations")
+        ]
+
+    # Previous snapshots serialized the optional knowledge fields for ordinary turns too.
+    for field in ("knowledge_save_operation", "knowledge_delete_command_ref"):
+        if facts.pop(field, None) is not None:
+            raise ConversationOperationConflict("该轮记录包含已退役的知识操作")
+    decisions = facts.get("model_decisions")
+    if not isinstance(decisions, list):
+        return
+    for decision in decisions:
+        dispositions = decision.get("dispositions") if isinstance(decision, dict) else None
+        if not isinstance(dispositions, list):
+            continue
+        for disposition in dispositions:
+            if isinstance(disposition, dict) and disposition.pop("operation_ref", None) is not None:
+                raise ConversationOperationConflict("该轮记录包含已退役的知识操作")
 
 
 def _apply_delta(facts: dict[str, JsonValue], delta: _RevisionDelta) -> None:

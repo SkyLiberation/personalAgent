@@ -15,11 +15,12 @@ from .errors import ConversationOperationConflict, ConversationOperationNotFound
 from .goal_commit import validate_goal_extension
 from .journal_lock import exclusive_run_lock
 from .model_history import validate_decision_extension
-from .models import InteractionTrace, SessionId, TurnSteering, TurnSteeringRequest
+from .models import ConversationSessionSummary, InteractionTrace, SessionId, TurnSteering, TurnSteeringRequest
 from .tool_admission import validate_accepted_tool_requests
 from .workspace_changes import validate_workspace_progress
 
 _TURN_ID = TypeAdapter(TurnId)
+SESSION_TITLE_LENGTH = 80
 
 
 def session_lock_key(principal: AuthenticatedPrincipal, session_id: SessionId) -> str:
@@ -77,8 +78,7 @@ class InMemoryInteractionJournal:
                 raise ConversationOperationConflict("补充指令请求标识已用于不同内容")
             return False
         if (not active or trace.final_message is not None or trace.bash_profile_digest is not None
-                or trace.workspace_changes or trace.knowledge_save_operation is not None
-                or trace.knowledge_delete_command_ref is not None
+                or trace.workspace_changes
                 or any(item.plan_waiting for record in trace.responded_steps[-1:] for item in record.dispositions)):
             raise ConversationOperationConflict("当前轮次不再接收补充指令")
         return True
@@ -188,6 +188,21 @@ class InMemoryInteractionJournal:
         return tuple(sorted((trace for trace in candidates
                              if trace.principal == principal and trace.session_id == session_id),
                             key=lambda trace: (len(trace.messages), trace.turn_id)))
+
+    def list_sessions(self, *, principal: AuthenticatedPrincipal) -> tuple[ConversationSessionSummary, ...]:
+        with self._lock:
+            groups: dict[SessionId, list[InteractionTrace]] = {}
+            for trace in self._traces.values():
+                if trace.principal == principal:
+                    groups.setdefault(trace.session_id, []).append(trace)
+        return tuple(
+            ConversationSessionSummary(
+                session_id=session_id,
+                title=turns[0].messages[0].content[:SESSION_TITLE_LENGTH],
+                latest_turn_id=max(turns, key=lambda trace: len(trace.messages)).turn_id,
+            )
+            for session_id, turns in sorted(groups.items())
+        )
 
     def last_turn(self, *, principal: AuthenticatedPrincipal, session_id: SessionId) -> InteractionTrace | None:
         turns = self.session_runs(principal=principal, session_id=session_id)

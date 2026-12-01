@@ -8,53 +8,13 @@ services:
       - .env
     environment:
       PERSONAL_AGENT_POSTGRES_URL: postgresql://postgres:postgres@postgres:5432/personal_agent?sslmode=disable
-      PERSONAL_AGENT_GRAPHITI_URI: bolt://neo4j:7687
-      PERSONAL_AGENT_RESEARCH_SCHEDULER_ENABLED: "false"
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     depends_on:
-      neo4j:
-        condition: service_started
       postgres:
         condition: service_healthy
     restart: unless-stopped
-    command: ["uvicorn", "personal_agent.adapters.web.api:app", "--host", "0.0.0.0", "--port", "8000"]
-  research-worker:
-    build: .
-    image: personal-agent:latest
-    volumes:
-      - app-data:/app/data
-    env_file:
-      - .env
-    environment:
-      PERSONAL_AGENT_POSTGRES_URL: postgresql://postgres:postgres@postgres:5432/personal_agent?sslmode=disable
-      PERSONAL_AGENT_GRAPHITI_URI: bolt://neo4j:7687
-      PERSONAL_AGENT_RESEARCH_SCHEDULER_ENABLED: "false"
-    depends_on:
-      neo4j:
-        condition: service_started
-      postgres:
-        condition: service_healthy
-    restart: unless-stopped
-    command: ["personal-agent", "worker", "--queue", "research", "--poll-seconds", "1", "--lease-seconds", "300", "--max-running-per-user", "1"]
-  research-scheduler:
-    build: .
-    image: personal-agent:latest
-    volumes:
-      - app-data:/app/data
-    env_file:
-      - .env
-    environment:
-      PERSONAL_AGENT_POSTGRES_URL: postgresql://postgres:postgres@postgres:5432/personal_agent?sslmode=disable
-      PERSONAL_AGENT_GRAPHITI_URI: bolt://neo4j:7687
-      PERSONAL_AGENT_RESEARCH_SCHEDULER_ENABLED: "false"
-    depends_on:
-      postgres:
-        condition: service_healthy
-    profiles:
-      - jobs
-    restart: "no"
-    command: ["personal-agent", "research-schedule"]
+    command: ["uvicorn", "personal_agent.adapters.web.api:create_app", "--factory", "--no-access-log", "--host", "0.0.0.0", "--port", "8000"]
   frontend:
     image: node:22-alpine
     working_dir: /app/frontend
@@ -64,18 +24,7 @@ services:
       - "3000:3000"
     command: >
       sh -lc "npm install && npm run dev -- --host 0.0.0.0 --port 3000"
-  neo4j:
-    image: neo4j:5.26-community
-    environment:
-      NEO4J_AUTH: neo4j/password
-    ports:
-      - "7474:7474"
-      - "7687:7687"
-    volumes:
-      - neo4j-data:/data
-      - neo4j-logs:/logs
   postgres:
-    # ParadeDB ships pg_search (BM25) + pgvector preinstalled.
     # PG18+ image stores data in a subdir, so mount /var/lib/postgresql.
     image: paradedb/paradedb:latest
     environment:
@@ -94,6 +43,4 @@ services:
 
 volumes:
   app-data:
-  neo4j-data:
-  neo4j-logs:
   postgres-data:

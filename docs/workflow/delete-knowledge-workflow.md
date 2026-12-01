@@ -1,5 +1,7 @@
 # Knowledge Delete / Restore Workflow
 
+> 历史记录。相关应用内能力已退役，本文保留当时的设计和证据。[退役决定](../adr/0061-remove-local-knowledge-management.md)
+
 知识删除不是开放式 Agent 规划问题。调用方必须先给出 canonical `note_id`；
 系统只负责确认、幂等执行、恢复和审计，因此使用固定 Application Use Case。
 

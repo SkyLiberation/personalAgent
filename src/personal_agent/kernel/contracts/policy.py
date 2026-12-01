@@ -2,7 +2,7 @@
 
 The governance ``PolicyEngine`` consumes ``PolicyInput`` and returns
 ``PolicyDecision``. Both are pure dataclasses, kept in the kernel so any layer
-(tool gateway, memory facade, entry layer) can construct/return them without a
+(tool gateway, entry layer) can construct/return them without a
 dependency on the governance package. Risk/side-effect aliases are imported from
 the kernel tool contracts — no more TYPE_CHECKING indirection to break a cycle.
 """
@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from typing import Literal, Protocol
 
 from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal
-from personal_agent.kernel.contracts.tool import RiskLevel, SideEffectType
+from personal_agent.kernel.contracts.tool import RiskLevel, SideEffectType, ToolErrorKind
 
 # allow                 执行放行
 # deny                  拒绝执行（权限/前置条件不满足）
@@ -26,14 +26,10 @@ EntrySource = Literal["web", "cli", "feishu"]
 class EntryPolicyDenied(PermissionError):
     """A trusted product entry was denied by deployment policy."""
 
-# 被治理的动作类别。工具调用、记忆读写删、图谱同步、入口接入都走同一套决策。
+# 被治理的动作类别。工具调用、委派与入口接入都走同一套决策。
 PolicyAction = Literal[
     "tool_call",
     "agent_call",
-    "memory_read",
-    "memory_write",
-    "memory_delete",
-    "memory_graph_sync",
     "entry_access",
 ]
 
@@ -63,7 +59,7 @@ class PolicyDecisionEvent:
 class PolicyInput:
     """Normalized request for a policy decision.
 
-    Every consumer (tool gateway, memory facade, entry layer) builds one of
+    Every consumer (tool gateway, entry layer) builds one of
     these so the engine reasons over a single stable schema instead of each
     subsystem's bespoke arguments.
     """
@@ -72,7 +68,7 @@ class PolicyInput:
     principal: AuthenticatedPrincipal
     session_id: str | None = None
     source_platform: str | None = None
-    # 执行场景：deterministic | react | direct | memory | entry。
+    # 执行场景：deterministic | react | direct | entry。
     execution_mode: str = "direct"
 
     # 工具/资源标识。
@@ -88,8 +84,6 @@ class PolicyInput:
     # 调用方提供的上下文标志。
     confirmed: bool = False
     react_allowed_tools: frozenset[str] = frozenset()
-    # 资源归属用户（用于记忆层 owner 校验）。
-    resource_owner: AuthenticatedPrincipal | None = None
 
     @property
     def principal_id(self) -> str:
@@ -108,7 +102,7 @@ class PolicyDecision:
     reason: str = ""
     rule: str = "default"
     audit_required: bool = True
-    error_kind: str = "permission"
+    error_kind: ToolErrorKind = "permission"
     obligations: tuple[str, ...] = field(default_factory=tuple)
 
     @property
@@ -134,7 +128,7 @@ class PolicyDecision:
         reason: str,
         *,
         rule: str = "default",
-        error_kind: str = "permission",
+        error_kind: ToolErrorKind = "permission",
         audit_required: bool = True,
     ) -> "PolicyDecision":
         return cls(
@@ -157,7 +151,7 @@ class PolicyDecision:
 class PolicyEvaluator(Protocol):
     """Structural type for "something that evaluates a policy decision".
 
-    Lets lower layers (e.g. the memory facade) depend on the policy *capability*
+    Lets lower layers depend on the policy *capability*
     without importing the concrete ``PolicyEngine`` from the governance layer.
     The composition root injects the real engine.
     """

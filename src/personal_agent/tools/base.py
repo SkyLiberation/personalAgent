@@ -4,13 +4,19 @@ from personal_agent.kernel.prompt_registry import PromptCatalog
 from personal_agent.kernel.prompts import DEFAULT_PROMPTS
 
 from dataclasses import asdict
+from copy import deepcopy
 import json
 from typing import Any
 from urllib.parse import urlparse
 
 from langchain_core.tools import BaseTool
 from langchain_core.runnables import RunnableConfig
+from pydantic_core import to_jsonable_python
+from jsonschema.validators import validator_for
+from personal_agent.kernel.contracts.derivation import canonical_digest
 from personal_agent.kernel.contracts.tool_runtime import ToolGatewayContext
+from personal_agent.kernel.contracts.tool_result import JSON_TOOL_RESULT, ToolResultContract
+from personal_agent.kernel.llm_schemas import model_tool_strict, model_tool_wire_name
 
 
 # Tool governance/result contracts now live in the kernel so the infra and
@@ -18,9 +24,14 @@ from personal_agent.kernel.contracts.tool_runtime import ToolGatewayContext
 # re-exported here to keep ``personal_agent.tools.base`` the import site for the
 # behavioral helpers that operate on a LangChain ``BaseTool``.
 from personal_agent.kernel.contracts.tool import (
+    ConversationToolGroup,
     RiskLevel,
     SideEffectType,
     ToolArtifact,
+    ToolBindingIdentity,
+    ToolBusinessEffect,
+    ToolConcurrency,
+    ToolDefinition,
     ToolError,
     ToolErrorKind,
     ToolExposure,
@@ -61,6 +72,10 @@ def url_allowed(url: str, allowed_domains: tuple[str, ...]) -> bool:
 
 def governance_extras(
     *,
+    business_effect: ToolBusinessEffect,
+    concurrency: ToolConcurrency,
+    retry_safe: bool,
+    group: ConversationToolGroup = "extensions",
     exposure: ToolExposure = "public_agent",
     risk_level: RiskLevel = "low",
     requires_confirmation: bool = False,
@@ -76,6 +91,9 @@ def governance_extras(
     emits_verified_artifact: bool = False,
 ) -> dict[str, Any]:
     governance = ToolGovernance(
+        business_effect=business_effect,
+        concurrency=concurrency,
+        retry_safe=retry_safe,
         exposure=exposure,
         risk_level=risk_level,
         requires_confirmation=requires_confirmation,
@@ -84,20 +102,17 @@ def governance_extras(
         rollback_supported=rollback_supported,
         audit_required=audit_required,
         timeout_seconds=timeout_seconds,
-        max_retries=max(0, max_retries),
-        retry_backoff_seconds=max(0.0, retry_backoff_seconds),
+        max_retries=max_retries,
+        retry_backoff_seconds=retry_backoff_seconds,
         rate_limit_per_minute=rate_limit_per_minute,
         allowed_domains=allowed_domains,
         emits_verified_artifact=emits_verified_artifact,
     )
-    payload = asdict(governance)
-    payload["side_effects"] = list(governance.side_effects)
-    payload["allowed_domains"] = list(governance.allowed_domains)
-    return {"governance": payload}
+    return {"governance": governance, "group": group}
 
 
-def tool_success(data: Any = None, evidence: list | None = None) -> ToolArtifact:
-    return ToolArtifact(ok=True, data=data, error=None, evidence=evidence or [])
+def tool_success(data: object = None, evidence: list | None = None) -> ToolArtifact:
+    return ToolArtifact(ok=True, data=to_jsonable_python(data), error=None, evidence=evidence or [])
 
 
 def tool_failure(
@@ -133,38 +148,83 @@ def tool_schema(tool: BaseTool) -> dict[str, Any]:
 
 
 def tool_governance(tool: BaseTool) -> ToolGovernance:
-    payload = (tool.extras or {}).get("governance")
-    if not isinstance(payload, dict):
+    governance = (tool.extras or {}).get("governance")
+    if not isinstance(governance, ToolGovernance):
         raise ValueError(
             f"Tool {tool.name!r} is missing structured governance metadata."
         )
-    side_effects = payload.get("side_effects", ("none",))
-    if isinstance(side_effects, list):
-        side_effects = tuple(side_effects)
-    allowed_domains = payload.get("allowed_domains", ())
-    if isinstance(allowed_domains, list):
-        allowed_domains = tuple(allowed_domains)
-    return ToolGovernance(
-        exposure=payload.get("exposure", "public_agent"),
-        risk_level=payload.get("risk_level", "low"),
-        requires_confirmation=bool(payload.get("requires_confirmation", False)),
-        side_effects=side_effects,
-        permission_scope=str(payload.get("permission_scope", "agent:tool")),
-        rollback_supported=bool(payload.get("rollback_supported", False)),
-        audit_required=bool(payload.get("audit_required", True)),
-        timeout_seconds=payload.get("timeout_seconds", 30.0),
-        max_retries=max(0, int(payload.get("max_retries", 0))),
-        retry_backoff_seconds=max(
-            0.0, float(payload.get("retry_backoff_seconds", 0.2))
-        ),
-        rate_limit_per_minute=payload.get("rate_limit_per_minute"),
-        allowed_domains=allowed_domains,
-        emits_verified_artifact=bool(payload.get("emits_verified_artifact", False)),
+    return governance
+
+
+def tool_definition(
+    tool: BaseTool, *, prompts: PromptCatalog = DEFAULT_PROMPTS,
+    group: ConversationToolGroup | None = None,
+) -> ToolDefinition[dict[str, Any], Any]:
+    """Adapt a LangChain implementation at its assembly boundary."""
+    extras = tool.extras or {}
+    name = tool.name
+    description = tool.description or name
+    schema = deepcopy(tool_schema(tool))
+    governance = tool_governance(tool)
+    declared_group = group if group is not None else extras.get("group", "extensions")
+    strict = model_tool_strict(tool)
+    integer_fields = tuple(extras.get("model_integer_string_fields", ()))
+    result_contract = extras.get("result_contract", JSON_TOOL_RESULT)
+    if not isinstance(result_contract, ToolResultContract):
+        raise ValueError(f"Tool {name!r} is missing a typed result contract.")
+    identity = extras.get("binding_identity")
+    if identity is None:
+        identity = ToolBindingIdentity(
+            operation_id=name, branch_id="default",
+            definition_digest=canonical_digest({
+                "version": 1, "name": name, "description": description,
+                "arguments": schema, "governance": asdict(governance),
+                "strict": strict, "integer_fields": integer_fields, "group": declared_group,
+                "result_contract": result_contract.definition_ref,
+            }),
+        )
+    elif not isinstance(identity, ToolBindingIdentity):
+        raise ValueError(f"Tool {name!r} is missing a typed binding identity.")
+    wire_name = model_tool_wire_name(name)
+    aliases = tuple(extras.get("aliases", ()))
+    if wire_name != name:
+        aliases = (*aliases, wire_name)
+
+    arg_model = tool.args_schema
+    json_validator = validator_for(schema)(schema) if isinstance(arg_model, dict) else None
+
+    def validate(arguments: dict[str, Any]) -> dict[str, Any]:
+        if json_validator is not None:
+            json_validator.validate(arguments)
+        elif isinstance(arg_model, type):
+            arg_model.model_validate(arguments, context=prompts)
+        return arguments
+
+    def execute(arguments: dict[str, Any], context: ToolGatewayContext) -> ToolArtifact:
+        message = tool.invoke(
+            {"name": name, "args": arguments, "id": context.tool_call_id, "type": "tool_call"},
+            config={"configurable": {"__personal_agent_gateway_context": context}},
+        )
+        artifact = getattr(message, "artifact", None)
+        if isinstance(artifact, ToolArtifact):
+            return artifact
+        if isinstance(artifact, dict) and "ok" in artifact:
+            return ToolArtifact.model_validate(artifact)
+        return tool_failure(str(getattr(message, "content", prompts.render("tools.execution_failed"))))
+
+    mcp = extras.get("mcp")
+    return ToolDefinition(
+        name=name, description=description, input_schema=schema, governance=governance,
+        binding=identity, validate_arguments=validate, execute=execute, group=declared_group,
+        strict=strict, model_integer_string_fields=integer_fields, result_contract=result_contract,
+        aliases=aliases, tool_loading=extras.get("mcp_tool_loading"),
+        conversation_only=extras.get("conversation_only", False),
+        resource_locator_arg=getattr(mcp, "resource_locator_arg", None),
     )
 
 
 def tool_invocation_event(
-    tool: BaseTool,
+    definition: ToolDefinition,
     *,
     tool_call_id: str,
     input: dict[str, Any],
@@ -181,14 +241,15 @@ def tool_invocation_event(
     timed_out: bool = False,
     rate_limited: bool = False,
 ) -> ToolInvocationEvent:
-    governance = tool_governance(tool)
+    governance = definition.governance
     artifact = _artifact_from(output)
     return ToolInvocationEvent(
         session_id=session_id,
         turn_id=turn_id,
         run_id=run_id,
         user_id=user_id,
-        tool_name=tool.name,
+        tool_name=definition.name,
+        binding=definition.binding,
         tool_call_id=tool_call_id,
         step_id=step_id,
         execution_mode=execution_mode,
@@ -196,6 +257,7 @@ def tool_invocation_event(
         output=artifact,
         artifact_ok=artifact.ok,
         error=artifact.error,
+        error_kind=artifact.error_kind,
         evidence=artifact.evidence,
         latency_ms=latency_ms,
         langsmith_run_id=langsmith_run_id,
@@ -206,6 +268,9 @@ def tool_invocation_event(
         exposure=governance.exposure,
         requires_confirmation=governance.requires_confirmation,
         side_effects=list(governance.side_effects),
+        business_effect=governance.business_effect,
+        concurrency=governance.concurrency,
+        retry_safe=governance.retry_safe,
         permission_scope=governance.permission_scope,
         rollback_supported=governance.rollback_supported,
         audit_required=governance.audit_required,
@@ -232,5 +297,6 @@ __all__ = [
     "tool_response",
     "tool_schema",
     "tool_governance",
+    "tool_definition",
     "tool_invocation_event",
 ]

@@ -75,7 +75,7 @@ def _gateway_files(container: str, output: Path) -> Iterator[tuple[PurePosixPath
 
 
 def upload_local_workspace_attachments(
-    base: str, workspace: Path, output: Path, *, user_id: str | None = None, api_key: str | None = None,
+    base: str, workspace: Path, output: Path, *, api_key: str,
 ) -> tuple[ResourceRef, ...]:
     if not workspace.is_dir():
         raise FileNotFoundError(workspace)
@@ -85,13 +85,13 @@ def upload_local_workspace_attachments(
         if source.is_file() and not source.is_symlink() and not any(part in _EXCLUDED for part in path.parts):
             files[path] = partial(source.open, "rb")
     return upload_attachments(
-        base, _attachments(files, output), manifest=output / "fixture-uploads.json", user_id=user_id, api_key=api_key,
+        base, _attachments(files, output), manifest=output / "fixture-uploads.json", api_key=api_key,
     )
 
 
 def upload_gateway_attachments(
-    base: str, container: str, output: Path, *, user_id: str,
+    base: str, container: str, output: Path, *, api_key: str,
 ) -> tuple[ResourceRef, ...]:
     return upload_attachments(
-        base, _gateway_files(container, output), manifest=output / "fixture-uploads.json", user_id=user_id,
+        base, _gateway_files(container, output), manifest=output / "fixture-uploads.json", api_key=api_key,
     )

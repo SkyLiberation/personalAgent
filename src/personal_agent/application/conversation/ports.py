@@ -2,12 +2,8 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from contextlib import AbstractContextManager
-from typing import Protocol
+from typing import Any, Protocol
 
-from personal_agent.application.knowledge.models import ConversationSolidifyResult
-from personal_agent.application.knowledge_lifecycle.models import (
-    KnowledgeDeleteOperationView,
-)
 from personal_agent.capabilities.contracts.grants import DelegationGrant
 from personal_agent.capabilities.contracts.interaction import (
     InteractionToolCallValidation,
@@ -20,13 +16,15 @@ from personal_agent.kernel.contracts.agent import (
     SubagentProfile,
 )
 from personal_agent.kernel.contracts.resource import ResourceRef
+from personal_agent.kernel.contracts.tool import ToolBindingIdentity
+from personal_agent.kernel.contracts.tool_result import ToolResultContract
 from personal_agent.kernel.contracts.scope import (
     ExecutionScope,
     AuthenticatedPrincipal,
 )
 
 from .analysis_tasks import TaskHistorySource
-from .models import InteractionTrace, PersonalKnowledgeCandidate, PersonalKnowledgeEvidenceSnapshot
+from .models import InteractionTrace
 from personal_agent.application.artifacts.models import (
     ArtifactTextSnapshot,
     ArtifactResourceItem,
@@ -54,6 +52,8 @@ class InteractionToolPort(Protocol):
         self,
         name: str,
         arguments: dict[str, object],
+        *,
+        expected_binding: ToolBindingIdentity | None = None,
     ) -> InteractionToolCallValidation: ...
 
     def validate_workflow_call(
@@ -62,9 +62,9 @@ class InteractionToolPort(Protocol):
         arguments: dict[str, object],
     ) -> InteractionToolCallValidation: ...
 
-    def interaction_call_is_safe_for_concurrency(self, name: str) -> bool: ...
-
-    def interaction_call_is_mcp_write(self, name: str) -> bool: ...
+    def interaction_result_contract(
+        self, name: str, *, expected_binding: ToolBindingIdentity | None = None,
+    ) -> ToolResultContract[Any]: ...
 
     def invoke_interaction(
         self,
@@ -76,6 +76,7 @@ class InteractionToolPort(Protocol):
         source_platform: str,
         allowed_resource_refs: tuple[ResourceRef, ...] = (),
         accepted_request_digest: str | None = None,
+        expected_binding: ToolBindingIdentity | None = None,
     ) -> dict[str, object]: ...
 
     def invoke_workflow(
@@ -184,58 +185,7 @@ class InteractionArtifactPort(Protocol):
     ) -> ResourceRef: ...
 
 
-class ConversationKnowledgeWriter(Protocol):
-    def solidify_conversation(
-        self,
-        messages: list[dict[str, str]],
-        *,
-        user_id: str,
-        owner_id: str,
-    ) -> ConversationSolidifyResult: ...
-
-
-class ConversationKnowledgeReadPort(Protocol):
-    def list_personal_knowledge(
-        self,
-        *,
-        owner_id: str,
-        user_id: str,
-        limit: int,
-    ) -> tuple[PersonalKnowledgeCandidate, ...]: ...
-
-    def select_personal_evidence(
-        self,
-        *,
-        question: str,
-        owner_id: str,
-        user_id: str,
-        limit: int,
-    ) -> PersonalKnowledgeEvidenceSnapshot: ...
-
-
-class ConversationKnowledgeLifecyclePort(Protocol):
-    def prepare_delete(
-        self,
-        *,
-        owner_id: str,
-        user_id: str,
-        target_note_id: str,
-        reason: str,
-        idempotency_key: str,
-    ) -> KnowledgeDeleteOperationView: ...
-
-    def get_delete(
-        self,
-        command_id: str,
-        *,
-        user_id: str,
-    ) -> KnowledgeDeleteOperationView | None: ...
-
-
 __all__ = [
-    "ConversationKnowledgeLifecyclePort",
-    "ConversationKnowledgeWriter",
-    "ConversationKnowledgeReadPort",
     "InteractionAgentPort",
     "InteractionArtifactPort",
     "InteractionToolPort",

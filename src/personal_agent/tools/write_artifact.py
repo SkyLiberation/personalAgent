@@ -6,8 +6,9 @@ from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import BaseTool, tool
 
 from personal_agent.application.artifacts import ArtifactService
-from personal_agent.application.artifacts.models import ArtifactWriteRequest
+from personal_agent.application.artifacts.models import ArtifactWriteReceipt, ArtifactWriteRequest
 from personal_agent.application.conversation.tool_requests import WriteArtifactArgs
+from personal_agent.kernel.contracts.tool_result import model_result_contract
 from personal_agent.kernel.contracts.tool_runtime import accepted_tool_request_digest
 from personal_agent.kernel.prompt_registry import PromptCatalog
 from personal_agent.kernel.prompts import DEFAULT_PROMPTS
@@ -28,6 +29,7 @@ def build_write_artifact_tool(
         args_schema=WriteArtifactArgs,
         response_format="content_and_artifact",
         extras=governance_extras(
+            business_effect="write", concurrency="exclusive", retry_safe=False, group="files_and_artifacts",
             exposure="public_agent",
             side_effects=("write_local",),
             permission_scope="artifact:write",
@@ -54,4 +56,8 @@ def build_write_artifact_tool(
         )
         return tool_response(tool_success(receipt.model_dump(mode="json")))
 
+    write_artifact.extras = {
+        **(write_artifact.extras or {}),
+        "result_contract": model_result_contract(ArtifactWriteReceipt.model_validate, definition_ref="artifact-write-result.v1"),
+    }
     return write_artifact

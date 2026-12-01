@@ -15,6 +15,7 @@ personalAgent 是个人知识智能体 Runtime。用户表达目标，系统协�
 | [`vsDSH/`](vsDSH/README.md) | 按日期归档 DeepSeek Harness 与本工程的模块源码对照、能力差距与验证线索 |
 | [`interviewExercise/cases/`](interviewExercise/cases/README.md) | 已复验解决的面试案例和按证据范围归档的工程排查记录 |
 | [`problems/longDS.md`](problems/longDS.md) | LongDS Task 2 的问题归因与原始证据入口 |
+| [`problems/longds/lite-24-summary.md`](problems/longds/lite-24-summary.md) | LongDS Lite 24 题整体对比、逐题评分与运行用量 |
 | [`problems/longds/nyc-restaurants.md`](problems/longds/nyc-restaurants.md) | LongDS 同题对照、最新复跑与逐轮证据 |
 | [`problems/toolathlon/research-loop-problems.md`](problems/toolathlon/research-loop-problems.md) | Toolathlon 在包含 Goal 的研究增强执行链上暴露的问题与证据 |
 | [`problems/toolathlon/agent-comparison.md`](problems/toolathlon/agent-comparison.md) | 最新 Toolathlon 运行结果及与官方 Agent 的同题对比 |
@@ -48,7 +49,6 @@ personalAgent 是个人知识智能体 Runtime。用户表达目标，系统协�
 | 入口/传输层（Web / CLI / Feishu） | [topics/entry.md](topics/entry.md) |
 | 工具声明、曝光与执行结果 | [topics/tools.md](topics/tools.md) |
 | 策略观测、审计与横切机制 | [观测与治理](topics/observability-governance.md)、[横切装配](architecture/cross-cutting.md) |
-| Memory 与知识事实边界 | [topics/memory.md](topics/memory.md) |
 | Context 收集、过滤与物化 | [topics/context-engineering.md](topics/context-engineering.md) |
 | Retrieval 与证据推理 | [topics/retrieval-reasoning.md](topics/retrieval-reasoning.md) |
 | Verification 与 Completion | [核验与交付](topics/verification-and-completion.md) |
@@ -61,11 +61,9 @@ personalAgent 是个人知识智能体 Runtime。用户表达目标，系统协�
 
 | 阅读目标 | 文档 |
 | --- | --- |
-| delete_knowledge（高风险删除 + HITL） | [workflow/delete-knowledge-workflow.md](workflow/delete-knowledge-workflow.md) |
-| Conversation 内确认后保存知识 | [adr/0006-conversation-governed-knowledge-save.md](adr/0006-conversation-governed-knowledge-save.md) |
-| 一次性及订阅 Research 的业务执行 | [workflow/research-once-workflow.md](workflow/research-once-workflow.md) |
+| 应用内知识管理退役 | [ADR 0061](adr/0061-remove-local-knowledge-management.md) |
+| 应用内 Research 退役 | [ADR 0062](adr/0062-remove-research-tools.md) |
 | Conversation 委派外部 GPT Researcher | [workflow/gpt-researcher-a2a-workflow.md](workflow/gpt-researcher-a2a-workflow.md) |
-| 主动知识闭环（gap 提问 / 巩固 / 简报） | [proactive-knowledge-loop.md](proactive-knowledge-loop.md) |
 
 ## 运维与参考
 
@@ -78,4 +76,3 @@ personalAgent 是个人知识智能体 Runtime。用户表达目标，系统协�
 | 评测分层、E2E 与发布证据 | [evals/README.md](evals/README.md) |
 | 公开数据集适配、评分与归档 | [评测模块规范](devSpec/evaluation.md) |
 | 优秀智能体能力组件参考 | [agentRef/README.md](agentRef/README.md) |
-| Review digest | [review-digest.md](review-digest.md) |

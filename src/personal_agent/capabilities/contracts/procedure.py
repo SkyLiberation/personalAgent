@@ -7,28 +7,19 @@ task routes and never infer intent from raw user text.
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
-from typing import Annotated, Any, Literal, Protocol
-from uuid import uuid4
+from typing import Literal, Protocol
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel
 
 from personal_agent.capabilities.contracts.execution import CapabilityRequirement
 
 ProcedureStatus = Literal["eligible", "mandatory", "ineligible"]
-ProcedureRunStatus = Literal[
-    "created", "running", "awaiting_confirmation", "completed", "degraded",
-    "cancelled", "failed",
-]
 ProcedureBranchPolicy = Literal["continue", "clarify", "abort", "human_select", "branch"]
 
 PROCEDURE_END = "END"
 PROCEDURE_CLARIFY = "clarify"
 PROCEDURE_ABORT = "abort"
 PROCEDURE_SENTINELS = frozenset({PROCEDURE_END, PROCEDURE_CLARIFY, PROCEDURE_ABORT})
-
-
-def _short_id() -> str:
-    return uuid4().hex[:12]
 
 
 @dataclass(frozen=True, slots=True)
@@ -156,126 +147,13 @@ class ProcedureCandidate(BaseModel):
     requires_confirmation: bool = False
 
 
-class ProcedureRef(BaseModel):
-    model_config = ConfigDict(frozen=True)
-
-    procedure_id: str = Field(min_length=1)
-    version: str = Field(min_length=1)
-
-
-class KnowledgeIngestInput(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    kind: Literal["knowledge_ingest"] = "knowledge_ingest"
-    text: str = Field(min_length=1)
-    resource_types: tuple[str, ...] = ("text",)
-    operations: tuple[str, ...] = ("ingest",)
-    locator: str | None = None
-    provenance_refs: tuple[str, ...] = ()
-    requested_result_contract: str = "MutationReceipt"
-
-
-class KnowledgeConsolidateInput(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    kind: Literal["knowledge_consolidate"] = "knowledge_consolidate"
-    target_refs: tuple[str, ...] = Field(min_length=1)
-    requested_result_contract: str = "MutationReceipt"
-
-
-class ResearchRunInput(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    kind: Literal["research_run"] = "research_run"
-    question: str = Field(min_length=1)
-    evidence_policy: str = Field(min_length=1)
-    freshness_requirement: str = Field(min_length=1)
-    locator: str | None = None
-    requested_result_contract: str = "ResearchDigest"
-
-
-class ResearchSubscriptionCreateInput(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    kind: Literal["research_subscription_create"] = "research_subscription_create"
-    question: str = Field(min_length=1)
-    schedule: str = Field(min_length=1)
-    requested_result_contract: str = "MutationReceipt"
-
-
-ProcedureInput = Annotated[
-    KnowledgeIngestInput
-    | KnowledgeConsolidateInput
-    | ResearchRunInput
-    | ResearchSubscriptionCreateInput,
-    Field(discriminator="kind"),
-]
-
-
-class ProcedureInvocation(BaseModel):
-    model_config = ConfigDict(frozen=True)
-
-    invocation_id: str = Field(default_factory=_short_id, min_length=1)
-    procedure: ProcedureRef
-    goal_id: str = Field(min_length=1)
-    input: ProcedureInput
-    idempotency_key: str = Field(min_length=1)
-    expected_output_contract: str = "ProcedureOutcome"
-
-
-class ProcedureNodeState(BaseModel):
-    node_id: str
-    status: str = "planned"
-    attempt_count: int = 0
-    artifact_ids: tuple[str, ...] = ()
-
-
-class ProcedureRunProjection(BaseModel):
-    procedure_run_id: str = Field(default_factory=_short_id, min_length=1)
-    invocation_id: str = Field(min_length=1)
-    procedure: ProcedureRef
-    status: ProcedureRunStatus = "created"
-    active_node_ids: tuple[str, ...] = ()
-    node_states: tuple[ProcedureNodeState, ...] = ()
-    artifact_ids: tuple[str, ...] = ()
-    receipt_ids: tuple[str, ...] = ()
-    revision: int = 1
-
-
-class ProcedureEvent(BaseModel):
-    event_id: str = Field(default_factory=_short_id)
-    sequence: int = Field(ge=1)
-    procedure_run_id: str
-    event_type: Literal[
-        "procedure_started", "node_ready", "node_started", "capability_resolved",
-        "node_completed", "confirmation_requested", "confirmation_received",
-        "mutation_committed", "node_failed", "procedure_degraded",
-        "procedure_completed", "procedure_failed",
-    ]
-    node_id: str | None = None
-    payload: dict[str, Any] = Field(default_factory=dict)
-
-
-class ProcedureOutcome(BaseModel):
-    invocation_id: str
-    procedure: ProcedureRef
-    status: Literal["completed", "degraded", "cancelled", "failed"]
-    artifact_ids: tuple[str, ...] = ()
-    mutation_receipt_ids: tuple[str, ...] = ()
-    evidence_refs: tuple[str, ...] = ()
-    unresolved_conditions: tuple[str, ...] = ()
-
-
 class ProcedureCatalogPort(Protocol):
     def get(self, procedure_id: str, version: str | None = None) -> ProcedureDefinition: ...
     def all_specs(self) -> tuple[ProcedureDefinition, ...]: ...
 
 
 __all__ = [
-    "KnowledgeConsolidateInput", "KnowledgeIngestInput",
     "PROCEDURE_ABORT", "PROCEDURE_CLARIFY", "PROCEDURE_END", "PROCEDURE_SENTINELS",
     "ProcedureApplicability", "ProcedureCandidate", "ProcedureCatalogPort",
-    "ProcedureCondition", "ProcedureEvent", "ProcedureInput", "ProcedureInvocation", "ProcedureNodeSpec",
-    "ProcedureNodeState", "ProcedureOutcome", "ProcedureRef", "ProcedureRunProjection",
-    "ProcedureDefinition", "ResearchRunInput", "ResearchSubscriptionCreateInput",
+    "ProcedureCondition", "ProcedureDefinition", "ProcedureNodeSpec",
 ]

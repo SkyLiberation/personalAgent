@@ -20,6 +20,8 @@ from pypdf.errors import PyPdfError
 from evals.longDS.longds_materials import seal, verify_seal
 from evals.longDS.run_longds_harness import write_record
 from personal_agent.application.bash_execution.models import BashToolResult
+from personal_agent.application.conversation.models import ActionObservation
+from personal_agent.application.conversation.skills import LOAD_SKILL_CAPABILITY, LoadedSkill, LoadedSkillIdentity
 
 
 SKILL = "pdftk-server"
@@ -52,19 +54,25 @@ def skill_requests(side: Path):
                 yield request, item["function"]["description"]
 
 
+def recorded_skill(observation: dict) -> LoadedSkillIdentity | None:
+    if observation["capability_id"] != LOAD_SKILL_CAPABILITY or observation["status"] != "succeeded":
+        return None
+    return ActionObservation.model_validate(observation).loaded_skill
+
+
 def scope_grade(side: Path, expected_source: str, instructions: str) -> dict:
     requests = list(skill_requests(side))
     trace = read(side / "turn-001.trace.json")
     loaded = {
-        item["action_id"]: item["payload"]["data"]
+        item["action_id"]: skill
         for item in trace["inputs"]
-        if item["kind"] == "tool_result" and item["capability_id"] == "load_skill" and item["payload"]["ok"]
+        if item["kind"] == "tool_result" and (skill := recorded_skill(item)) is not None
     }
     visible_once = bool(requests) and all(skill_catalogs(request) == [[SKILL]] for request, _ in requests)
     matching_receipts = {
         call_id for call_id, data in loaded.items()
-        if data["name"] == SKILL and data.get("source") == expected_source
-        and data["instructions"].strip() == instructions
+        if isinstance(data, LoadedSkill) and data.name == SKILL and data.source == expected_source
+        and data.instructions.strip() == instructions
     }
     body_sent = any(
         message.get("tool_call_id") in matching_receipts
@@ -73,7 +81,7 @@ def scope_grade(side: Path, expected_source: str, instructions: str) -> dict:
         for request, _ in requests for message in request["messages"] if message["role"] == "tool"
     )
     return {
-        "expected_source": expected_source, "sources": sorted({data.get("source") for data in loaded.values()}, key=str),
+        "expected_source": expected_source, "sources": sorted({data.source for data in loaded.values()}),
         "visible_once": visible_once, "body_sent": body_sent,
         "passed": visible_once and bool(loaded) and set(loaded) == matching_receipts and body_sent,
     }
@@ -116,7 +124,8 @@ def project_calls(side: Path, instructions: str) -> tuple[list[dict], str, bool]
                 body = BashToolResult.model_validate(result_data).shell_output()
             else:
                 body = json.dumps(result_data, ensure_ascii=False) if payload["ok"] else (payload["error"] or "Tool failed")
-            loaded = result["capability_id"] == "load_skill" and payload["ok"] and result_data["instructions"].strip() == instructions
+            skill = recorded_skill(result)
+            loaded = isinstance(skill, LoadedSkill) and skill.instructions.strip() == instructions
             results[result["action_id"]] = body, loaded
         calls = []
         for record in trace["model_decisions"]:

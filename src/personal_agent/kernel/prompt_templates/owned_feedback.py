@@ -2,138 +2,6 @@
 from personal_agent.kernel.prompt_registry import PromptSpec
 
 PROMPTS = {
-    'research_policy_decision': PromptSpec(
-        name='research_policy_decision', version='2026-10-27.v1-md1', owner='research',
-        template="""
-
-## 任务
-你是 research agent 的下一步策略决策器。你可以自己提出更有信息增益的 search_web query，也可以在证据已经足够或预算不值得继续消耗时 stop。只能输出 JSON，不能输出解释性正文。
-
-## 输出协议
-允许 action：search_web, stop。
-JSON schema：{{"action":"search_web|stop","query":"...","purpose":"...","event_id":"...","expected_gain":"official_confirmation|independent_source|disambiguation|personal_relevance|recency|stop","cost_level":"low|medium|high","reason":"..."}}。
-
-## 约束
-约束：search_web 的 query 必须具体、不能重复已执行查询；event_id 必须来自事件列表或为空；不要为了补低价值信息消耗预算。
-
-## 当前输入
-主题：{topic}
-要求：{instructions}
-研究策略：{policy}
-初始查询计划：{query_plan}
-已执行查询：{query_history}
-剩余查询预算：{remaining_queries}
-剩余探索查询预算：{remaining_exploration}
-剩余验证查询预算：{remaining_verification}
-剩余工具预算：{remaining_tools}
-事件：{events}
-证据缺口：{gaps}
-可参考动作：{action_hints}""",
-    ),
-    'research_next_action': PromptSpec(
-        name='research_next_action', version='2026-10-27.v1-md1', owner='research',
-        template="""
-
-## 任务与约束
-你是研究循环的下一步动作选择器。只能从候选 candidates 中选择一个，不能发明新 action 或 query。目标是在有限预算内优先提升事件可信度，尤其是补齐官方来源或独立来源。若候选都没有价值，选择 stop。
-
-## 输出
-只输出 JSON：{{"candidate_id":"candidate_0","reason":"..."}} 或 {{"candidate_id":"stop","reason":"..."}}。
-
-## 当前输入
-主题：{topic}
-要求：{instructions}
-研究策略：{policy}
-已执行查询：{query_history}
-剩余查询预算：{remaining_queries}
-剩余验证查询预算：{remaining_verification}
-事件：{events}
-候选：{candidates}""",
-    ),
-    'research_satisfaction': PromptSpec(
-        name='research_satisfaction', version='2026-10-27.v1-md1', owner='research',
-        template="""
-
-## 任务
-评估当前 research 是否已经满足用户目标。只输出 JSON，不要输出 Markdown。
-
-## 输出协议
-JSON schema：{{"coverage_score":0.0,"confidence_score":0.0,"remaining_critical_gap_ids":["..."],"marginal_gain":0.0,"should_continue":true,"reason":"..."}}。
-
-## 判定标准
-coverage_score 衡量是否已找到足够数量且覆盖主题的候选事件；confidence_score 衡量来源支撑是否达到用户可信度目标；marginal_gain 衡量继续搜索预计新增价值；remaining_critical_gap_ids 只能引用给定 gaps 中仍阻碍目标满足的 gap id。在预算有限时，如果继续搜索只能低收益重复，应 should_continue=false。
-
-## 当前输入
-主题：{topic}
-要求：{instructions}
-目标条数：{max_items}
-研究策略：{policy}
-迭代次数：{iterations}/{max_queries}
-探索查询：{exploration}/{max_exploration}
-验证查询：{verification}/{max_verification}
-工具调用：{tool_calls}/{max_tool_calls}
-连续低收益轮次：{low_yield_rounds}
-已执行查询：{query_history}
-事件：{events}
-证据缺口：{gaps}""",
-    ),
-    'research_request_understanding': PromptSpec(
-        name='research_request_understanding', version='2026-10-27.v1-md1', owner='research',
-        template="""
-
-## 任务
-将一次研究请求解析成规范化 research run，并生成初始搜索策略。只输出 JSON，不要输出 Markdown 或解释。
-
-## 输出协议
-JSON schema：{{"topic":"...","instructions":"...","max_items":1,"lookback_hours":24,"policy":{{"research_type":"technical_product_update|academic_research|company_financials|general_news","source_preference":["official","docs","github","paper","media"],"evidence_requirement":"official_or_multi_source|official_required|paper_or_primary_source|primary_financial_source_required|multi_source","ranking_objective":"confidence_first|personal_relevance_first|novelty_first|impact_first","verification_strictness":"low|medium|medium_high|high"}},"query_plan":[{{"query":"...","intent":"official|docs|repo|paper|technical|media|latest|financial_filing|transcript","priority":0.9}}]}}。
-
-## 要求
-要求：topic 只保留研究对象，不要包含“调研/最多几条/高可信”等控制语；instructions 保留可信度、来源偏好、个人相关性、语言、排除项等约束；policy 根据研究类型决定证据要求和排序目标；max_items 取 1 到 20；lookback_hours 取 1 到 720；query_plan 最多使用剩余查询预算，覆盖 primary source、repo/docs/paper/media 等不同证据角度。如果用户没有指定某项，使用默认值。
-
-## 当前输入
-原始 topic/request：{topic}
-已有 instructions：{instructions}
-默认 max_items：{max_items}
-默认时间窗口小时数：{lookback_hours}
-总查询预算：{max_queries}
-初始探索查询预算：{max_exploration}
-证据验证查询预算：{max_verification}
-订阅 seed queries：{seed_queries}""",
-    ),
-    'knowledge.consolidation.source': PromptSpec(
-        name='knowledge.consolidation.source', version='2026-10-27.v1-md1', owner='knowledge_consolidation',
-        template="""
-
-## 来源{index}
-{title}
-{content}""",
-    ),
-    'knowledge.consolidation.draft': PromptSpec(
-        name='knowledge.consolidation.draft', version='2026-10-27.v1-md1', owner='knowledge_consolidation',
-        template="""
-
-## 任务
-请把下面关于「{topic}」的多条笔记整理成一篇结构化知识综述。合并重复内容、保留关键事实、用小标题组织，并在开头概述主题。
-
-## 来源材料
-{sources}""",
-    ),
-    'knowledge.gap_question': PromptSpec(
-        name='knowledge.gap_question', version='2026-10-27.v1-md1', owner='knowledge_gap',
-        template="""
-
-## 任务与输出
-把下面的个人知识库缺口改写成一句自然、友好、简洁的中文提问。只输出问题本身。
-
-## 输入
-缺口类型：{gap_type}
-相关实体：{entities}
-默认问法：{question}""",
-    ),
-    'knowledge.gap_no_entities': PromptSpec(
-        name='knowledge.gap_no_entities', version='2026-10-27.v1', owner='knowledge_gap',
-        template='无',
-    ),
     'tools.context_missing': PromptSpec(
         name='tools.context_missing', version='2026-10-27.v1', owner='tools',
         template='工具缺少受信执行上下文。',
@@ -185,18 +53,6 @@ JSON schema：{{"topic":"...","instructions":"...","max_items":1,"lookback_hours
     'tools.verification.criteria_coverage': PromptSpec(
         name='tools.verification.criteria_coverage', version='2026-10-27.v1', owner='interaction_verifier',
         template='最终核验模型输出未按当前 criterion_id 恰好覆盖每个验收项，不能形成核验回执。',
-    ),
-    'tools.graph.unconfigured': PromptSpec(
-        name='tools.graph.unconfigured', version='2026-10-27.v1', owner='graph_search',
-        template='图谱未配置或未启用。',
-    ),
-    'tools.graph.unavailable': PromptSpec(
-        name='tools.graph.unavailable', version='2026-10-27.v1', owner='graph_search',
-        template='图谱检索不可用。',
-    ),
-    'tools.research.run_unavailable': PromptSpec(
-        name='tools.research.run_unavailable', version='2026-10-27.v1', owner='research',
-        template='未找到该用户的 Research run。',
     ),
     'artifacts.ref_unavailable': PromptSpec(
         name='artifacts.ref_unavailable', version='2026-10-27.v1', owner='artifacts',
@@ -469,10 +325,6 @@ JSON schema：{{"topic":"...","instructions":"...","max_items":1,"lookback_hours
     'policy.owner_mismatch': PromptSpec(
         name='policy.owner_mismatch', version='2026-10-27.v1', owner='policy',
         template='资源 {resource} 不属于用户 {user_id}。',
-    ),
-    'policy.memory_delete_confirmation': PromptSpec(
-        name='policy.memory_delete_confirmation', version='2026-10-27.v1', owner='policy',
-        template='删除长期记忆需要确认后执行。',
     ),
     'policy.source_not_allowed': PromptSpec(
         name='policy.source_not_allowed', version='2026-10-27.v1', owner='policy',
@@ -814,26 +666,6 @@ JSON schema：{{"topic":"...","instructions":"...","max_items":1,"lookback_hours
         name='experiment_controller.result_digest', version='2026-10-27.v1', owner='retrieval_experiment_results',
         template='结果产物摘要不匹配：{path}',
     ),
-    'knowledge.consolidation.topic_missing': PromptSpec(
-        name='knowledge.consolidation.topic_missing', version='2026-10-27.v1', owner='knowledge_consolidation',
-        template='请提供要整理的知识主题。',
-    ),
-    'knowledge.consolidation.notes_missing': PromptSpec(
-        name='knowledge.consolidation.notes_missing', version='2026-10-27.v1', owner='knowledge_consolidation',
-        template='至少需要两条属于当前用户的相关笔记才能整理。',
-    ),
-    'knowledge.consolidation.draft_missing': PromptSpec(
-        name='knowledge.consolidation.draft_missing', version='2026-10-27.v1', owner='knowledge_consolidation',
-        template='未能生成综述草稿。',
-    ),
-    'tools.knowledge.consolidation_failed': PromptSpec(
-        name='tools.knowledge.consolidation_failed', version='2026-10-27.v1', owner='knowledge_consolidation',
-        template='主题整理失败。',
-    ),
-    'tools.research.digest_missing': PromptSpec(
-        name='tools.research.digest_missing', version='2026-10-27.v1', owner='research',
-        template='研究未生成简报。',
-    ),
     'bash_validation.filename': PromptSpec(
         name='bash_validation.filename', version='2026-11-17.v1', owner='bash_execution_validation',
         template='输入必须是合法、非保留的1—64字符ASCII平面文件名',
@@ -885,14 +717,6 @@ JSON schema：{{"topic":"...","instructions":"...","max_items":1,"lookback_hours
     'web_source.response_limit': PromptSpec(
         name='web_source.response_limit', version='2026-10-27.v1', owner='web_source',
         template='网页响应超过 4 MiB 容量，未交付正文。',
-    ),
-    'tools.knowledge.note_unavailable': PromptSpec(
-        name='tools.knowledge.note_unavailable', version='2026-10-27.v1', owner='knowledge_reading',
-        template='未找到该用户可访问的笔记。',
-    ),
-    'research_validation.target_category': PromptSpec(
-        name='research_validation.target_category', version='2026-10-27.v1', owner='research_verification',
-        template='目标缺项须定位原验收编号；其他错误须定位当前 claim 片段或回答段落。',
     ),
     'verification.cited_support_rejection.explanation': PromptSpec(
         name='verification.cited_support_rejection.explanation', version='2026-10-27.v1', owner='interaction_verifier',

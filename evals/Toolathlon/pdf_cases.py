@@ -16,18 +16,19 @@ from uuid import uuid4
 import httpx
 
 from evals.Toolathlon import runner
-from evals.Toolathlon.confirmation_probe import mapping, snapshot
+from evals.Toolathlon.confirmation_probe import SERVER_ID as FILESYSTEM_SERVER_ID, mapping, snapshot
 from evals.Toolathlon.workspace_inputs import upload_local_workspace_attachments
 from evals.conversation_http import UNVERIFIED_FLOW, effective_structured_model, submit_turn
+from personal_agent.adapters.web.auth import WEB_OWNER_PRINCIPAL
 from personal_agent.adapters.web.routes.conversation import ConversationTurnRequest, submitted_turn_id
-from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal
+from personal_agent.kernel.mcp_names import mcp_tool_name
 
 
 REVISION = "9be8d8fe07a497b18ee61e3f2ae694e9797f39eb"
 PDF_IMAGE = "lockon0927/toolathlon-task-image@sha256:4d04fe4e0a6fdb4946f51bb05120cb44a0eef980231c11252f93b62897afcb9f"
 FILE_IMAGE = "personal-agent-toolathlon-filesystem:2.2.0"
 PDF_VERSION = "0.1.4"
-USER = "toolathlon-pdf"
+PDF_SERVER_ID = "toolathlon-pdf"
 
 
 @dataclass(frozen=True)
@@ -56,10 +57,8 @@ def _digest(path: Path) -> str:
         return hashlib.file_digest(data, "sha256").hexdigest()
 
 
-def _tool(base: str, name: str, arguments: dict) -> dict:
-    return runner.request(base, f"/api/tools/{name}/execute", {
-        "tenant_id": "personal-agent", "user_id": USER, "kwargs": arguments,
-    }, timeout=80)
+def _tool(base: str, name: str, arguments: dict, *, api_key: str) -> dict:
+    return runner.request(base, f"/api/tools/{name}/execute", {"kwargs": arguments}, timeout=80, api_key=api_key)
 
 
 def _stdio_servers(
@@ -81,15 +80,14 @@ def _stdio_servers(
                  "python /pdf-tools-wrapper.py --workspace_path /case --tempfile_dir /tmp/toolathlon-pdf"),
     ))
     files_mapped = [
-        mapping("list_directory", "filesystem.list_directory", "list", "read_local"),
-        mapping(text_reader, f"filesystem.{text_reader}", "read", "read_local"),
-        mapping("write_file", "filesystem.write_file", "create", "write_local",
-                risk_level="medium", description="将完整文本写入本次任务的独立 /out 输出目录。/case 原件为只读。"),
+        mapping("list_directory", "list", "read_local", business_effect="read"),
+        mapping(text_reader, "read", "read_local", business_effect="read"),
+        mapping("write_file", "create", "write_local", business_effect="write", risk_level="medium"),
     ]
-    pdf_mapped = [mapping(name, f"pdf.{name}", "read", "read_local", timeout_seconds=120) for name in PDF_TOOLS]
+    pdf_mapped = [mapping(name, "read", "read_local", business_effect="read", timeout_seconds=120) for name in PDF_TOOLS]
     return [
-        {**runner.server(files, "toolathlon-filesystem", files_mapped[0]), "tools": files_mapped},
-        {**runner.server(pdf, "toolathlon-pdf", pdf_mapped[0]), "tools": pdf_mapped},
+        {**runner.server(files, FILESYSTEM_SERVER_ID, files_mapped[0]), "tools": files_mapped},
+        {**runner.server(pdf, PDF_SERVER_ID, pdf_mapped[0]), "tools": pdf_mapped},
     ]
 
 
@@ -155,8 +153,7 @@ print(json.dumps({"passed": bool(passed), "detail": detail}))
 def _run(args, report: dict) -> bool:
     session_id = "toolathlon-" + uuid4().hex
     client_request_id = uuid4().hex
-    principal = AuthenticatedPrincipal(tenant_id="personal-agent", user_id=USER)
-    turn_id = submitted_turn_id(principal, session_id, client_request_id)
+    turn_id = submitted_turn_id(WEB_OWNER_PRINCIPAL, session_id, client_request_id)
     report["session_id"] = session_id
     case = CASES[args.scenario]
     task = args.upstream / "tasks/finalpool" / args.scenario
@@ -191,6 +188,7 @@ def _run(args, report: dict) -> bool:
         )
         report["mappings"] = {server["server_id"]: server["tools"] for server in servers}
         env = runner.product_environment(args.output, runner.postgres_url(database), servers, args.model_env)
+        api_key = env["PERSONAL_AGENT_WEB_OWNER_KEY"]
         budget = runner.configure_interaction_budget(env, args)
         env.update(
             PERSONAL_AGENT_E2E_TRACE_DIR=str(args.output / "e2e"),
@@ -206,23 +204,23 @@ def _run(args, report: dict) -> bool:
                 raise RuntimeError("Product Web process exited before startup.")
             report["model"] = effective_structured_model(args.output)
             sample = next(iter(sorted(workspace.glob("*.pdf"))))
-            report["pdf_preflight"] = _tool(base, "pdf.read_pdf_pages", {
+            report["pdf_preflight"] = _tool(base, mcp_tool_name(PDF_SERVER_ID, "read_pdf_pages"), {
                 "pdf_file_path": f"/case/{sample.name}", "start_page": 1, "end_page": 1,
-            })
-            report["readonly_preflight"] = _tool(base, "filesystem.write_file", {
+            }, api_key=api_key)
+            report["readonly_preflight"] = _tool(base, mcp_tool_name(FILESYSTEM_SERVER_ID, "write_file"), {
                 "path": "/case/toolathlon-readonly-probe.txt", "content": "readonly boundary probe",
-            })
+            }, api_key=api_key)
             report["preflight_passed"] = (
                 report["pdf_preflight"]["ok"] is True and report["readonly_preflight"]["ok"] is False
                 and snapshot(workspace) == initial and snapshot(deliverables) == {}
             )
             if report["preflight_passed"]:
-                refs = upload_local_workspace_attachments(base, workspace, args.output, user_id=USER)
+                refs = upload_local_workspace_attachments(base, workspace, args.output, api_key=api_key)
                 body = ConversationTurnRequest(
-                    user_id=principal.user_id, session_id=session_id, text=question,
+                    session_id=session_id, text=question,
                     client_request_id=client_request_id, create_session=True, input_artifact_refs=refs,
                 )
-                response = submit_turn(base, body, timeout=600)
+                response = submit_turn(base, body, timeout=600, api_key=api_key)
                 if response.is_success:
                     report["turn"] = response.json()
                 else:

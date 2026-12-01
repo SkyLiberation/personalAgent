@@ -17,13 +17,13 @@
 | 请求内用量收集 | [collect_llm_usage](../../src/personal_agent/kernel/llm_telemetry.py) | `ContextVar` 与上下文管理器限定收集范围，退出时恢复；不作为身份或授权来源 |
 | 工具治理 | [ToolExecutor](../../src/personal_agent/governance/gateway.py) | 显式校验 grant、消费 Policy 决定并审计。获准后处理限流、超时和执行 |
 | 策略观测归属 | [PolicyDecisionRecorder](../../src/personal_agent/kernel/observability.py) 与 [PolicyDecisionEvent](../../src/personal_agent/kernel/contracts/policy.py) 由 `AgentRuntime` 装配 | Runtime 实例绑定本实例存储；事件不决定授权，可选 sink 失败语义保持，见 [ADR 0034](../adr/0034-runtime-policy-audit-isolation.md) |
-| 业务确认与迁移 | [KnowledgeLifecycleService](../../src/personal_agent/application/knowledge_lifecycle/service.py) 等业务用例 | 业务 owner 拥有 Command、确认绑定、合法迁移和恢复，通用切面不接管这些判断 |
+| 业务确认与迁移 | [工作区变更用例](../../src/personal_agent/application/conversation/workspace_changes.py) | 业务 owner 拥有 Command、确认绑定、合法迁移和恢复，通用切面不接管这些判断 |
 
 这些实现共享横切分离的设计思路，尚未形成统一 AOP 引擎。工具网关包含其协议内的执行策略，不能与模型重试合并成自动重跑任意操作的全局切面。
 
 ## 2. 模型调用的实际组合
 
-`AgentService` 从 typed `Settings.prompt_language` 取得不可变 `PromptCatalog`，显式装配到 Runtime、Graphiti、Conversation、工具及模型工厂。默认中文，英文资源由 `kernel.prompts.create_prompt_catalog` 注册；Application 拥有业务指令，Adapter 拥有结构化包装和修复指令。Schema 说明／标题在 Adapter 发出前投影，原校验模型、字段和历史事实不变。语言与 Provider 分别配置，不通过全局变量或模型品牌选择语言。资源、版本及拒绝规则由 [Prompt 模块规范](../../src/personal_agent/kernel/prompt_templates/AGENTS.md)拥有。
+`AgentService` 从 typed `Settings.prompt_language` 取得不可变 `PromptCatalog`，显式装配到 Runtime、Conversation、工具及模型工厂。默认中文，英文资源由 `kernel.prompts.create_prompt_catalog` 注册；Application 拥有业务指令，Adapter 拥有结构化包装和修复指令。Schema 说明／标题在 Adapter 发出前投影，原校验模型、字段和历史事实不变。语言与 Provider 分别配置，不通过全局变量或模型品牌选择语言。资源、版本及拒绝规则由 [Prompt 模块规范](../../src/personal_agent/kernel/prompt_templates/AGENTS.md)拥有。
 
 工程自有长指令以 Markdown 标题和原段落组织，短反馈可直接为正文。主循环通过同一 Catalog 呈现附件、原生工具回执和 Runtime 反馈。内部事实仍由原有 typed 契约维护。第三方独立提示由其原契约拥有。[主循环上下文](../context/agent-loop.md) · [历史表达迁移](../optimization/completed/prompt-markdown-presentation.md)
 
@@ -71,7 +71,7 @@ Loop 已将逐响应记录和续接接入同一 Port：response_sink 在 typed �
 | 共享 typed 契约 | [`kernel/model_provider.py`](../../src/personal_agent/kernel/model_provider.py)：provider ID、官方端点识别、`ChatModelCapabilities` 和 `ModelProviderPolicy` Protocol |
 | 公共编码 | [`OpenAICompatiblePolicy`](../../src/personal_agent/infra/model_providers/openai_compatible.py)：合并默认值、校验受管字段/effort、按能力投影 token 和采样字段；`ChatParameters` 仅持有单次请求的外部 SDK 载荷 |
 | 服务方规则 | [`MiniMaxPolicy`](../../src/personal_agent/infra/model_providers/minimax.py)、[`MiMoPolicy`](../../src/personal_agent/infra/model_providers/mimo.py)、[`DeepSeekPolicy`](../../src/personal_agent/infra/model_providers/deepseek.py)：分别处理实际模型的 thinking/effort 和工具传输差异 |
-| 选择与装配 | Infra 的不可变默认注册表和 `build_provider_policy()`。主模型工厂可注入策略，直接构造 Adapter 时也只选择一次。AgentService 向 GraphitiStore 注入策略，LangExtract 实验构造链显式传入策略 |
+| 选择与装配 | Infra 的不可变默认注册表和 `build_provider_policy()`。主模型工厂可注入策略，直接构造 Adapter 时也只选择一次 |
 
 公共编码器先建立请求内载荷，调用策略 `configure()` 取得能力，再投影 token/采样字段，调用 `prepare_tools()` 处理传输约束，最后写回 effort 和附加参数。SDK 使用所得字典发送；策略没有模型调用、历史、重试和计量状态。`ModelProviderProfile` 集中品牌分支已删除，memory/application 只依赖 kernel Protocol，不反向导入 infra。
 
@@ -91,7 +91,7 @@ Conversation 的 `turn/start`、`user/message`、`step/end` 订阅和各适配�
 
 横切实现的六项通用强制边界由 [COD](../devSpec/code-structure.md#51-横切关注点与显式组合)拥有；本节保留现行观测装配与证据限制。
 
-当前 [`PolicyDecisionRecorder`](../../src/personal_agent/kernel/observability.py) 由 `AgentRuntime` 按实例构造。入口准入、工具派发、MemoryFacade 和 Conversation 的事件归同一个 Runtime 实例。内部事件 typed 且 immutable，主体使用 canonical identity。可选 sink 捕获持久化异常，审计记录与业务回执各有持久化责任。[观测隔离 ADR](../adr/0034-runtime-policy-audit-isolation.md) · [入口与投影契约](../mcpDesign/README.md#522-身份入口与能力可见性)
+当前 [`PolicyDecisionRecorder`](../../src/personal_agent/kernel/observability.py) 由 `AgentRuntime` 按实例构造。同一个 Runtime 实例记录入口准入、工具策略筛选、工具派发和 Conversation 的策略事件。内部事件 typed 且 immutable，主体使用 canonical identity。可选 sink 捕获持久化异常，审计记录与业务回执各有持久化责任。[观测隔离 ADR](../adr/0034-runtime-policy-audit-isolation.md) · [入口与投影契约](../mcpDesign/README.md#522-身份入口与能力可见性)
 
 ## 5. 变更时如何验收
 

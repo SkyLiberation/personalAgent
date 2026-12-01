@@ -113,6 +113,7 @@ def build_verify_interaction_draft_tool(
         args_schema=VerifyInteractionDraftArgs,
         response_format="content_and_artifact",
         extras=governance_extras(
+            business_effect="read", concurrency="exclusive", retry_safe=False,
             exposure="workflow_activity",
             risk_level="low",
             side_effects=("none",),

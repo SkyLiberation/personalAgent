@@ -1,5 +1,7 @@
 # Review Digest 能力说明
 
+> 历史记录。相关应用内能力已退役，本文保留当时的设计和证据。[退役决定](adr/0061-remove-local-knowledge-management.md)
+
 Review Digest 按订阅从 `review_cards` 生成每日复习简报，通过飞书主动投递，并把用户反馈写回复习状态。前端提供配置与辅助反馈入口。
 
 核心闭环：
@@ -31,7 +33,7 @@ Review Digest 被拆在几个层次里：
 
 ## 数据模型
 
-运行结构由 [Review 契约](../src/personal_agent/kernel/contracts/review.py)定义，`ReviewCard` 由 [kernel/models.py](../src/personal_agent/kernel/models.py)拥有。持久化记录按职责分工：
+运行结构由 [Review 契约](https://github.com/SkyLiberation/personalAgent/blob/d17db563c55eb2f3531949e29fb2dd1dd67c769c/src/personal_agent/kernel/contracts/review.py)定义，`ReviewCard` 由 [kernel/models.py](../src/personal_agent/kernel/models.py)拥有。持久化记录按职责分工：
 
 | 记录 | 责任 |
 | --- | --- |
@@ -161,7 +163,7 @@ R1 稍后
 
 ## Web API
 
-订阅管理、手动投递、记录查询和反馈接口由 [API 文档](api.md#review-digest-管理接口)唯一维护。实现见 [review.py](../src/personal_agent/adapters/web/routes/review.py)，装配见 [context.py](../src/personal_agent/adapters/web/context.py)。普通 API key 管理自身数据，admin key 可指定 `user_id`。
+订阅管理、手动投递、记录查询和反馈接口由 [API 文档](api.md#review-digest-管理接口)唯一维护。实现见 [review.py](https://github.com/SkyLiberation/personalAgent/blob/d17db563c55eb2f3531949e29fb2dd1dd67c769c/src/personal_agent/adapters/web/routes/review.py)，装配见 [context.py](../src/personal_agent/adapters/web/context.py)。普通 API key 管理自身数据，admin key 可指定 `user_id`。
 
 ## 前端辅助入口
 

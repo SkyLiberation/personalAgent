@@ -3,18 +3,16 @@ from __future__ import annotations
 from contextlib import ExitStack
 from typing import TYPE_CHECKING
 
+from personal_agent.application.conversation.models import ConversationHistoryTurn, ConversationSessionSummary
 from personal_agent.kernel.config import Settings
 from personal_agent.kernel.contracts.policy import EntrySource
-from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal, ExecutionScope
+from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal, ExecutionScope, SessionId
 from personal_agent.kernel.prompts import create_prompt_catalog
-from personal_agent.infra.model_providers import build_provider_policy
-from personal_agent.memory.graphiti.store import GraphitiStore
-from personal_agent.infra.storage.postgres_memory_store import PostgresMemoryStore
 from personal_agent.orchestration.mcp_bindings import bind_mcp_tools
 from personal_agent.orchestration.runtime import AgentRuntime
 
 if TYPE_CHECKING:
-    from personal_agent.application.capture import CaptureService
+    from personal_agent.application.conversation.skills import SkillCatalog
 
 
 class AgentService:
@@ -26,35 +24,20 @@ class AgentService:
     """
 
     def __init__(
-        self, settings: Settings | None = None, capture_service: "CaptureService | None" = None
+        self, settings: Settings | None = None,
+        *, skill_catalog: "SkillCatalog | None" = None,
     ) -> None:
         resolved_settings = settings or Settings.from_env()
         prompts = create_prompt_catalog(resolved_settings.prompt_language)
         if not resolved_settings.postgres_url:
             raise ValueError("PERSONAL_AGENT_POSTGRES_URL is required for business persistence.")
-        store = PostgresMemoryStore(
-            resolved_settings.data_dir,
-            resolved_settings.postgres_url,
-            embedding_provider=resolved_settings.embedding_provider,
-            embedding_model=resolved_settings.openai.embedding_model,
-            embedding_api_key=resolved_settings.openai.embedding_api_key
-            or resolved_settings.openai.api_key,
-            embedding_base_url=resolved_settings.openai.embedding_base_url
-            or resolved_settings.openai.base_url,
-            langsmith_config=resolved_settings.langsmith,
-        )
         with ExitStack() as resources:
-            mcp_tools = bind_mcp_tools(resolved_settings.mcp, resources)
+            mcp_sources = bind_mcp_tools(resolved_settings.mcp, resources)
             self.runtime = AgentRuntime(
                 settings=resolved_settings,
                 prompts=prompts,
-                store=store,
-                graph_store=GraphitiStore(resolved_settings, prompts=prompts, provider_policy=build_provider_policy(
-                    base_url=resolved_settings.graphiti.llm_base_url or resolved_settings.openai.base_url,
-                    provider=resolved_settings.graphiti.llm_provider,
-                )),
-                capture_service=capture_service,
-                mcp_tools=mcp_tools,
+                mcp_sources=mcp_sources,
+                skill_catalog=skill_catalog,
             )
 
             resources.callback(self.runtime.close)
@@ -76,30 +59,6 @@ class AgentService:
     @settings.setter
     def settings(self, value):
         self.runtime.settings = value
-
-    @property
-    def store(self):
-        return self.runtime.store
-
-    @property
-    def memory(self):
-        return self.runtime.memory
-
-    @property
-    def knowledge_service(self):
-        return self.runtime.knowledge_service
-
-    @property
-    def knowledge_lifecycle_service(self):
-        return self.runtime.knowledge_lifecycle_service
-
-    @property
-    def graph_store(self):
-        return self.runtime.graph_store
-
-    @graph_store.setter
-    def graph_store(self, value):
-        self.runtime.graph_store = value
 
     @property
     def tool_governance_store(self):
@@ -128,13 +87,14 @@ class AgentService:
 
     def execute_tool(
         self, name: str, arguments: dict[str, object], *,
-        execution_scope: ExecutionScope, source_platform: EntrySource,
+        execution_scope: ExecutionScope, source_platform: EntrySource, admin_tool_access: bool = False,
     ):
         return self.runtime.execute_tool(
             name,
             arguments,
             execution_scope=execution_scope,
             source_platform=source_platform,
+            admin_tool_access=admin_tool_access,
         )
 
     def query_tool_audit(self, **filters):
@@ -149,67 +109,6 @@ class AgentService:
     def audit_metrics(self, *, window_hours: int = 24):
         return self.runtime.audit_metrics(window_hours=window_hours)
 
-    def execute_capture(self, *args, **kwargs):
-        return self.runtime.execute_capture(*args, **kwargs)
-
-    def execute_consolidate(self, *args, **kwargs):
-        return self.runtime.execute_consolidate(*args, **kwargs)
-
-    @property
-    def review_digest_use_case(self):
-        return self.runtime.review_digest_use_case
-
-    @property
-    def knowledge_gap_use_case(self):
-        return self.runtime.knowledge_gap_use_case
-
-    @property
-    def research_service(self):
-        return self.runtime.research_service
-
-    @property
-    def research_store(self):
-        return self.runtime.research_store
-
-    def create_research_subscription(self, subscription):
-        return self.runtime.create_research_subscription(subscription)
-
-    def run_research_once(self, **kwargs):
-        return self.runtime.run_research_once(**kwargs)
-
-    def enqueue_research_subscription(self, subscription_id: str):
-        return self.runtime.enqueue_research_subscription(subscription_id)
-
-    def submit_research_feedback(self, feedback):
-        return self.runtime.submit_research_feedback(feedback)
-
-    def save_research_event(self, event_id: str, *, user_id: str):
-        return self.runtime.save_research_event(event_id, user_id=user_id)
-
-    def inspect_knowledge_gaps(self, user_id: str):
-        return self.runtime.inspect_knowledge_gaps(user_id)
-
-    def sync_note_to_graph(self, note_id: str) -> bool:
-        return self.runtime.sync_note_to_graph(note_id)
-
-    def enqueue_graph_sync(self, note_id: str, *, user_id: str | None = None) -> str | None:
-        return self.runtime.enqueue_graph_sync(note_id, user_id=user_id)
-
-    def drain_worker_queue(self, *args, **kwargs):
-        return self.runtime.drain_worker_queue(*args, **kwargs)
-
-    def worker_queue_stats(self, queue: str | None = None):
-        return self.runtime.worker_queue_stats(queue)
-
-    def retry_dead_worker_task(self, task_id: str) -> bool:
-        return self.runtime.retry_dead_worker_task(task_id)
-
-    def sync_notes_to_graph(self, note_ids: list[str]) -> dict[str, bool]:
-        return self.runtime.sync_notes_to_graph(note_ids)
-
-    def reconcile_graph_sync(self, *args, **kwargs):
-        return self.runtime.reconcile_graph_sync(*args, **kwargs)
-
     def converse(self, *args, **kwargs):
         return self.runtime.converse(*args, **kwargs)
 
@@ -221,11 +120,18 @@ class AgentService:
     def conversation_trace(self, *args, **kwargs):
         return self.runtime.conversation_trace(*args, **kwargs)
 
+    def list_conversation_sessions(
+        self, *, principal: AuthenticatedPrincipal,
+    ) -> tuple[ConversationSessionSummary, ...]:
+        return self.runtime.list_conversation_sessions(principal=principal)
+
+    def conversation_session_history(
+        self, session_id: SessionId, *, principal: AuthenticatedPrincipal,
+    ) -> tuple[ConversationHistoryTurn, ...]:
+        return self.runtime.conversation_session_history(session_id, principal=principal)
+
     def steer_conversation_turn(self, *args, **kwargs):
         return self.runtime.steer_conversation_turn(*args, **kwargs)
-
-    def decide_conversation_knowledge_save(self, **kwargs):
-        return self.runtime.decide_conversation_knowledge_save(**kwargs)
 
     def decide_workspace_changes(self, **kwargs):
         return self.runtime.decide_workspace_changes(**kwargs)
@@ -278,13 +184,3 @@ class AgentService:
 
     def build_execution_debug_bundle(self, run_id: str):
         return self.runtime.build_execution_debug_bundle(run_id)
-
-    def execute_digest(self, user_id: str | None = None):
-        return self.runtime.execute_digest(user_id=user_id)
-
-    def reset_debug_data(self):
-        return self.runtime.reset_debug_data()
-
-    def digest(self, user_id: str | None = None):
-        return self.runtime.digest(user_id=user_id)
-

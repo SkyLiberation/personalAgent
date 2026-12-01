@@ -7,6 +7,7 @@ from langchain_core.tools import BaseTool, tool
 from pydantic import BaseModel, Field
 
 from personal_agent.tools.base import governance_extras, require_gateway_context, tool_response, tool_success
+from personal_agent.tools.mcp import mcp_tool_metadata
 
 
 class EnterpriseKnowledgeSearchArgs(BaseModel):
@@ -23,6 +24,7 @@ def build_enterprise_knowledge_search_tool(tool_executor) -> BaseTool:
         args_schema=EnterpriseKnowledgeSearchArgs,
         response_format="content_and_artifact",
         extras=governance_extras(
+            business_effect="read", concurrency="parallel", retry_safe=True,
             exposure="scoped_agent",
             side_effects=("read_longterm",),
             permission_scope="enterprise_knowledge:read",
@@ -68,8 +70,8 @@ def _enterprise_source_tools(tool_executor) -> list[BaseTool]:
         extras = getattr(candidate, "extras", None)
         if not isinstance(extras, dict):
             continue
-        mcp = extras.get("mcp")
-        if isinstance(mcp, dict) and mcp.get("business_role") == "enterprise_knowledge_search":
+        mcp = mcp_tool_metadata(candidate)
+        if mcp is not None and mcp.business_role == "enterprise_knowledge_search":
             tools.append(candidate)
             continue
         enterprise = extras.get("enterprise_knowledge")

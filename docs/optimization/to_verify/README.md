@@ -39,7 +39,9 @@
 
 | 具体问题 | 上位问题与事实入口 | 唯一候选正文 |
 | --- | --- | --- |
-| `CONVERSATION-SKILL-LOADING-001`：重复解析可见技能与加载来源 | [Skill 现状](../../context/skill.md) | [Skill 加载与目录投影重构 Spec](skill-loading-refactor.md) |
+| 工具专属判断分散在会话主循环，接入带特殊行为的工具需要修改通用流程 | [工具现状](../../topics/tools.md) | [工具扩展与主循环解耦](conversation-tool-contributions.md) |
+| 排查一个模型步骤的工具调用需要分别核对请求、网关审计与会话回执 | [可观测与治理边界](../../topics/observability-governance.md) | [按模型步骤查看工具调用](conversation-step-tool-observability.md) |
+| 多步请求重复发送相同 Skill 目录 | [Skill 现状](../../context/skill.md) | [Skill 目录跨步骤复用](skill-catalog-history-reuse.md) |
 | `WEB-CALLER-IDENTITY-001`：单 owner Web 实例的请求来源、登录与会话接续 | [Web 入口](../../topics/entry.md#web-api-入口) | [Web 实例所有者与调用者身份 Spec](web-owner-identity.md) |
 | `CONVERSATION-LOOP-BOUNDARIES-001`：主循环、答复与核验适用性 | [现行主循环](../../architecture/core-architecture-current-state.md#32-会话运行与主决策的现状) | [主循环与核验边界 Spec](conversation-loop-boundaries.md) |
 | `MODEL-PROVIDER-DIAGNOSTICS-001`：模型服务失败的具体诊断在异常转换中丢失 | [原研究 E2E 429 与失败边界](model-provider-diagnostics.md#失败事实与最早责任) | [有界诊断交接](model-provider-diagnostics.md) |

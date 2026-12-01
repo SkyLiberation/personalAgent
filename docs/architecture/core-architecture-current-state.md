@@ -35,7 +35,6 @@ Proposal 不是权限、Command、Receipt 或完成证明。工具返回成功�
 
 `AgentService` 是外部入口使用的统一外观。独立的业务事实仍归对应能力和存储契约；外观与装配代码中的协调方法不能因此成为第二写入口。
 
-Conversation 的个人知识读取投影由 Application 内的 `ConversationKnowledgeReadAdapter` 实现既有 Port，消费同一 `KnowledgeService`；组合根负责构造与注入。当前实现坐标见[代码地图](code-map.md#2-从功能进入代码)。
 
 ## 3. 正式入口与对话主链
 
@@ -65,7 +64,7 @@ Conversation 约束每个用户轮次先维护目标。`submit_goal_patch` 提�
 
 上述主链是责任说明，当前实现尚未完整隔离各职责。`answer_results.py` 解释完整正文及结构化提交；`ConversationService` 仍驱动请求、适用核验、Journal 和部分 Context 物化。原生协议的生成、交付及恢复证据见 [Loop 运行结果](../optimization/to_verify/conversation-loop-schema.md#16-完整运行结果与实际边界)。
 
-网页及其他工具回执供主模型写作，不切换交付协议。周期 `ResearchService` 另有订阅、调度和投递生命周期。
+网页及其他工具回执供主模型写作，最终答复仍由 Conversation 按统一契约交付。
 
 ### 3.2 会话、运行与主决策的现状
 
@@ -81,24 +80,23 @@ Conversation 约束每个用户轮次先维护目标。`submit_goal_patch` 提�
 
 当前 Conversation 只在请求内执行 Tool 或委托 Agent；GPT Researcher 是 `AgentGateway` 后的执行资源，不拥有第二套业务 Plan、Completion 或研究循环。明确要求响应结束后继续运行、稍后查询、暂停或调整的输入，经已接纳目标中的交付方式识别后返回 `limitation`。
 
-周期 Research、知识缺口提问和复习简报有各自的调度入口，由 Web Context 装配。它们执行已定义的业务任务，不意味着 Conversation 已支持任意目标的后台接续。
+应用内 Research 的一次性简报、订阅与后台调度已退役。[ADR 0062](../adr/0062-remove-research-tools.md)
 
 旧后台调查的 Application、Aggregate、持久化、API 和 worker 已按 [ADR 0015](../adr/0015-withdraw-investigation-project.md)删除。普通 Conversation 研究仍有独立质量缺口；最新执行结果和失败边界只由[评测盘点](../evals/02-current-case-inventory.md)维护。
 
-## 5. Context、Memory 与检索
+## 5. Context、会话历史与检索
 
-Memory 不等于单一长期记忆库。当前代码按生命周期区分六类责任：
+会话历史、模型上下文与原始资料由各自组件维护。
 
 | 类型 | 责任 |
 | --- | --- |
 | Agent State | 保存当前运行需要的小型结构化状态 |
 | LLM Context | 保存本次模型调用实际可见的临时内容 |
-| Checkpoint | 保存恢复执行所需快照，不作为知识事实源 |
+| Checkpoint | 保存恢复执行所需的检查点 |
 | Artifact Store | 保存大文本、文件和中间产物，State 优先保存 `ArtifactRef` |
-| Long-term Memory | 保存跨会话可召回的用户事实或经验 |
-| Retrieval Index | 为召回构建可重建投影，不是业务事实源 |
+| Conversation Journal | 从已提交的会话记录恢复当前任务所需历史 |
 
-Context 按 `Visibility -> Requirement Retrieval -> Semantic Selection -> Budget Materialization` 处理。权限和作用域过滤必须早于语义召回；检索命中不会自动把内容提升为 canonical fact。详细契约分别由 [Memory 设计](../topics/memory.md)和 [Context Engineering](../topics/context-engineering.md)拥有。
+Context 按 `Visibility -> Requirement Retrieval -> Semantic Selection -> Budget Materialization` 处理。权限和作用域过滤必须早于语义召回；检索命中不会自动把内容提升为 canonical fact。权限、物化和恢复契约见 [Context 工程](../topics/context-engineering.md)。
 
 ## 6. 工具、MCP 与智能体
 
@@ -122,7 +120,7 @@ GPT Researcher 在独立进程中运行，不会继承主工程的 `STRUCTURED_O
 
 ## 8. 持久化、恢复与观测
 
-PostgreSQL 保存业务 Aggregate 认可的 canonical facts、必要 journal、queue/lease 和幂等执行事实。Artifact Store 保存大结果；其他状态只保存带责任主体和作用域的资源引用。
+PostgreSQL 保存工具治理、策略审计、委派运行和持久 Procedure 等运行记录。Artifact Store 保存大结果；其他状态只保存带责任主体和作用域的资源引用。
 
 组合根为 Conversation 配对装配 `SqliteInteractionJournal` 和 `FileModelInvocationOriginals`。SQLite Journal 持有 Session、Turn、冻结前驱、修订事务及补充指令队列。资源组件从已提交记录投影当前任务的可见输入。工具准入冻结已接纳请求，Bash 和检索实验的执行记录组件通过各自的接口绑定命令、执行事实与回执。模型调用记录按轮次与调用保存原件，再向同一 Journal 提交引用与用量。 [Conversation 代码入口](code-map.md#2-从功能进入代码) · [会话职责决定](../adr/0054-session-run-step-journal.md#存储启用与验收)
 
@@ -142,7 +140,7 @@ Trace、event、receipt 和评测归档记录事实，不改变生产决策。�
 
 ## 10. 当前证据边界
 
-- Conversation、Memory、Tool 和多种治理机制已有各自限定范围的实际证据，不能拼成“所有智能体能力都已交付”。
+- Conversation、Tool 和多种治理机制已有各自限定范围的实际证据，不能拼成“所有智能体能力都已交付”。
 - Conversation 的任意目标后台持续调查当前不是产品能力；普通 Conversation 使用工具资料完成答复，外部资料任务的完整用户结果按对应证据验收。
 - 定向 E2E、Offline Eval 和历史回归只支持已声明范围；当前发布资格须绑定目标代码与完整产品矩阵。单元测试按 [QLT](../devSpec/quality-security.md#1-测试职责与覆盖)停用。
 

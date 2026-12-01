@@ -12,6 +12,7 @@ from personal_agent.application.capture.web_source import (
 )
 from personal_agent.kernel.config import Settings
 from personal_agent.kernel.contracts.tool import ToolError
+from personal_agent.kernel.contracts.tool_result import ToolResultContract, ToolResultRendering
 from personal_agent.kernel.prompt_registry import PromptCatalog
 from personal_agent.kernel.prompts import create_prompt_catalog
 from personal_agent.tools.base import governance_extras, tool_response, tool_success, url_allowed
@@ -24,6 +25,16 @@ class WebReadArgs(BaseModel):
         ..., min_length=8,
         description="需要读取正文的一个 http/https URL，可来自用户、搜索结果或已知来源；不是搜索词。",
     )
+
+
+def _render_read(output: WebReadOutput) -> ToolResultRendering:
+    return ToolResultRendering(
+        offload_body=output.source_text,
+        offloaded_data=output.model_copy(update={"source_text": ""}).model_dump(mode="json"),
+    )
+
+
+WEB_READ_RESULT = ToolResultContract(WebReadOutput.model_validate, _render_read, definition_ref="web-read-result.v1")
 
 
 def build_web_read_tool(
@@ -40,6 +51,7 @@ def build_web_read_tool(
         args_schema=WebReadArgs,
         response_format="content_and_artifact",
         extras=governance_extras(
+            business_effect="read", concurrency="parallel", retry_safe=True, group="network",
             exposure="public_agent", risk_level="low",
             side_effects=("external_network",), permission_scope="network:read",
             timeout_seconds=30.0, max_retries=1, retry_backoff_seconds=0.5,
@@ -66,4 +78,5 @@ def build_web_read_tool(
         )
         return tool_response(tool_success(output.model_dump(mode="json")))
 
+    web_read.extras = {**(web_read.extras or {}), "result_contract": WEB_READ_RESULT}
     return web_read

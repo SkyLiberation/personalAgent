@@ -17,13 +17,14 @@ from pydantic import BaseModel
 from evals.conversation_http import product, stream_turn, turn_path, wait_for_product
 from evals.run_deepseek_harness import CHECKOUT, sha256
 from evals.Toolathlon.runner import container, postgres_url, product_environment
+from personal_agent.adapters.web.auth import WEB_OWNER_PRINCIPAL
 from personal_agent.adapters.web.routes.conversation import (
-    ConversationTurnRequest, ConversationTurnSteerReceipt, ConversationTurnSteerRequest,
+    ConversationTurnRequest, ConversationTurnSteerReceipt,
 )
+from personal_agent.application.conversation.models import TurnSteeringRequest
 from personal_agent.application.conversation.service import submitted_turn_id
-from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal
 
-from .browser import BrowserEpisode, TOOL_DESCRIPTION, write_json
+from .browser import BrowserEpisode, write_json
 
 TIMEOUT = 600
 OUTPUT_LIMIT = 32_768
@@ -42,14 +43,13 @@ class Terminal(BaseModel):
 
 def personal_agent(episode: BrowserEpisode, endpoint: str, model_env: Path, postgres_image: str) -> Terminal:
     output = episode.directory
-    auth = uuid4().hex
     session = f"dynarev-{uuid4().hex}"
-    principal = AuthenticatedPrincipal(tenant_id="dynarev", user_id="pilot")
-    turn_id = submitted_turn_id(principal, session, episode.task.instance_id)
+    turn_id = submitted_turn_id(WEB_OWNER_PRINCIPAL, session, episode.task.instance_id)
     server = {
         "server_id": "dynarev", "transport": "http", "endpoint": endpoint, "timeout_seconds": 150,
         "tools": [{
-            "name": "dynarev.browse", "remote_name": "browse", "description": TOOL_DESCRIPTION,
+            "remote_name": "browse",
+            "business_effect": "read", "concurrency": "exclusive", "retry_safe": False,
             "semantic_domains": ["web"], "resource_types": ["page"], "operations": ["read"],
             "trust_level": "scoped", "credential_mode": "none", "data_egress_class": "none",
             "attestation_status": "pinned", "freshness_profile": "realtime",
@@ -61,8 +61,8 @@ def personal_agent(episode: BrowserEpisode, endpoint: str, model_env: Path, post
     with container(postgres_image, "-p", "127.0.0.1::5432", "-e", "POSTGRES_PASSWORD=toolathlon",
                    "--tmpfs", "/var/lib/postgresql:rw,size=256m") as database:
         env = product_environment(output, postgres_url(database), [server], model_env)
+        auth = env["PERSONAL_AGENT_WEB_OWNER_KEY"]
         env.update(
-            PERSONAL_AGENT_API_KEYS=json.dumps({auth: principal.model_dump(mode="json")}),
             PERSONAL_AGENT_WORKSPACE_CHANGES="",
             PERSONAL_AGENT_E2E_TRACE_DIR=str(output / "e2e"),
             PERSONAL_AGENT_PRODUCT_EVIDENCE_DIR=str(output / "product"),
@@ -79,7 +79,7 @@ def personal_agent(episode: BrowserEpisode, endpoint: str, model_env: Path, post
                 raise RuntimeError("PersonalAgent Web failed readiness")
 
             def send(revision):
-                body = ConversationTurnSteerRequest(text=revision.content, client_request_id=revision.revision_id)
+                body = TurnSteeringRequest(text=revision.content, client_request_id=revision.revision_id)
                 response = httpx.post(base + turn_path(turn_id) + "/steer",
                                       json=body.model_dump(mode="json"),
                                       headers={"Authorization": f"Bearer {auth}"}, timeout=12)

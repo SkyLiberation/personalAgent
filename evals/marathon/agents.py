@@ -20,13 +20,13 @@ from evals.deepseek_runtime import native_runtime, write_profile
 from evals.longDS.retrieval_capture_audit import SdkResponseObservation
 from evals.longDS.run_longds_harness import write_record
 from evals.Toolathlon.runner import container, postgres_url, product_environment
+from personal_agent.adapters.web.auth import WEB_OWNER_PRINCIPAL
 from personal_agent.adapters.web.routes.conversation import ConversationTurnRequest
 from personal_agent.application.bash_execution.models import (
     BashExecutionAuthorization,
     BashWorkspaceBinding,
 )
 from personal_agent.infra.bash_execution.deployment import BashExecutionDeploymentConfig
-from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal
 
 
 WORKSPACE = "/workspace/marathon/work"
@@ -71,12 +71,10 @@ def personal(
     project_skill_root: Path | None = None,
     apply_benchmark_flags: bool = True,
 ):
-    auth = uuid4().hex
     session_id = f"marathon-{uuid4().hex}"
-    principal = AuthenticatedPrincipal(tenant_id=session_id, user_id="solver")
     authorization = BashExecutionAuthorization(
-        authorized_principal=principal,
-        session_id=session_id,
+        authorized_principal=WEB_OWNER_PRINCIPAL,
+        conversation_id=session_id,
         turn_timeout_seconds=TURN_TIMEOUT,
         max_total_tokens=TASK_TOKENS,
         max_execution_seconds=212 * TURN_TIMEOUT,
@@ -118,6 +116,7 @@ def personal(
             bash_deployment=deployment,
             apply_benchmark_flags=apply_benchmark_flags,
         )
+        auth = env["PERSONAL_AGENT_WEB_OWNER_KEY"]
         for name in (
             "MODEL",
             "PROVIDER",
@@ -129,9 +128,6 @@ def personal(
             if value := env.get("STRUCTURED_" + name):
                 env["OPENAI_" + name] = value
         env.update(
-            PERSONAL_AGENT_API_KEYS=json.dumps(
-                {auth: principal.model_dump(mode="json")}
-            ),
             PERSONAL_AGENT_PROMPT_LANGUAGE="en",
             PERSONAL_AGENT_WORKSPACE_CHANGES="",
             PERSONAL_AGENT_WEB_SEARCH_ALLOWED_DOMAINS="marathon-offline.invalid",
@@ -148,18 +144,15 @@ def personal(
         env.pop("PERSONAL_AGENT_SKILL_SCOPES", None)
         if skill_root is not None:
             env["PERSONAL_AGENT_SKILL_ROOT"] = str(skill_root)
-        if user_skill_home or project_skill_root:
-            identity = principal.model_dump(mode="json")
+        if project_skill_root is not None:
             env["PERSONAL_AGENT_SKILL_SCOPES"] = json.dumps({
-                "users": [{"principal": identity, "home": str(user_skill_home)}] if user_skill_home else [],
-                "projects": [{"principal": identity, "session_id": session_id,
-                              "root": str(project_skill_root)}] if project_skill_root else [],
+                "projects": [{"session_id": session_id, "root": str(project_skill_root)}],
             })
         if skill_root or user_skill_home or project_skill_root:
             env["PERSONAL_AGENT_CONVERSATION_TOOLS"] = json.dumps(
                 {"enabled_groups": ["bash", "conversation_control", "skills"]}
             )
-        with product(output, env, sdk_directory=output / "sdk") as (base, process):
+        with product(output, env, sdk_directory=output / "sdk", skill_home=user_skill_home) as (base, process):
             if not wait_for_product(base, process, 60):
                 raise RuntimeError("Conversation Web failed readiness; see web.log")
             seen: set[Path] = set()
@@ -248,6 +241,9 @@ def personal_turn(
         )
         trace.raise_for_status()
         prefix.with_suffix(".trace.json").write_bytes(trace.content)
+        trace_identity = trace.json()
+        if trace_identity["turn_id"] != turn_id or trace_identity["session_id"] != session:
+            raise ValueError("The Web trace does not match the submitted Marathon turn")
     return delivery
 
 

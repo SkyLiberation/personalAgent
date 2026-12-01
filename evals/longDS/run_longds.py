@@ -24,6 +24,7 @@ from evals.conversation_http import (
     upload_attachments, wait_for_product,
 )
 from evals.sdk_capture import redact_payload
+from personal_agent.adapters.web.auth import WEB_OWNER_PRINCIPAL
 from personal_agent.adapters.web.routes.conversation import (
     ConversationTurnRequest,
     ConversationTurnResponse,
@@ -155,7 +156,7 @@ def _configuration(settings: Settings) -> dict[str, object]:
         "profile": "configured",
         "timeout_policy": "configured-native-timeouts-v3",
         "budget": settings.interaction_loop.model_dump(mode="json"),
-        "authentication": "ephemeral API key bound to the exact initial principal",
+        "authentication": "ephemeral Web owner key",
     }
     for name, model in (("structured", settings.structured), ("openai", settings.openai)):
         result[name] = {
@@ -208,8 +209,9 @@ def _source_identity(directory: Path) -> None:
         target.write_bytes(p.read_bytes())
 
 
-def _environment(settings: Settings, directory: Path, *, principal: AuthenticatedPrincipal,
-                 api_key: str, authorization_file: Path | None) -> dict[str, str]:
+def _environment(
+    settings: Settings, directory: Path, *, api_key: str, authorization_file: Path | None,
+) -> dict[str, str]:
     parsed = urlsplit(settings.postgres_url or "")
     if not parsed.username or not parsed.password:
         raise ValueError("缺少既有本机评测数据库凭据")
@@ -220,15 +222,11 @@ def _environment(settings: Settings, directory: Path, *, principal: Authenticate
     env.update({
         "PERSONAL_AGENT_POSTGRES_URL": database,
         "PERSONAL_AGENT_DATA_DIR": str(directory / "server-data"),
-        "PERSONAL_AGENT_API_KEYS": json.dumps({api_key: principal.model_dump(mode="json")}),
-        "PERSONAL_AGENT_REVIEW_DIGEST_SCHEDULER_ENABLED": "false",
-        "PERSONAL_AGENT_KNOWLEDGE_GAP_SCHEDULER_ENABLED": "false",
-        "PERSONAL_AGENT_RESEARCH_SCHEDULER_ENABLED": "false",
+        "PERSONAL_AGENT_WEB_OWNER_KEY": api_key,
         "PERSONAL_AGENT_LANGSMITH_ENABLED": "false", "PERSONAL_AGENT_FEISHU_ENABLED": "false",
         "PERSONAL_AGENT_MCP_SERVERS": '{"enabled":false}',
         "PERSONAL_AGENT_GITHUB_MCP_ENABLED": "false", "PERSONAL_AGENT_NOTION_MCP_ENABLED": "false",
         "PERSONAL_AGENT_GPT_RESEARCHER_A2A_ENABLED": "false",
-        "PERSONAL_AGENT_GRAPHITI_GROUP_PREFIX": "longds-" + uuid4().hex,
         "PERSONAL_AGENT_E2E_TRACE_DIR": str(directory / "e2e"),
         "PERSONAL_AGENT_PRODUCT_EVIDENCE_DIR": str(directory / "product"),
         "PERSONAL_AGENT_INTERACTION_MAX_TOTAL_TOKENS": str(settings.interaction_loop.max_total_tokens),
@@ -243,7 +241,7 @@ def _environment(settings: Settings, directory: Path, *, principal: Authenticate
         denied = tuple(dict.fromkeys((*settings.policy.deny_scopes, "network:read")))
         env["PERSONAL_AGENT_POLICY_DENY_SCOPES"] = ",".join(denied)
         env["PERSONAL_AGENT_WEB_SEARCH_API_KEY"] = ""
-    for name in ("PERSONAL_AGENT_RETRIEVAL_EXPERIMENT_CONFIG", "PERSONAL_AGENT_BASH_EXECUTION_CONFIG", "PERSONAL_AGENT_ADMIN_API_KEYS",
+    for name in ("PERSONAL_AGENT_RETRIEVAL_EXPERIMENT_CONFIG", "PERSONAL_AGENT_BASH_EXECUTION_CONFIG", "PERSONAL_AGENT_WEB_ADMIN_KEY",
                  "RETRIEVAL_E2E_WRITE_AUDIT_CONFIGURATION", "RETRIEVAL_E2E_FAULT_CONFIGURATION",
                  "FEISHU_APP_ID", "FEISHU_APP_SECRET"):
         env.pop(name, None)
@@ -305,6 +303,8 @@ def baseline(materials: Path, directory: Path, *, purpose: Literal["baseline", "
         effective_task_limit = original_authorization.max_total_tokens
         retain_task_workspace = bool(original_authorization.retain_task_workspace)
         recovery = LongDSRecoveryInput.model_validate_json((recovery_checkpoint / "recovery-input.json").read_bytes())
+        if recovery.principal != WEB_OWNER_PRINCIPAL:
+            raise ValueError("恢复检查点不属于 Web owner")
         if recovery.preparation_sha256 != sha256((materials / "preparation.json").read_bytes()).hexdigest():
             raise ValueError("恢复检查点与本次原题准备身份不同")
     settings = Settings.from_env()
@@ -354,17 +354,15 @@ def baseline(materials: Path, directory: Path, *, purpose: Literal["baseline", "
         "recovery_checksums_sha256": (sha256((recovery_checkpoint / "checksums.json").read_bytes()).hexdigest()
                                       if recovery_checkpoint is not None else None),
     })
-    principal = (recovery.principal if recovery is not None else
-                 AuthenticatedPrincipal(tenant_id="longds-" + uuid4().hex, user_id="analyst"))
     authorization_file = directory / "bash-deployment.json" if recovery is not None else None
     if recovery is not None:
         deployment = BashExecutionDeploymentConfig.model_validate_json(authorization_file.read_bytes())
-        if (deployment.authorization.authorized_principal != principal
+        if (deployment.authorization.authorized_principal != WEB_OWNER_PRINCIPAL
                 or deployment.authorization.conversation_id != session_id):
             raise ValueError("原恢复授权不匹配，不能重置许可")
     if enable_bash:
         authorization = BashExecutionAuthorization(
-            authorized_principal=principal, conversation_id=session_id,
+            authorized_principal=WEB_OWNER_PRINCIPAL, conversation_id=session_id,
             max_total_tokens=effective_task_limit, max_execution_seconds=user_turns * turn_timeout_seconds,
             turn_timeout_seconds=turn_timeout_seconds, limits=BashExecutionLimits(timeout_seconds=bash_timeout_seconds),
             allow_network=False,
@@ -376,8 +374,7 @@ def baseline(materials: Path, directory: Path, *, purpose: Literal["baseline", "
         authorization_file = directory / "bash-deployment.json"
         authorization_file.write_text(deployment.model_dump_json(indent=2), encoding="utf-8")
     api_key = secrets.token_urlsafe(32)
-    env = _environment(settings, directory, principal=principal, api_key=api_key,
-                       authorization_file=authorization_file)
+    env = _environment(settings, directory, api_key=api_key, authorization_file=authorization_file)
     requested = answered = 0
     stop_reason = "not_started"
     failure = None

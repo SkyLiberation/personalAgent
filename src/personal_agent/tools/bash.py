@@ -4,9 +4,10 @@ from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import BaseTool, tool
 
 from personal_agent.application.bash_execution.models import (
-    BASH_SHARED_INPUTS_DIR, BASH_TEMP_DIR, BashArgs, BashWorkspaceFileAction,
+    BASH_SHARED_INPUTS_DIR, BASH_TEMP_DIR, BashArgs, BashToolResult, BashWorkspaceFileAction,
 )
 from personal_agent.application.bash_execution.service import BashExecutionService
+from personal_agent.kernel.contracts.tool_result import ToolResultContract, ToolResultRendering, ToolResultView
 from personal_agent.kernel.prompt_registry import PromptCatalog
 from personal_agent.kernel.prompts import DEFAULT_PROMPTS
 from personal_agent.tools.base import (
@@ -14,6 +15,19 @@ from personal_agent.tools.base import (
     ToolError,
     governance_extras,
     require_gateway_context,
+)
+
+
+def _render_bash(result: BashToolResult) -> ToolResultRendering:
+    return ToolResultRendering(
+        inline_data=result.model_dump(mode="json", exclude={"stdout_preview", "stderr_preview"}),
+        view=ToolResultView(text=result.shell_output()),
+        uses_stream_limits=True,
+    )
+
+
+BASH_RESULT = ToolResultContract(
+    BashToolResult.model_validate, _render_bash, renders_failure_data=True, definition_ref="bash-result.v1",
 )
 
 
@@ -37,7 +51,8 @@ def build_bash_tool(
         description=tool_description,
         args_schema=BashArgs,
         response_format="content_and_artifact",
-        extras={"strict": False, **governance_extras(
+        extras={"strict": False, "result_contract": BASH_RESULT, **governance_extras(
+            business_effect="may_write", concurrency="exclusive", retry_safe=False, group="bash",
             side_effects=("write_local", "external_network") if service.profile.allow_network else ("write_local",),
             permission_scope="bash:execute",
             timeout_seconds=None,

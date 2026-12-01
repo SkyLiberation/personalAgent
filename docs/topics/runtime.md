@@ -13,8 +13,7 @@ HTTP / CLI / Message Adapter
   -> AgentService
   -> AgentRuntime (composition root)
        -> ConversationService
-       -> KnowledgeService / KnowledgeLifecycleService
-       -> ResearchService
+       -> ArtifactService
        -> ToolExecutor / AgentGateway / Model ports
        -> persistence adapters
 ```
@@ -83,7 +82,7 @@ LongDS 无人值守入口采用测试模式。各阶段先组装可用动作，�
 
 离线回放已核对 Task2 第 24 轮的原调用在两种模式下均被拒绝。独立澄清在普通模式可提交并接续用户回复，测试模式拒绝该调用并保留目标读取。回放覆盖中英文和目标待维护、普通答复两个阶段。原实发请求（`.tmp/gc34/c-recovery/sdk/9dfd11b4d60544d1b1dcea3ff65f461c.http.request.json`） · 原第 24 轮轨迹（`.tmp/gc34/c-recovery/turn-24.trace.json`）
 
-整稿 verifier 注册为 `workflow_activity`，由运行系统调用并生成 `SemanticVerificationReceipt`，不进入模型可见能力。Verifier 聚合 `passed|failed`；运行系统将失败反馈交回主循环，模型可重新作答或继续取证。下一轮额度耗尽时停止。成功的个人知识 `Observation` 提交后，下一回合不再暴露已完成的 `search_personal_knowledge`，其他可见能力和交付入口保持可用。
+整稿 verifier 注册为 `workflow_activity`，由运行系统调用并生成 `SemanticVerificationReceipt`，不进入模型可见能力。Verifier 聚合 `passed|failed`；运行系统将失败反馈交回主循环，模型可重新作答或继续取证。下一轮额度耗尽时停止。
 
 新主决策在能力物化前检查步数、token 和截止。普通工具额度耗尽后，Runtime 在派发前拦截调用，有决策余额时提示模型基于已取得的结果作答。已有付费原件可继续解码，交付仍经过适用核验。用量阈值按已知消费检查，在途请求可超出阈值。[预算执行](../budge/README.md#主决策与工具额度独立) · [评测盘点](../evals/02-current-case-inventory.md)
 
@@ -94,20 +93,23 @@ LongDS 无人值守入口采用测试模式。各阶段先组装可用动作，�
 每次模型调用按以下顺序构造输入：
 
 1. visibility/scope 过滤；
-2. 模型已经选择的 personal evidence；
+2. 已授权的附件及按任务选定的会话历史；
 3. capability/tool schema 投影；
 4. committed Observation/Feedback；
 5. 适用的计划恢复和技能目录。
 
-Personal Knowledge 只有在模型选择 `search_personal_knowledge` 后，才通过有界 `tool_result` 进入。该投影不复制 canonical facts，也不成为写入口。
 
 Conversation 的查询执行说明与可引用来源由[Context 专题](context-engineering.md#查询执行事实与来源证据)统一定义；原 Context 路径消费带查询说明的引用投影，不增加查询缓存或新循环。整体 Context 候选的撤回边界见 [ADR 0026](../adr/0026-separate-query-facts-from-cited-evidence.md)。
 
 ## Durable execution
 
+应用内 Research 及其内置 Procedure 已退役。通用 [Procedure 目录](../../src/personal_agent/runtime/procedure_runtime.py) 没有内置定义。[ADR 0062](../adr/0062-remove-research-tools.md)
+
+内部清理项 `RUNTIME-EVENT-01` 已删除 `task.py` 中无消费者的 `ExecutionEvent` 定义及导出，并同步模块说明。验收通过。`rg` 在 `src`、`scripts` 和 `evals` 中未找到旧符号，前后对照确认其余模块 AST 一致，固定流程、组合根、CLI 和 Web 模块均可导入。
+
 - Conversation Journal 保存会话顺序、冻结的前驱修订、本轮原话、typed inputs、用量、执行顺序、最终消息和工作清单。全量会话消息由已提交事实重建。
-- Knowledge save/delete 分别由自己的 Command/operation/Receipt owner 恢复；
-- 周期研究、投递和 Agent 运行按各自 Store 与 provider task identity 恢复；
+- 待确认的工作区变更和执行回执留在原 Turn 中，恢复时继续使用同一命令身份。
+- 外部子智能体按已登记的运行和 provider task identity 恢复。
 - replay 复用冻结 Command 和已提交副作用，不重新调用模型生成它们。当前不提供响应结束后继续运行的动态调查能力。
 
 ## Model retry
@@ -120,7 +122,7 @@ Model Port 统一拥有传输重试；Schema 或语义错误按各自输出协�
 
 ## Grounded answer
 
-产品没有平行 Ask runtime。Conversation 是唯一 FinalMessage owner：模型按当前目标选择 `search_personal_knowledge`，外部事实由受治理只读工具返回，模型在同一循环内综合。回答本身不写长期知识；显式保存必须另走确认写路径。
+Conversation 拥有最终答复。模型根据当前目标选择可读附件、网页和已授权的 MCP 工具，引用实际取得的材料，适用的核验与完成门禁按同一答复契约执行。[检索与证据推理](retrieval-reasoning.md)
 
 ## 可观测与评测
 

@@ -1,4 +1,4 @@
-"""English model wrappers, bounded repair, and knowledge draft instructions."""
+"""English model wrappers and bounded repair."""
 
 from personal_agent.kernel.prompt_registry import PromptTranslation
 
@@ -78,32 +78,5 @@ Validation data:
  Perform the bounded repair currently allowed, calling only {output_tool_name} with complete arguments. Do not switch to assistant body JSON, Markdown, or explanations, and do not call other tools.
 Validation feedback:
 {validation_feedback}""",
-    ),
-    "delete_candidate_resolve.user": PromptTranslation(
-        'v2-md1', 'v2-en.1-md1',
-        """
-
-## Task and constraints
-Identify the target the user explicitly requests to delete from the existing knowledge note candidates. Select one only when the target clearly corresponds to a candidate; return null if uncertain or if multiple targets are possible. Do not execute deletion or generate nonexistent IDs. Output must satisfy the schema; note_id must be a candidate ID or null.
-
-## Inputs
-User deletion request: {delete_request}
-Candidate notes: {prompt_candidates}""",
-    ),
-    "solidify_draft.user": PromptTranslation(
-        'v2-md1', 'v2-en.1-md1',
-        """
-
-## Task and scope
-Decide which conversation facts fall within the scope the user specifies for this save, and organize them into one Chinese knowledge note that can stand alone in storage. Candidate conversations may contain multiple unrelated topics; select semantically according to the current save request. Do not include a passage merely because it appears in context, and do not include the operational instruction itself. When the current save request uses references such as 'that knowledge', 'this content', or 'the above answer' without specifying another topic, extract only the knowledge expressed in the most recent assistant response before the save request; do not select earlier, unrelated topics. If the candidate conversation lacks enough knowledge to support this request, leave the body empty.
-
-## Output
-Output JSON satisfying the schema, with content containing only the body of the selected knowledge.
-
-## Inputs
-Current save request: {entry_text}
-
-Candidate conversation:
-{dialogue}""",
     ),
 }

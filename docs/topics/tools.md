@@ -6,25 +6,25 @@
 
 ```text
 Application Service
-  -> 工具工厂声明 BaseTool、ArgsSchema 和 ToolGovernance
+  -> 工具来源声明 ToolDefinition、业务入参和结果契约
   -> ToolExecutor 注册
-  -> Conversation 物化模型可见动作
+  -> Conversation 冻结本步可见动作及绑定
   -> 模型提出工具调用
-  -> Application 校验曝光、参数与预算
+  -> Application 校验本步声明、参数与预算
   -> ToolGateway 校验 Policy 并执行
-  -> ToolArtifact -> bounded ActionObservation
+  -> ToolArtifact -> 有界 ActionObservation
   -> Conversation 继续决策或提交最终结果
 ```
 
-工具工厂负责参数和协议适配，服务负责业务语义、写入及领域不变量。组合根在 [orchestration/runtime.py](../../src/personal_agent/orchestration/runtime.py)装配真实服务、注册表、Policy 和持久化适配器。
+工具定义拥有参数、执行绑定、治理属性以及结果校验和渲染。Application 服务拥有业务写入、确认及领域不变量。组合根在 [orchestration/runtime.py](../../src/personal_agent/orchestration/runtime.py)装配真实服务、注册表、Policy 和持久化适配器。
 
 模型原生动作由 [model_actions.py](../../src/personal_agent/application/conversation/model_actions.py)投影和解码。工具参数表达业务动作；工作进度通过独立 `control_working_plan` 提交，执行系统从已准入工作清单关联活动项。主循环同时接受动作和合法 assistant 正文，回答模块将正文或显式提交恢复为同一种 `FinalMessage`。当前协议见 [ADR 0045](../adr/0045-native-intent-loop-and-recorded-model-output.md)，计划控制见 [ADR 0016](../adr/0016-separate-plan-control-from-action-execution.md)。
 
-原生 `function.parameters` 直接表达业务参数。模型可见调用名来自同轮 `ModelActionDefinition.name`，解码器据此构造内部 `Proposal`。检索工具保留 `action`。`tool_edit` 使用 `strict=false` 保留可选的 `replace_all`，本地声明仍校验字段形状。参数类型、权限、接受摘要与恢复由原责任主体校验。[参数协议](../adr/0043-direct-code-agent-tool-parameters.md)
+原生 `function.parameters` 直接表达业务参数。模型可见调用名来自本步 `ModelActionDefinition.name`。解码器从同一已存定义取得绑定身份和合法分支，并形成内部 `Proposal`。Artifact 与 `/tmp` 的分支按本步许可和实际路径单选。过期绑定按原调用 ID 返回拒绝。检索工具保留 `action`。`tool_edit` 使用 `strict=false` 保留可选的 `replace_all`，本地声明仍校验字段形状。参数类型、权限、接受摘要与恢复由原责任主体校验。[参数协议](../adr/0043-direct-code-agent-tool-parameters.md)
 
 ## 注册与曝光
 
-MCP 工具在宿主启动时发现。客户端握手后逐页请求 `tools/list`，把 `nextCursor` 原样传入下一次请求的 `params.cursor`，到末页才把完整目录交给组合根。组合根只注册部署中映射的工具。页格式错误、循环游标、第 64 页仍有续页或请求失败都会中止发现并拒绝启动。发现和注册由 Runtime 完成，模型随后从可见工具中选择调用。 [MCP 分页设计与验收](../mcpDesign/README.md#mcp-01-工具目录分页)
+组合根注册本地工具定义和每个启用的 MCP 来源。MCP 客户端握手后完整读取分页目录，来源校验全部候选后发布允许列表。收到目录变更时，暂停该来源的新派发，刷新成功后恢复。断线后重新握手。必需来源首次失败停止装配，可选来源先撤下自身目录。默认直接曝光。按需配置将简短目录放入 Step Context，已提交流水中的选择从下一步生效。[连接与目录决定](../adr/0060-tool-binding-and-mcp-source.md) · [部署配置](../env.md#mcp-工具接入)
 
 `ToolExecutor` 在 [governance/registry.py](../../src/personal_agent/governance/registry.py)维护已注册工具，按调用入口生成只读定义。`ToolGovernance.exposure` 区分四种声明：
 
@@ -37,13 +37,11 @@ MCP 工具在宿主启动时发现。客户端握手后逐页请求 `tools/list`
 
 `list_interaction_tools()` 和 `validate_interaction_call()` 都只接受 `public_agent`，`validate_workflow_call()` 和 `invoke_workflow()` 都只接受 `workflow_activity`。工具注册、模型可见与获准执行是三个不同事实。资源可见性与能力投影的现行实现边界见 [Context](context-engineering.md#visibility-的定义与分层)。
 
-`GET /api/capabilities/inventory` 由 Web 经 `AgentService` 读取 Runtime 的只读投影。已注册的工具由 `capability_from_tool()` 解析一次，投影根据返回的 `MCPCapability` 类型归入远端工具。清单使用工具注册表、MCP 宿主映射和 Agent Gateway 档案。涉及外部网络的工具和 Agent 在清单中使用 `not_observed` 标记可用性。[清单投影](../../src/personal_agent/orchestration/capability_inventory.py) · [能力解析](../../src/personal_agent/tools/mcp_capability.py)
-
-以 `.venv` Python 对照重构前后的 `AgentRuntime.capability_inventory()`，默认注册表和混合注册表的清单 JSON 均逐字节一致。混合注册表复用 `yahoo-analysis` 归档的 22 项 MCP 映射和 Schema，另覆盖停用的 MCP 映射及已注册的 A2A 档案。原投影先单独判定 MCP，本地工具随后在通用解析器中再次判定。`sys.setprofile` 显示，去除重复判定后，默认注册表的 MCP 判定由 70 次降为 35 次，混合注册表由 92 次降为 57 次。[归档映射](../../.tmp/ya18-20261118/paired/yahoo-analysis/personal/mcp-tools.json) · [归档 Schema](../../.tmp/ya18-20261118/paired/yahoo-analysis/personal/tools.json)
+`GET /api/capabilities/inventory` 由 Web 经 `AgentService` 读取运行时清单。本地工具和 MCP 操作来自注册定义。MCP 操作按服务标识和远端原名归类，清单还包括未发现的部署映射。会话专用工具标记 `conversation_only`。`mcp_sources` 显示各服务的连接状态、映射数量、刷新方式、脱敏诊断和回收状态。业务工具的实际可用性仍以每次执行为准。[清单投影](../../src/personal_agent/orchestration/capability_inventory.py)
 
 HTTP 直接执行通过 `invoke_direct()` 复用 Gateway；它有独立的身份及作用域入口，接口见 [API](../api.md#post-apitoolsnameexecute)。注册工具清单不等于普通模型可选工具清单。
 
-Conversation 在 [`_effective_capabilities()`](../../src/personal_agent/application/conversation/service.py)中加入知识、文件和工作区动作，并按部署与当轮权限筛选注册工具。Runtime 从初始材料、已提交回执及外置结果恢复当前可读范围。主请求还接收适用的控制动作及已配置的 Agent 委托动作。现行调用名及其可见条件见[本地工具列表](../context/tool.md#当前本地工具列表)。
+Conversation 按部署和当轮权限筛选定义，将适用的业务确认动作交给原用例。Runtime 从初始材料、已提交回执及外置结果恢复当前可读范围。主请求还接收适用的控制动作及已配置的 Agent 委托动作。现行调用名及其可见条件见[本地工具列表](../context/tool.md#当前本地工具列表)。
 
 `TurnContextComposition.model_action_definition_chars` 记录每轮动作定义的字符量。模型实际收到的菜单取决于该轮投影，不能从注册总数推导输入体积、误选率或用户结果。
 
@@ -61,26 +59,27 @@ Conversation 在 [`_effective_capabilities()`](../../src/personal_agent/applicat
 
 | 契约 | 责任 |
 | --- | --- |
-| `ToolGovernance` | 声明曝光、风险、副作用、权限域、确认、审计、超时、重试、限流和域名约束 |
+| `ToolGovernance` | 分别声明业务效果、并发及重试安全性，并维护曝光、风险、确认、出网、限流和截止 |
 | `ToolArtifact` | 表达 `ok`、业务 `data`、`error`、`error_kind` 与 `evidence` |
-| `ToolErrorKind` | 区分 `transient`、`invalid_param`、`permission` 和 `unrecoverable`；Gateway 依据分类处理失败 |
+| `ToolErrorKind` | 区分未派发、参数或权限拒绝、执行错误、写结果未知和结果校验失败 |
+| `ToolResultContract` | 校验成功数据并决定已提交结果如何供模型阅读和保存原件 |
 | `ToolInvocationEvent` | 记录调用归属、输入输出、治理属性、执行耗时和策略结果 |
 
 服务返回领域对象或用例结果，工具将其包装为 `content_and_artifact`。Gateway 使用 typed `ToolArtifact`，跨 HTTP、日志或交互输入边界时序列化。`ok=true` 说明工具执行成功；来源支持与用户结果继续由 [Verification 与 Completion](verification-and-completion.md)验收。
 
 ## Gateway、幂等与审计
 
-[governance/gateway.py](../../src/personal_agent/governance/gateway.py)消费 `ToolGatewayContext.execution_scope`、执行模式、调用 ID 和来源平台，统一处理 Policy、直接 URL 域名限制、限流、超时、分类重试及审计。`allowed_domains` 约束直接 URL 的域名后缀，网络重定向和地址安全仍按实际执行边界判断。
+[governance/gateway.py](../../src/personal_agent/governance/gateway.py)消费 `ToolGatewayContext.execution_scope`、执行模式、调用 ID 和来源平台，统一处理 Policy、直接 URL 域名限制、限流、截止、分类重试及审计。Gateway 在物理尝试前原子预留限流名额。Conversation 按相邻的并发组与独占调用派发，原调用顺序保持。超时后物理尝试尚未结清时停止本步剩余组。`allowed_domains` 约束直接 URL 的域名后缀，网络重定向和地址安全仍按实际执行边界判断。
 
 Gateway 将 typed `ToolGatewayContext` 经 `RunnableConfig.configurable` 交给需要它的工具工厂；其中的 scope、合法资源及已接受请求摘要不属于模型参数。`write_artifact`、`retrieval_experiment` 和 `execute_python` 在派发前由原 Conversation Journal 保存确切请求，原 owner 保存回执后才形成 Observation。它们声明 `write_local`，不作为规划安全操作，也不由通用超时线程或自动重试启动第二次执行；恢复消费原请求和回执，未知实验先对账。各业务的幂等和恢复沿原 Command 与 Receipt 处理。
 
-Gateway 通过 `PolicyEvaluator` 获取并审计决定。只有 `allow` 才进入执行，`require_confirmation` 与 `require_escalation` 在通用入口均产生权限失败。业务参数 `confirmed` 不构成确认凭据。待确认状态、确认后的恢复与幂等属于具体 Application。已有通用幂等记录仍可通过原审计入口查阅。部署中的 MCP 映射如包含旧字段 `idempotency_key_required`，迁移时删除该字段。[派发边界 ADR](../adr/0052-tool-policy-dispatch-gate.md)
+Gateway 通过 `PolicyEvaluator` 获取并审计决定。只有 `allow` 才进入执行，`require_confirmation` 与 `require_escalation` 在通用入口均产生权限失败。业务参数 `confirmed` 不构成确认凭据。待确认状态、确认后的恢复与幂等属于具体 Application。已有通用幂等记录仍可通过原审计入口查阅。[派发边界 ADR](../adr/0052-tool-policy-dispatch-gate.md)
 
 [PolicyEngine](../../src/personal_agent/governance/policy/engine.py)先检查部署拒绝规则，再对 ReAct 工具检查允许名单和自主执行限制。到达调用确认分支时，工具和子 Agent 均按策略请求中的 `requires_confirmation` 判断；高风险配置字段仍可读取，在该分支中不影响现行结果。
 
 内部分支简化以清理前源码为对照：在确认声明、部署配置、风险级别是否为高及是否含禁止副作用的 16 种布尔组合中，确认条件均等价；其余策略方法、ReAct 判断和审计规则值保持。已清理无调用方的旧规划校验，分层、导入及 diff 检查均通过。
 
-固定知识保存、删除和恢复由各自 Application 拥有 Command、确认、Receipt 与事务；工具层不复制这些状态。删除恢复链路见[固定流程](../workflow/delete-knowledge-workflow.md)，保存见 [ADR 0006](../adr/0006-conversation-governed-knowledge-save.md)。
+工作区变更用例准备命令、接收确认并记录回执。Conversation 在确认前暂停派发，在恢复时读取原操作状态并继续处理。[工作区变更用例](../../src/personal_agent/application/conversation/workspace_changes.py)
 
 工具审计写入 `tool_audit_events`，查询和脱敏规则由[可观测与治理](observability-governance.md)拥有。[依赖图](../mermaid/tools-model-layer-dependencies.md)只展示现行责任关系。
 

@@ -1,8 +1,10 @@
 # 本地工具与输出续读
 
+模型请求携带本步可用的动作定义。Runtime 保存每个调用名对应的操作身份、契约摘要、分支及并发声明，解码和执行消费同一绑定。文件调用只进入本步允许的 Artifact 或 Bash 分支。按需 MCP 的加载结果由 Journal 提交并按任务复用。[工具专题](../topics/tools.md) · [绑定决定](../adr/0060-tool-binding-and-mcp-source.md)
+
 ## 当前本地工具列表
 
-组合根为已启用能力注册本地工具。已配置且实际存在的知识目录可生成 `enterprise.raw_wiki_<目录名>`。实际部署查看 `GET /api/capabilities/inventory` 的 `local_tools`，其中包含注册名、曝光级别、描述和完整输入 Schema。远端 MCP 和子 Agent 在能力清单中单列。[组合根注册](../../src/personal_agent/orchestration/runtime.py) · [能力清单投影](../../src/personal_agent/orchestration/capability_inventory.py) · [工具参数明细](local-tools.md)
+组合根为已启用能力注册本地工具。已配置且实际存在的企业 Markdown 目录可生成 `enterprise.raw_wiki_<目录名>`。实际部署查看 `GET /api/capabilities/inventory` 的 `local_tools`，其中包含注册名、曝光级别、描述和完整输入 Schema。远端 MCP 和子 Agent 在能力清单中单列。[组合根注册](../../src/personal_agent/orchestration/runtime.py) · [能力清单投影](../../src/personal_agent/orchestration/capability_inventory.py) · [工具参数明细](local-tools.md)
 
 ### Conversation 的本地工具
 
@@ -14,11 +16,7 @@
 | `files_and_artifacts` | `tool_create_artifact`、`tool_edit` | 创建草稿，或精确替换既有草稿中的文本。启用获准的任务工作区且 Bash 和文件读取可用时，`tool_edit` 也可编辑其中已读取的 `/tmp` 文件。 |
 | `bash` | `tool_bash` | 在隔离容器中执行命令。本轮须绑定执行许可且有可用的执行预算。 |
 | `skills` | `tool_load_skill` | 按当前会话可见的技能名称读取说明。[Skill 处理流程](skill.md) |
-| `network` | `tool_web_search`、`tool_web_read` | 发现网页来源，或读取指定 URL 的正文。搜索依赖可用搜索配置，读取依赖采集服务。 |
-| `knowledge` | `tool_search_personal_knowledge`、`tool_list_personal_knowledge` | 已装配个人知识读取器时查询已存事实或列出条目。已选任务的可见历史里已有成功检索时，后续请求撤下检索动作。 |
-| `knowledge` | `tool_prepare_conversation_knowledge_save`、`tool_prepare_knowledge_delete` | 分别依赖知识写入口及知识读取与生命周期服务，准备需要用户确认的保存或删除。 |
-| `knowledge` | `tool_graph_search`、`tool_inspect_knowledge_gaps`、`tool_list_recent_notes`、`tool_get_note`、`tool_find_similar_notes` | 查询图谱、知识缺口和底层笔记。当前组合根装配个人知识读取器，主循环隐藏后三个笔记工具。 |
-| `research_and_operations` | `tool_list_research_subscriptions`、`tool_list_research_runs`、`tool_get_research_digest`、`tool_inspect_worker_queue` | 读取研究订阅、运行、简报或后台队列。 |
+| `network` | `tool_web_search`、`tool_web_read` | 发现网页来源，或读取指定 URL 的正文。搜索依赖可用搜索配置，读取依赖网页抓取服务。 |
 | `workspace_changes` | `tool_prepare_workspace_changes` | 在绑定了获准工作区的入口，提交建目录和移动文件的清单供确认。 |
 | `retrieval_experiment` | `tool_retrieval_experiment` | 运行开发实验、冻结结果或执行最终评测。本轮须绑定实验部署。 |
 | `conversation_control` | `submit_goal_patch`、`read_current_goal`、`control_working_plan`、`control_request_clarification`、`control_report_turn_status` | 装配 Goal 时提供目标动作，有效目标存在时可读。目标待维护时仅提供适用的目标、澄清和状态动作。关闭 Goal 时保留独立的计划和状态动作，计划步骤参数省略 `goal_item_ids`。回答测试模式撤下澄清工具。 |
@@ -35,11 +33,7 @@ LongDS Task 3 第 34 轮第 6 步的同源回放验证了附件检查工具退�
 
 | 曝光级别 | 用途 | 注册名 |
 | --- | --- | --- |
-| `scoped_agent` | 笔记变更 | `update_note`、`supersede_note`、`mark_note_deprecated`、`mark_notes_conflicted` |
-| `scoped_agent` | 订阅管理和研究反馈 | `update_research_subscription`、`pause_research_subscription`、`resume_research_subscription`、`run_research_subscription_now`、`submit_research_feedback`、`save_research_event` |
-| `scoped_agent` | 队列与企业知识 | `retry_worker_task`、`enterprise_knowledge_search`、按目录注册的 `enterprise.raw_wiki_<目录名>` |
-| `workflow_activity` | 采集、知识整理与简报 | `capture_url`、`capture_upload`、`capture_text`、`consolidate_knowledge`、`review_digest` |
-| `workflow_activity` | 周期研究 | `create_research_subscription`、`research_prepare_run`、`research_initialize_state`、`research_run_loop`、`research_synthesize_digest`、`research_verify_digest` |
+| `scoped_agent` | 企业资料检索 | `enterprise_knowledge_search`、按目录注册的 `enterprise.raw_wiki_<目录名>` |
 | `workflow_activity` | 稿件核验 | `verify_interaction_draft`，依赖结构化模型客户端 |
 
 ## 会话文件替换决定
@@ -93,7 +87,7 @@ Runtime 从执行时的完整文本生成 `observation_excerpt`。优先使用�
 BrowseComp-Plus `773` 第 18 次实发请求中，`get_document` 将同一文档同时放进 `data.structured_content.result` 和 `data.content[0].text`。同一运行的 `search` 回执也重复了整组搜索结果。DeepSeek Harness 的 MCP 执行器保留内部结构化值，文本回执由 `content` 渲染。本工程采用内容块作为正文来源，并保留只在结构化表示中出现的数据。[本 Agent 实发请求](../../.tmp/browsecomp-plus-2026-11-26/run-paired-budget-773/773/personal/sdk/7d56b358027146c39be6ce1f2b71387a.http.request.json) · [DeepSeek Harness 的回执渲染](https://github.com/deepseek-ai/deepseek-harness/blob/4b399c39a6d1479cd84ca591b4d7c88e24d38a96/packages/mcp/mcp-client/src/tools.ts#L364-L380)
 
 - **TOOL-CTX-01 正文只展示一次。** Conversation 复用现有回执投影，原样保留 `data.content` 中的内容块和顺序。若所有块都是可解析的 JSON 文本，且单块解码值或按块顺序组成的数组完整等于 `data.structured_content`，则省略结构化副本。只含 `result` 的结构化包装同样比较其内层值。保留独有的结构化数据、其他内容块、状态、错误和元数据。原始副本及由文本块原样拼接的 `data.text` 沿用现有去重规则。正文相似或部分相同不触发省略。
-- **TOOL-CTX-02 保留结果来源和原件位置。** 展示与历史摘要读取同一去重投影。未配对回执也使用这一投影。工具适配器继续拥有 MCP 校验和完整回包，Conversation 只生成请求内投影。Journal、审计、外置原件、读取授权及预算边界沿用现行契约。
+- **TOOL-CTX-02 保留结果来源和原件位置。** 展示与历史摘要读取同一去重投影。未配对回执也使用这一投影。MCP 工具的结果契约决定校验、正文去重和外置原件内容。Conversation 保存原件并按统一回执预算呈现。Journal、审计、外置原件、读取授权及预算边界沿用现行契约。
 - **本次验收。** 回放 BrowseComp-Plus `773` 同预算试次的 46 份完整实发请求及 90 条原始回执。基线应重现文档和搜索的重复。修正后，预期 2 条内联文档回执和 39 条内联搜索回执只保留原样的内容块，48 条外置回执及 1 条失败回执继续保持原投影。核对每次请求的调用 ID、角色、顺序和其余字段，记录同一请求的 UTF-8 字节数变化。回放不调用模型或工具，局部判据全部通过后结束。若内容块、独有数据或原件位置丢失，撤回本次规则变动。模型用量和整题评分由独立实跑证明。
 
 2026-11-26，BrowseComp-Plus `773` 的离线回放通过。41 条内联回执在 46 份请求中共出现 966 次，各次均只删除了等价的结构化副本。48 条外置回执和 1 条失败回执的渲染逐字一致。按紧凑 JSON 重编码，请求体总量从 34,405,983 字节降至 25,970,711 字节，减少 24.5%。第 18 次请求里的目标工具消息从 6,622 字符降至 3,511 字符。整题评分和模型 token 未复测。[回放报告](../../.tmp/mcp-context-20261126/verify-report.json)
@@ -104,7 +98,7 @@ BrowseComp-Plus `773` 第 18 次实发请求中，`get_document` 将同一文档
 
 ## 3. 续读与跨轮保留
 
-- **需要细节时读取同一原件。** 已知位置时直接读取相应窗口，未知位置时先搜索再读取。长行按返回的续读位置继续。只有实际读取的范围计入已读和引用证据。已有外置结果时，相同抓取请求会被拦截。[Runtime 拦截反馈](runtime-feedback.md#4-工具知识操作与委托准入)
+- **需要细节时读取同一原件。** 已知位置时直接读取相应窗口，未知位置时先搜索再读取。长行按返回的续读位置继续。只有实际读取的范围计入已读和引用证据。已有外置结果时，相同抓取请求会被拦截。[Runtime 拦截反馈](runtime-feedback.md#4-工具与委托准入)
 - **历史压缩后的续读。** 近期预览随原工具交换保留。压缩覆盖该交换后，主模型按定位区块中的文件路径和工具名读取原件。[压缩后的字段、消息顺序和快照恢复](agent-loop.md#31-压缩后如何定位工具原件)
 
 GDP 的第 26 轮提交了已写入正确表格的答复。旧检查要求单独获取的 `Country` 原件留下读搜回执，随后模型补读失败。DeepSeek Harness 的外置策略在工具结果中提供恢复入口，主循环在模型返回无工具调用的正文后结束本轮。本工程据此退役额外的交付条件，沿用已装配的答复校验与文件读取权限。[GDP 原始轨迹](../../.tmp/bash-execution-20261117/gdp-fixed/gdp-cr5-analysis/personal/product-data/interaction_runs/irun_e15642cc405443a9/0237.json) · [DeepSeek 主循环](https://github.com/deepseek-ai/deepseek-harness/blob/39163dd30f703a79079e2d2446545cff3c453738/packages/core/agent-loop/src/agent.ts#L573-L602) · [ADR 0013](../adr/0013-bounded-observation-and-offloaded-read.md)

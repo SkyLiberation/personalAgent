@@ -14,7 +14,7 @@
 
 公共编码器合并默认参数、校验受管字段和 effort、调用策略取得能力、投影输出 token/采样字段，再处理工具传输并写回外部参数。三家分别拥有 thinking/effort 与工具规则。策略按实际请求模型处理，默认值是否继承仍由原 endpoint/model 绑定规则负责；Port/Journal、消息、Schema、原始历史、预算、重试及 SDK 生命周期保持。
 
-主模型工厂和直接 Adapter 构造都可显式注入策略；缺省时由唯一工厂在构造时选一次。AgentService 向 GraphitiStore 注入策略，Runtime 向 ArtifactService 注入；LangExtract 的实验构造链显式传入。memory/application 只依赖 kernel Protocol，保持原包依赖方向。旧集中 `ModelProviderProfile` 路径已删除，实际 source、eval 和两个脚本构造者已迁移。
+主模型工厂和直接 Adapter 构造都可显式注入策略；缺省时由唯一工厂在构造时选一次。当时 AgentService 向 GraphitiStore 注入策略，Runtime 向 ArtifactService 注入，LangExtract 实验构造链显式传入。Graphiti 随应用内知识库退役。[退役决定](../../adr/0061-remove-local-knowledge-management.md)旧集中 `ModelProviderProfile` 路径已删除，实际 source、eval 和两个脚本构造者已迁移。
 
 ### 2026-10-27 活动实验迁移复核
 

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from datetime import UTC, datetime
 from typing import Annotated, Any, Literal
 from uuid import uuid4
 
@@ -14,15 +13,13 @@ from personal_agent.capabilities.contracts.verification import (
     ConversationAnswerSegment,
 )
 
-from personal_agent.application.knowledge_lifecycle.models import (
-    KnowledgeDeleteOperationView,
-)
 from personal_agent.kernel.contracts.resource import ResourceRef
 from personal_agent.kernel.contracts.answer_result import AnswerProtocolVersion, AnswerResultConfig
 from personal_agent.kernel.contracts.goal import ConversationGoalMode
 from personal_agent.kernel.feature_flags import FeatureFlags
 from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal, ExecutionScope, SessionId, TurnId
-from personal_agent.kernel.contracts.tool import ConversationToolProfile
+from personal_agent.kernel.contracts.tool import ConversationToolProfile, ToolBindingIdentity
+from personal_agent.kernel.contracts.tool_result import ToolResultView
 from personal_agent.application.conversation.workspace_changes import WorkspaceChangeConfirmation, WorkspaceChangeOperation
 from personal_agent.application.artifacts.models import (
     ArtifactResourceItem,
@@ -41,7 +38,8 @@ from personal_agent.application.bash_execution.models import (
     BashWorkspaceFile,
 )
 from .tool_requests import WriteArtifactArgs
-from .skills import PublishedSkillScripts
+from .skills import LOAD_SKILL_CAPABILITY, LoadedSkillIdentity, PublishedSkillScripts
+from .mcp_loading import MCPLoadReceipt, MCPToolDirectory
 from .history_models import (
     HistoryCompactionCheckpoint, HistoryItemKey, HistoryToolPruningBoundary, VerificationHistoryCheckpoint,
 )
@@ -212,6 +210,11 @@ class ToolCallProposal(_StrictModel):
     )
     tool_name: str = Field(min_length=1)
     arguments: dict[str, Any] = Field(default_factory=dict)
+    binding: ToolBindingIdentity
+    concurrency: Literal["parallel", "exclusive"] = "exclusive"
+    deduplicate: bool = False
+    read_only: bool = False
+    planning_safe: bool = False
 
 
 class AgentDelegationProposal(_StrictModel):
@@ -226,53 +229,6 @@ class AgentDelegationProposal(_StrictModel):
     token_budget: int = Field(default=4_000, ge=1)
     cost_budget: float = Field(default=1.0, ge=0)
     time_budget_seconds: int = Field(default=240, ge=1, le=240)
-
-
-class KnowledgeSaveSelection(_StrictModel):
-    source_message_index: int = Field(ge=0)
-    text_span: str = Field(min_length=1)
-
-
-class KnowledgeSaveArguments(_StrictModel):
-    selections: tuple[KnowledgeSaveSelection, ...] = Field(min_length=1)
-
-
-class ListPersonalKnowledgeArguments(_StrictModel):
-    limit: int = Field(default=20, ge=1, le=50)
-
-
-class SearchPersonalKnowledgeArguments(_StrictModel):
-    query: str = Field(
-        min_length=1,
-        max_length=4_000,
-        description=(
-            "The current user's positive request for which stored personal facts are needed."
-        ),
-    )
-    limit: int = Field(default=8, ge=1, le=8)
-
-
-class PersonalKnowledgeEvidenceCitation(_StrictModel):
-    evidence_span_id: str = Field(min_length=1)
-    quote: str = Field(min_length=1)
-    locator: str = ""
-    claim_ids: tuple[str, ...] = ()
-
-
-class PersonalKnowledgeEvidenceSnapshot(_StrictModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    question: str = Field(min_length=1)
-    citations: tuple[PersonalKnowledgeEvidenceCitation, ...]
-    claim_summaries: tuple[str, ...]
-    conflicted_claim_ids: tuple[str, ...]
-    potential_conflicted_claim_ids: tuple[str, ...]
-    reason: str = ""
-
-
-class PrepareKnowledgeDeleteArguments(_StrictModel):
-    target_knowledge_item_id: str = Field(min_length=1)
-    reason: str = Field(min_length=1, max_length=1_000)
 
 
 ActionProposal = ToolCallProposal | AgentDelegationProposal
@@ -358,6 +314,9 @@ class EffectiveToolCapability(_StrictModel):
     planning_safe: bool
     safely_retryable: bool
     emits_verified_artifact: bool = False
+    binding: ToolBindingIdentity | None = None
+    concurrency: Literal["parallel", "exclusive"] = "exclusive"
+    tool_loading: Literal["eager", "on-demand"] | None = None
 
 
 class EffectiveAgentCapability(_StrictModel):
@@ -372,6 +331,8 @@ class EffectiveCapabilities(_StrictModel):
 
     tools: tuple[EffectiveToolCapability, ...] = ()
     agents: tuple[EffectiveAgentCapability, ...] = ()
+    skill_summaries: str = ""
+    mcp_directories: tuple[MCPToolDirectory, ...] = ()
 
 
 class ActionProtocolDiagnostic(_StrictModel):
@@ -434,6 +395,10 @@ class ActionObservation(_StrictModel):
             serialized.pop("evidence_eligible", None)
         if self.skill_scripts is None:
             serialized.pop("skill_scripts", None)
+        if self.mcp_load_receipt is None:
+            serialized.pop("mcp_load_receipt", None)
+        if self.result_view is None:
+            serialized.pop("result_view", None)
         return serialized
     kind: Literal[
         "context_evidence",
@@ -445,7 +410,9 @@ class ActionObservation(_StrictModel):
     capability_id: str
     status: Literal["succeeded", "failed", "running", "cancelled", "unknown"]
     payload: dict[str, Any] = Field(default_factory=dict)
+    result_view: ToolResultView | None = None
     skill_scripts: PublishedSkillScripts | None = None
+    mcp_load_receipt: MCPLoadReceipt | None = None
     plan_step_id: str | None = Field(default=None, min_length=1, max_length=100)
     execution_request_digest: str | None = Field(
         default=None,
@@ -456,6 +423,44 @@ class ActionObservation(_StrictModel):
             "this observation. It identifies an exact retry; it is not authorization."
         ),
     )
+
+
+    @property
+    def loaded_skill(self) -> LoadedSkillIdentity | None:
+        if self.capability_id != LOAD_SKILL_CAPABILITY or self.status != "succeeded":
+            return None
+        if self.kind != "tool_result" or self.payload.get("ok") is not True:
+            raise ValueError("A successful skill load requires a successful tool receipt")
+        data = self.payload.get("data")
+        retrieval = self.payload.get("retrieval")
+        if retrieval is None:
+            return LoadedSkillIdentity.model_validate(data)
+        if not isinstance(retrieval, dict):
+            raise ValueError("An offloaded skill load requires retrieval metadata")
+
+        reference = retrieval.get("resource_ref")
+        unavailable = retrieval.get("unavailable_reason")
+        if reference is not None and unavailable is None:
+            ResourceRef.model_validate(reference)
+        elif reference is not None or not isinstance(unavailable, str) or not unavailable:
+            raise ValueError("An offloaded skill load requires an original reference or an unavailable reason")
+        return LoadedSkillIdentity.model_validate(data)
+
+    @model_validator(mode="after")
+    def validate_skill_receipt(self) -> "ActionObservation":
+        identity = self.loaded_skill
+        if self.skill_scripts is not None and identity is None:
+            raise ValueError("Skill scripts require a successful skill load")
+        return self
+
+    @model_validator(mode="after")
+    def validate_mcp_load_receipt(self) -> "ActionObservation":
+        receipt = self.mcp_load_receipt
+        if receipt is not None and (
+            self.kind != "tool_result" or self.status != "succeeded" or receipt.loader_name != self.capability_id
+        ):
+            raise ValueError("An MCP selection belongs to the successful loader result")
+        return self
 
 
 class ArtifactSourceInput(_StrictModel):
@@ -471,6 +476,7 @@ class _AcceptedToolRequest(_StrictModel):
     action_id: str = Field(min_length=1)
     execution_scope: ExecutionScope
     request_digest: ContentDigest
+    binding: ToolBindingIdentity
     plan_step_id: str | None = None
     goal_ref: AnalysisGoalRef | None = None
 
@@ -509,6 +515,7 @@ class MCPWriteDispatch(_StrictModel):
     action_id: str = Field(min_length=1)
     tool_name: str = Field(min_length=1)
     request_digest: ContentDigest
+    binding: ToolBindingIdentity
 
 
 class RunExecutionBudget(_StrictModel):
@@ -546,75 +553,6 @@ class CommittedUsage(_StrictModel):
     input_tokens: int | None = None
     output_tokens: int | None = None
     total_tokens: int = 0
-
-
-class ConversationKnowledgeSaveCommand(_StrictModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    command_id: str
-    action_id: str
-    turn_id: TurnId
-    tenant_id: str
-    owner_id: str
-    user_id: str
-    source_message_indexes: tuple[int, ...] = Field(min_length=1)
-    messages: tuple[ConversationMessage, ...] = Field(min_length=1)
-    policy_revision: str = "conversation-knowledge-save-v1"
-    command_digest: str = Field(pattern=r"^[a-f0-9]{64}$")
-    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
-
-    @model_validator(mode="after")
-    def _only_user_messages_are_frozen(self) -> "ConversationKnowledgeSaveCommand":
-        if any(message.role != "user" for message in self.messages):
-            raise ValueError("knowledge save command can freeze only user messages")
-        return self
-
-
-class ConversationKnowledgeSaveReceipt(_StrictModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    receipt_id: str = Field(default_factory=lambda: f"ksr_{uuid4().hex[:16]}")
-    command_id: str
-    command_digest: str = Field(pattern=r"^[a-f0-9]{64}$")
-    confirmation_ref: str = Field(min_length=1)
-    artifact_id: str
-    claim_ids: tuple[str, ...] = ()
-    knowledge_item_ids: tuple[str, ...] = ()
-    user_claim_count: int = Field(ge=0)
-    executed_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
-
-
-class ConversationKnowledgeSaveOperation(_StrictModel):
-    command: ConversationKnowledgeSaveCommand
-    status: Literal["awaiting_confirmation", "rejected", "executed"]
-    receipt: ConversationKnowledgeSaveReceipt | None = None
-
-    @model_validator(mode="after")
-    def _receipt_matches_terminal_state(self) -> "ConversationKnowledgeSaveOperation":
-        if (self.status == "executed") != (self.receipt is not None):
-            raise ValueError("only an executed knowledge save operation has a receipt")
-        if self.receipt is not None and (
-            self.receipt.command_id != self.command.command_id
-            or self.receipt.command_digest != self.command.command_digest
-        ):
-            raise ValueError("knowledge save receipt is not bound to its command")
-        return self
-
-
-class PersonalKnowledgeCandidate(_StrictModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    knowledge_item_id: str = Field(min_length=1)
-    title: str
-    summary: str = ""
-    state: Literal["active", "conflicted", "deprecated"]
-
-
-class KnowledgeDeleteConfirmation(_StrictModel):
-    """Response-only wrapper around the canonical lifecycle operation."""
-
-    kind: Literal["knowledge_delete"] = "knowledge_delete"
-    operation: KnowledgeDeleteOperationView
 
 
 class TurnContextComposition(_StrictModel):
@@ -681,15 +619,14 @@ class ResearchExperimentDelivery(_StrictModel):
 class ModelCallDisposition(_StrictModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
     call_id: str = Field(min_length=1)
-    operation: Literal["working_plan", "read_working_plan", "answer_result", "knowledge_save", "knowledge_delete", "maintain_goal",
+    operation: Literal["working_plan", "read_working_plan", "answer_result", "maintain_goal",
                        "read_current_goal", "request_clarification"]
-    status: Literal["accepted", "deferred", "prepared"]
+    status: Literal["accepted", "deferred"]
     plan_id: str | None = None
     plan_revision: int | None = Field(default=None, ge=1)
     working_plan_snapshot: ConversationWorkingPlan | None = None
     plan_waiting: bool = False
     plan_review_message: str | None = Field(default=None, min_length=1)
-    operation_ref: str | None = None
 
     @model_validator(mode="after")
     def _bound_control_fact(self):
@@ -708,11 +645,6 @@ class ModelCallDisposition(_StrictModel):
             raise ValueError("waiting for plan review requires an accepted plan snapshot")
         if self.plan_review_message is not None and not self.plan_waiting:
             raise ValueError("a plan review message requires a waiting plan")
-        if self.status == "prepared":
-            if self.operation not in ("knowledge_save", "knowledge_delete") or self.operation_ref is None:
-                raise ValueError("prepared operation requires its canonical operation reference")
-        elif self.operation_ref is not None:
-            raise ValueError("operation reference is only valid for a prepared business operation")
         return self
 
 
@@ -864,8 +796,7 @@ class InteractionTrace(_StrictModel):
     steering: tuple[TurnSteering, ...] = ()
     input_artifact_refs: tuple[ResourceRef, ...] = ()
     accepted_tool_requests: tuple[AcceptedToolRequest, ...] = ()
-    # None identifies snapshots written before this dispatch checkpoint existed.
-    mcp_write_dispatches: tuple[MCPWriteDispatch, ...] | None = None
+    mcp_write_dispatches: tuple[MCPWriteDispatch, ...] = ()
     experiment_records: tuple[ExperimentRecord, ...] = ()
     research_experiment_delivery: ResearchExperimentDelivery | None = None
     deployment_digest: ContentDigest | None = None
@@ -879,8 +810,6 @@ class InteractionTrace(_StrictModel):
     context_composition: tuple[TurnContextComposition, ...] = ()
     model_decisions: tuple[ModelDecisionRecord, ...] = ()
     final_message: FinalMessage | None = None
-    knowledge_save_operation: ConversationKnowledgeSaveOperation | None = None
-    knowledge_delete_command_ref: str | None = None
     workspace_changes: tuple[WorkspaceChangeOperation, ...] = ()
     working_plan: ConversationWorkingPlan | None = None
 
@@ -957,22 +886,36 @@ class InteractionTrace(_StrictModel):
         return self
 
 
+ConversationTurnDisposition = Literal[
+    "answer",
+    "clarification_required",
+    "confirmation_required",
+    "plan_ready",
+    "limitation",
+    "failed",
+]
+
+
+class ConversationSessionSummary(_StrictModel):
+    session_id: SessionId
+    title: str
+    latest_turn_id: TurnId
+
+
+class ConversationHistoryTurn(_StrictModel):
+    turn_id: TurnId
+    messages: tuple[ConversationMessage, ...]
+    input_artifacts: tuple[ArtifactResourceItem, ...] = ()
+    disposition: ConversationTurnDisposition | Literal["pending"]
+
+
 class ConversationTurnView(_StrictModel):
     resources: tuple[ArtifactResourceItem, ...] = ()
     turn_id: TurnId
     session_id: SessionId
-    disposition: Literal[
-        "answer",
-        "clarification_required",
-        "confirmation_required",
-        "plan_ready",
-        "limitation",
-        "failed",
-    ]
+    disposition: ConversationTurnDisposition
     message: ConversationMessage
-    pending_confirmation: (
-        ConversationKnowledgeSaveOperation | KnowledgeDeleteConfirmation | WorkspaceChangeConfirmation | None
-    ) = None
+    pending_confirmation: WorkspaceChangeConfirmation | None = None
     working_plan: ConversationWorkingPlan | None = None
 
 
@@ -987,9 +930,6 @@ __all__ = [
     "ConversationWorkingPlan",
     "ConversationWorkingPlanStep",
     "ConversationTurnView",
-    "ConversationKnowledgeSaveCommand",
-    "ConversationKnowledgeSaveOperation",
-    "ConversationKnowledgeSaveReceipt",
     "DecisionFeedback",
     "EffectiveAgentCapability",
     "EffectiveCapabilities",
@@ -997,17 +937,8 @@ __all__ = [
     "FinalMessage",
     "InteractionTrace",
     "LoopBudgetPolicy",
-    "KnowledgeDeleteConfirmation",
-    "KnowledgeSaveArguments",
-    "KnowledgeSaveSelection",
-    "ListPersonalKnowledgeArguments",
-    "SearchPersonalKnowledgeArguments",
-    "PersonalKnowledgeEvidenceCitation",
-    "PersonalKnowledgeEvidenceSnapshot",
-    "PrepareKnowledgeDeleteArguments",
     "ToolCallProposal",
     "TurnContextComposition",
     "WorkingPlanProposal",
     "WorkingPlanStepProposal",
-    "PersonalKnowledgeCandidate",
 ]

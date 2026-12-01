@@ -115,10 +115,6 @@ Summaries only help restore work. If original wording or exact values that still
         "v1-native-control-zh", "v1-native-control-zh-en.1",
         "This control action has not been accepted this turn. Other executions that occurred are governed by their receipts. Decide subsequent actions according to the current run state.",
     ),
-    "conversation.native_control.prepared": PromptTranslation(
-        "v1-native-control-zh", "v1-native-control-zh-en.1",
-        "The business operation is prepared. Its execution and confirmation status are governed by the corresponding business receipt; this does not mean a save or deletion is complete.",
-    ),
     "conversation.history_compaction": PromptTranslation(
         'v5-plan-continuation', 'v5-plan-continuation-en.1',
         """
@@ -353,7 +349,6 @@ TRANSLATIONS.update({
         'conversation.context.execution_data': 'Structured execution or submission data follow. kind identifies the record type, observation contains the facts.\n{data}',
         'conversation.context.feedback.schema_enum_value': "Field `{path}` had the value {value}, which is outside the allowed list in this request's tool declaration. Use an allowed value.",
         'conversation.context.control.plan': 'Plan `{plan_id}` is at revision {revision}.',
-        'conversation.context.control.operation': 'The prepared operation reference is `{operation_ref}`.',
         'conversation.context.history_run': '## Run `{run_ref}`\n\nOriginal user request\n\n{question}',
         'conversation.context.history_decision': '### Model decision {turn}',
         'conversation.context.history_assistant': 'Assistant text at the time\n\n{text}',

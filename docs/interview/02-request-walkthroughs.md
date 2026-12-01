@@ -1,6 +1,6 @@
 # 从四类用户请求理解生产路径
 
-> **请求按结果和生命周期责任分组。** 下文分别说明回答、受治理知识事务、固定周期研究，以及当前不提供的响应后持续运行；这些场景可以共享入口和执行机制。
+> **请求按结果和生命周期责任分组。** 下文说明现行对话与回复边界，并保留已退役的知识事务和固定周期研究案例。
 
 ## 1. 统一路由原则
 
@@ -73,6 +73,8 @@
 
 ## 4. 固定周期研究：流程由结果契约决定
 
+本节是已退役的应用内 Research 历史案例。[ADR 0062](../adr/0062-remove-research-tools.md)
+
 **依赖固定、结果契约稳定的长期工作由领域固定流程或状态机负责，不需要模型动态重排每个步骤。**
 
 ```text
@@ -87,7 +89,7 @@
 
 当用户明确要求任务在本次响应结束后继续运行，并稍后查询、暂停或调整时，交互意图模型会提出这一交付要求，Application 用来源片段校验后返回 typed limitation。系统不会根据“后台”等关键词直接启动任务，也不会把请求静默改成前台成功。
 
-旧实现曾创建独立项目、维护第二套 Plan、journal、worker 和 Completion；正式 20 样本却为 `0/20 delivered`，并且没有最简单 Conversation 稳定失败后仍必须引入独立生命周期的需求 baseline。当前删除该路径，只保留 Conversation 内 Tool/Agent 委托与已有独立需求的周期研究。
+旧实现曾创建独立项目、维护第二套 Plan、journal、worker 和 Completion；正式 20 样本却为 `0/20 delivered`，并且没有最简单 Conversation 稳定失败后仍必须引入独立生命周期的需求 baseline。后台动态调查已撤回。现行 Conversation 可在请求内调用工具和委派子任务。
 
 ## 6. 事实归属总表
 
@@ -97,9 +99,9 @@
 | --- | --- | --- | --- |
 | 直接回答、证据问答、外部读取、子智能体委托 | 当前交互 | 对话接口 | 负责交互、短期可验收工作项与最终消息 |
 | 保存、删除、恢复知识 | 知识业务 | 对话入口与知识接口 | 选择能力并进入同一写入口 |
-| 订阅、周期研究、投递 | 研究业务 | 研究接口、定时器与工作进程 | 不逐轮接管状态 |
+| 历史订阅、周期研究、投递 | 研究业务 | 研究接口、定时器与工作进程 | 不逐轮接管状态 |
 | 响应后动态调查 | 当前不提供 | Conversation | 返回能力限制且不产生后台事实 |
 
 ## 7. 当前实现坐标
 
-**设计成立的原因是上述生命周期和反事实，而不是路由或类名。** 进入代码时再使用以下入口：[对话路由](../../src/personal_agent/adapters/web/routes/conversation.py)、[知识路由](../../src/personal_agent/adapters/web/routes/knowledge.py)和[笔记路由](../../src/personal_agent/adapters/web/routes/notes.py)。证据强度以[证据与发布](06-evidence-and-release.md)为准。
+**设计成立的原因是上述生命周期和反事实，而不是路由或类名。** 进入代码时再使用以下入口：[对话路由](../../src/personal_agent/adapters/web/routes/conversation.py)、[知识路由](https://github.com/SkyLiberation/personalAgent/blob/d17db563c55eb2f3531949e29fb2dd1dd67c769c/src/personal_agent/adapters/web/routes/knowledge.py)和[笔记路由](https://github.com/SkyLiberation/personalAgent/blob/d17db563c55eb2f3531949e29fb2dd1dd67c769c/src/personal_agent/adapters/web/routes/notes.py)。证据强度以[证据与发布](06-evidence-and-release.md)为准。

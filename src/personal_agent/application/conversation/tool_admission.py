@@ -3,6 +3,7 @@
 from personal_agent.application.bash_execution.models import BashArgs, BashInputScope
 from personal_agent.application.retrieval_experiment.models import ExperimentToolArgs
 from personal_agent.kernel.contracts.scope import ExecutionScope
+from personal_agent.kernel.contracts.tool import ToolBindingIdentity
 from personal_agent.kernel.contracts.tool_runtime import accepted_tool_request_digest
 
 from .analysis_tasks import TaskHistorySource, task_traces
@@ -39,6 +40,7 @@ class ConversationToolAdmission:
         *,
         execution_scope: ExecutionScope,
         action_id: str,
+        binding: ToolBindingIdentity,
         arguments: WriteArtifactArgs | ExperimentToolArgs | BashArgs,
         plan_step_id: str | None,
         action_goal_binding: ActionGoalBinding | None = None,
@@ -55,6 +57,7 @@ class ConversationToolAdmission:
             raise TypeError("unsupported accepted tool request")
         request = request_type(
             action_id=action_id,
+            binding=binding,
             execution_scope=execution_scope,
             arguments=arguments,
             request_digest=accepted_tool_request_digest(
@@ -66,7 +69,7 @@ class ConversationToolAdmission:
             plan_step_id=plan_step_id,
             goal_ref=goal_ref,
         )
-        if execution_scope.task_id != action_id:
+        if execution_scope.task_id != action_id or binding.operation_id != tool_name:
             raise PermissionError("accepted action identity does not match its scope")
 
         def accept(latest):
@@ -91,6 +94,7 @@ class ConversationToolAdmission:
                     or previous.tool_name != request.tool_name
                     or previous.arguments != request.arguments
                     or previous.request_digest != request.request_digest
+                    or previous.binding != request.binding
                     or previous.plan_step_id != request.plan_step_id
                     or previous.goal_ref != request.goal_ref
                 ):
@@ -192,6 +196,7 @@ def validate_accepted_tool_requests(previous: InteractionTrace, trace: Interacti
             or current.tool_name != accepted.tool_name
             or current.arguments != accepted.arguments
             or current.request_digest != accepted.request_digest
+            or current.binding != accepted.binding
             or current.plan_step_id != accepted.plan_step_id
             or current.goal_ref != accepted.goal_ref
         ):

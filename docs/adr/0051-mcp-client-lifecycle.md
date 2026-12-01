@@ -1,6 +1,6 @@
 # ADR 0051 由组合根持有 MCP 客户端
 
-状态为已接受的连接所有权决定。运行验收按 [MCP 接入 Spec](../mcpDesign/README.md) 记录。
+本页保留原连接所有权决定与验证记录。[ADR 0060](0060-tool-binding-and-mcp-source.md)拥有现行目录刷新和断线恢复决定，延续组合根资源所有权。
 
 ## 背景
 

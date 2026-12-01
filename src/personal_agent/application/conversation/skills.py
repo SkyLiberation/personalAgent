@@ -21,10 +21,10 @@ LOAD_SKILL_CAPABILITY = "load_skill"
 
 
 class LoadedSkillIdentity(BaseModel):
-    model_config = ConfigDict(frozen=True, strict=True)
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
 
     name: SkillName
-    source: SkillSource | None = None
+    source: SkillSource
 
 
 class LoadedSkill(LoadedSkillIdentity):
@@ -34,7 +34,10 @@ class LoadedSkill(LoadedSkillIdentity):
 class InstalledSkill(LoadedSkill):
     description: str = Field(min_length=1, max_length=1024)
     model_invocable: bool = True
-    directory: Path | None = Field(default=None, exclude=True)
+    directory: Path = Field(exclude=True)
+
+    def loaded(self) -> LoadedSkill:
+        return LoadedSkill(name=self.name, source=self.source, instructions=self.instructions)
 
 
 @dataclass(frozen=True)
@@ -54,8 +57,6 @@ def publish_skill_scripts(
     skill: InstalledSkill, scope: ExecutionScope, loaded_files: tuple[BashWorkspaceFile, ...], *, input_root: str,
     read_scripts: Callable[[Path], tuple[SkillScript, ...]], artifacts: BashArtifactPort,
 ) -> PublishedSkillScripts | None:
-    if skill.directory is None:
-        return None
     scripts = read_scripts(skill.directory)
     if not scripts:
         return None
@@ -96,6 +97,9 @@ class SkillLibrary:
     root_digest: str
     skills: tuple[InstalledSkill, ...]
 
+    def find(self, name: str) -> InstalledSkill | None:
+        return next((skill for skill in self.skills if skill.name == name), None)
+
 
 class SkillCatalog:
     """Resolve the same precedence for model discovery and actual tool execution."""
@@ -104,18 +108,20 @@ class SkillCatalog:
         self,
         *,
         bundled: SkillLibrary | None,
-        users: Mapping[AuthenticatedPrincipal, SkillLibrary],
-        projects: Mapping[tuple[AuthenticatedPrincipal, str], SkillLibrary],
+        owner: AuthenticatedPrincipal | None,
+        user: SkillLibrary | None,
+        projects: Mapping[str, SkillLibrary | None],
     ) -> None:
         self._bundled = bundled
-        self._users = dict(users)
+        self._owner = owner
+        self._user = user
         self._projects = dict(projects)
 
     @property
     def available(self) -> bool:
         return any(
             skill.model_invocable
-            for library in (self._bundled, *self._users.values(), *self._projects.values())
+            for library in (self._bundled, self._user, *self._projects.values())
             if library is not None
             for skill in library.skills
         )
@@ -130,20 +136,39 @@ class SkillCatalog:
         self, principal: AuthenticatedPrincipal, session_id: str | None, *, source_platform: str | None,
     ) -> dict[str, InstalledSkill]:
         visible = {}
-        for source, library in self._visible_libraries(principal, session_id, source_platform=source_platform):
+        for _, library in self._visible_libraries(principal, session_id, source_platform=source_platform):
             for skill in library.skills:
-                if skill.name not in visible:
-                    visible[skill.name] = skill.model_copy(update={"source": source})
+                visible.setdefault(skill.name, skill)
         return {name: skill for name, skill in visible.items() if skill.model_invocable}
+
+    def load(
+        self, name: str, scope: ExecutionScope, *, source_platform: str | None,
+    ) -> LoadedSkill | None:
+        for _, library in self._visible_libraries(scope.principal, scope.session_id, source_platform=source_platform):
+            skill = library.find(name)
+            if skill is not None:
+                return skill.loaded() if skill.model_invocable else None
+        return None
+
+    def resolve_loaded(
+        self, loaded: LoadedSkill, scope: ExecutionScope, *, source_platform: str | None,
+    ) -> InstalledSkill:
+        for source, library in self._visible_libraries(scope.principal, scope.session_id, source_platform=source_platform):
+            if source == loaded.source:
+                skill = library.find(loaded.name)
+                if skill is not None and skill.model_invocable and skill.loaded() == loaded:
+                    return skill
+                break
+        raise ValueError("The loaded skill definition cannot be resolved in its authorised source")
 
     def _visible_libraries(
         self, principal: AuthenticatedPrincipal, session_id: str | None, *, source_platform: str | None,
     ) -> tuple[tuple[SkillSource, SkillLibrary], ...]:
-        if source_platform != "web":
+        if source_platform != "web" or principal != self._owner:
             return (("bundled", self._bundled),) if self._bundled is not None else ()
         ordered: tuple[tuple[SkillSource, SkillLibrary | None], ...] = (
-            ("project", self._projects.get((principal, session_id)) if session_id is not None else None),
-            ("user", self._users.get(principal)),
+            ("project", self._projects.get(session_id) if session_id is not None else None),
+            ("user", self._user),
             ("bundled", self._bundled),
         )
         return tuple((source, library) for source, library in ordered if library is not None)

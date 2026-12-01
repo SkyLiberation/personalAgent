@@ -10,8 +10,9 @@ WORKDIR /app
 
 COPY pyproject.toml README.md LICENSE ./
 COPY src ./src
+COPY config/feature_flags.toml ./config/feature_flags.toml
 
 RUN --mount=type=cache,target=/root/.cache/pip \
     pip install --retries 10 .
 
-CMD ["uvicorn", "personal_agent.adapters.web.api:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["uvicorn", "personal_agent.adapters.web.api:create_app", "--factory", "--no-access-log", "--host", "0.0.0.0", "--port", "8000"]

@@ -1,7 +1,7 @@
 """Governance layer: the tool-execution boundary and risk controls.
 
 Sits above the tools layer (it invokes leaf tools) and below planning/
-orchestration. Centralizes policy enforcement, audit, retry, and rate limiting. Depends on tools, application, memory, infra,
+orchestration. Centralizes policy enforcement, audit, retry, and rate limiting. Uses tools and application contracts,
 and kernel — never the reverse.
 """
 

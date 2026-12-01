@@ -19,4 +19,6 @@ python -m evals.Skill-Use-Bench.run --upstream .tmp/skill-use-bench-upstream --p
 
 单独验证本 Agent 的作用域时，追加 `--agent personal-agent --personal-skill-scope project` 或 `--agent personal-agent --personal-skill-scope user`。`project` 同时安装同名的工程级和用户级技能，`user` 只安装用户级技能。评分会校验实际模型请求里的目录以及完整正文回执的来源。
 
+本 Agent 使用每次运行生成的 Web owner Key。作用域样本把用户级技能安装到独立评测目录的 `skill-home/.agents/skills`，工程级技能绑定当前会话。运行归档的 `personal-agent/web-settings.json` 记录实际使用的评测主目录，Turn 轨迹记录实际加载的技能来源。
+
 [用例、证据与结果](../../docs/problems/Skill-Use-Bench/SF03_t1_merge_unordered.md)

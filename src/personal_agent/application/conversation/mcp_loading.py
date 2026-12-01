@@ -1,0 +1,137 @@
+"""Task-scoped projection of deployment-approved MCP catalogs."""
+
+from __future__ import annotations
+
+import json
+from collections import defaultdict
+from typing import TYPE_CHECKING, Annotated, Iterable
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from personal_agent.kernel.contracts.derivation import canonical_digest
+from personal_agent.kernel.contracts.tool import ToolBindingIdentity
+from personal_agent.kernel.mcp_names import mcp_loader_name
+from personal_agent.kernel.prompt_registry import PromptCatalog
+
+if TYPE_CHECKING:
+    from .models import ActionObservation, EffectiveToolCapability
+
+MCP_LOAD_BRANCH = "conversation_mcp_load"
+MCP_DIRECTORY_DESCRIPTION_CHARS = 160
+
+
+class MCPLoadArguments(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    tools: tuple[Annotated[str, Field(min_length=1)], ...] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def require_unique_names(self) -> MCPLoadArguments:
+        if len(self.tools) != len(set(self.tools)):
+            raise ValueError("MCP load request contains duplicate names")
+        return self
+
+
+class MCPLoadReceipt(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    tools: tuple[ToolBindingIdentity, ...] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def require_one_stable_source(self) -> MCPLoadReceipt:
+        servers = {item.server_id for item in self.tools}
+        names = {item.remote_name for item in self.tools}
+        if (None in servers or len(servers) != 1 or None in names or len(names) != len(self.tools)
+                or any(item != item.stable_contract() for item in self.tools)):
+            raise ValueError("An MCP load receipt requires unique stable bindings from one source")
+        return self
+
+    @property
+    def loader_name(self) -> str:
+        return mcp_loader_name(self.tools[0].server_id)
+
+
+class MCPToolDirectoryEntry(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    name: str
+    description: str
+
+
+class MCPToolDirectory(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    loader_name: str
+    tools: tuple[MCPToolDirectoryEntry, ...]
+    selectable_bindings: tuple[ToolBindingIdentity, ...] = Field(exclude=True)
+
+
+def _directory_description(description: str) -> str:
+    first_line = description.strip().partition("\n")[0]
+    return " ".join(first_line.split())[:MCP_DIRECTORY_DESCRIPTION_CHARS]
+
+
+def project_on_demand_tools(
+    tools: Iterable[EffectiveToolCapability], observations: Iterable[ActionObservation],
+    *, prompts: PromptCatalog,
+) -> tuple[tuple[EffectiveToolCapability, ...], tuple[MCPToolDirectory, ...]]:
+    from .models import EffectiveToolCapability
+
+    loaded = {
+        selection
+        for observation in observations
+        if observation.status == "succeeded" and observation.mcp_load_receipt is not None
+        for selection in observation.mcp_load_receipt.tools
+    }
+    available = []
+    by_server: dict[str, list[EffectiveToolCapability]] = defaultdict(list)
+    for tool in tools:
+        binding = tool.binding
+        if tool.tool_loading != "on-demand":
+            available.append(tool)
+        elif binding is not None and binding.server_id is not None and binding.remote_name is not None:
+            by_server[binding.server_id].append(tool)
+    directories = []
+    for server_id, entries in sorted(by_server.items()):
+        entries = sorted(entries, key=lambda tool: tool.binding.remote_name)
+        pending = []
+        for entry in entries:
+            if entry.binding.stable_contract() in loaded:
+                available.append(entry)
+            else:
+                pending.append(entry)
+        if not pending:
+            continue
+        name = mcp_loader_name(server_id)
+        selectable = tuple(entry.binding for entry in entries)
+        available.append(EffectiveToolCapability(
+            name=name, description=prompts.get("mcp.load.description").template,
+            input_schema=MCPLoadArguments.model_json_schema(), strict=False,
+            read_only=True, planning_safe=True, safely_retryable=True,
+            binding=ToolBindingIdentity(
+                operation_id=name, branch_id=MCP_LOAD_BRANCH, server_id=server_id,
+                definition_digest=canonical_digest([
+                    binding.stable_contract().model_dump(mode="json") for binding in selectable
+                ]),
+                generation=canonical_digest([binding.generation for binding in selectable]),
+                source_instance=selectable[0].source_instance,
+            ),
+        ))
+        directories.append(MCPToolDirectory(loader_name=name, tools=tuple(
+            MCPToolDirectoryEntry(name=entry.binding.remote_name,
+                                  description=_directory_description(entry.description))
+            for entry in pending
+        ), selectable_bindings=selectable))
+    return tuple(available), tuple(directories)
+
+
+def render_mcp_directories(directories: Iterable[MCPToolDirectory]) -> str:
+    return json.dumps(
+        [directory.model_dump(mode="json") for directory in directories],
+        ensure_ascii=False, separators=(",", ":"),
+    ).replace("<", "\\u003c")
+
+
+def select_mcp_tools(
+    directory: MCPToolDirectory, arguments: MCPLoadArguments,
+) -> MCPLoadReceipt | None:
+    entries = {binding.remote_name: binding for binding in directory.selectable_bindings}
+    if not set(arguments.tools) <= entries.keys():
+        return None
+    return MCPLoadReceipt(tools=tuple(entries[name].stable_contract() for name in arguments.tools))

@@ -9,10 +9,16 @@ behavioral helpers that operate on a LangChain ``BaseTool`` stay in
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Generic, Literal, TypeVar
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, field_validator
+
+from personal_agent.kernel.contracts.tool_result import JSON_TOOL_RESULT, ToolResultContract
+
+if TYPE_CHECKING:
+    from personal_agent.kernel.contracts.tool_runtime import ToolGatewayContext
 
 RiskLevel = Literal["low", "medium", "high"]
 ToolExposure = Literal[
@@ -22,8 +28,8 @@ ToolExposure = Literal[
     "admin",
 ]
 ConversationToolGroup = Literal[
-    "bash", "files_and_artifacts", "conversation_control", "knowledge",
-    "research_and_operations", "network", "workspace_changes", "retrieval_experiment",
+    "bash", "files_and_artifacts", "conversation_control",
+    "network", "workspace_changes", "retrieval_experiment",
     "skills", "extensions", "delegation",
 ]
 
@@ -67,17 +73,17 @@ SideEffectType = Literal[
 #   invalid_param 参数错误（schema 通过但语义非法）—— 不可重试，应交还规划层修正
 #   permission    权限/前置条件不满足（缺 key、无权访问、域名不允许）—— 不可重试
 #   unrecoverable 业务确定性失败（资源不存在、已删除）—— 不可重试
-ToolErrorKind = Literal["transient", "invalid_param", "permission", "unrecoverable"]
-
-_RETRYABLE_ERROR_KINDS: frozenset[str] = frozenset({"transient"})
+ToolErrorKind = Literal[
+    "transient", "invalid_param", "permission", "unrecoverable",
+    "not_executed", "unknown", "invalid_result", "presentation",
+]
+ToolBusinessEffect = Literal["read", "write", "may_write"]
+ToolConcurrency = Literal["parallel", "exclusive"]
+ToolLoading = Literal["eager", "on-demand"]
 
 
 class ToolError(Exception):
-    """业务工具抛出的分类异常。
-
-    工具不再自己 ``try/except`` 吞掉异常返回 failure artifact，而是抛出带 ``kind``
-    的 ``ToolError``，由 ``ToolGateway`` 统一决定重试、收敛为 artifact 和审计。
-    """
+    """附带执行状态分类的工具错误，供 Gateway 决定重试和记录审计。"""
 
     def __init__(self, message: str, *, kind: ToolErrorKind = "unrecoverable") -> None:
         super().__init__(message)
@@ -87,6 +93,9 @@ class ToolError(Exception):
 
 @dataclass(frozen=True, slots=True)
 class ToolGovernance:
+    business_effect: ToolBusinessEffect
+    concurrency: ToolConcurrency
+    retry_safe: bool
     exposure: ToolExposure = "public_agent"
     risk_level: RiskLevel = "low"
     requires_confirmation: bool = False
@@ -104,13 +113,82 @@ class ToolGovernance:
     # Admission 据此按能力属性筛选，而不是硬编码具体工具名。
     emits_verified_artifact: bool = False
 
+    def __post_init__(self) -> None:
+        if self.max_retries < 0 or (self.max_retries and not self.retry_safe):
+            raise ValueError("Retry budget requires a retry-safe operation")
+        if self.timeout_seconds is not None and self.timeout_seconds <= 0:
+            raise ValueError("Tool timeout must be greater than zero")
+        if self.retry_backoff_seconds < 0:
+            raise ValueError("Tool retry backoff cannot be negative")
+
+    @property
+    def planning_safe(self) -> bool:
+        return (
+            self.business_effect == "read"
+            and self.risk_level == "low"
+            and not self.requires_confirmation
+        )
+
+
+class ToolBindingIdentity(BaseModel):
+    """The frozen operation contract and, for remote tools, its live generation."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    operation_id: str = Field(min_length=1)
+    branch_id: str = Field(min_length=1)
+    definition_digest: str = Field(min_length=1)
+    definition_version: str = "1"
+    server_id: str | None = None
+    remote_name: str | None = None
+    generation: str | None = None
+    source_instance: str | None = None
+
+    def stable_contract(self) -> ToolBindingIdentity:
+        return self.model_copy(update={"generation": None, "source_instance": None})
+
+    def has_same_contract(self, other: ToolBindingIdentity) -> bool:
+        return self.stable_contract() == other.stable_contract()
+
+    def accepts_recorded(self, recorded: ToolBindingIdentity) -> bool:
+        return self == recorded or (
+            self.source_instance is not None and recorded.source_instance is not None
+            and self.source_instance != recorded.source_instance and self.has_same_contract(recorded)
+        )
+
+
+ToolArgs = TypeVar("ToolArgs")
+ToolResult = TypeVar("ToolResult")
+
+
+@dataclass(frozen=True, slots=True)
+class ToolDefinition(Generic[ToolArgs, ToolResult]):
+    """A configured operation whose metadata and executable binding travel together."""
+
+    name: str
+    description: str
+    input_schema: dict[str, Any]
+    governance: ToolGovernance
+    binding: ToolBindingIdentity
+    validate_arguments: Callable[[dict[str, Any]], ToolArgs]
+    execute: Callable[[ToolArgs, ToolGatewayContext], ToolArtifact]
+    group: ConversationToolGroup = "extensions"
+    strict: bool = True
+    model_integer_string_fields: tuple[str, ...] = ()
+    result_contract: ToolResultContract[ToolResult] = JSON_TOOL_RESULT
+    aliases: tuple[str, ...] = ()
+    conversation_only: bool = False
+    tool_loading: ToolLoading | None = None
+    resource_locator_arg: str | None = None
+
 
 class ToolArtifact(BaseModel):
     ok: bool
-    data: Any = None
+    data: JsonValue = None
     error: str | None = None
     error_kind: ToolErrorKind | None = None
     evidence: list[Any] = Field(default_factory=list)
+    dispatch_settled: bool = True
 
 
 class ToolInvocationEvent(BaseModel):
@@ -119,6 +197,7 @@ class ToolInvocationEvent(BaseModel):
     run_id: str | None = None
     user_id: str | None = None
     tool_name: str
+    binding: ToolBindingIdentity
     tool_call_id: str
     step_id: str | None = None
     execution_mode: str
@@ -134,10 +213,14 @@ class ToolInvocationEvent(BaseModel):
     attempts: int = 1
     timed_out: bool = False
     rate_limited: bool = False
+    result_validation_error: str | None = None
     risk_level: RiskLevel
     exposure: ToolExposure = "public_agent"
     requires_confirmation: bool
     side_effects: list[SideEffectType]
+    business_effect: ToolBusinessEffect
+    concurrency: ToolConcurrency
+    retry_safe: bool
     permission_scope: str
     side_effect_id: str | None = None
     idempotency_key_required: bool = False
@@ -154,7 +237,12 @@ __all__ = [
     "SideEffectType",
     "ToolErrorKind",
     "ToolError",
+    "ToolBusinessEffect",
+    "ToolConcurrency",
+    "ToolLoading",
     "ToolGovernance",
+    "ToolBindingIdentity",
+    "ToolDefinition",
     "ToolArtifact",
     "ToolInvocationEvent",
 ]

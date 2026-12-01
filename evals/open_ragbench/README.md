@@ -1,41 +1,30 @@
 # Open RAGBench 检索组件评测
 
-本目录评估公开 Open RAGBench 数据集的检索候选、排序与证据选择。指标覆盖检索组件。
+本目录评估公开 Open RAGBench 数据集的检索候选、排序与证据选择。
 
 ## 数据与边界
 
-- 数据加载器从 Hugging Face 下载数据集的 `pdf/arxiv` 目录；
-- `--corpus-mode relevant` 只加载抽样 query 的相关文档，`full` 加载完整 corpus；
-- 输出 MRR、Recall@k、延迟和 query diagnostics；这些是 component metrics，不能替代正式 HTTP E2E；
-- Graphiti strategy 可复用 manifest，但 manifest identity 必须匹配 corpus 与切分配置。
+- 数据加载器从 Hugging Face 下载数据集的 `pdf/arxiv` 目录。
+- `--corpus-mode relevant` 只加载抽样问题的相关文档，`full` 加载完整语料。
+- 报告包含 MRR、Recall@k、运行时间和部分策略的逐题排序诊断。
 
 ## 主要策略
 
-- `keyword`、`citation_reranker`：确定性基线；
-- `structural`、`graphiti_*`：结构/图检索；
-- `doc_first_*`、`shared_evidence_selector*`：文档优先、fusion 与 evidence selection ablation；
-- `ask_retrieve_*`：证据检索组合实验；不生成答案、不运行产品 Completion。
+- `keyword` 按文档与章节的关键词重合度排序。
+- `structural` 按语料中的文档和章节关系调整排序。
+- `doc_first_section` 先排文档，再排入选文档的章节。
+- `ask_retrieve_shared_evidence_selector_lexical` 使用共用证据选择器，以词法与支持度为证据排序。
 
-可用策略始终以代码为准：
+运行 `--help` 可查看策略与参数。
 
 ```powershell
-uv run python -m evals.open_ragbench.runner --help
+uv run --extra dev --dev python -m evals.open_ragbench.runner --help
 ```
 
 ## 示例
 
 ```powershell
-uv run python -m evals.open_ragbench.runner \
-  --strategies keyword,structural,doc_first_fusion \
-  --num-queries 30 \
-  --corpus-mode relevant \
-  --output evals/open_ragbench/results/component-comparison.json
-```
-
-运行基于同一公开数据集的排序评测：
-
-```powershell
-uv run --extra dev --dev pytest evals/open_ragbench -q --num-queries 30
+uv run --extra dev --dev python -m evals.open_ragbench.runner --strategies keyword,structural,doc_first_section --num-queries 30 --corpus-mode relevant --output .tmp/open-ragbench/component-comparison.json
 ```
 
 ## 解释结果

@@ -11,9 +11,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from personal_agent.application.conversation.errors import ConversationOperationConflict
-from personal_agent.application.conversation.journal import InMemoryInteractionJournal, session_lock_key, validate_turn_ref
+from personal_agent.application.conversation.journal import (
+    SESSION_TITLE_LENGTH, InMemoryInteractionJournal, session_lock_key, validate_turn_ref,
+)
 from personal_agent.application.conversation.journal_lock import exclusive_run_lock
-from personal_agent.application.conversation.models import ConversationMessage, InteractionTrace, SessionId, TurnSteeringRequest
+from personal_agent.application.conversation.models import (
+    ConversationMessage, ConversationSessionSummary, InteractionTrace, SessionId, TurnSteeringRequest,
+)
 from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal, ExecutionScope
 
 from .conversation_revision import decode_revision, encode_revision
@@ -249,6 +253,29 @@ class SqliteInteractionJournal(InMemoryInteractionJournal):
                 (principal.tenant_id, principal.user_id, session_id),
             ).fetchall()
             return self._decode_timeline(db, rows, all_turns=True)
+
+    def list_sessions(self, *, principal: AuthenticatedPrincipal) -> tuple[ConversationSessionSummary, ...]:
+        with closing(self._connect()) as db:
+            rows = db.execute(
+                """WITH tails AS (
+                    SELECT tenant_id, user_id, session_id, MAX(number) AS number
+                    FROM turn WHERE tenant_id=? AND user_id=?
+                    GROUP BY tenant_id, user_id, session_id
+                )
+                SELECT tails.session_id, first.user_text, latest.id
+                FROM tails
+                JOIN turn AS first USING (tenant_id, user_id, session_id)
+                JOIN turn AS latest USING (tenant_id, user_id, session_id)
+                WHERE first.number=1 AND latest.number=tails.number
+                ORDER BY tails.session_id""",
+                (principal.tenant_id, principal.user_id),
+            )
+            return tuple(
+                ConversationSessionSummary(
+                    session_id=session_id, title=text[:SESSION_TITLE_LENGTH], latest_turn_id=turn_id,
+                )
+                for session_id, text, turn_id in rows
+            )
 
     def last_turn(self, *, principal: AuthenticatedPrincipal, session_id: SessionId) -> InteractionTrace | None:
         with closing(self._connect()) as db:

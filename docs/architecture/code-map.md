@@ -11,21 +11,20 @@
 | 包 | 当前实现与阅读入口 | 修改时的边界 |
 | --- | --- | --- |
 | `adapters` | [CLI](../../src/personal_agent/adapters/cli/main.py)、[Web](../../src/personal_agent/adapters/web/api.py)、[飞书](../../src/personal_agent/adapters/feishu/service.py) | 传输、认证、输入转换；业务动作复用 Application 入口 |
-| `orchestration` | [AgentService](../../src/personal_agent/orchestration/service.py)、[AgentRuntime](../../src/personal_agent/orchestration/runtime.py)、[worker](../../src/personal_agent/orchestration/worker.py) | 外观、依赖装配和现有协调逻辑；新增独立业务规则归业务模块 |
-| `application` | [Conversation](../../src/personal_agent/application/conversation/service.py)、[Knowledge](../../src/personal_agent/application/knowledge/service.py)、[Research](../../src/personal_agent/application/research/service.py) 等 | 用例、领域语义与结果契约；详细功能定位见下表 |
+| `orchestration` | [AgentService](../../src/personal_agent/orchestration/service.py)、[AgentRuntime](../../src/personal_agent/orchestration/runtime.py) | 外观、依赖装配和现有协调逻辑；新增独立业务规则归业务模块 |
+| `application` | [Conversation](../../src/personal_agent/application/conversation/service.py)、[Artifact](../../src/personal_agent/application/artifacts/service.py) 等 | 用例、领域语义与结果契约；详细功能定位见下表 |
 | `domain` | [`__init__.py`](../../src/personal_agent/domain/__init__.py) 仅含包声明 | 目前没有独立领域实现；不能为补齐图形新增空壳模型或复制业务事实 |
-| `capabilities` | [定义](../../src/personal_agent/capabilities/definitions.py)、[投影解析](../../src/personal_agent/capabilities/resolver.py)、[模型准入](../../src/personal_agent/capabilities/model_resolution.py)、[contracts](../../src/personal_agent/capabilities/contracts/) | 跨业务协议、准入与只读能力投影；业务能力语义归 Application |
+| `capabilities` | [投影解析](../../src/personal_agent/capabilities/resolver.py)、[模型准入](../../src/personal_agent/capabilities/model_resolution.py)、[contracts](../../src/personal_agent/capabilities/contracts/) | 跨业务协议、准入与只读能力投影；业务能力语义归 Application |
 | `execution` | [invocation](../../src/personal_agent/execution/contracts/invocation.py)、[journal](../../src/personal_agent/execution/contracts/journal.py) | 当前主要提供调用与执行日志契约，不是一个独立通用执行引擎 |
-| `runtime` | [ProcedureRuntime](../../src/personal_agent/runtime/procedure_runtime.py)、[运行管理原语](../../src/personal_agent/runtime/run_manager.py) | 固定程序物化、运行和 lease 等技术协议；是否用于某入口须核对装配与消费者 |
+| `runtime` | [固定流程目录与校验](../../src/personal_agent/runtime/procedure_runtime.py)、[运行管理原语](../../src/personal_agent/runtime/run_manager.py) | 通用流程定义、运行和 lease 等技术协议。当前无内置 Procedure |
 | `governance` | [ToolExecutor](../../src/personal_agent/governance/gateway.py)、[PolicyEngine](../../src/personal_agent/governance/policy/engine.py) | 工具执行准入、授权决定消费、限流与审计 |
 | `tools` | [业务工具工厂及外部工具](../../src/personal_agent/tools/) | 工具定义和执行适配，复用业务用例及受治理网关 |
 | `agents` | [AgentGateway](../../src/personal_agent/agents/gateway.py)、[GPT Researcher Adapter](../../src/personal_agent/agents/gpt_researcher_a2a.py) | 委派、submission、子运行状态及服务方协议；父级仍拥有目标验收 |
 | `planning` | [StepProjectionValidator](../../src/personal_agent/planning/step_projection_validator.py) | 步骤投影校验；当前 Conversation 工作清单位于其 Application 内 |
-| `memory` | [MemoryFacade](../../src/personal_agent/memory/facade.py)、[Graphiti](../../src/personal_agent/memory/graphiti/store.py) | 记忆访问、可见性及检索；本包也包含具体服务方实现，不能视作纯 Domain |
 | `infra` | [模型工厂](../../src/personal_agent/infra/structured_model.py)、[响应解析](../../src/personal_agent/infra/model_response.py)、[存储实现](../../src/personal_agent/infra/storage/) | SDK、网络、数据库和外部协议适配；通过现行 Port 交回结果 |
 | `kernel` | [contracts](../../src/personal_agent/kernel/contracts/)、[共享模型](../../src/personal_agent/kernel/models.py)、[Prompt 注册](../../src/personal_agent/kernel/prompt_registry.py)、[配置](../../src/personal_agent/kernel/config.py) | 现有共享契约与基础设施辅助；禁止因底层可被导入就堆入新的业务规则 |
 
-领域事实的文件位置与 owner 分开判断。例如，知识模型在 `application/knowledge/models.py`，删除与恢复契约在 `application/knowledge_lifecycle/models.py`，Research 模型在 `kernel/contracts/research.py`。已有事实在其现行入口修改；需要迁移位置时迁移全部消费者并删除原定义，遵守 [ARC 唯一契约](../devSpec/architecture-ownership.md#11-同一职责采用唯一契约)。
+领域事实由其业务入口维护。会话状态归 Conversation，文件原件归 Artifact。已有事实在其现行入口修改；需要迁移位置时迁移全部消费者并删除原定义，遵守 [ARC 唯一契约](../devSpec/architecture-ownership.md#11-同一职责采用唯一契约)。
 
 ## 2. 从功能进入代码
 
@@ -41,23 +40,19 @@
 | 原生消息及动作模型接口 | [model_actions.py](../../src/personal_agent/application/conversation/model_actions.py)、[answer_results.py](../../src/personal_agent/application/conversation/answer_results.py)、[ModelActionDefinition](../../src/personal_agent/capabilities/contracts/model.py) | 同轮定义绑定工具直接参数，普通assistant正文经回答模块形成同一候选；调用优先，非法调用不降正文，无通用决策包装或第二Final相位，见[ADR 0045](../adr/0045-native-intent-loop-and-recorded-model-output.md) |
 | 原生工具历史续接 | [model_history.py](../../src/personal_agent/application/conversation/model_history.py)、[回执投影](../../src/personal_agent/application/conversation/interaction_projection.py)、[模型调用记录](../../src/personal_agent/application/conversation/model_invocations.py) | 模型调用记录提供原响应，结果从可见事实派生。独立分析按原问答匹配历史运行，由请求位置在原轮次恢复完整交换，当前轮仍末尾续接。[ADR 0042](../adr/0042-native-model-tool-continuation.md) |
 | 独立分析任务切换与目标维护 | [goal_module.py](../../src/personal_agent/application/conversation/goal_module.py) 提供工具、上下文和准入，复用 [analysis_tasks.py](../../src/personal_agent/application/conversation/analysis_tasks.py) 与 [goal_maintenance.py](../../src/personal_agent/application/conversation/goal_maintenance.py) | 组合根选择是否装配 Goal。Journal 的已接纳操作拥有任务归属、版本、条目与控制。主循环与摘要消费同一装配。默认非读取操作经目标核验后提交并绑定 `verification_ref`。[ADR 0048](../adr/0048-conversation-goal-maintenance.md) |
-| 对话中的个人知识读取投影 | [ConversationKnowledgeReadAdapter](../../src/personal_agent/application/conversation/knowledge_reading.py)；消费 KnowledgeService，按现行 `ConversationKnowledgeReadPort` 返回候选与证据 | 筛选和结果投影归 Application；AgentRuntime 构造并注入，知识事实仍归 KnowledgeService |
 | Context 与来源读取 | Conversation 内的 [Context 物化](../../src/personal_agent/application/conversation/context_materialization.py)、[来源读取](../../src/personal_agent/application/conversation/source_reading.py)、[回执投影](../../src/personal_agent/application/conversation/interaction_projection.py) | [Context Engineering](../topics/context-engineering.md) |
 | 独立 Python 分析的目标及回答核验 | [verification_context.py](../../src/personal_agent/application/conversation/verification_context.py)、原 `ConversationService._verify_before_send` 及核验工具 | `task_context`按职责分别选择目标或回答的有序events及判决、修复，保留完整用户问题；创建、修订及沿用先核验目标定义，读取除外。专用提示、判据及预算由`verification_prompt.py`拥有；HistoryCompactor按职责管理摘要。失败回原循环，不带普通工具材料；契约见 [ADR 0047](../adr/0047-user-goal-verification-context.md) |
 | 统一任务理解与回答 | [ConversationService](../../src/personal_agent/application/conversation/service.py)、[Journal](../../src/personal_agent/application/conversation/journal.py) | 默认在 Goal 接纳后开放已授权业务工具。关闭 Goal 时从首请求提供适用的授权工具，以原生历史接续会话。持久 Bash 工作区沿会话授权恢复。[Goal 装配规格](../optimization/to_verify/analysis-goal-maintenance.md#goal-模块的可选装配) |
 | 模型请求 Hook 与历史读取 | [请求 Hook](../../src/personal_agent/application/conversation/request_hooks.py)、[历史读取](../../src/personal_agent/application/conversation/model_history.py)，由 [Runtime](../../src/personal_agent/orchestration/runtime.py) 装配[压缩插件](../../src/personal_agent/application/conversation/history_compaction.py) | 主循环消费请求准备回调和历史投影。Journal 保留事实、检查点与用量，Artifact 保留原件。[接入边界](hooks.md#模型请求准备与历史压缩) · [历史压力证据](../adr/0038-history-compaction-before-natural-pressure.md#2026-10-25-longds补充证据) |
-| 知识捕获与入库 | [CaptureService](../../src/personal_agent/application/capture/service.py)、[IngestionPipeline](../../src/personal_agent/application/capture/ingestion_pipeline.py)、[KnowledgeService](../../src/personal_agent/application/knowledge/service.py) | [Memory](../topics/memory.md)；原始材料、知识事实与图投影按各自 owner 处理 |
-| 知识删除与恢复 | [KnowledgeLifecycleService](../../src/personal_agent/application/knowledge_lifecycle/service.py)、同目录 `models.py` 与 `store.py` | [删除链路](../workflow/delete-knowledge-workflow.md) |
-| Research 与周期任务 | [ResearchService](../../src/personal_agent/application/research/service.py)、同目录 `scheduler.py`、[Web 装配](../../src/personal_agent/adapters/web/context.py) | [Research 链路](../workflow/research-once-workflow.md) |
-| 复习简报与知识缺口 | [ReviewDigestUseCase](../../src/personal_agent/application/review/service.py)、[KnowledgeGapUseCase](../../src/personal_agent/application/insight/service.py)、各自 job/scheduler | [主动知识闭环](../proactive-knowledge-loop.md) |
-| 工具与委派接入 | [ToolExecutor](../../src/personal_agent/governance/gateway.py)、[AgentGateway](../../src/personal_agent/agents/gateway.py)、[Conversation Port](../../src/personal_agent/application/conversation/ports.py) | [工具专题](../topics/tools.md)、[A2A 链路](../workflow/gpt-researcher-a2a-workflow.md) |
-| MCP 发现、映射与关闭 | [MCP 装配](../../src/personal_agent/orchestration/mcp_bindings.py)、[单工具转换](../../src/personal_agent/tools/mcp.py)、[客户端](../../src/personal_agent/infra/mcp.py) | [连接生命周期 ADR](../adr/0051-mcp-client-lifecycle.md) |
-| 技能发现与加载 | [技能包读取](../../src/personal_agent/infra/skill_files.py)、[作用域选择](../../src/personal_agent/application/conversation/skills.py)、[按名加载](../../src/personal_agent/tools/load_skill.py) | 组合根读取可信目录，主循环按认证主体和会话投影摘要，治理工具从同一可见目录返回原文。获准的随包脚本经 Artifact 冻结，资源投影将成功加载的脚本列入 Bash 只读输入。[技能契约](../context/skill.md) |
+| 网页正文读取 | [Web 工具](../../src/personal_agent/tools/web_read.py)、[CaptureService](../../src/personal_agent/application/capture/service.py) | 网页工具返回实际提取正文。长结果由会话文件流程保存并供按权续读。[网页来源正文保留与重读](../topics/context-engineering.md#网页来源正文保留与重读) |
+| 工具与委派接入 | [ToolExecutor](../../src/personal_agent/governance/registry.py)、[ToolGateway](../../src/personal_agent/governance/gateway.py)、[AgentGateway](../../src/personal_agent/agents/gateway.py)、[Conversation Port](../../src/personal_agent/application/conversation/ports.py) | [工具专题](../topics/tools.md)、[A2A 链路](../workflow/gpt-researcher-a2a-workflow.md) |
+| MCP 发现、映射与关闭 | [MCP 来源](../../src/personal_agent/orchestration/mcp_bindings.py)、[单工具转换](../../src/personal_agent/tools/mcp.py)、[客户端](../../src/personal_agent/infra/mcp.py)、[按需加载](../../src/personal_agent/application/conversation/mcp_loading.py) | [步骤绑定和目录生命周期 ADR](../adr/0060-tool-binding-and-mcp-source.md) |
+| 技能发现与加载 | [技能包读取](../../src/personal_agent/infra/skill_files.py)、[作用域选择](../../src/personal_agent/application/conversation/skills.py)、[按名加载](../../src/personal_agent/tools/load_skill.py) | 文件适配器在装配时确定技能来源和包路径。请求构造的能力筛选与 Step Context 共用目录投影；治理工具在受信作用域按名选包，获准脚本按选中来源准备。Journal 记录带身份的加载结果，Artifact 保存确切字节，Bash 从当前任务的成功回执冻结只读输入。[技能契约](../context/skill.md) |
 | 工作区确认与续跑 | [Conversation 工作区用例](../../src/personal_agent/application/conversation/workspace_changes.py)、[部署装配](../../src/personal_agent/orchestration/workspace_changes.py) | [工作区授权 ADR](../adr/0053-workspace-change-approval.md) |
-| 工具准入与轮次执行记录 | [工具准入](../../src/personal_agent/application/conversation/tool_admission.py)、[执行记录](../../src/personal_agent/application/conversation/execution_records.py) | 准入绑定当前动作和适用约束，执行记录组件分别实现 Bash 和实验的窄接口。Artifact 结果和 MCP 派发也通过各自入口提交到同一轮次。[会话职责决定](../adr/0054-session-run-step-journal.md#存储启用与验收) |
+| 工具准入与轮次执行记录 | [步骤分支](../../src/personal_agent/application/conversation/tool_requests.py)、[本地读取定义](../../src/personal_agent/application/conversation/local_tools.py)、[工具准入](../../src/personal_agent/application/conversation/tool_admission.py)、[执行记录](../../src/personal_agent/application/conversation/execution_records.py)、[结果预算](../../src/personal_agent/application/conversation/tool_results.py) | 准入检验冻结绑定和当前约束，运行结果从工具的结果契约生成回执。Artifact、Bash、实验及 MCP 派发沿各自写入口提交到同一轮次。[会话职责决定](../adr/0054-session-run-step-journal.md#存储启用与验收) |
 | 检索实验与候选程序执行 | [实验用例](../../src/personal_agent/application/retrieval_experiment/service.py)、[外层 Docker](../../src/personal_agent/infra/retrieval_experiment/backend.py)、[唯一引擎](../../src/personal_agent/infra/retrieval_experiment/controller.py) | Runtime 按显式许可部署注册一个受治理工具，并注入检索实验执行记录接口。模型选择实验及程序，代码拥有评分、冻结及终态。[研究 Spec](../optimization/to_verify/knowledge-decision-delivery.md) |
 | Bash 命令执行 | [输入投影](../../src/personal_agent/application/conversation/resource_projection.py)、[执行协调](../../src/personal_agent/application/bash_execution/service.py)、[命令执行与恢复](../../src/personal_agent/infra/bash_execution/backend.py)、[任务文件](../../src/personal_agent/infra/bash_execution/workspace.py)、[工具](../../src/personal_agent/tools/bash.py) | 资源投影计算授权输入，工具准入在接纳事务中冻结清单。Linux 原生执行器把经校验的 Artifact 文件链接到 `bwrap` 只读输入目录，保存退出码及双流。分析许可可让 `/tmp` 文件和 Bash 进程跨轮保留，Runtime 关停时释放工作区。MCP 许可绑定可写的宿主共享目录。[大原件挂载](../adr/0056-bash-workspace.md#大原件的只读挂载) |
-| 共享程序产物及用户文件 | [ArtifactService](../../src/personal_agent/application/artifacts/service.py)、[文本坐标](../../src/personal_agent/application/artifacts/text_coordinates.py)、[认证内容路由](../../src/personal_agent/adapters/web/routes/artifacts.py) | Artifact 保存原始字节、producer 和不可变引用。Conversation 文件工具用 `file_path` 从当前获准集合解析唯一引用。草稿修改、实验执行和下载分别检查权限。上传和入库经独立入口 |
+| 共享程序产物及用户文件 | [ArtifactService](../../src/personal_agent/application/artifacts/service.py)、[文本坐标](../../src/personal_agent/application/artifacts/text_coordinates.py)、[认证内容路由](../../src/personal_agent/adapters/web/routes/artifacts.py) | Artifact 保存原始字节、producer 和不可变引用。Conversation 文件工具用 `file_path` 从当前获准集合解析唯一引用。草稿修改、实验执行和下载分别检查权限。上传经过认证路由 |
 | 研究实验完成与恢复 | [Conversation完成](../../src/personal_agent/application/conversation/research_delivery.py)、[实验校验](../../src/personal_agent/application/retrieval_experiment/delivery.py) | 核对当前SubmittedFinal、真实执行、冻结／test和原件引用后直接返回同一Final；不发布清单／ZIP／报告副本。既有[CLI读取](../../src/personal_agent/infra/retrieval_experiment/reproduction.py)只保留现有离线消费者，退出Agent验收门槛 |
 | 模型 transport、provider 扩展、重试与观测 | [模型工厂](../../src/personal_agent/infra/structured_model.py)、[策略工厂及三家实现](../../src/personal_agent/infra/model_providers/)、[策略契约](../../src/personal_agent/kernel/model_provider.py)、[模型 Port](../../src/personal_agent/capabilities/contracts/model.py)、[响应解析](../../src/personal_agent/infra/model_response.py)、[请求内 HTTP 诊断](../../src/personal_agent/infra/model_transport.py) | 厂商规则在独立策略，SDK 消费注入的 Protocol；治理组合保持，见[横切机制](cross-cutting.md)、[模型协议 ADR](../adr/0007-structured-output-transport-capability.md) |
 | Loop 原生意图及逐响应恢复 | [动作投影](../../src/personal_agent/application/conversation/model_actions.py)、[模型调用记录](../../src/personal_agent/application/conversation/model_invocations.py)、[文件原件](../../src/personal_agent/infra/storage/model_invocation_originals.py) | 提交携带正文。原件适配器保存完整请求与响应，调用记录组件凭已提交引用恢复并登记用量。[ADR 0045](../adr/0045-native-intent-loop-and-recorded-model-output.md) · [Loop 结果](../optimization/to_verify/conversation-loop-schema.md#16-完整运行结果与实际边界) |
@@ -70,18 +65,21 @@
 
 ## 3. 正式入口与装配
 
+Web 由应用工厂装配认证和运行资源。只读会话列表与历史沿 Conversation 读取同一 Journal。[后端接口](../api.md#web-鉴权与登录) · [身份 ADR](../adr/0059-web-owner-identity.md)
+
 ```mermaid
 flowchart TD
     CLI["CLI / Web / 飞书"] --> Facade["AgentService 统一外观"]
-    Web["build_web_app_context"] --> Facade
-    Web --> Jobs["渠道、Research 与简报调度器"]
+    Auth["Web 来源、Cookie 或 Key → 固定 owner"] --> Web["build_web_app_context"]
+    Web --> Facade
+    Web --> Feishu["飞书监听"]
     Facade --> Root["AgentRuntime 装配及现有协调"]
     Root --> Conversation["ConversationService"]
-    Root --> Business["Knowledge / Lifecycle / Research 等用例"]
+    Root --> Business["Artifact 与工作区变更用例"]
     Root --> Mechanism["模型、ToolExecutor、AgentGateway、存储实现"]
-    Conversation --> Ports["typed 模型、工具、Agent、Artifact 与知识 Port"]
+    Conversation --> Ports["模型、工具、Agent 与 Artifact Port"]
     Mechanism -. "实现并注入" .-> Ports
-    Jobs --> Business
+    Feishu --> Facade
 ```
 
 此图表达构造与调用关系，不是 import DAG。CLI 入口由 [`pyproject.toml`](../../pyproject.toml) 指向 `personal_agent.main:app`；Web 从 `create_app()` 与 `build_web_app_context()` 装配。直接业务 API 与 Conversation 工具路径复用业务用例及其写入契约。

@@ -13,15 +13,13 @@ from personal_agent.capabilities.portfolio import (
     ExecutionCapabilityAvailability,
     MCPCapabilityPortfolio,
 )
-from personal_agent.capabilities.definitions import builtin_atomic_capabilities
 from personal_agent.tools.base import tool_governance
+from personal_agent.tools.mcp import mcp_tool_metadata
 
 
 def mcp_capability_from_tool(tool: BaseTool) -> MCPCapability | None:
     payload = (tool.extras or {}).get("mcp_capability")
-    if not isinstance(payload, dict):
-        return None
-    return MCPCapability.model_validate(payload)
+    return payload if isinstance(payload, MCPCapability) else None
 
 
 def capability_from_tool(tool: BaseTool) -> Capability:
@@ -102,15 +100,17 @@ def build_capability_portfolio(
     agents: Iterable[SubagentProfile] = (),
     extra: Iterable[Capability] = (),
 ) -> CapabilityPortfolio:
-    registry = CapabilityPortfolio((*builtin_atomic_capabilities(), *extra))
+    registry = CapabilityPortfolio(extra)
     binding_members: dict[str, list[str]] = {}
     for tool in tools:
+        mcp = mcp_tool_metadata(tool)
+        if mcp is not None and mcp_capability_from_tool(tool) is None:
+            continue
         capability = capability_from_tool(tool)
         registry.register(capability)
         _observe_live_binding(registry, capability)
-        mcp = (tool.extras or {}).get("mcp")
-        if isinstance(mcp, dict) and isinstance(mcp.get("binding_group_ref"), str):
-            binding_members.setdefault(mcp["binding_group_ref"], []).append(capability.capability_id)
+        if mcp is not None and mcp.binding_group_ref is not None:
+            binding_members.setdefault(mcp.binding_group_ref, []).append(capability.capability_id)
     for definition in agents:
         capability = capability_from_subagent_profile(definition)
         registry.register(capability)
@@ -146,9 +146,9 @@ def build_mcp_capability_portfolio(tools: Iterable[BaseTool]) -> MCPCapabilityPo
         if capability is not None:
             registry.register(capability)
             _observe_live_binding(registry, capability)
-            mcp = (tool.extras or {}).get("mcp")
-            if isinstance(mcp, dict) and isinstance(mcp.get("binding_group_ref"), str):
-                binding_members.setdefault(mcp["binding_group_ref"], []).append(capability.capability_id)
+            mcp = mcp_tool_metadata(tool)
+            if mcp is not None and mcp.binding_group_ref is not None:
+                binding_members.setdefault(mcp.binding_group_ref, []).append(capability.capability_id)
     for group_ref, members in binding_members.items():
         if len(members) >= 2:
             registry.register_binding_group(HostCapabilityBindingGroup(
@@ -187,20 +187,8 @@ def _local_tool_capability_shape(
     default_operations: tuple[str, ...],
 ) -> tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...], int]:
     shapes: dict[str, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...], int]] = {
-        "capture_text": (("capture", "knowledge_lifecycle"), ("text", "claim", "note"), ("ingest", "create"), 1),
-        "capture_url": (("capture", "web"), ("url", "web_page", "artifact"), ("read",), 1),
-        "capture_upload": (("capture", "artifact"), ("file", "artifact"), ("ingest", "create"), 1),
         "verify_interaction_draft": (("verification",), ("draft", "evidence"), ("verify",), 1),
-        "graph_search": (("local_memory", "graph"), ("note", "claim", "relation"), ("search", "read"), 1),
         "web_search": (("web", "docs"), ("web_page",), ("search", "read"), 2),
-        "update_note": (("knowledge_lifecycle",), ("note",), ("update",), 1),
-        "consolidate_knowledge": (("knowledge", "knowledge_lifecycle"), ("note",), ("repair", "update"), 1),
-        "research_prepare_run": (("research",), ("research",), ("create",), 1),
-        "research_initialize_state": (("research",), ("research",), ("update",), 1),
-        "research_run_loop": (("research", "external_research"), ("evidence",), ("search", "read", "update"), 1),
-        "research_synthesize_digest": (("research",), ("report",), ("update",), 1),
-        "research_verify_digest": (("research",), ("report", "evidence"), ("verify", "update"), 1),
-        "create_research_subscription": (("research",), ("subscription",), ("create",), 1),
     }
     return shapes.get(
         tool_name,

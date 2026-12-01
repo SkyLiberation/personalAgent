@@ -1,5 +1,7 @@
 # E2E 用户结果契约对齐方案
 
+> 涉及应用内知识库、笔记或图谱的章节记录退役前机制。[退役决定](../adr/0061-remove-local-knowledge-management.md)
+
 本文维护 `ASK-001B` 的结果判定缺口。准入见[设计队列](design-optimization-backlog.md)，当时的运行身份见[评测盘点](../evals/02-current-case-inventory.md#1-conversation-与-knowledge)。
 
 ## 1. 当前只剩工具机制解释没有结果级判定

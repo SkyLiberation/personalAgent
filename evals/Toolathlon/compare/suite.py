@@ -15,14 +15,16 @@ import httpx
 from dotenv import dotenv_values
 
 from evals.conversation_http import UNVERIFIED_FLOW, submit_turn
+from personal_agent.adapters.web.auth import WEB_OWNER_PRINCIPAL
 from evals.Toolathlon import case_tools, runner
 from evals.Toolathlon.workspace_inputs import upload_gateway_attachments
 from personal_agent.adapters.web.routes.conversation import ConversationTurnRequest, submitted_turn_id
 from evals.Toolathlon.case_tools import EXECUTE_BASH, BashSandbox, TaskToolRequirements
 from evals.Toolathlon.compare import mcp_tools, redis_helm
 from personal_agent.infra.mcp import MCPJsonRpcClient
-from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal
+from personal_agent.kernel.contracts.tool import ToolLoading
 from personal_agent.kernel.feature_flags import load_feature_flags
+from personal_agent.kernel.mcp_names import mcp_loader_name, mcp_tool_name
 
 import preflight
 import canvas_official
@@ -42,7 +44,6 @@ SKIP = {"google-cloud", "snowflake"}
 shared_lock = Lock()
 WORKSPACE_CSV_CASE = "canvas-list-test"
 WORKSPACE_CSV_FILES = ("quiz_info.csv", "assignment_info.csv")
-PERSONAL_PRINCIPAL = AuthenticatedPrincipal(tenant_id="personal-agent", user_id="toolathlon-compare")
 
 
 def write(path, data):
@@ -136,11 +137,17 @@ def official(gateway, port, out, question, result, config, env, selection):
 
 
 def personal(gateway, port, out, question, result, health, selection, *, session_id: str,
-             sandbox: BashSandbox | None, web_allowed_domains: tuple[str, ...] | None = None):
+             sandbox: BashSandbox | None, web_allowed_domains: tuple[str, ...] | None = None,
+             mcp_tool_loading: ToolLoading = "eager"):
     config = preflight.gateway_config(port, gateway)
     mappings = selection.model_dump(mode="json")
+    service_prefixes = sorted(health["connected_servers"], key=len, reverse=True)
+    mapped_services = {
+        next((service for service in service_prefixes if name.startswith(service + "-")), None)
+        for name in selection.remote_names
+    }
     unmapped = [service for service in health["connected_servers"]
-                if not any(tool["name"].startswith(service.replace("-", "_") + ".") for tool in mappings)]
+                if service not in mapped_services]
     result["unmapped_services"] = unmapped
     if unmapped:
         raise RuntimeError(f"No personalAgent mapping for {', '.join(unmapped)}")
@@ -148,12 +155,13 @@ def personal(gateway, port, out, question, result, health, selection, *, session
         database = resources.enter_context(runner.container("paradedb/paradedb:latest", "-p", "127.0.0.1::5432",
                                             "-e", "POSTGRES_PASSWORD=toolathlon", "--tmpfs", "/var/lib/postgresql:rw,size=256m"))
         connection = runner.postgres_url(database)
-        server = {**config.model_dump(mode="json"), "tools": mappings}
+        server = {**config.model_dump(mode="json"), "tools": mappings, "tool_loading": mcp_tool_loading}
+        result["mcp_tool_loading"] = mcp_tool_loading
         deployment = None
         deployment_path = None
         if sandbox is not None:
             workspace = case_tools.bind_gateway_workspace(gateway, config.server_id)
-            deployment = sandbox.deployment(PERSONAL_PRINCIPAL, session_id,
+            deployment = sandbox.deployment(WEB_OWNER_PRINCIPAL, session_id,
                                             timeout_seconds=WALL_SECONDS, max_total_tokens=BUDGET.max_total_tokens,
                                             workspace=workspace)
             deployment_path = out / "bash-deployment.json"
@@ -161,33 +169,35 @@ def personal(gateway, port, out, question, result, health, selection, *, session
             result["bash_tool"] = {"registered": False}
         env = runner.product_environment(out, connection, [server], Path(".env"), feature_flags=FLAGS,
                                          bash_deployment=deployment_path)
+        api_key = env["PERSONAL_AGENT_WEB_OWNER_KEY"]
         if web_allowed_domains is not None:
             env["PERSONAL_AGENT_WEB_SEARCH_ALLOWED_DOMAINS"] = ",".join(web_allowed_domains)
         runner.configure_interaction_budget(env, BUDGET)
         env.update(PERSONAL_AGENT_E2E_TRACE_DIR=str(out / "e2e"), PERSONAL_AGENT_PRODUCT_EVIDENCE_DIR=str(out / "product"))
         client_request_id = uuid4().hex
-        turn_id = submitted_turn_id(PERSONAL_PRINCIPAL, session_id, client_request_id)
+        turn_id = submitted_turn_id(WEB_OWNER_PRINCIPAL, session_id, client_request_id)
         turn = {}
         try:
             with runner.product(out, env) as (base, process):
                 if not runner.wait_for_product(base, process, 120):
                     raise RuntimeError("PersonalAgent Web startup failed")
                 if deployment is not None:
-                    registered = any(tool["name"] == EXECUTE_BASH for tool in runner.request(base, "/api/tools"))
+                    tools = runner.request(base, "/api/tools", api_key=api_key)
+                    registered = any(tool["name"] == EXECUTE_BASH for tool in tools)
                     result["bash_tool"]["registered"] = registered
                     if not registered:
                         raise RuntimeError(f"Required local tool {EXECUTE_BASH} is missing from Runtime")
                 refs = () if deployment is not None else upload_gateway_attachments(
-                    base, gateway, out, user_id=PERSONAL_PRINCIPAL.user_id)
+                    base, gateway, out, api_key=api_key)
                 result["attachment_count"] = len(refs)
                 result["agent_started"] = True
                 started = monotonic()
                 try:
                     body = ConversationTurnRequest(
-                        user_id=PERSONAL_PRINCIPAL.user_id, session_id=session_id, text=question,
+                        session_id=session_id, text=question,
                         client_request_id=client_request_id, create_session=True, input_artifact_refs=refs,
                     )
-                    response = submit_turn(base, body, timeout=WALL_SECONDS)
+                    response = submit_turn(base, body, timeout=WALL_SECONDS, api_key=api_key)
                     response.raise_for_status()
                     turn = response.json()
                     if turn["session_id"] != session_id or turn["turn_id"] != turn_id:
@@ -219,20 +229,43 @@ def personal(gateway, port, out, question, result, health, selection, *, session
         assert "writer" not in trace["answer_result_binding"]
         blocked_research_actions = []
         inventories = []
-        services = {service.replace("-", "_") for service in health["connected_servers"]}
+        expected_by_step = []
+        baseline_mcp = selection.product_names(config.server_id)
+        loader = mcp_loader_name(config.server_id)
         originals = runner.conversation_journal_path(out) / turn_id
         for decision in trace["model_decisions"]:
             request_path = originals / decision["invocation_id"] / "request.json"
             actual = read(request_path)
-            inventories.append({
-                action["target_name"] for action in actual["action_definitions"]
-                if action["target_name"].partition(".")[0] in services
-            })
+            inventory = {
+                action["name"] for action in actual["action_definitions"]
+                if action["name"].startswith("mcp__")
+            }
+            if inventory:
+                inventories.append(inventory)
+                if mcp_tool_loading == "on-demand":
+                    loaded = {
+                        mcp_tool_name(binding["server_id"], binding["remote_name"])
+                        for item in trace["inputs"][:decision["input_start"]]
+                        for binding in item.get("mcp_load_receipt", {}).get("tools", ())
+                    }
+                    expected_by_step.append(frozenset(loaded | ({loader} if baseline_mcp - loaded else set())))
             for action in actual.get("action_definitions", ()):
                 if action["name"] in {"control_select_research_evidence", "control_create_claims"}:
                     blocked_research_actions.append(action["name"])
         assert not blocked_research_actions, blocked_research_actions
-        result["mcp_model_tools"] = mcp_tools.audit_model_tools(selection.product_names, inventories)
+        if mcp_tool_loading == "on-demand":
+            compared = tuple(zip(inventories, expected_by_step, strict=True))
+            result["mcp_model_tools"] = mcp_tools.ToolInventoryAudit(
+                request_count=len(compared),
+                matched_request_count=sum(actual == expected for actual, expected in compared),
+                missing=sorted(set().union(*(expected - actual for actual, expected in compared))),
+                unexpected=sorted(set().union(*(actual - expected for actual, expected in compared))),
+            )
+            result["mcp_loader_calls"] = sum(
+                item.get("capability_id") == loader and item.get("status") == "succeeded" for item in trace["inputs"]
+            )
+        else:
+            result["mcp_model_tools"] = mcp_tools.audit_model_tools(baseline_mcp, inventories)
         assert all(not goal["verification_ref"] for goal in trace["goal_operations"])
         assert not any(item.get("capability_id") == "verify_interaction_draft" for item in trace["inputs"])
         if deployment is not None:
@@ -263,16 +296,15 @@ def export_workspace(gateway, out, allow_archive):
 
 
 def check_csv_workspace(gateway, port, mappings, result):
-    required = {"filesystem.list_directory", "filesystem.read_file", "filesystem.write_file"}
-    mapped = {item["name"]: item["remote_name"] for item in mappings}
-    missing = required - mapped.keys()
+    required = {"filesystem-list_directory", "filesystem-read_file", "filesystem-write_file"}
+    missing = required - {item["remote_name"] for item in mappings}
     if missing:
         raise RuntimeError(f"Missing benchmark workspace tools: {', '.join(sorted(missing))}")
     client = MCPJsonRpcClient(preflight.gateway_config(port, gateway))
     try:
         checked = {}
         for name in WORKSPACE_CSV_FILES:
-            response = client.call_tool(mapped["filesystem.read_file"], {"path": f"{WORKSPACE}/{name}"})
+            response = client.call_tool("filesystem-read_file", {"path": f"{WORKSPACE}/{name}"})
             if not response.get("content"):
                 raise RuntimeError(f"Filesystem returned no content for {name}")
             checked[name] = sha256(json.dumps(response["content"], sort_keys=True).encode()).hexdigest()
@@ -294,7 +326,8 @@ def agent_environment(case, arm, out, *, shared_workspace=False):
 
 
 def run_arm(case, requirements: TaskToolRequirements, arm, out, config, env, *, sandbox: BashSandbox | None,
-            environment=agent_environment, grader=grade, web_allowed_domains: tuple[str, ...] | None = None):
+            environment=agent_environment, grader=grade, web_allowed_domains: tuple[str, ...] | None = None,
+            mcp_tool_loading: ToolLoading = "eager"):
     out.mkdir(parents=True)
     question = (case / "docs/task.md").read_text(encoding="utf-8").strip() + f"\n\nThe task workspace is {WORKSPACE}."
     result = {"case": case.name, "arm": arm, "started_at": now(), "agent_started": False,
@@ -330,7 +363,7 @@ def run_arm(case, requirements: TaskToolRequirements, arm, out, config, env, *, 
             trajectory = official(gateway, port, out, question, result, config, env, selection) if arm == "official" else None
             turn = personal(gateway, port, out, question, result, health, selection,
                             session_id=session_id, sandbox=sandbox,
-                            web_allowed_domains=web_allowed_domains) if arm == "personal" else {}
+                            web_allowed_domains=web_allowed_domains, mcp_tool_loading=mcp_tool_loading) if arm == "personal" else {}
             phase = "artifact_export"
             live = gateway if "k8s" in requirements.needed_mcp_servers else None
             workspace, archive = export_workspace(gateway, out, live is None)
@@ -365,7 +398,8 @@ def run_pair(case, requirements: TaskToolRequirements, args, config, env, *, san
             if (out / "report.json").exists():
                 continue
             result = run_arm(case, requirements, arm, out, config, env,
-                             sandbox=sandbox if arm == "personal" and requirements.needs_bash else None)
+                             sandbox=sandbox if arm == "personal" and requirements.needs_bash else None,
+                             mcp_tool_loading=args.mcp_tool_loading)
             quota_log = out / ("agent.log" if arm == "official" else "http-error.log")
             if quota_log.is_file():
                 diagnostic = quota_log.read_bytes()
@@ -385,6 +419,7 @@ def run(resources):
     parser.add_argument("--output", type=Path, default=ROOT / "runs")
     parser.add_argument("--workers", type=int, default=4)
     parser.add_argument("--arm", choices=("official", "personal"))
+    parser.add_argument("--mcp-tool-loading", choices=("eager", "on-demand"), default="eager")
     args = parser.parse_args()
     assert subprocess.check_output(("git", "-C", str(UPSTREAM), "rev-parse", "HEAD"), text=True).strip() == REVISION
     config, env = official_setup()
@@ -412,7 +447,8 @@ def run(resources):
                       Path("evals/conversation_http.py"), Path("evals/web_process.py"), Path("evals/Toolathlon/workspace_inputs.py"),
                       Path(redis_helm.__file__).with_name("official_session.py"), Path("config/feature_flags.toml")))
     identity = {"upstream_revision": REVISION, "model": MODEL, "personal_flags": FLAGS.model_dump(),
-                "personal_budget": vars(BUDGET), "official_config": config, "wall_seconds": WALL_SECONDS,
+                "personal_budget": vars(BUDGET), "personal_mcp_tool_loading": args.mcp_tool_loading,
+                "official_config": config, "wall_seconds": WALL_SECONDS,
                 "official_sse_seconds": 90, "fixture_image": preflight.PDF_IMAGE,
                 "personal_bash_sandbox": vars(sandbox) if sandbox is not None else None,
                 "head": subprocess.check_output(("git", "rev-parse", "HEAD"), text=True).strip(),

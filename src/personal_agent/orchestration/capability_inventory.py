@@ -4,39 +4,44 @@ from typing import Iterable
 
 from langchain_core.tools import BaseTool
 
-from personal_agent.capabilities.contracts.execution import MCPCapability
 from personal_agent.capabilities.inventory import (
     A2AAgentInventoryItem,
     A2AAssemblyDefinition,
     LocalToolInventoryItem,
     MCPConnectorInventoryItem,
+    MCPSourceStatus,
     ProviderAvailability,
     RuntimeCapabilityInventory,
 )
 from personal_agent.kernel.config_models import MCPConfig
 from personal_agent.kernel.contracts.agent import SubagentProfile
-from personal_agent.tools.base import tool_governance, tool_schema
-from personal_agent.tools.mcp import mcp_tool_name
+from personal_agent.kernel.contracts.tool import ToolDefinition
+from personal_agent.kernel.mcp_names import mcp_tool_name
 from personal_agent.tools.mcp_capability import capability_from_tool
 
 
 def build_runtime_capability_inventory(
     *,
     tools: Iterable[BaseTool],
+    definitions: Iterable[ToolDefinition],
     mcp_config: MCPConfig,
+    mcp_sources: Iterable[MCPSourceStatus],
     agent_profiles: Iterable[SubagentProfile],
     a2a_assembly: Iterable[A2AAssemblyDefinition],
 ) -> RuntimeCapabilityInventory:
     """Project accepted config and registries without claiming provider health."""
 
-    registered_mcp: dict[tuple[str, str], BaseTool] = {}
+    adapters = {tool.name: tool for tool in tools}
+    registered_mcp: dict[tuple[str, str], ToolDefinition] = {}
     local_tools: list[LocalToolInventoryItem] = []
-    for tool in tools:
-        capability = capability_from_tool(tool)
-        if isinstance(capability, MCPCapability):
-            registered_mcp[(capability.server_id, capability.remote_tool_name)] = tool
+    for tool in definitions:
+        binding = tool.binding
+        if binding.server_id and binding.remote_name:
+            registered_mcp[(binding.server_id, binding.remote_name)] = tool
             continue
-        governance = tool_governance(tool)
+        adapter = adapters.get(tool.name)
+        capability = capability_from_tool(adapter) if adapter is not None else None
+        governance = tool.governance
         provider_availability: ProviderAvailability = (
             "not_observed"
             if "external_network" in governance.side_effects
@@ -44,14 +49,15 @@ def build_runtime_capability_inventory(
         )
         local_tools.append(LocalToolInventoryItem(
             tool_name=tool.name,
-            description=capability.description,
-            semantic_domains=capability.semantic_domains,
-            resource_types=capability.resource_types,
-            operations=capability.operations,
-            authorization_scope=capability.auth_scope,
+            description=tool.description,
+            semantic_domains=capability.semantic_domains if capability else (),
+            resource_types=capability.resource_types if capability else (),
+            operations=capability.operations if capability else (governance.business_effect,),
+            authorization_scope=governance.permission_scope,
             exposure=governance.exposure,
+            conversation_only=tool.conversation_only,
             risk_level=governance.risk_level,
-            input_schema=tool_schema(tool),
+            input_schema=tool.input_schema,
             provider_availability=provider_availability,
         ))
 
@@ -60,7 +66,7 @@ def build_runtime_capability_inventory(
         enabled = mcp_config.enabled and server.enabled
         for mapping in server.tools:
             registered = registered_mcp.get((server.server_id, mapping.remote_name))
-            local_name = mcp_tool_name(server.server_id, mapping)
+            local_name = mcp_tool_name(server.server_id, mapping.remote_name)
             mcp_connectors.append(MCPConnectorInventoryItem(
                 server_id=server.server_id,
                 remote_tool_name=mapping.remote_name,
@@ -70,10 +76,10 @@ def build_runtime_capability_inventory(
                     if registered is not None
                     else mapping.remote_name
                 ),
-                semantic_domains=tuple(mapping.semantic_domains),
-                resource_types=tuple(mapping.resource_types),
-                operations=tuple(mapping.operations),
-                input_schema=tool_schema(registered) if registered is not None else {},
+                semantic_domains=tuple(mapping.semantic_domains or ()),
+                resource_types=tuple(mapping.resource_types or ()),
+                operations=tuple(mapping.operations or ()),
+                input_schema=registered.input_schema if registered is not None else {},
                 configuration_state="enabled" if enabled else "disabled",
                 discovery_state="discovered" if registered is not None else "not_observed",
             ))
@@ -110,6 +116,7 @@ def build_runtime_capability_inventory(
             mcp_connectors,
             key=lambda item: (item.server_id, item.remote_tool_name),
         )),
+        mcp_sources=tuple(sorted(mcp_sources, key=lambda item: item.server_id)),
         a2a_agents=tuple(sorted(a2a_agents, key=lambda item: item.agent_id)),
     )
 

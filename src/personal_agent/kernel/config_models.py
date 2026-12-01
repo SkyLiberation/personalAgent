@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 from pathlib import Path
+import re
 from typing import Any, Literal
+from urllib.parse import urlsplit
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, model_validator
 from personal_agent.kernel.model_provider import ModelProvider, resolve_model_provider
 
 from personal_agent.kernel.contracts.capability_values import (
@@ -15,51 +17,13 @@ from personal_agent.kernel.contracts.capability_values import (
     FreshnessProfile,
 )
 from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal
+from personal_agent.kernel.contracts.tool import RiskLevel, SideEffectType, ToolExposure
 
 DEFAULT_GENERATIVE_MODEL = "mimo-v2.6-flash"
 
 
 class _StrictBase(BaseModel):
     model_config = ConfigDict(extra="forbid")
-
-
-class GraphitiConfig(_StrictBase):
-    uri: str = "bolt://localhost:7687"
-    user: str = "neo4j"
-    password: str = "password"
-    group_prefix: str = "personal-agent"
-
-    search_strategy: str = "hybrid_rrf"
-    search_max_hops: int = 2
-    search_limit: int = 10
-    search_citation_limit: int = 20
-    search_min_score: float = 0.0
-
-    llm_api_key: str | None = None
-    llm_base_url: str | None = None
-    llm_model: str | None = None
-    llm_small_model: str | None = None
-    llm_provider: ModelProvider | None = None
-    llm_extra_body: dict[str, Any] = Field(default_factory=dict)
-
-    sync_max_attempts: int = 3
-    sync_max_workers: int = 4
-    sync_max_notes_per_capture: int = 12
-    sync_initial_backoff_seconds: float = 2.0
-    sync_backoff_multiplier: float = 2.0
-    sync_max_backoff_seconds: float = 20.0
-
-    add_episode_timeout_seconds: float = 900.0
-    search_timeout_seconds: float = 45.0
-    episode_max_chars: int = 8000
-    content_filter_fallback: bool = True
-    # When False (default), a parent note with no graph-worthy chunks is synced
-    # to the graph in the background via the worker queue instead of blocking
-    # the capture call. Set True only for CLI/tests that need the note in the
-    # graph synchronously on return. Foreground sync can block for up to
-    # add_episode_timeout_seconds per note (Graphiti add_episode over Neo4j),
-    # which is what hung the solidify→capture SSE stream in production.
-    parent_note_sync_foreground: bool = False
 
 
 class ModelCapacityConfig(_StrictBase):
@@ -102,11 +66,8 @@ class OpenAIConfig(_ModelEndpointConfig):
     api_key: str | None = None
     model: str = DEFAULT_GENERATIVE_MODEL
     small_model: str = DEFAULT_GENERATIVE_MODEL
-    embedding_model: str = "BAAI/bge-m3"
     timeout_seconds: float = 30.0
     max_retries: int = 2
-    embedding_api_key: str | None = None
-    embedding_base_url: str | None = None
     capacity: ModelCapacityConfig | None = None
 
 
@@ -164,43 +125,61 @@ class MCPToolConfig(_StrictBase):
     raw capabilities become first-class governed tools in this agent runtime.
     """
 
-    remote_name: str
-    name: str | None = None
-    description: str | None = None
+    remote_name: str = Field(min_length=1)
     business_role: str | None = None
     binding_group_ref: str | None = None
     resource_locator_arg: str | None = None
     model_integer_string_fields: tuple[str, ...] = ()
-    semantic_domains: tuple[str, ...] = Field(min_length=1)
-    resource_types: tuple[str, ...] = Field(min_length=1)
-    operations: tuple[CapabilityOperation, ...] = Field(min_length=1)
-    trust_level: CapabilityTrustLevel
-    credential_mode: CredentialMode
-    data_egress_class: DataEgressClass
-    attestation_status: AttestationStatus
-    freshness_profile: FreshnessProfile
-    output_contract: str = Field(min_length=1)
-    evidence_contract: str = Field(min_length=1)
-    failure_semantics: str = Field(min_length=1)
+    semantic_domains: tuple[str, ...] | None = Field(default=None, min_length=1)
+    resource_types: tuple[str, ...] | None = Field(default=None, min_length=1)
+    operations: tuple[CapabilityOperation, ...] | None = Field(default=None, min_length=1)
+    trust_level: CapabilityTrustLevel | None = None
+    credential_mode: CredentialMode | None = None
+    data_egress_class: DataEgressClass | None = None
+    attestation_status: AttestationStatus | None = None
+    freshness_profile: FreshnessProfile | None = None
+    output_contract: str | None = Field(default=None, min_length=1)
+    evidence_contract: str | None = Field(default=None, min_length=1)
+    failure_semantics: str | None = Field(default=None, min_length=1)
     provider_priority: int | None = None
     output_schema: dict[str, Any] | None = None
     examples: tuple[dict[str, Any], ...] = ()
-    exposure: str = "public_agent"
-    risk_level: str = "low"
+    exposure: ToolExposure = "public_agent"
+    risk_level: RiskLevel = "low"
     requires_confirmation: bool = False
-    side_effects: tuple[str, ...] = ("none",)
-    permission_scope: str = "mcp:tool"
+    side_effects: tuple[SideEffectType, ...] = ("none",)
+    permission_scope: str = Field(default="mcp:tool", min_length=1)
+    business_effect: Literal["read", "write", "may_write"] = "may_write"
+    concurrency: Literal["parallel", "exclusive"] = "exclusive"
+    retry_safe: bool = False
     rollback_supported: bool = False
     audit_required: bool = True
-    timeout_seconds: float | None = 30.0
-    max_retries: int = 0
-    retry_backoff_seconds: float = 0.2
-    rate_limit_per_minute: int | None = None
+    timeout_seconds: float | None = Field(default=30.0, gt=0, allow_inf_nan=False)
+    max_retries: int = Field(default=0, ge=0)
+    retry_backoff_seconds: float = Field(default=0.2, ge=0, allow_inf_nan=False)
+    rate_limit_per_minute: int | None = Field(default=None, gt=0)
     allowed_domains: tuple[str, ...] = ()
+
+    @model_validator(mode="after")
+    def _validate_mapping(self) -> MCPToolConfig:
+        if self.remote_name != self.remote_name.strip() or not self.remote_name.strip():
+            raise ValueError("MCP remote_name must be nonempty and unpadded.")
+        if self.business_effect != "read" and (self.concurrency == "parallel" or self.retry_safe):
+            raise ValueError("Only MCP reads can be parallel or retry-safe.")
+        if self.business_effect == "read" and set(self.side_effects) - {"none", "read_local", "read_longterm", "external_network"}:
+            raise ValueError("MCP read mappings cannot declare a write side effect.")
+        if self.max_retries and not self.retry_safe:
+            raise ValueError("MCP retries require an explicit retry-safe read.")
+        dimensions = (self.semantic_domains, self.resource_types, self.operations, self.trust_level,
+                      self.credential_mode, self.data_egress_class, self.attestation_status,
+                      self.freshness_profile, self.output_contract, self.evidence_contract, self.failure_semantics)
+        if any(value is not None for value in dimensions) and any(value is None for value in dimensions):
+            raise ValueError("MCP equivalence selection requires all capability dimensions.")
+        return self
 
 
 class MCPServerConfig(_StrictBase):
-    server_id: str
+    server_id: str = Field(min_length=1)
     transport: Literal["http", "stdio"] = "http"
     endpoint: str | None = None
     command: str | None = None
@@ -208,10 +187,41 @@ class MCPServerConfig(_StrictBase):
     env: dict[str, str] = Field(default_factory=dict)
     headers: dict[str, str] = Field(default_factory=dict)
     enabled: bool = True
+    required: bool = True
+    tool_loading: Literal["eager", "on-demand"] = "eager"
     protocol_version: str = "2024-11-05"
     authorization: str | None = None
-    timeout_seconds: float = 15.0
+    timeout_seconds: float = Field(default=15.0, gt=0, allow_inf_nan=False)
     tools: tuple[MCPToolConfig, ...] = ()
+
+    @model_validator(mode="after")
+    def _validate_transport(self) -> MCPServerConfig:
+        if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", self.server_id) is None:
+            raise ValueError("MCP server_id must contain only letters, digits, dots, underscores or hyphens.")
+        if not self.enabled:
+            return self
+        if self.transport == "stdio":
+            if not self.command or self.endpoint or self.headers or self.authorization:
+                raise ValueError("MCP stdio requires a command and uses only process configuration.")
+            return self
+        try:
+            url = urlsplit(self.endpoint or "")
+            _ = url.port
+        except ValueError:
+            raise ValueError("MCP HTTP requires a valid HTTP(S) endpoint.") from None
+        if url.scheme not in {"http", "https"} or not url.hostname or url.username is not None or url.fragment:
+            raise ValueError("MCP HTTP requires a valid HTTP(S) endpoint without URL credentials.")
+        if self.command or self.args or self.env:
+            raise ValueError("MCP HTTP configuration cannot include process settings.")
+        reserved = {"accept", "content-type", "mcp-protocol-version", "mcp-session-id", "host", "content-length"}
+        names = tuple(name.lower() for name in self.headers)
+        if (
+            any(re.fullmatch(r"[!#$%&'*+.^_\x60|~0-9a-z-]+", name) is None for name in names)
+            or len(names) != len(set(names)) or reserved.intersection(names)
+            or self.authorization and "authorization" in names
+        ):
+            raise ValueError("MCP HTTP headers conflict with the transport configuration.")
+        return self
 
 
 class MCPConfig(_StrictBase):
@@ -225,31 +235,20 @@ class WorkspaceChangesConfig(_StrictBase):
     workspace_ref: str = Field(min_length=1)
     root: str = Field(min_length=1)
     server_id: str = Field(min_length=1)
-    create_directory_tool: str = Field(min_length=1)
-    move_tool: str = Field(min_length=1)
-
-
-class SkillUserRoot(_StrictBase):
-    principal: AuthenticatedPrincipal
-    home: Path
 
 
 class SkillProjectRoot(_StrictBase):
-    principal: AuthenticatedPrincipal
     session_id: str = Field(min_length=1, max_length=200, pattern=r"^[A-Za-z0-9._:-]+$")
     root: Path
 
 
 class SkillScopesConfig(_StrictBase):
-    users: tuple[SkillUserRoot, ...] = ()
     projects: tuple[SkillProjectRoot, ...] = ()
 
     @model_validator(mode="after")
     def unique_bindings(self) -> "SkillScopesConfig":
-        if len({entry.principal for entry in self.users}) != len(self.users):
-            raise ValueError("Each user can have only one skill home")
-        if len({(entry.principal, entry.session_id) for entry in self.projects}) != len(self.projects):
-            raise ValueError("Each user session can have only one skill project root")
+        if len({entry.session_id for entry in self.projects}) != len(self.projects):
+            raise ValueError("Each Web session can have only one skill project root")
         return self
 
 
@@ -267,52 +266,16 @@ class FeishuConfig(_StrictBase):
     use_default_user: bool = True
 
 
-class ReviewDigestConfig(_StrictBase):
-    enabled: bool = False
-    user_id: str = "default"
-    feishu_chat_ids: tuple[str, ...] = ()
-    schedule_time: str = "09:00"
-    timezone: str = "Asia/Shanghai"
-    scheduler_enabled: bool = False
-    scheduler_tick_seconds: int = 60
-
-
-class KnowledgeGapConfig(_StrictBase):
-    """Proactive knowledge-gap follow-up.
-
-    Reuses the review-digest subscriptions (same chat targets) but runs on its
-    own schedule/cadence. ``max_gaps_per_run`` bounds how many questions a
-    single delivery may contain so the agent never floods the user.
-    """
-
-    enabled: bool = False
-    schedule_time: str = "20:00"
-    scheduler_enabled: bool = False
-    scheduler_tick_seconds: int = 300
-    max_gaps_per_run: int = 3
-    min_entity_degree: int = 1
-    recent_note_limit: int = 30
-
-
-class ResearchConfig(_StrictBase):
-    scheduler_enabled: bool = False
-    scheduler_tick_seconds: int = 60
-    max_queries: int = 5
-    max_exploration_queries: int = 3
-    max_verification_queries: int = 2
-    max_satisfaction_model_calls: int = 1
-    max_search_results: int = 30
-    max_fulltext_fetches: int = 5
-    max_tool_calls: int = 15
+DEFAULT_WEB_ORIGINS = ("http://127.0.0.1:8000", "http://localhost:8000")
 
 
 class WebApiConfig(_StrictBase):
-    api_keys: dict[str, AuthenticatedPrincipal] = Field(default_factory=dict)
-    # API keys granted admin scope: cross-user audit queries and un-redacted payloads.
-    admin_api_keys: dict[str, AuthenticatedPrincipal] = Field(default_factory=dict)
+    owner_key: SecretStr | None = None
+    admin_key: SecretStr | None = None
+    origins: tuple[str, ...] = DEFAULT_WEB_ORIGINS
+    development_origin: str | None = None
     rate_limit_requests: int = 60
-    rate_limit_window_seconds: int = 60
-    cors_origins: list[str] = Field(default_factory=lambda: ["http://localhost:3000"])
+    rate_limit_window_seconds: int = Field(default=60, ge=1)
 
 
 class LangSmithConfig(_StrictBase):
@@ -323,75 +286,6 @@ class LangSmithConfig(_StrictBase):
     workspace_id: str | None = None
     upload_inputs: bool = False
     sample_rate: float = 1.0
-
-
-class LangExtractConfig(_ModelEndpointConfig):
-    """LangExtract layer config.
-
-    Provider-specific overrides remain available, while the environment loader
-    defaults this adapter to the canonical structured generation provider.
-
-    This config drives only the optional LangExtract pre-extraction layer
-    (``extract/``), which is currently dormant in the production capture/ask
-    paths. Ask-time query understanding now uses ``StructuredConfig`` through
-    the same typed structured-output client as router/replanner/reranker.
-    """
-
-    api_key: str | None = None
-    base_url: str = "https://api.xiaomimimo.com/v1"
-    model_id: str = DEFAULT_GENERATIVE_MODEL
-    max_char_buffer: int = 6000
-    extraction_passes: int = 1
-    max_workers: int = 4
-    min_doc_chars: int = 200
-    fallback_on_error: bool = True
-
-
-class AskConfig(_StrictBase):
-    graph_provider: Literal["graphiti", "structural", "hybrid"] = "graphiti"
-    reranker: str = "support"
-    # Answer grounding verifier. "heuristic" = lexical overlap + negation flip
-    # (default, unchanged behavior); "entailment" = three-way per-claim
-    # entailment judge (entailed/contradicted/not_enough_info). See
-    # agent/verifier.create_answer_verifier and agent/entailment.py.
-    verifier: str = "heuristic"
-    # Contrastive retrieval: when verification flags contradicted / unsupported
-    # claims, actively recall opposing evidence and re-verify (reactive hook in
-    # the verification stage). Off by default — it adds a retrieval round-trip.
-    # See agent/ask/retrievers.ContrastiveRetriever.
-    contrastive_retrieval: bool = False
-    local_retrieval_limit: int = 12
-    candidate_enricher: str = "parent_child"
-    parent_child_top_n: int = 3
-    parent_child_min_overlap: int = 2
-    neighbor_chunk_window: int = 0
-    graph_note_evidence_mode: str = "all"
-    graph_note_evidence_min_overlap: int = 2
-    context_max_items: int = 12
-    context_char_budget: int = 5000
-    # MMR diversity weight for prompt selection: 1.0 = pure relevance (greedy),
-    # lower diversifies harder against near-duplicate content. See
-    # core/evidence.select_ranked_evidence.
-    context_mmr_lambda: float = 0.7
-    # Extractive sentence-level compression of long note/chunk snippets before
-    # selection. 0 disables; otherwise the max sentences kept per snippet.
-    context_compress_max_sentences: int = 3
-    support_rerank_weight: float = 0.18
-    support_rerank_direct_coverage: float = 0.45
-    support_rerank_min_overlap_terms: int = 2
-    support_rerank_consensus_weight: float = 0.04
-    llm_rerank_top_n: int = 20
-    llm_rerank_timeout_seconds: float = 20.0
-    llm_rerank_model: str | None = None
-    llm_rerank_gated_min_candidates: int = 6
-    llm_rerank_gated_score_margin: float = 0.0
-    llm_rerank_gated_low_score: float = 0.45
-    llm_rerank_gated_dense_sparse_gap: int = 8
-    llm_rerank_gated_min_support_coverage: float = 0.35
-    llm_rerank_gated_preserve_top_k: int = 0
-    knowledge_retrieval_enabled: bool = True
-    knowledge_default_quota: int = 0
-    knowledge_claim_sensitive_quota: int = 3
 
 
 class PolicyConfig(_StrictBase):
@@ -413,20 +307,3 @@ class PolicyConfig(_StrictBase):
     @property
     def restricts_principals(self) -> bool:
         return bool(self.allow_users or self.deny_users)
-
-
-class ReflectionReplaySettings(_StrictBase):
-    """跨 run 反思回注闭环（Reflexion）的开关与把关参数。
-
-    失败/取消的 run 会生成 reflection candidate；开启后这些反思会在 replan
-    与 ask 两条链路被回注，并按 run 结果做 confidence 升降与 candidate→confirmed
-    晋升。关闭则回到「只存不用」行为。
-    """
-
-    enabled: bool = True
-    max_items: int = 3  # 每次回注最多注入的反思条数
-    min_confidence: float = 0.3  # 低于此置信度的反思不再回注
-    promote_step: float = 0.2  # 命中后 run 成功，confidence 增量
-    demote_step: float = 0.25  # 命中后 run 失败，confidence 减量
-    promote_threshold: float = 0.8  # confidence 达到此值升为 confirmed
-    reject_floor: float = 0.2  # confidence 触及此值标记 rejected

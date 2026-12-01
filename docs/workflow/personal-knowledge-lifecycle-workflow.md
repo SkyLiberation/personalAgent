@@ -1,10 +1,12 @@
 # Personal Knowledge 知识生命周期
 
+> 涉及应用内知识库、笔记或图谱的章节记录退役前机制。[退役决定](../adr/0061-remove-local-knowledge-management.md)
+
 `KnowledgeService` 将资料保存与知识论断准入分为两个阶段。资料成功入库后，即使语义提取失败，原文和诊断仍可保存；面向回答的读取则先选择可回答 Claim，再恢复其有效原文引用。事实归属、读取过滤及纠错规则由 [Memory 专题](../topics/memory.md)拥有。
 
 ## 摄取与增强入口
 
-生产入口位于 [KnowledgeService](../../src/personal_agent/application/knowledge/service.py)，返回结构由 [知识模型](../../src/personal_agent/application/knowledge/models.py)定义。
+生产入口位于 [KnowledgeService](https://github.com/SkyLiberation/personalAgent/blob/d17db563c55eb2f3531949e29fb2dd1dd67c769c/src/personal_agent/application/knowledge/service.py)，返回结构由 [知识模型](https://github.com/SkyLiberation/personalAgent/blob/d17db563c55eb2f3531949e29fb2dd1dd67c769c/src/personal_agent/application/knowledge/models.py)定义。
 
 | 入口 | 执行内容 | 结果边界 |
 | --- | --- | --- |

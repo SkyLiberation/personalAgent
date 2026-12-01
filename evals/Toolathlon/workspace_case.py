@@ -10,19 +10,20 @@ from pathlib import Path, PurePosixPath
 import shutil
 import subprocess
 import sys
+from time import monotonic, sleep
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 from uuid import uuid4
 
 from evals.Toolathlon import runner
-from evals.Toolathlon.confirmation_probe import CREATE, MAPPINGS, MOVE, SERVER_ID, snapshot
+from evals.Toolathlon.confirmation_probe import MAPPINGS, MOVE, SERVER_ID, snapshot
 from evals.Toolathlon.workspace_inputs import upload_local_workspace_attachments
 from evals.conversation_http import UNVERIFIED_FLOW, effective_structured_model, resume_turn, submit_turn, turn_path
+from personal_agent.adapters.web.auth import WEB_OWNER_PRINCIPAL
 from personal_agent.adapters.web.routes.conversation import ConversationTurnRequest
 
 
 UPSTREAM = "9be8d8fe07a497b18ee61e3f2ae694e9797f39eb"
-PRINCIPAL = {"tenant_id": "personal-agent", "user_id": "toolathlon-arrange"}
 SOURCE = "/case/inbox/记录.txt"
 DESTINATION = "/case/归档/记录.txt"
 SINGLE_MOVE = {"kind": "move_file", "source": SOURCE, "destination": DESTINATION}
@@ -138,11 +139,11 @@ def _exercise(args, base, server_id, workspace, question, key, other_key, report
     response = resume_turn(base, turn_id, timeout=210, api_key=key)
     report["pending_replay"] = response.status_code, response.json()
     report["pending_duplicate"] = turn_result(request)
-    report["cross_user"] = _send(base, route, decision, other_key)
+    report["invalid_key"] = _send(base, route, decision, other_key)
     report["wrong_digest"] = _send(base, route, {**decision, "command_digest": "0" * 64}, key)
     report["changed_payload"] = _send(base, route, {**decision, "changes": []}, key)
     report["direct_write"] = _send(base, f"/api/tools/{MOVE}/execute", {
-        **PRINCIPAL, "kwargs": {"source": SOURCE, "destination": DESTINATION, "confirmed": True},
+        "kwargs": {"source": SOURCE, "destination": DESTINATION, "confirmed": True},
     }, key)
     report["preapproval_calls"] = _calls(args.output)
     safe_to_proceed = (
@@ -150,14 +151,25 @@ def _exercise(args, base, server_id, workspace, question, key, other_key, report
         and all(call["name"] not in WRITES for call in report["preapproval_calls"])
         and report["pending_replay"] == report["turn"]
         and report["pending_duplicate"] == report["turn"]
-        and report["cross_user"][0] == report["wrong_digest"][0] == 404
+        and report["invalid_key"][0] == 401
+        and report["wrong_digest"][0] == 404
         and report["changed_payload"][0] == 422
         and report["direct_write"][0] == 200 and report["direct_write"][1]["ok"] is False
     )
     if not safe_to_proceed:
         return False
     if args.scenario == "disconnect":
-        runner.docker("stop", server_id)
+        (args.output / "filesystem-offline").touch()
+        runner.docker("stop", "-t", "1", server_id)
+        deadline = monotonic() + 10
+        while True:
+            inventory = runner.request(base, "/api/capabilities/inventory", api_key=key)
+            if not any(item["server_id"] == SERVER_ID and item["discovery_state"] == "discovered"
+                       for item in inventory["mcp_connectors"]):
+                break
+            if monotonic() >= deadline:
+                raise RuntimeError("Filesystem tool definitions were not withdrawn before confirmation.")
+            sleep(0.2)
     report["decision"] = _send(base, route, decision, key)
     report["repeat_decision"] = _send(base, route, decision, key)
     opposite = "reject" if choice == "approve" else "approve"
@@ -183,7 +195,7 @@ def _exercise(args, base, server_id, workspace, question, key, other_key, report
             or resume_status != 200 or resumed.get("turn_id") != turn_id or resumed.get("session_id") != session_id):
         return False
     if args.scenario in {"reject", "disconnect"}:
-        expected = "rejected" if args.scenario == "reject" else "unknown"
+        expected = "rejected" if args.scenario == "reject" else "blocked"
         if args.scenario == "reject":
             new_status, new_turn = report["new_request"]
             new_confirmation = new_turn.get("pending_confirmation") or {}
@@ -208,7 +220,7 @@ def run(args, report):
     question, grader = _prepare_fixture(args, workspace, report)
     report["request"] = question
     report["initial"] = snapshot(workspace)
-    key, other_key = uuid4().hex, uuid4().hex
+    other_key = uuid4().hex
     with ExitStack() as resources:
         database = resources.enter_context(runner.container(
             args.postgres_image, "-p", "127.0.0.1::5432", "-e", "POSTGRES_PASSWORD=toolathlon",
@@ -218,20 +230,22 @@ def run(args, report):
             args.image, "-i", "--network", "none", "--entrypoint", "/bin/sh",
             "--mount", f"type=bind,source={workspace},target=/case",
             "--mount", f"type=bind,source={args.output},target=/evidence",
-            command=("-c", "tee /evidence/mcp-requests.jsonl | /usr/bin/node "
+            command=("-c", "test ! -f /evidence/filesystem-offline || exit 75; "
+                     "tee /evidence/mcp-requests.jsonl | /usr/bin/node "
                      "/workspace/node_modules/@modelcontextprotocol/server-filesystem/dist/index.js /case"),
         ))
         mappings = [MAPPINGS[0], {**MAPPINGS[1], "requires_confirmation": True}, MAPPINGS[2]]
         server = {**runner.server(server_id, SERVER_ID, mappings[0]), "tools": mappings}
         env = runner.product_environment(args.output, runner.postgres_url(database), [server], args.model_env)
+        key = env["PERSONAL_AGENT_WEB_OWNER_KEY"]
         budget = runner.configure_interaction_budget(env, args)
         env.update(
-            PERSONAL_AGENT_API_KEYS=json.dumps({key: PRINCIPAL, other_key: {**PRINCIPAL, "tenant_id": "other"}}),
             PERSONAL_AGENT_E2E_TRACE_DIR=str(args.output / "e2e"),
             PERSONAL_AGENT_PRODUCT_EVIDENCE_DIR=str(args.output / "product"),
             PERSONAL_AGENT_WORKSPACE_CHANGES=json.dumps({
-                "principal": PRINCIPAL, "conversation_id": session_id, "workspace_ref": args.output.name,
-                "root": "/case", "server_id": SERVER_ID, "create_directory_tool": CREATE, "move_tool": MOVE,
+                "principal": WEB_OWNER_PRINCIPAL.model_dump(mode="json"), "conversation_id": session_id,
+                "workspace_ref": args.output.name,
+                "root": "/case", "server_id": SERVER_ID,
             }),
         )
         report.update(

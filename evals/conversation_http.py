@@ -24,11 +24,12 @@ from urllib.request import Request, urlopen
 import httpx
 from pydantic import BaseModel
 
+from personal_agent.adapters.web.auth import WEB_OWNER_PRINCIPAL
 from personal_agent.adapters.web.routes.artifacts import ArtifactResourceView
-from personal_agent.adapters.web.routes.conversation import ConversationTurnResumeRequest
 from personal_agent.kernel.config_models import InteractionLoopConfig
 from personal_agent.kernel.contracts.tool import ConversationToolProfile
 from personal_agent.kernel.contracts.goal import ConversationGoalMode
+from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal
 from personal_agent.kernel.feature_flags import FeatureFlags
 
 from .web_process import ActualWebProcess, record_server_process
@@ -55,9 +56,14 @@ def benchmark_feature_flags(flags: FeatureFlags) -> FeatureFlags:
     })
 
 
-def request(base: str, path: str, payload: dict | None = None, *, timeout: float = 3) -> Any:
+def request(
+    base: str, path: str, payload: dict | None = None, *, timeout: float = 3, api_key: str | None = None,
+) -> Any:
     data = json.dumps(payload).encode() if payload is not None else None
-    req = Request(base + path, data=data, headers={"Content-Type": "application/json"})
+    headers = {"Content-Type": "application/json"}
+    if api_key is not None:
+        headers["Authorization"] = f"Bearer {api_key}"
+    req = Request(base + path, data=data, headers=headers)
     with urlopen(req, timeout=timeout) as response:
         return json.load(response)
 
@@ -69,12 +75,10 @@ def local_attachments(paths: Iterable[Path], *, directory: Path) -> Iterator[tup
 
 
 def upload_attachments(
-    base: str, files: Iterable[tuple[PurePath, BinaryIO]], *, manifest: Path,
-    user_id: str | None = None, api_key: str | None = None,
+    base: str, files: Iterable[tuple[PurePath, BinaryIO]], *, manifest: Path, api_key: str,
 ) -> tuple[ResourceRef, ...]:
     """Register byte-exact originals through the same public upload used by callers."""
-    headers = {"Authorization": f"Bearer {api_key}"} if api_key is not None else None
-    data = {"user_id": user_id} if user_id is not None else None
+    headers = {"Authorization": f"Bearer {api_key}"}
     records = []
     refs = []
     with httpx.Client(base_url=base, headers=headers, timeout=3600) as client:
@@ -83,7 +87,7 @@ def upload_attachments(
             size = content.seek(0, 2)
             content.seek(0)
             media_type = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
-            response = client.post("/api/artifacts/upload", data=data, files={"file": (path.name, content, media_type)})
+            response = client.post("/api/artifacts/upload", files={"file": (path.name, content, media_type)})
             response.raise_for_status()
             resource = ArtifactResourceView.model_validate_json(response.content).resource
             if resource.content_digest != digest or resource.size_bytes != size:
@@ -95,9 +99,9 @@ def upload_attachments(
 
 
 def submit_turn(
-    base: str, body: ConversationTurnRequest, *, timeout: float, api_key: str | None = None,
+    base: str, body: ConversationTurnRequest, *, timeout: float, api_key: str,
 ) -> httpx.Response:
-    headers = {"Authorization": f"Bearer {api_key}"} if api_key is not None else None
+    headers = {"Authorization": f"Bearer {api_key}"}
     return httpx.post(
         base + TURNS_PATH, json=body.model_dump(mode="json"), headers=headers, timeout=timeout,
     )
@@ -117,13 +121,11 @@ def turn_path(turn_id: TurnId) -> str:
 
 
 def resume_turn(
-    base: str, turn_id: TurnId, *, timeout: float, user_id: str | None = None, api_key: str | None = None,
+    base: str, turn_id: TurnId, *, timeout: float, api_key: str,
 ) -> httpx.Response:
-    headers = {"Authorization": f"Bearer {api_key}"} if api_key is not None else None
     return httpx.post(
         base + turn_path(turn_id) + "/resume",
-        json=ConversationTurnResumeRequest(user_id=user_id).model_dump(mode="json"),
-        headers=headers, timeout=timeout,
+        json={}, headers={"Authorization": f"Bearer {api_key}"}, timeout=timeout,
     )
 
 
@@ -172,6 +174,9 @@ class WebSettingsSnapshot(BaseModel):
     conversation_tools: ConversationToolProfile = ConversationToolProfile()
     conversation_goal_mode: ConversationGoalMode = ConversationGoalMode.ENABLED
     session_event_hooks: tuple[WebSessionEventHook, ...] = ()
+    owner: AuthenticatedPrincipal | None = None
+    skill_home: Path | None = None
+    bundled_skill_root: Path | None = None
 
 
 def _install_session_event_hooks(
@@ -215,7 +220,7 @@ def _install_session_event_hooks(
 
 
 def _record_web_settings(
-    directory: Path, settings: Settings, *, session_event_hooks: tuple[WebSessionEventHook, ...] = (),
+    directory: Path, settings: Settings, *, skill_home: Path, session_event_hooks: tuple[WebSessionEventHook, ...] = (),
 ) -> None:
     snapshot = WebSettingsSnapshot(
         structured=WebModelSettings.from_config(settings.structured),
@@ -225,6 +230,9 @@ def _record_web_settings(
         conversation_tools=settings.conversation_tools,
         conversation_goal_mode=settings.conversation_goal_mode,
         session_event_hooks=session_event_hooks,
+        owner=WEB_OWNER_PRINCIPAL,
+        skill_home=skill_home,
+        bundled_skill_root=settings.skill_root,
     )
     exclude = None if session_event_hooks else {"session_event_hooks"}
     (directory / "web-settings.json").write_text(
@@ -245,11 +253,17 @@ def product(
     log_name: str = "web.log",
     turn_stopping_endpoint: str | None = None,
     session_event_hooks: tuple[Path, ...] = (),
+    skill_home: Path | None = None,
 ) -> Iterator[tuple[str, ActualWebProcess]]:
     log_path = output / log_name
     port_file = output / "web.port"
     stop_signal = output / "stop-web"
-    command = [sys.executable, "-B", "-X", "utf8", "-m", "evals.conversation_http", str(output)]
+    skill_home = skill_home if skill_home is not None else output / "skill-home"
+    skill_home.mkdir(parents=True, exist_ok=True)
+    command = [
+        sys.executable, "-B", "-X", "utf8", "-m", "evals.conversation_http", str(output),
+        "--skill-home", str(skill_home.resolve()),
+    ]
     if sdk_directory is not None:
         command.extend(("--sdk-directory", str(sdk_directory)))
     if turn_stopping_endpoint is not None:
@@ -307,12 +321,14 @@ def main() -> None:
     parser.add_argument("--sdk-directory", type=Path)
     parser.add_argument("--turn-stopping-endpoint")
     parser.add_argument("--session-event-hook", action="append", type=Path, default=[])
+    parser.add_argument("--skill-home", type=Path, required=True)
     args = parser.parse_args()
     record_server_process(args.output / "server-process.json")
 
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         port = listener.getsockname()[1]
+        os.environ["PERSONAL_AGENT_WEB_ORIGINS"] = f"http://127.0.0.1:{port}"
         port_file = args.output / "web.port"
         pending = port_file.with_suffix(".tmp")
         pending.write_text(str(port), encoding="ascii")
@@ -321,8 +337,9 @@ def main() -> None:
             from .sdk_capture import install_acceptance_observer
 
             install_acceptance_observer(args.sdk_directory)
-        from personal_agent.adapters.web.api import app
+        from personal_agent.adapters.web.api import create_app
 
+        app = create_app(skill_home=args.skill_home)
         context = app.state.context
         hooks = _install_session_event_hooks(args.output, tuple(args.session_event_hook), context.service.runtime)
         if args.turn_stopping_endpoint is not None:
@@ -330,7 +347,7 @@ def main() -> None:
                 httpx.post(args.turn_stopping_endpoint, timeout=15).raise_for_status()
 
             context.on_turn_stopping = notify_turn_stopping
-        _record_web_settings(args.output, context.settings, session_event_hooks=hooks)
+        _record_web_settings(args.output, context.settings, skill_home=args.skill_home, session_event_hooks=hooks)
         server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port))
 
         def shutdown() -> None:

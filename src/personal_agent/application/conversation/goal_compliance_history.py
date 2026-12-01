@@ -13,7 +13,7 @@ from .analysis_tasks import task_switch_turn
 from .errors import ConversationOperationConflict
 from .goal_models import CurrentAnalysisGoal
 from .models import AcceptedBashToolRequest, ActionGoalReview, ActionObservation, DecisionFeedback, InteractionTrace, SubmittedFinal
-from .model_actions import decode_bash_call
+from .tool_requests import decode_bash_call
 from .verification_context import verification_events
 
 

@@ -4,12 +4,22 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 
 
 TenantId = Annotated[str, Field(min_length=1, pattern=r"^[^:]+$")]
 SessionId = Annotated[str, Field(min_length=1)]
 TurnId = Annotated[str, Field(pattern=r"^(?:turn|irun)_[A-Za-z0-9_-]+$", max_length=128)]
+
+
+def require_unqualified_user_id(value: str) -> str:
+    """Keep bare user IDs disjoint from complete principal IDs in legacy stores."""
+    if not value or ":" in value:
+        raise ValueError("独立用户 ID 不能为空或包含冒号。")
+    return value
+
+
+UnqualifiedUserId = Annotated[str, AfterValidator(require_unqualified_user_id)]
 
 
 class _ScopeModel(BaseModel):

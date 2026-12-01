@@ -1,6 +1,6 @@
 # 运行预算总结
 
-对话运行按单次用户请求累计主模型决策、工具调用、子智能体委派和 token 用量。单次模型请求另受上下文窗口和输出额度约束。启用 Python 分析、检索实验或独立 Research 时，还会叠加对应的任务预算。本文根据当前运行实现与配置整理，运行结果见[评测盘点](../evals/02-current-case-inventory.md)。
+对话运行按单次用户请求累计主模型决策、工具调用、子智能体委派和 token 用量。单次模型请求另受上下文窗口和输出额度约束。启用 Python 分析或检索实验时，还会叠加对应的任务预算。本文根据当前运行实现与配置整理，运行结果见[评测盘点](../evals/02-current-case-inventory.md)。
 
 ## 对话主循环
 
@@ -78,7 +78,6 @@ DeepSeek Harness 核心在 `agent/pre-step` 返回拒绝时停止开下一步。
 | Bash 分析 | 部署授权必填任务总 token 和总执行秒数，跨同一授权对话的多个运行累计。有效 token 余量取单次运行与任务余量的较小值。单次运行截止为该轮开始时间加 `turn_timeout_seconds`（默认 3,600 秒），恢复沿用原截止。单条命令另受自身时限和执行余额约束 | [Bash 授权配置](../env.md#通用-bash-执行许可) · [预算实现](../../src/personal_agent/application/conversation/budget.py) |
 | Bash 沙箱 | 单次默认 60 秒、512 MB 内存、1 个 CPU 和 64 个进程，另有临时盘及输出配额。命令限 128 KiB，工作区输入合计限 64 MiB | [沙箱与授权契约](../../src/personal_agent/application/bash_execution/models.py) |
 | 检索实验 | 部署声明单次运行时限与累计执行秒数。外层实验进程默认 1,200 秒，候选程序默认 60 秒，两者各有 CPU、内存、进程和输出限制 | [实验额度契约](../../src/personal_agent/application/retrieval_experiment/models.py) · [执行准入](../../src/personal_agent/application/retrieval_experiment/service.py) |
-| 独立 Research 与定时简报 | 默认总查询 5 次，其中探索最多 3 次、核证最多 2 次。满意度模型判断最多 1 次，计入预算的工具调用最多 15 次。来源采集配置搜索结果上限为 30 条，单次搜索最多请求 10 条，每次采集最多成功保留 5 篇全文 | [Research 流程](../workflow/research-once-workflow.md#停止与结果状态) · [运行限额](../../src/personal_agent/kernel/contracts/research.py) · [执行实现](../../src/personal_agent/application/research/service.py) |
 | 外部 GPT Researcher 委派 | 单次委派时限默认 240 秒，并受子智能体配置的运行时长上限约束。父级等待到子任务终态或委派时限耗尽。远端在途任务默认最多 4 个，可单独配置。父级授权记录还保存 `token_budget` 和 `cost_budget`，默认分别为 4,000 和 1.0。远端提交参数中的额度为可选搜索结果上限 `max_search_results` | [委派提交、预算与恢复](../workflow/gpt-researcher-a2a-workflow.md#提交预算与恢复) · [委派提议](../../src/personal_agent/application/conversation/models.py) · [远端适配](../../src/personal_agent/agents/gpt_researcher_a2a.py) · [委派网关](../../src/personal_agent/agents/gateway.py) |
 
 ## 评测中的独立预算
@@ -90,4 +89,3 @@ LongDS 的累计 token 额度以整题为单位。正式采集把同一额度用
 - **定向验收。** 只读回放 Task 2 最近一次的 31 轮物理请求和 DeepSeek Harness Task 2 原生用量，按同一口径对齐输入、输出和缓存。校验 Task 2 第 30 轮后余额为正、第 31 轮之后拒绝第 32 轮。用 Task 1 含用量缺口的已封存 HTTP 轨迹核对未知尝试仍保留。对服务方缺总量的字段投影使用同一次实际回包的独立副本验证回退及完整性。定向回放零新模型费用，无需改变题面、评分或生产 Prompt。
 - **用量展示验收。** 只读复核 Task 3 双方题面逐字相同的前 25 轮，按原始用量重算总输入、输出、缓存分量和命中率。复用本 Agent 的首次采集段检查报告可读、289 次请求中的 1 次未知仍保留，以及 60,107,747 的已知总量和停止判据仍成立。用同一真实响应的独立副本检查已报告写入的分量守恒。每项执行一次，零新模型调用。[Task 3 原件审计](../../.tmp/nyc3-cost-20261120/report.json) · [首次采集报告](../../.tmp/nyc3-1120/c/report.json)
 - **评测运行与评分。** Toolathlon、LongDS 的执行配置由各运行规格和归档记录。LongDS 评分器默认单次输出 32,768 token、单次超时 480 秒、累计 2,000,000 token。评分请求发送前按已知用量加上新请求预留判断是否有余额。[评测运行说明](../evals/04-running-and-release.md) · [LongDS 评分预算](../../evals/longDS/longds_judge_config.py) · [评分准入](../../evals/longDS/longds_judge.py)
-- **遗留 Ask 离线评测。** 证据进入模型前默认最多 12 项、5,000 字符。配置入口为 `PERSONAL_AGENT_ASK_CONTEXT_MAX_ITEMS` 和 `PERSONAL_AGENT_ASK_CONTEXT_CHAR_BUDGET`。[Ask 组件配置](../env.md#offline-eval-的遗留-ask-组件配置)

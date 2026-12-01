@@ -1,8 +1,7 @@
 """Unified policy engine.
 
 Consolidates the governance decisions that used to be scattered across the tool
-gateway (``_validate_policy``), individual tools (hardcoded confirmation)
-and the memory facade (ad-hoc ``user_id`` checks) into one evaluator.
+gateway and individual tools into one evaluator.
 
 Rules are code-internal by default. A small set of programmable allow/deny
 overrides (keyed by user / source / tool / scope) can be supplied at
@@ -39,7 +38,7 @@ class PolicyRules:
     allow_sources: frozenset[str] = field(default_factory=frozenset)
     # 显式封禁的工具名。
     deny_tools: frozenset[str] = field(default_factory=frozenset)
-    # 显式封禁的权限域（如 "memory:delete"）。
+    # 显式封禁的权限域（如 "ops:worker"）。
     deny_scopes: frozenset[str] = field(default_factory=frozenset)
     # 保留部署配置字段；现行调用确认由请求的 requires_confirmation 决定。
     require_confirmation_for_high_risk: bool = True
@@ -52,8 +51,7 @@ class PolicyEngine:
     1. Explicit deny overrides (user / source / tool / scope).
     2. ReAct autonomy guard — block high-risk / side-effecting tools.
     3. Call confirmation gate — unconfirmed calls marked as requiring confirmation pause.
-    4. Memory ownership — read/write/delete across user boundaries denied.
-    5. Default allow.
+    4. Default allow.
     """
 
     def __init__(self, rules: PolicyRules | None = None, *, prompts: PromptCatalog = DEFAULT_PROMPTS) -> None:
@@ -73,8 +71,6 @@ class PolicyEngine:
             return self._evaluate_tool(request)
         if request.action == "agent_call":
             return self._evaluate_call(request, kind="agent")
-        if request.action in ("memory_read", "memory_write", "memory_delete", "memory_graph_sync"):
-            return self._evaluate_memory(request)
         if request.action == "entry_access":
             return self._evaluate_entry(request)
         return PolicyDecision.allow(rule="default.unknown_action")
@@ -145,23 +141,6 @@ class PolicyEngine:
             )
         return None
 
-    # -- memory decisions ---------------------------------------------------
-
-    def _evaluate_memory(self, request: PolicyInput) -> PolicyDecision:
-        owner = request.resource_owner
-        if owner is not None and owner != request.principal:
-            return PolicyDecision.deny(
-                self._prompts.render(
-                    'policy.owner_mismatch', resource=request.resource or '', user_id=request.principal_id
-                ),
-                rule="memory.owner_mismatch",
-            )
-        if request.action == "memory_delete" and not request.confirmed:
-            return PolicyDecision.confirm(
-                self._prompts.render('policy.memory_delete_confirmation'),
-                rule="memory.delete_confirmation",
-            )
-        return PolicyDecision.allow(rule=f"memory.{request.action}")
 
     # -- entry decisions ----------------------------------------------------
 

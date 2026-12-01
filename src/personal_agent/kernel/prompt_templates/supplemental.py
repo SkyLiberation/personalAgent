@@ -10,31 +10,6 @@ PROMPTS = {
         name="conversation.context.attachment.text", version="2026-11-21.v1",
         template="`{filename}`，{size} 字节，file_path 为 `{file_path}`。", owner="conversation",
     ),
-    "conversation.knowledge.save_description": PromptSpec(
-        name="conversation.knowledge.save_description", version="v1", owner="conversation",
-        template=(
-            "用户明确要求保存消息中的知识时，单独调用此工具。selections 只选用户消息，"
-            "text_span 逐字复制要保存的连续原文，并排除保存指令。返回待用户确认的保存请求。"
-        ),
-    ),
-    "conversation.knowledge.search_description": PromptSpec(
-        name="conversation.knowledge.search_description", version="v1", owner="conversation",
-        template=(
-            "本轮用户要求回忆或使用已存个人知识时，直接检索，无需询问保存位置或再次征求读取同意。"
-            "用户只提到排除、保密或保护个人信息时，跳过检索。结果包含原文引句和冲突事实。"
-        ),
-    ),
-    "conversation.knowledge.list_description": PromptSpec(
-        name="conversation.knowledge.list_description", version="v1", owner="conversation",
-        template="浏览个人知识清单或定位待删除条目。返回条目的 knowledge_item_id、标题、摘要和状态。",
-    ),
-    "conversation.knowledge.delete_description": PromptSpec(
-        name="conversation.knowledge.delete_description", version="v1", owner="conversation",
-        template=(
-            "用户要求删除个人知识时，从已观察的清单选一个 knowledge_item_id 作为 target_knowledge_item_id，"
-            "并单独调用此工具。返回待用户确认的删除请求。"
-        ),
-    ),
     "structured.native_output.description": PromptSpec(
         name="structured.native_output.description", version="2026-10-27.v1",
         template="返回当前任务要求的完整结构化结果。", owner="structured_model",
@@ -49,9 +24,9 @@ PROMPTS = {
 PROMPTS.update({
     'conversation.model_action.tool_description': PromptSpec(name='conversation.model_action.tool_description', version="2026-10-27.v1", template='{description} 按当前 Schema 直接提交业务参数；计划进度由独立控制动作管理。', owner="conversation"),
     "conversation.model_action.agent_description": PromptSpec(
-        name="conversation.model_action.agent_description", version="2026-10-27.v2", owner="conversation",
+        name="conversation.model_action.agent_description", version="2026-10-27.v3", owner="conversation",
         template=(
-            "委派全面外部研究，或适合隔离、并行执行的可验收子目标。普通文档查询和个人知识查询由当前会话处理。"
+            "委派全面外部研究，或适合隔离、并行执行的可验收子目标。普通文档查询由当前会话处理。"
             "{description} 交付前由父会话评估并综合已返回的产物，子任务失败或取消时也可使用已返回的产物。"
             "确需接续委派时，选择其他子 Agent，并在 context_projection_refs 中传入已观察的 artifact_ref。"
         ),

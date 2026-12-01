@@ -1,46 +1,15 @@
-# Galileo RAGBench Eval Runner
+# Galileo RAGBench 检索组件评测
 
-This runner evaluates sentence-level evidence retrieval on Galileo RAGBench.
-It intentionally keeps Open RAGBench paper/section assumptions behind explicit
-strategy profiles so doc-first priors can be ablated instead of treated as a
-default RAG behavior.
+数据集每题提供候选文档和句子级标签。评测报告分别使用 `all_relevant_sentence_keys` 和 `all_utilized_sentence_keys` 计算相关与实际使用的证据召回指标。
 
-## No-DB lexical smoke
+## 策略
 
-Runs without Postgres or embedding credentials:
+- `galileo_keyword_sentence` 按问题与候选句子的关键词重合度排序。
+- `galileo_doc_first_lexical` 先按关键词排文档，再在每篇文档内排句子。
+- `galileo_shared_evidence_selector` 使用共用证据选择器，以词法和支持度为候选句子排序。
 
-```powershell
-uv run python -m evals.galileo_ragbench.runner --subset covidqa --split test --num-queries 30 --strategy galileo_keyword_sentence --strategy galileo_doc_first_lexical --output evals/galileo_ragbench/results/covidqa_lexical_30q.json
-```
-
-Strategies:
-
-- `galileo_keyword_sentence`: dataset-agnostic sentence lexical baseline.
-- `galileo_shared_evidence_selector`: shared non-doc-first evidence selector
-  over sentence units, using IDF/BM25-like lexical support, support cues, lexical
-  RRF, low-information title/header filtering, and optional parent context
-  companions when parent units are present.
-- `galileo_doc_first_lexical`: Open-like document-first lexical ablation.
-
-The runner reports both `metrics` for `all_relevant_sentence_keys` and
-`utilized_metrics` for `all_utilized_sentence_keys`.
-
-## Embedding/profile eval
-
-Requires a configured Postgres URL and the normal embedding settings:
+## 运行
 
 ```powershell
-uv run python -m evals.galileo_ragbench.runner --subset covidqa --split test --num-queries 30 --strategy galileo_external_sentence_embedding --strategy galileo_shared_embedding_evidence_selector --strategy galileo_open_like_doc_first_fusion --strategy galileo_profile_sentence_embedding --strategy galileo_shared_evidence_policy_selector --output evals/galileo_ragbench/results/covidqa_embedding_30q.json
+uv run --extra dev --dev python -m evals.galileo_ragbench.runner --subset covidqa --split test --num-queries 30 --strategy galileo_keyword_sentence --strategy galileo_doc_first_lexical --strategy galileo_shared_evidence_selector --output .tmp/galileo-ragbench/lexical.json
 ```
-
-Strategies:
-
-- `galileo_external_sentence_embedding`: sentence-only embedding baseline.
-- `galileo_shared_embedding_evidence_selector`: shared evidence selector using
-  embedding-ranked candidates plus lexical/support scoring.
-- `galileo_open_like_doc_first_fusion`: embedding retrieval fused with an
-  Open-like document-first sentence prior.
-- `galileo_profile_sentence_embedding`: Galileo profile with doc-first and
-  same-doc slot refinement disabled.
-- `galileo_shared_evidence_policy_selector`: shared evidence selector with an
-  LLM support/utilization policy step and bounded ranking intervention.

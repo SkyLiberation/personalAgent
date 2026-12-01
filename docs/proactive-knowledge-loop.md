@@ -1,5 +1,7 @@
 # 主动知识闭环能力说明
 
+> 历史记录。相关应用内能力已退役，本文保留当时的设计和证据。[退役决定](adr/0061-remove-local-knowledge-management.md)
+
 本文说明知识缺口提问、主题整理和简报增长统计的现行用例及入口。各用例分别拥有检测、写入或投递事实，实际可用范围由当前曝光和执行契约决定。
 
 三个用例分别由应用服务实现：模型只可调用当前明确曝光的能力，定时任务按订阅调用缺口检测或简报用例，再由投递组件发送。当前曝光见第 2 节入口表；定时与主动查询共用业务用例，主动查询本身不触发订阅投递。
@@ -30,7 +32,7 @@
 
 ### 检测逻辑（确定性）
 
-`KnowledgeGapAnalyzer`（[analyzer.py](../src/personal_agent/application/insight/analyzer.py)）产出两类缺口：
+`KnowledgeGapAnalyzer`（[analyzer.py](https://github.com/SkyLiberation/personalAgent/blob/d17db563c55eb2f3531949e29fb2dd1dd67c769c/src/personal_agent/application/insight/analyzer.py)）产出两类缺口：
 
 | 缺口类型 | 判定 | 数据来源 |
 | --- | --- | --- |
@@ -88,7 +90,7 @@ topic
 
 | 组件 | 位置 | 职责 |
 | --- | --- | --- |
-| 应用用例 | [consolidation.py](../src/personal_agent/application/knowledge/consolidation.py) | 主题检索 / 生成 / 入库 / supersede 编排 |
+| 应用用例 | [consolidation.py](https://github.com/SkyLiberation/personalAgent/blob/d17db563c55eb2f3531949e29fb2dd1dd67c769c/src/personal_agent/application/knowledge/consolidation.py) | 主题检索 / 生成 / 入库 / supersede 编排 |
 | 工具适配 | `src/personal_agent/tools/consolidate_knowledge.py` | `topic`、`user_id` 参数、governance 与结果归一 |
 | 服务委托 | `AgentService.execute_consolidate` | 对外暴露入口 |
 
@@ -114,7 +116,7 @@ topic
 
 ## 3. 简报知识增长 section
 
-`ReviewDigestUseCase`（[service.py](../src/personal_agent/application/review/service.py)）在“最近笔记／待复习”之外生成“知识增长”区块：
+`ReviewDigestUseCase`（[service.py](https://github.com/SkyLiberation/personalAgent/blob/d17db563c55eb2f3531949e29fb2dd1dd67c769c/src/personal_agent/application/review/service.py)）在“最近笔记／待复习”之外生成“知识增长”区块：
 
 - **趋势行**：按本地 `created_at` 比较最近 7 天与此前 7 天的笔记数，例如“本周新增 5 条笔记（上周 3 条，↑2）”。两段窗口均无新增或读取失败时省略，图谱不可用不影响该计算。
 - **图谱概览**（图谱可用时追加）：实体/关联总数、连接最密集的概念、关联事实样例，来自 `get_topology(user_id)`。

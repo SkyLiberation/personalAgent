@@ -97,7 +97,9 @@ def _server(endpoint: str) -> dict[str, Any]:
         "server_id": "durability", "transport": "http", "endpoint": endpoint, "timeout_seconds": TIMEOUT + 10,
         "tools": [
             {
-                "name": f"durability.{name}", "remote_name": name, "description": description,
+                "remote_name": name,
+                "business_effect": "read" if name == READ else "write",
+                "concurrency": "exclusive", "retry_safe": name == READ,
                 "semantic_domains": ["workspace"], "resource_types": ["operation"],
                 "operations": ["read" if name == READ else "create"],
                 "trust_level": "scoped", "credential_mode": "none", "data_egress_class": "none",
@@ -106,7 +108,7 @@ def _server(endpoint: str) -> dict[str, Any]:
                 "failure_semantics": "typed_failure", "side_effects": ["write_local" if name == WRITE else "read_local"],
                 "max_retries": 0, "timeout_seconds": TIMEOUT + 10,
             }
-            for name, description in DESCRIPTIONS.items()
+            for name in DESCRIPTIONS
         ],
     }
 
@@ -125,7 +127,6 @@ def personal_agent(
     destination: Destination, recovery: Recovery, endpoint: str, output: Path, question: str, model_env: Path,
     postgres_image: str,
 ) -> None:
-    auth = uuid4().hex
     recovery.session_id = f"durability-{uuid4().hex}"
     request = ConversationTurnRequest(
         session_id=recovery.session_id, text=question, client_request_id="ambiguous-effect", create_session=True,
@@ -136,8 +137,8 @@ def personal_agent(
         "--tmpfs", "/var/lib/postgresql:rw,size=256m",
     ) as database:
         env = product_environment(output, postgres_url(database), [_server(endpoint)], model_env)
+        auth = env["PERSONAL_AGENT_WEB_OWNER_KEY"]
         env.update(
-            PERSONAL_AGENT_API_KEYS=json.dumps({auth: {"tenant_id": "durability", "user_id": "pilot"}}),
             PERSONAL_AGENT_WORKSPACE_CHANGES="",
             PERSONAL_AGENT_E2E_TRACE_DIR=str(output / "e2e"),
             PERSONAL_AGENT_PRODUCT_EVIDENCE_DIR=str(output / "product"),

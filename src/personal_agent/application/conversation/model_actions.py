@@ -21,14 +21,14 @@ from jsonschema.validators import validator_for
 from jsonschema.exceptions import ValidationError as SchemaValidationError
 from pydantic import ValidationError
 
-from personal_agent.application.artifacts.models import CreateArtifact
-from personal_agent.application.bash_execution.models import BASH_TEMP_DIR, BashArgs, BashShellArgs
-from personal_agent.application.bash_execution.workspace_edit import workspace_edit_command, workspace_read_command
+from personal_agent.application.artifacts.models import ARTIFACT_FILE_ROOT, TOOL_OUTPUT_ROOT, CreateArtifact
+from personal_agent.application.bash_execution.models import BASH_TEMP_DIR, BashShellArgs
 from personal_agent.application.text_edit import LiteralTextEdit
 from personal_agent.capabilities.contracts.model import (
     ModelActionDefinition,
     ModelActionInvocation,
     ModelActionKind,
+    ModelToolBranch,
     StructuredOutputFailure,
     StructuredOutputFailureCode,
 )
@@ -45,6 +45,7 @@ from .models import (
     ContinueTurnProposal,
     AnswerResultInvocation,
     EffectiveCapabilities,
+    EffectiveToolCapability,
     RequestClarificationArguments,
     ToolCallProposal,
     WorkingPlanProposal,
@@ -57,11 +58,10 @@ from .goal_models import (
 from .tool_requests import (
     CREATE_ARTIFACT_ACTION,
     EDIT_ACTION,
-    READ_FILE_ACTION,
-    WriteArtifactArgs,
-    decode_edit_arguments,
+    bind_tool_call,
+    local_tool_binding,
+    wants_workspace_file,
 )
-from .file_reading import ReadFileArguments
 
 _WORKING_PLAN_TARGET = "working_plan"
 CLARIFICATION_TOOL = "control_request_clarification"
@@ -76,17 +76,6 @@ _RUNTIME_FIELD_NAMES = frozenset(
         "kind",
     }
 )
-
-
-def decode_bash_call(function: dict[str, str], *, prompts: PromptCatalog) -> BashArgs:
-    """Reconstruct a rejected Bash request from its original native call."""
-    if function["name"] == EDIT_ACTION:
-        edit = LiteralTextEdit.model_validate_json(function["arguments"])
-        return workspace_edit_command(edit, prompts=prompts)
-    if function["name"] == READ_FILE_ACTION:
-        read = ReadFileArguments.model_validate_json(function["arguments"])
-        return workspace_read_command(**read.model_dump(), prompts=prompts)
-    return BashArgs.model_validate_json(function["arguments"], context=prompts)
 
 
 def goal_action_definition(prompts: PromptCatalog, *, verification_enabled: bool = True) -> ModelActionDefinition:
@@ -147,28 +136,43 @@ def _working_plan_action_schema(*, bind_goal_items: bool) -> dict[str, Any]:
     return schema
 
 
-def _create_artifact_definition(prompts: PromptCatalog) -> ModelActionDefinition:
+def _tool_branch(capability: EffectiveToolCapability, variant="direct") -> ModelToolBranch:
+    return ModelToolBranch(
+        variant=variant,
+        target_name=capability.name,
+        binding=capability.binding or local_tool_binding(capability.name, capability.input_schema),
+        concurrency=capability.concurrency,
+        deduplicate=capability.read_only and capability.safely_retryable,
+        read_only=capability.read_only,
+        planning_safe=capability.planning_safe,
+    )
+
+
+def _path_pattern(prefixes: list[str]) -> str:
+    return f"^(?:{'|'.join(re.escape(prefix) for prefix in prefixes)})[^\\x00-\\x1f]+$"
+
+
+def _create_artifact_definition(capability: EffectiveToolCapability, prompts: PromptCatalog) -> ModelActionDefinition:
     return ModelActionDefinition(
         name=CREATE_ARTIFACT_ACTION,
         kind="tool",
         target_name="write_artifact",
         description=prompts.get("artifact.create_action.description").template,
         input_schema=_schema_without_fields(CreateArtifact.model_json_schema(), frozenset({"operation"})),
+        tool_branches=(_tool_branch(capability, "artifact_create"),),
     )
 
 
 def _edit_definition(
-    *, artifact: bool, workspace: bool, prompts: PromptCatalog,
+    *, artifact: EffectiveToolCapability | None, workspace: EffectiveToolCapability | None, prompts: PromptCatalog,
 ) -> ModelActionDefinition:
     schema = LiteralTextEdit.model_json_schema()
     roots = []
     if artifact:
-        roots.append("artifacts/")
+        roots.append(f"{ARTIFACT_FILE_ROOT}/")
     if workspace:
         roots.append(f"{BASH_TEMP_DIR}/")
-    schema["properties"]["file_path"]["pattern"] = (
-        f"^(?:{'|'.join(re.escape(root) for root in roots)})[^\\x00-\\x1f]+$"
-    )
+    schema["properties"]["file_path"]["pattern"] = _path_pattern(roots)
     for name, field in schema["properties"].items():
         field["description"] = prompts.get(f"artifact.edit_action.field.{name}").template
     description = prompts.render("artifact.edit_action.description", paths=", ".join(roots))
@@ -181,6 +185,11 @@ def _edit_definition(
         description=description,
         input_schema=schema,
         strict=False,
+        tool_branches=tuple(
+            _tool_branch(tool, variant)
+            for tool, variant in ((artifact, "artifact_edit"), (workspace, "workspace_edit"))
+            if tool is not None
+        ),
     )
 
 
@@ -195,24 +204,30 @@ def build_model_action_definitions(
 ) -> tuple[ModelActionDefinition, ...]:
     """Project visible business operations and typed control actions."""
     definitions: list[ModelActionDefinition] = []
-    names = {capability.name for capability in capabilities.tools}
-    draft_edit = "write_artifact" in names
-    workspace_edit = task_workspace and {"bash", "read_file"} <= names
+    by_name = {capability.name: capability for capability in capabilities.tools}
+    draft_edit = by_name.get("write_artifact")
+    workspace_edit = by_name.get("bash") if task_workspace and "read_file" in by_name else None
     for capability in capabilities.tools:
         if capability.name == "write_artifact":
-            definitions.append(_create_artifact_definition(prompts))
+            definitions.append(_create_artifact_definition(capability, prompts))
             continue
         schema = (BashShellArgs.model_json_schema() if capability.name == "bash"
                   else deepcopy(capability.input_schema))
         description = prompts.localize_metadata(capability.description)
+        branches = (_tool_branch(capability),)
+        if capability.name in {"read_file", "grep_file"}:
+            roots = [f"{ARTIFACT_FILE_ROOT}/", f"{TOOL_OUTPUT_ROOT}/"]
+            if capability.name == "read_file" and workspace_edit is not None:
+                roots.append(f"{BASH_TEMP_DIR}/")
+            schema["properties"]["file_path"]["pattern"] = _path_pattern(roots)
         if capability.name == "read_file":
+            branches = (_tool_branch(capability, "artifact_read"),)
             if workspace_edit:
+                branches += (_tool_branch(workspace_edit, "workspace_read"),)
                 description += " " + prompts.get("artifact.edit_action.workspace_read").template
-            else:
-                schema["properties"]["file_path"]["pattern"] = rf"^(?!{BASH_TEMP_DIR}/)"
         definitions.append(
             ModelActionDefinition(
-                name=_wire_name("tool", capability.name),
+                name=capability.name if capability.name.startswith("mcp__") else _wire_name("tool", capability.name),
                 kind="tool",
                 target_name=capability.name,
                 description=prompts.render(
@@ -221,6 +236,7 @@ def build_model_action_definitions(
                 input_schema=strictify_schema(schema) if capability.strict else schema,
                 strict=capability.strict,
                 model_integer_string_fields=capability.model_integer_string_fields,
+                tool_branches=branches,
             )
         )
     if draft_edit or workspace_edit:
@@ -649,23 +665,17 @@ def decode_model_action_invocations(
                 wait_for_user = payload.get("wait_for_user", False)
                 continue
             if definition.kind == "tool":
-                target_name = definition.target_name
-                if definition.name == EDIT_ACTION:
-                    target_name, request = decode_edit_arguments(payload, prompts=prompts)
-                    payload = request.model_dump(mode="json")
-                elif definition.name == READ_FILE_ACTION and payload["file_path"].startswith(f"{BASH_TEMP_DIR}/"):
-                    read = ReadFileArguments.model_validate(payload)
-                    target_name = "bash"
-                    payload = workspace_read_command(**read.model_dump(), prompts=prompts).model_dump(mode="json")
-                elif definition.name == CREATE_ARTIFACT_ACTION:
-                    payload = WriteArtifactArgs(
-                        request=CreateArtifact.model_validate({**payload, "operation": "create"}),
-                    ).model_dump(mode="json")
+                branch, arguments = bind_tool_call(definition, payload, prompts=prompts)
                 actions.append(
                     ToolCallProposal(
                         action_id=invocation.call_id,
-                        tool_name=target_name,
-                        arguments=payload,
+                        tool_name=branch.target_name,
+                        arguments=arguments,
+                        binding=branch.binding,
+                        concurrency=branch.concurrency,
+                        deduplicate=branch.deduplicate,
+                        read_only=branch.read_only,
+                        planning_safe=branch.planning_safe,
                     )
                 )
                 continue
@@ -699,6 +709,14 @@ def decode_model_action_invocations(
                 reason=f"invalid {definition.kind} action payload",
                 field_paths=field_paths,
                 error_types=error_types,
+            ) from None
+
+        except ValueError as exc:
+            if definition.kind != "tool":
+                raise
+            raise _payload_failure(
+                action_name=invocation.name, action_kind="tool", reason=str(exc),
+                field_paths=("file_path",), error_types=("binding",),
             ) from None
 
     return ContinueTurnProposal(
@@ -752,10 +770,7 @@ def partially_decode_tool_batch(
         definition = by_name[invocation.name]
         if definition.kind != "tool" or definition.target_name not in safe_tools:
             return None
-        file_path = invocation.arguments.get("file_path")
-        if (invocation.name == READ_FILE_ACTION and isinstance(file_path, str)
-                and file_path.startswith(f"{BASH_TEMP_DIR}/")):
-            # This wire name can route to the separately governed Bash executor.
+        if wants_workspace_file(definition, invocation.arguments):
             return None
         try:
             decoded = decode_model_action_invocations(

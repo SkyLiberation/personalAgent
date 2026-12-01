@@ -57,6 +57,8 @@ class ToolGatewayContext:
     react_allowed_tools: frozenset[str] = frozenset()
     allowed_resource_refs: tuple[ResourceRef, ...] = ()
     accepted_request_digest: str | None = None
+    # Process-local perf_counter deadline, never a persistence field.
+    deadline: float | None = None
 
 
 __all__ = [

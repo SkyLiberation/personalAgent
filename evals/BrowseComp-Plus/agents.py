@@ -20,7 +20,7 @@ from evals.run_deepseek_harness import CHECKOUT, SDK_SOURCE
 from evals.Toolathlon.runner import container, postgres_url, product_environment
 from personal_agent.adapters.web.routes.conversation import ConversationTurnRequest, ConversationTurnResponse
 from personal_agent.kernel.contracts.goal import ConversationGoalMode
-from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal
+from personal_agent.kernel.mcp_names import mcp_tool_name
 
 from .data import Question
 from .retrieval import DOCUMENT_DESCRIPTION, SEARCH_DESCRIPTION
@@ -82,7 +82,8 @@ def product_mcp(port: int, tools: QuestionTools = BROWSECOMP_TOOLS) -> dict:
         "timeout_seconds": 90,
         "tools": [
             {
-                "name": f"{tools.server_id}.{name}", "remote_name": name, "description": description,
+                "remote_name": name,
+                "business_effect": "read", "concurrency": "parallel", "retry_safe": True,
                 "semantic_domains": ["docs"], "resource_types": ["document"], "operations": ["read"],
                 "trust_level": "scoped", "credential_mode": "none", "data_egress_class": "none",
                 "attestation_status": "pinned", "freshness_profile": "static",
@@ -90,22 +91,20 @@ def product_mcp(port: int, tools: QuestionTools = BROWSECOMP_TOOLS) -> dict:
                 "failure_semantics": "typed_failure", "side_effects": ["read_local"],
                 "timeout_seconds": 90,
             }
-            for name, description in tools.descriptions.items()
+            for name in tools.descriptions
         ],
     }
 
 
 def personal(question: Question, output: Path, port: int, model_env: Path, model: ModelSettings,
              budget: RunBudget, *, tools: QuestionTools = BROWSECOMP_TOOLS) -> Delivery:
-    auth = uuid4().hex
     session = f"{tools.server_id}-{uuid4().hex}"
-    principal = AuthenticatedPrincipal(tenant_id=session, user_id="solver")
     write_record(output / "mcp.json", product_mcp(port, tools))
     with container("pgvector/pgvector:pg17", "-p", "127.0.0.1::5432", "-e", "POSTGRES_PASSWORD=toolathlon",
                    "--tmpfs", "/var/lib/postgresql:rw,size=256m") as database:
         env = product_environment(output, postgres_url(database), [product_mcp(port, tools)], model_env)
+        auth = env["PERSONAL_AGENT_WEB_OWNER_KEY"]
         env.update(
-            PERSONAL_AGENT_API_KEYS=json.dumps({auth: principal.model_dump(mode="json")}),
             PERSONAL_AGENT_CONVERSATION_GOAL_MODE=ConversationGoalMode.DISABLED.value,
             PERSONAL_AGENT_PROMPT_LANGUAGE="en",
             PERSONAL_AGENT_WORKSPACE_CHANGES="",
@@ -156,15 +155,10 @@ def personal_delivery(output: Path, *, tools: QuestionTools = BROWSECOMP_TOOLS) 
         for path in requests
     ]
     controls = {"control_working_plan", "control_request_clarification", "control_report_turn_status"}
-    expected_prefixes = tuple(f"tool_{tools.server_id}_{name}_" for name in tools.descriptions)
-    has_retrieval = any(
-        all(any(name.startswith(prefix) for name in inventory) for prefix in expected_prefixes)
-        for inventory in inventories
-    )
-    unexpected = {name for inventory in inventories for name in inventory
-                  if name not in controls and not name.startswith(expected_prefixes)}
-    if not has_retrieval or unexpected:
-        raise ValueError(f"Unexpected PersonalAgent tool inventory: retrieval={has_retrieval}, extra={unexpected}")
+    expected = {mcp_tool_name(tools.server_id, name) for name in tools.descriptions}
+    action_inventories = [inventory - controls for inventory in inventories if inventory]
+    if not action_inventories or any(inventory != expected for inventory in action_inventories):
+        raise ValueError(f"Unexpected PersonalAgent tool inventory: {action_inventories}")
     return Delivery(session_id=turn.session_id, answer=turn.message.content, completed=turn.disposition == "answer",
                     reason=turn.disposition, model_steps=len(requests))
 

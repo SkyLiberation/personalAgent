@@ -4,237 +4,19 @@
 [adapters/web/routes/](../src/personal_agent/adapters/web/routes)，应用装配位于
 [adapters/web/api.py](../src/personal_agent/adapters/web/api.py)。
 
+## Web 鉴权与登录
+
+每个实例使用固定主体 `personal-agent:owner`。脚本通过 `Authorization: Bearer <key>` 或 `X-API-Key` 鉴权。需要管理权限的审计接口使用独立管理 Key。普通业务接口对两种 Key 使用同一归属。请求在认证后提交废弃的顶层 `tenant_id` 或 `user_id` 会收到 `422`，类型化资源引用仍包含完整归属。
+
+- `POST /api/auth/session` 接受 `{"owner_key":"…"}` 或 `{"launch_code":"…"}`，成功返回 `204` 并设置 `HttpOnly`、`SameSite=Strict` 的主机专用 Cookie。HTTPS 来源同时设置 `Secure`。浏览器会话的绝对期限为 8 小时，启动码在本机发布后 60 秒内只可兑换一次。
+- `GET /api/auth/session` 校验当前 Cookie，返回 `204` 或 `401`。`DELETE /api/auth/session` 返回 `204`，撤销会话并清除 Cookie。退出、到期或重启使旧会话失效。
+- `Host` 与允许的地址不匹配返回 `400`，来源不受信返回 `403`。Cookie 提交写操作需要同源 `Origin` 或 `Referer`。凭据缺失或失效返回 `401`，权限不足返回 `403`，其他主体的资源按资源契约返回 `404`。
+
+设置及反向代理要求见[部署说明](deploy.md#5-启动后端)。
+
 ## `GET /api/health`
 
-返回服务状态以及 Graphiti 配置状态。
-
-说明：
-
-- `graphiti.configured=true` 只表示配置项齐全
-- Neo4j 是否真正可连，需要结合运行日志或实际问答表现判断
-
-示例响应：
-
-```json
-{
-  "status": "ok",
-  "graphiti": {
-    "configured": true,
-    "base_url": "https://api.moonshot.cn/v1",
-    "model": "kimi-k2.5",
-    "embedding_base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
-    "embedding_model": "text-embedding-v4",
-    "search_strategy": "hybrid_rrf"
-  }
-}
-```
-
-## `GET /api/notes`
-
-返回指定用户的 active `KnowledgeItem` 列表，当前最多 200 条。
-
-查询参数：
-
-- `user_id`
-- `flat`（bool，默认 false）：当前保留该参数，但不改变返回内容
-
-## Knowledge Lifecycle
-
-删除和恢复使用固定的两阶段 Application Use Case，不提供直接 DELETE 或 snapshot restore 入口。
-Conversation 可通过 `prepare_knowledge_delete` 准备同一种 delete command，但确认和执行仍使用本节
-canonical lifecycle API；Conversation 不复制 operation 或 Receipt。
-
-### `POST /api/notes/{note_id}/delete-commands`
-
-prepare 一个删除操作。此调用只持久化 immutable command，不修改 Knowledge
-Item/Claim。
-
-```json
-{
-  "user_id": "default",
-  "reason": "内容已过期",
-  "idempotency_key": "delete:note-123"
-}
-```
-
-响应包含 `command`、`status=awaiting_confirmation` 和 `receipt=null`。
-`command.command_digest` 是 canonical command payload 的一致性指纹。
-
-### `POST /api/knowledge-delete-commands/{command_id}/decision`
-
-```json
-{
-  "user_id": "default",
-  "decision": "confirm",
-  "confirmation_ref": "ui-confirmation-123"
-}
-```
-
-`confirm` 成功后返回 `status=executed` 与唯一 Receipt；相同 command replay
-返回同一 Receipt。`reject` 不要求 `confirmation_ref`，且被拒绝的 command
-不能再次执行。客户端用 path 中的 `command_id` 选择待确认操作；服务端按 authenticated principal、
-scope、状态和 `confirmation_ref` fail closed，并从 immutable Command 读取内部 `command_digest`，不接受
-客户端回传或覆盖 digest。
-
-### `GET /api/knowledge-delete-commands/{command_id}`
-
-按当前用户读取持久化 operation，供重启后恢复确认页面。
-
-### `POST /api/knowledge-delete-commands/{delete_command_id}/restore-commands`
-
-为一个已执行 delete command prepare restore。请求体字段与 delete prepare
-相同，`idempotency_key` 应属于 restore 操作。
-
-### `POST /api/knowledge-restore-commands/{command_id}/decision`
-
-请求体与 delete decision 相同。确认后依据 delete receipt 中的 previous
-Item/Claim states 恢复，并返回唯一 restore Receipt。
-
-### `GET /api/knowledge-restore-commands/{command_id}`
-
-按当前用户读取持久化 restore operation。
-
-## `GET /api/notes/{note_id}/chunks`
-
-将指定知识项的 `EvidenceSpan` 转成 `KnowledgeNote` 兼容视图返回；这些视图来自证据片段，不能作为独立知识事实写回。
-
-## `GET /api/digest`
-
-返回最近笔记和到期复习任务摘要。
-
-查询参数：
-
-- `user_id`
-
-## Review Digest 管理接口
-
-用于管理“复习 Digest -> 飞书”的主动触达订阅。普通 API key 只能管理自身 `user_id` 的订阅；admin key 可以指定 `user_id`。
-
-### `GET /api/review/digest/subscriptions`
-
-查询 Digest 订阅。
-
-查询参数：
-
-- `enabled_only`（bool，默认 false）：只返回启用订阅
-
-### `POST /api/review/digest/subscriptions`
-
-创建或覆盖 Digest 订阅。
-
-请求体：
-
-```json
-{
-  "id": "morning-default",
-  "channel": "feishu",
-  "target_type": "chat_id",
-  "target_id": "oc_xxx",
-  "schedule_time": "09:00",
-  "timezone": "Asia/Shanghai",
-  "enabled": true
-}
-```
-
-### `PATCH /api/review/digest/subscriptions/{subscription_id}`
-
-更新订阅。可更新 `channel`、`target_type`、`target_id`、`schedule_time`、`timezone`、`enabled`；非 admin 请求不能改 `user_id`。
-
-### `POST /api/review/digest/subscriptions/{subscription_id}/send-now`
-
-立即为该订阅生成并投递当天 Digest。后端会写入 `digest_deliveries`，并按 `subscription_id + digest_date` 做幂等；同一天重复调用会返回 `skipped=true` 和同一个 `delivery_id`。
-
-### `GET /api/review/digest/deliveries`
-
-查询 Digest 投递记录。
-
-查询参数：
-
-- `subscription_id`
-- `user_id`（仅 admin 可指定）
-- `limit`（默认 50）
-
-### `GET /api/review/cards`
-
-查询复习卡。
-
-查询参数：
-
-- `user_id`（仅 admin 可指定）
-- `due_only`（bool，默认 false）：只返回已到期复习卡
-
-### `POST /api/review/cards/{review_card_id}/feedback`
-
-提交复习反馈，并更新该卡片的下一次复习时间。请求体：
-
-```json
-{
-  "outcome": "remembered"
-}
-```
-
-`outcome` 可为：
-
-- `remembered`：记得，扩大复习间隔
-- `forgotten`：忘了，明天再复习
-- `later`：稍后，明天重新提醒
-
-## `POST /api/notes/{note_id}/graph-sync`
-
-手动重试某条笔记的图谱同步。
-
-行为：
-
-- 先把笔记状态置为 `pending`
-- 然后同步执行图谱同步（含重试/退避）
-
-示例响应：
-
-```json
-{
-  "note": {
-    "id": "76ac8451-3c16-4259-80d8-256a072e0304",
-    "graph_sync": {"status": "synced"}
-  },
-  "queued": false
-}
-```
-
-## `POST /api/debug/reset-database`
-
-用于开发调试时清空持久化调试数据。该操作影响所有用户且不可撤销。
-鉴权启用时仅管理员 API key 可调用。
-
-会清理：
-
-- `PERSONAL_AGENT_POSTGRES_URL` 指向的当前 schema 中全部普通表数据，包括业务表与可能残留的
-  历史 LangGraph checkpoint 表；后者不是当前 Conversation 真源
-- `data/uploads/` 中全部上传源文件
-- 配置的 Graphiti / Neo4j 数据库中除 eval manifest 缓存分组外的节点和关系
-
-Neo4j 清理会读取 `evals/**/*manifest*.json` 中的 Graphiti eval manifest；当其中的
-`graphiti_group_prefix` 与当前配置匹配且存在 `episode_to_note_id` 时，该 `user_id`
-对应的 Graphiti `group_id` 会被保留，以便 `--reuse-graphiti` 渐进式评估缓存继续复用。
-
-如果 schema 仍含历史 `checkpoint_migrations`，它也会被清空；该运维行为不表示当前主链使用
-LangGraph checkpoint。
-
-示例响应：
-
-```json
-{
-  "deleted_notes": 12,
-  "deleted_reviews": 12,
-  "deleted_upload_files": 4,
-  "deleted_graph_nodes": 12,
-  "deleted_checkpoints": 24,
-  "deleted_checkpoint_blobs": 35,
-  "deleted_checkpoint_writes": 90,
-  "deleted_checkpoint_migrations": 10,
-  "truncated_postgres_tables": 9,
-  "deleted_postgres_rows": 200
-}
-```
+服务已启动时返回 `{"status":"ok"}`。
 
 ## `GET /api/tools`
 
@@ -244,8 +26,7 @@ LangGraph checkpoint。
 
 ```json
 [
-  {"name": "capture_url", "description": "抓取网页正文", "exposure": "workflow_activity"},
-  {"name": "graph_search", "description": "搜索个人知识图谱", "exposure": "public_agent"}
+  {"name": "web_read", "description": "读取指定 URL 的网页正文", "exposure": "public_agent"}
 ]
 ```
 
@@ -253,14 +34,12 @@ LangGraph checkpoint。
 
 ## `POST /api/tools/{name}/execute`
 
-执行指定名称的工具，仍经过 Gateway 与 Policy。请求严格校验字段；鉴权启用时，请求的 `tenant_id`、`user_id` 必须与已认证身份一致。
+执行指定名称的工具，仍经过 Gateway 与 Policy。Gateway 从请求认证结果取得主体，工具参数按注册契约校验。直接执行接受 `public_agent` 与 `scoped_agent`，管理工具要求管理 Key，普通凭据调用返回 `403`。工作流内部工具由其应用服务调用。
 
 请求体：
 
 ```json
 {
-  "tenant_id": "default",
-  "user_id": "default",
   "kwargs": {
     "url": "https://example.com/article"
   }
@@ -272,12 +51,12 @@ LangGraph checkpoint。
 ```json
 {
   "ok": true,
-  "data": {"url": "https://example.com/article", "text": "..."},
+  "data": {"format": "web-source-text-v2", "source_url": "https://example.com/article", "provider": "builtin", "source_text": "..."},
   "error": null
 }
 ```
 
-工具集合由运行时注册表返回，参数由各工具的 `ArgsSchema` 校验。例如 `web_search` 接受 `query` 与可选 `limit`，`graph_search` 接受 `question` 与 `user_id`。完整契约与代码入口见[工具专题](topics/tools.md)。
+工具集合由运行时注册表返回，参数由各工具的 `ArgsSchema` 校验。例如 `web_search` 接受 `query` 与可选 `limit`，`web_read` 接受 `url`。完整契约与代码入口见[工具专题](topics/tools.md)。
 
 ---
 
@@ -285,8 +64,7 @@ LangGraph checkpoint。
 
 普通对话按认证主体和 `session_id` 接续。请求只提交本轮用户原话。历史来源见 [Session、Turn 与 Step 生命周期](optimization/to_verify/conversation-loop-boundaries.md#320-sessionturn-与-step-生命周期)。
 
-普通用户目标使用 canonical Conversation contract。模型从当前 EffectiveCapabilities 选择粗粒度
-业务能力；文件摄取等有独立交互的产品功能仍可进入明确 Personal Knowledge API，不由关键词 Router 猜测。
+模型根据用户原话和当前获得的工具选择动作。提交文件时，先上传 Artifact，再在本轮请求中附上引用。
 
 ### `POST /api/conversation/turns`
 
@@ -294,16 +72,15 @@ LangGraph checkpoint。
 
 ```json
 {
-  "session_id": "personal-knowledge-1",
-  "text": "总结我已经保存的知识",
+  "session_id": "file-review-1",
+  "text": "请汇总附件中的验收条件",
   "create_session": true,
-  "client_request_id": "question-1",
-  "user_id": "default"
+  "client_request_id": "question-1"
 }
 ```
 
 Web 响应由 `ConversationTurnResponse` 定义，包含 `turn_id`、`session_id`、
-`disposition` 和一条 assistant `message`。需要确认的知识或工作区动作返回 `pending_confirmation`。
+`disposition` 和一条 assistant `message`。需要确认的工作区动作返回 `pending_confirmation`。
 `disposition` 可能为 `answer`、`clarification_required`、`confirmation_required`、`plan_ready`、
 `limitation` 或 `failed`。明确要求本次响应后继续运行并稍后查询或调整时，当前返回
 `limitation`，不会创建后台任务。
@@ -332,15 +109,9 @@ Conversation Runtime 失败的 REST `detail` 为安全对象，含 message、rea
 
 请求可附 `input_artifact_refs`（默认为空），仅接受当前认证主体拥有的确切 Artifact 引用。首次调用前校验，恢复使用该 Turn 已冻结的消息与引用。
 
-响应的 `resources` 每项为 `{resource, download_url}`：`resource` 是原 Artifact 元数据，`download_url` 是正式下载路径，上传响应复用同一包装。内部 `ConversationTurnView` 保持原元数据类型，文件引用不包含宿主路径。鉴权关闭且主体非默认用户时，URL 带编码后的 `user_id`；鉴权开启时由请求凭据确定主体。
+响应的 `resources` 每项为 `{resource, download_url}`：`resource` 是原 Artifact 元数据，`download_url` 是正式下载路径，上传响应复用同一包装。内部 `ConversationTurnView` 保持原元数据类型，文件引用不包含宿主路径。下载通过当前 Cookie 或请求头凭据鉴权。
 
 研究实验只在许可部署、主体和开发原件绑定后启用，实现及验收状态见[研究 Spec](optimization/to_verify/knowledge-decision-delivery.md)。
-
-知识读取与生命周期能力的部分入口：
-
-- `list_personal_knowledge`：读取当前 principal 的 active/conflicted canonical KnowledgeItem 引用；
-- `prepare_conversation_knowledge_save`：冻结 exact user span；
-- `prepare_knowledge_delete`：准备 lifecycle delete command，确认前零副作用。
 
 ### `POST /api/conversation/turns/{turn_id}/workspace-changes/decision`
 
@@ -350,33 +121,34 @@ Conversation Runtime 失败的 REST `detail` 为安全对象，含 message、rea
 
 ### SSE 响应
 
-对同一个 `POST /api/conversation/turns` 请求发送 `Accept: text/event-stream`，通过常规 API Key 或 Bearer 头鉴权。校验失败且未登记时返回常规 HTTP 错误。登记后，第一条 `status` 事件携带 `turn_id` 与 `session_id`。运行完成后发送 `answer_delta` 和 `done`，`done` 携带处置、身份及适用的待确认事项。答案分块来自已交付文本。
+对同一个 `POST /api/conversation/turns` 请求发送 `Accept: text/event-stream`，通过有效浏览器 Cookie 或请求头凭据鉴权。校验失败且未登记时返回常规 HTTP 错误。登记后，第一条 `status` 事件携带 `turn_id` 与 `session_id`。运行完成后发送 `answer_delta` 和 `done`，`done` 携带处置、身份及适用的待确认事项。答案分块来自已交付文本。
 
-原轮次暂未交付时发送 `pending`。登记后的错误通过 `error` 发送，数据含 `status_code` 及安全 `detail`。连接断开时，可凭 `turn_id` 查询，或用同一请求键、原话、附件和创建意图重提。恢复运行使用原 Turn 的 `/resume`。
+原轮次暂未交付时发送 `pending`。登记后的错误通过 `error` 发送，数据含 `status_code` 及安全 `detail`。Cookie 会话撤销或到期后，连接停止发送业务事件，已登记 Turn 沿用原执行规则。连接断开时，可凭 `turn_id` 查询，或用同一请求键、原话、附件和创建意图重提。恢复运行使用原 Turn 的 `/resume`。
 
-### Turn 查询、恢复与知识保存确认
+### Turn 查询与恢复
 
+- `GET /api/conversation/sessions` 返回已认证主体的会话摘要，包括 `session_id`、`title` 和 `latest_turn_id`。
+- `GET /api/conversation/sessions/{session_id}/turns` 返回有序的用户可见历史，包括 `turn_id`、`messages`、`input_artifacts` 及处置。其他主体或未知会话返回 `404`。两项查询均只读取 Journal，不触发执行。
 - `GET /api/conversation/turns/{turn_id}` 读取当前主体拥有的已提交 Turn，包括主决策的
-  `step_no`。该操作受 Web 入口权限和轮次归属约束。认证关闭且策略未限制主体的本地环境可用
-  `user_id` 查询参数选择测试主体。跨作用域或未知 Turn 返回 `404`。
-- `POST /api/conversation/turns/{turn_id}/resume` 恢复原 Turn，请求体只含可选的 `user_id`。服务端读取
+  `step_no`。跨作用域或未知 Turn 返回 `404`。
+- `POST /api/conversation/turns/{turn_id}/resume` 恢复原 Turn。服务端读取
   已冻结的消息、原件引用和执行绑定。正在执行时按会话锁返回冲突，已交付则返回原结果。
-- `POST /api/conversation/turns/{turn_id}/knowledge-save-decision` 接受或拒绝已冻结的
-  exact-span 保存 Command；路径中的 `turn_id` 与认证主体定位唯一
-  operation，confirm 还必须提供 `confirmation_ref`。内部 digest 由服务端从 Command 读取。
 
 ### Artifact 原件与成果内容
 
-`POST /api/artifacts/upload` 使用 multipart 的 `file`（认证关闭时可附 `user_id`）保存原件，返回 `resource` 元数据及 `download_url`，不摄入知识。
+`POST /api/artifacts/upload` 使用 multipart 的 `file` 保存原件，返回 `resource` 元数据及 `download_url`。
 
 `GET /api/artifacts/{resource_id}/revisions/{revision}` 按当前认证主体恢复确切引用，校验原始字节摘要与长度后下载。缺资源或非 owner 返回 `404`，非法引用或完整性失败返回 `422`；下载返回已核验字节，不暴露存储路径。
 
 旧 `POST /api/entry/upload`、`GET /api/entry/runs` 和
-`POST /api/entry/runs/{run_id}/resume` 已删除并返回 `404`。文件上传使用
-`POST /api/knowledge/ingest-upload`，原件上传使用上述 Artifact 入口；Conversation 恢复事实由 Interaction journal 与公开
+`POST /api/entry/runs/{run_id}/resume` 已删除并返回 `404`。文件上传使用上述 Artifact 入口。Conversation 恢复事实由 Interaction journal 与公开
 `turn_id` 合约拥有，不再暴露 LangGraph run snapshot。
 
 ---
+
+## Research
+
+应用内 Research 已退役，原 `/api/research/*` 端点返回 `404`。当前会话通过 Conversation 入口按授权使用网页、文件和外部工具。[退役决定](adr/0062-remove-research-tools.md)
 
 ## 飞书长连接
 
@@ -387,7 +159,7 @@ Conversation Runtime 失败的 REST `detail` 为安全对象，含 message、rea
 - FastAPI 启动时会自动调用飞书长连接监听器
 - 已订阅 `im.message.receive_v1`
 - 收到事件后，会把消息转成内部 `FeishuIncomingMessage`
-- 文本对话调用 `AgentService.converse(...)`，文件和固定业务命令调用对应 Application use case
+- 文本对话调用 `AgentService.converse(...)`
 - 最终优先使用 `message_id` 回复原消息
 
 日志关键字：

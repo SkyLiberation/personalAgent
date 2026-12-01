@@ -2,138 +2,6 @@
 from personal_agent.kernel.prompt_registry import PromptTranslation
 
 TRANSLATIONS = {
-    'research_policy_decision': PromptTranslation(
-        source_version='2026-10-27.v1-md1', version='2026-10-27.v1-md1',
-        template="""
-
-## Task
-You select the research agent's next strategy. You may propose a search_web query with greater information gain, or stop when evidence is sufficient or further budget spending is not worthwhile. Output only JSON, without explanatory prose.
-
-## Output contract
-Allowed actions: search_web, stop.
-JSON schema: {{"action":"search_web|stop","query":"...","purpose":"...","event_id":"...","expected_gain":"official_confirmation|independent_source|disambiguation|personal_relevance|recency|stop","cost_level":"low|medium|high","reason":"..."}}.
-
-## Constraints
-Constraints: search_web queries must be specific and must not repeat executed queries; event_id must come from the event list or be empty. Do not spend budget filling low-value gaps.
-
-## Current inputs
-Topic: {topic}
-Requirements: {instructions}
-Research policy: {policy}
-Initial query plan: {query_plan}
-Executed queries: {query_history}
-Remaining query budget: {remaining_queries}
-Remaining exploration query budget: {remaining_exploration}
-Remaining verification query budget: {remaining_verification}
-Remaining tool-call budget: {remaining_tools}
-Events: {events}
-Evidence gaps: {gaps}
-Suggested actions: {action_hints}""",
-    ),
-    'research_next_action': PromptTranslation(
-        source_version='2026-10-27.v1-md1', version='2026-10-27.v1-md1',
-        template="""
-
-## Task and constraints
-Select the next action in the research loop. Choose only one of the supplied candidates; do not invent a new action or query. Within the available budget, prioritize improving event credibility, especially by finding official or independent sources. Choose stop if no candidate is valuable.
-
-## Output
-Output only JSON: {{"candidate_id":"candidate_0","reason":"..."}} or {{"candidate_id":"stop","reason":"..."}}.
-
-## Current inputs
-Topic: {topic}
-Requirements: {instructions}
-Research policy: {policy}
-Executed queries: {query_history}
-Remaining query budget: {remaining_queries}
-Remaining verification query budget: {remaining_verification}
-Events: {events}
-Candidates: {candidates}""",
-    ),
-    'research_satisfaction': PromptTranslation(
-        source_version='2026-10-27.v1-md1', version='2026-10-27.v1-md1',
-        template="""
-
-## Task
-Assess whether the current research has met the user's goal. Output JSON only, without Markdown.
-
-## Output contract
-JSON schema: {{"coverage_score":0.0,"confidence_score":0.0,"remaining_critical_gap_ids":["..."],"marginal_gain":0.0,"should_continue":true,"reason":"..."}}.
-
-## Decision criteria
-coverage_score measures whether enough candidate events cover the topic; confidence_score measures whether source support meets the user's credibility goal; marginal_gain measures the expected additional value of further search. remaining_critical_gap_ids may cite only supplied gap IDs that still prevent the goal from being met. Under a limited budget, set should_continue=false if further search would only repeat low-yield work.
-
-## Current inputs
-Topic: {topic}
-Requirements: {instructions}
-Target item count: {max_items}
-Research policy: {policy}
-Iterations: {iterations}/{max_queries}
-Exploration queries: {exploration}/{max_exploration}
-Verification queries: {verification}/{max_verification}
-Tool calls: {tool_calls}/{max_tool_calls}
-Consecutive low-yield rounds: {low_yield_rounds}
-Executed queries: {query_history}
-Events: {events}
-Evidence gaps: {gaps}""",
-    ),
-    'research_request_understanding': PromptTranslation(
-        source_version='2026-10-27.v1-md1', version='2026-10-27.v1-md1',
-        template="""
-
-## Task
-Parse a research request into a normalized research run and an initial search strategy. Output JSON only, without Markdown or explanations.
-
-## Output contract
-JSON schema: {{"topic":"...","instructions":"...","max_items":1,"lookback_hours":24,"policy":{{"research_type":"technical_product_update|academic_research|company_financials|general_news","source_preference":["official","docs","github","paper","media"],"evidence_requirement":"official_or_multi_source|official_required|paper_or_primary_source|primary_financial_source_required|multi_source","ranking_objective":"confidence_first|personal_relevance_first|novelty_first|impact_first","verification_strictness":"low|medium|medium_high|high"}},"query_plan":[{{"query":"...","intent":"official|docs|repo|paper|technical|media|latest|financial_filing|transcript","priority":0.9}}]}}.
-
-## Requirements
-Requirements: topic contains only the research subject, without control instructions such as researching, maximum item counts, or high credibility. instructions retains credibility, source preferences, personal relevance, language, exclusions, and other constraints. policy sets evidence requirements and ranking objectives for the research type. max_items is 1 to 20; lookback_hours is 1 to 720; query_plan must fit the remaining query budget and cover evidence angles such as primary sources, repositories, documentation, papers, and media. Use defaults for unspecified values.
-
-## Current inputs
-Original topic/request: {topic}
-Existing instructions: {instructions}
-Default max_items: {max_items}
-Default lookback hours: {lookback_hours}
-Total query budget: {max_queries}
-Initial exploration query budget: {max_exploration}
-Evidence verification query budget: {max_verification}
-Subscription seed queries: {seed_queries}""",
-    ),
-    'knowledge.consolidation.source': PromptTranslation(
-        source_version='2026-10-27.v1-md1', version='2026-10-27.v1-md1',
-        template="""
-
-## Source {index}
-{title}
-{content}""",
-    ),
-    'knowledge.consolidation.draft': PromptTranslation(
-        source_version='2026-10-27.v1-md1', version='2026-10-27.v1-md1',
-        template="""
-
-## Task
-Consolidate the following notes about "{topic}" into a structured knowledge review. Merge duplicate content, preserve key facts, organize with subheadings, and start with an overview of the topic.
-
-## Source material
-{sources}""",
-    ),
-    'knowledge.gap_question': PromptTranslation(
-        source_version='2026-10-27.v1-md1', version='2026-10-27.v1-md1',
-        template="""
-
-## Task and output
-Rewrite the following personal knowledge-base gap as one natural, friendly, concise question in Chinese. Output only the question itself.
-
-## Inputs
-Gap type: {gap_type}
-Related entities: {entities}
-Default wording: {question}""",
-    ),
-    'knowledge.gap_no_entities': PromptTranslation(
-        source_version='2026-10-27.v1', version='2026-10-27.v1',
-        template='None',
-    ),
     'tools.context_missing': PromptTranslation(
         source_version='2026-10-27.v1', version='2026-10-27.v1',
         template='The tool is missing a trusted execution context.',
@@ -185,18 +53,6 @@ Default wording: {question}""",
     'tools.verification.criteria_coverage': PromptTranslation(
         source_version='2026-10-27.v1', version='2026-10-27.v1',
         template='The final verification output did not cover each current criterion_id exactly once; a verification receipt cannot be formed.',
-    ),
-    'tools.graph.unconfigured': PromptTranslation(
-        source_version='2026-10-27.v1', version='2026-10-27.v1',
-        template='The graph is not configured or enabled.',
-    ),
-    'tools.graph.unavailable': PromptTranslation(
-        source_version='2026-10-27.v1', version='2026-10-27.v1',
-        template='Graph retrieval is unavailable.',
-    ),
-    'tools.research.run_unavailable': PromptTranslation(
-        source_version='2026-10-27.v1', version='2026-10-27.v1',
-        template='No Research run accessible to this user was found.',
     ),
     'artifacts.ref_unavailable': PromptTranslation(
         source_version='2026-10-27.v1', version='2026-10-27.v1',
@@ -469,10 +325,6 @@ Default wording: {question}""",
     'policy.owner_mismatch': PromptTranslation(
         source_version='2026-10-27.v1', version='2026-10-27.v1',
         template='Resource {resource} is not owned by user {user_id}.',
-    ),
-    'policy.memory_delete_confirmation': PromptTranslation(
-        source_version='2026-10-27.v1', version='2026-10-27.v1',
-        template='Deleting long-term memory requires confirmation before execution.',
     ),
     'policy.source_not_allowed': PromptTranslation(
         source_version='2026-10-27.v1', version='2026-10-27.v1',
@@ -814,26 +666,6 @@ Default wording: {question}""",
         source_version='2026-10-27.v1', version='2026-10-27.v1',
         template='Result artifact digest mismatch: {path}',
     ),
-    'knowledge.consolidation.topic_missing': PromptTranslation(
-        source_version='2026-10-27.v1', version='2026-10-27.v1',
-        template='Provide a knowledge topic to consolidate.',
-    ),
-    'knowledge.consolidation.notes_missing': PromptTranslation(
-        source_version='2026-10-27.v1', version='2026-10-27.v1',
-        template='At least two relevant notes owned by the current user are required for consolidation.',
-    ),
-    'knowledge.consolidation.draft_missing': PromptTranslation(
-        source_version='2026-10-27.v1', version='2026-10-27.v1',
-        template='A review draft could not be generated.',
-    ),
-    'tools.knowledge.consolidation_failed': PromptTranslation(
-        source_version='2026-10-27.v1', version='2026-10-27.v1',
-        template='Topic consolidation failed.',
-    ),
-    'tools.research.digest_missing': PromptTranslation(
-        source_version='2026-10-27.v1', version='2026-10-27.v1',
-        template='The research did not produce a digest.',
-    ),
     'bash_validation.filename': PromptTranslation(
         source_version='2026-11-17.v1', version='2026-11-17.v1',
         template='Input must be a valid non-reserved flat ASCII filename of 1 to 64 characters.',
@@ -885,14 +717,6 @@ Default wording: {question}""",
     'web_source.response_limit': PromptTranslation(
         source_version='2026-10-27.v1', version='2026-10-27.v1',
         template='The web response exceeds the 4 MiB capacity; the body was not delivered.',
-    ),
-    'tools.knowledge.note_unavailable': PromptTranslation(
-        source_version='2026-10-27.v1', version='2026-10-27.v1',
-        template='No note accessible to this user was found.',
-    ),
-    'research_validation.target_category': PromptTranslation(
-        source_version='2026-10-27.v1', version='2026-10-27.v1',
-        template='A requirement gap must target the original criterion ID; other errors must target a current claim span or answer segment.',
     ),
     'verification.cited_support_rejection.explanation': PromptTranslation(
         source_version='2026-10-27.v1', version='2026-10-27.v1',

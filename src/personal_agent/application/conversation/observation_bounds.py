@@ -15,6 +15,8 @@ from __future__ import annotations
 import json
 from typing import Any
 
+from personal_agent.kernel.contracts.tool_result import ToolResultView
+
 MAX_TOOL_OBSERVATION_BYTES = 50 * 1024
 """UTF-8 JSON ceiling for an initial tool receipt and its preview."""
 
@@ -29,11 +31,19 @@ def serialized_utf8_size(payload: Any) -> int:
     return len(json.dumps(payload, ensure_ascii=False, default=str).encode("utf-8"))
 
 
+def tool_payload_max_bytes(view: ToolResultView | None) -> int:
+    if view is None:
+        return MAX_TOOL_OBSERVATION_BYTES
+    view_bytes = serialized_utf8_size({"result_view": view.model_dump(exclude_defaults=True)})
+    return MAX_TOOL_OBSERVATION_BYTES - view_bytes
+
+
 def fit_observation_preview(
     payload: dict[str, Any], text: str, *, previously_omitted: int | None = None,
+    max_bytes: int = MAX_TOOL_OBSERVATION_BYTES,
 ) -> dict[str, Any]:
     """Fill the receipt's remaining byte budget with a verbatim prefix."""
-    if serialized_utf8_size(payload) > MAX_TOOL_OBSERVATION_BYTES:
+    if serialized_utf8_size(payload) > max_bytes:
         payload = {key: value for key, value in payload.items()
                    if key in {"ok", "error_kind", "status", "retrieval", "observation_excerpt_removed"}}
     fitted = {**payload, "observation_excerpt": ""}
@@ -41,7 +51,7 @@ def fit_observation_preview(
     total_chars = len(text) + previously_omitted if previously_omitted is not None else None
     if total_chars is not None:
         fitted["observation_excerpt_omitted_chars"] = 0
-    available_bytes = MAX_TOOL_OBSERVATION_BYTES - serialized_utf8_size(fitted)
+    available_bytes = max_bytes - serialized_utf8_size(fitted)
     if available_bytes <= 0 or not text:
         return payload
 

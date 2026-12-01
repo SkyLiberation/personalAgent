@@ -43,6 +43,7 @@ def build_raw_wiki_search_tool(
         response_format="content_and_artifact",
         extras={
             **governance_extras(
+                business_effect="read", concurrency="parallel", retry_safe=True,
                 exposure="scoped_agent",
                 side_effects=("read_longterm",),
                 permission_scope="enterprise_knowledge:read",

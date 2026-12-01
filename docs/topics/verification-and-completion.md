@@ -10,7 +10,7 @@ Verification 是 Agent 内部元能力：
 > 候选结果产生后、宣告完成前，依据用户 Goal、required result contract 和可见 Evidence，
 > 判断候选结果是否语义满足，并产生 typed assessment 与 repair feedback。
 
-“元能力”描述运行时义务。Conversation 的目标与回答核验、周期 Research digest 各有明确输入、判据和失败消费者，按各自业务契约核验。个人知识只返回证据；独立 Knowledge Answer 与后台 Investigation 的生产入口已经撤回。
+Conversation 的目标和回答核验各有明确的输入、判据和失败消费者，按各自的契约执行。
 
 用户显式要求“审查并修订一段文本”是 Conversation Review 产品能力，不是通用 Verification 的
 触发前提，也不代表普通知识任务已经自动验证。
@@ -64,7 +64,6 @@ Conversation 按目标或回答职责选择判据。目标核验消费原话和�
 
 ## 当前生产实例
 
-周期 Research digest 当前使用默认 `EvidenceEngine` 的启发式 grounding，具体判断及过滤由 [Research 链路](../workflow/research-once-workflow.md#digest-核验与投递)拥有。该组件标签与 Conversation 的模型语义核验分别记录，不能替代用户结果证据。
 
 | 路径 | 触发 | 验证事实 | 消费者 |
 | --- | --- | --- | --- |
@@ -75,15 +74,11 @@ Conversation Review 的 Runtime-owned trigger 和 receipt-bound bytes 是结构�
 
 ## Conversation Grounded Answer
 
-**Personal Knowledge 不再生成独立 Answer assessment；它只返回可验证的选择事实。** 模型选择 `search_personal_knowledge` 后，`KnowledgeService` 按 EvidenceSpan、Claim 状态、conflict 和 scope 产生有界结果。Conversation 把该 `tool_result` 与其他工具的 `Observation` 共同交给唯一 FinalMessage 责任主体。
-
-执行事实、语义验证和完成仍分离：Tool/selection success 只证明读取发生；模型必须根据引用与冲突事实形成回答；缺 required evidence 时不能宣称完成。回答不会自动写回 Claim，显式保存必须另走确认写路径。
-
-当前不维护第二个 Knowledge answer assessment；产品证据由 `ASK-001A/B` 直接从 Conversation 断言 scope、引用、冲突、source constraint 与零写入。
+Conversation 根据任务使用已读取的附件、网页和获准工具结果写成完整候选。工具读取证明实际取得的内容及其来源。回答核验在适用时检查候选与生效目标及引用材料的关系。交付由同一 Conversation 结果契约验收。[检索与证据推理](retrieval-reasoning.md)
 
 ## Verification 与 Completion
 
-**Verification 通过表示判断主体对当前候选给出了允许交付的判断，不能当作语义必然正确的证明。** Completion 检查任务契约所需的执行事实、适用判断及产物是否成立，并绑定当前交付；它不独立解释任意自然语言目标。普通直接回答使用 Conversation 的结果契约，个人知识读取只返回证据选择事实。
+**Verification 通过表示判断主体对当前候选给出了允许交付的判断，不能当作语义必然正确的证明。** Completion 检查任务契约所需的执行事实、适用判断及产物是否成立，并绑定当前交付；它不独立解释任意自然语言目标。普通直接回答使用 Conversation 的结果契约。
 
 当前门禁分布在 [ConversationService](../../src/personal_agent/application/conversation/service.py) 和[检索实验交付](../../src/personal_agent/application/conversation/research_delivery.py)等责任入口。下列关系分别证明各自边界：
 
@@ -96,6 +91,8 @@ Conversation Review 的 Runtime-owned trigger 和 receipt-bound bytes 是结构�
 ## 执行证据
 
 检索实验完成按 [ADR 0037](../adr/0037-experiment-submission-first-delivery.md)检查实际候选、引用、原开发／最终执行、冻结及权限。缺口交回模型；检查通过后直接提交并返回同一 Final。Python 原件仍由 Artifact 保存，恢复和已完成返回消费同一完成契约。入口为 [research_delivery.py](../../src/personal_agent/application/conversation/research_delivery.py)。
+
+退役前的 `ASK-001A/B` 记录了当时的知识检索契约。[退役决定](../adr/0061-remove-local-knowledge-management.md)
 
 - `ASK-001A`：Conversation 逐项引用互斥个人资料并明确冲突，禁止 web、跨 principal 泄漏和知识写入；
 - `ASK-001B`：同一 FinalMessage 同时消费 personal knowledge 与官方 web Observation；

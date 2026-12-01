@@ -280,7 +280,7 @@ flowchart TD
 
 ### 3.4 固定事务与外部 Agent 怎样接入
 
-知识保存、删除等动作进入现行 Application 用例；确认、Command 和回执由原 owner 管理。主循环消费结果或等待用户的事实，不复制业务状态。周期订阅继续由自己的调度器推进，不必先经一次通用 LLM Loop。
+工作区变更进入对应 Application 用例。用例拥有 Command、确认和回执，主循环消费等待确认状态和已提交结果。
 
 外部 Agent 是原 `AgentGateway` 后的执行资源。子级产物形成父任务的 Observation；父级仍按用户结果验收。子级成功不替代父级完成，父子不共享可独立写入的目标、预算或批准镜像。
 
@@ -316,6 +316,8 @@ Composition Root：构造原业务服务、能力模块、Port 包装器和观�
 ```
 
 #### 工具粒度和模型可见面的收敛
+
+本节拥有主循环选择操作的边界。工具定义、步骤绑定、调度与 MCP 曝光见[工具专题](../../topics/tools.md)和[实现决定](../../adr/0060-tool-binding-and-mcp-source.md)。工具专属规则迁回能力模块的切片与验收见[工具扩展与主循环解耦](conversation-tool-contributions.md)。
 
 **通用性由可复用的操作语义和真实消费者决定，不能通过减少工具名、增加一个万能 `operation` 或改名为 `execute` 证明。** 工具总量、当前模型可见数量、Schema 体积和职责重叠分别审查；当前曝光链与已有过滤由[工具专题](../../topics/tools.md#注册与曝光)拥有，外部实际装配见[源码比较](../../agentRef/tool-execution-and-safety.md#4-工具粒度通用性与按需暴露)。
 

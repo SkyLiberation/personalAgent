@@ -27,7 +27,7 @@ Toolathlon `detect-revised-terms` 再次运行时，第 10、11 轮在原生工�
 
 - **批次协议拒绝发生在执行前。** 调用身份、名称、封套或独占关系不合法时整批未执行。有合法调用身份时，原调用及配对结果进入下一次主循环请求。原交换无法配对时，在原生交换后发出独立 Runtime 反馈，并在适用分支保留被拒原响应。目标待维护时遇到未声明动作，在原决策位置说明实际名称、整批状态和当次允许动作。[原生历史投影](../../src/personal_agent/application/conversation/model_history.py) · [主请求构造](../../src/personal_agent/application/conversation/service.py)
 - **符合条件的只读批次按调用反馈参数错误。** 结构已通过批次检查、所有成员均为当前可独立处理的只读工具且至少一项参数合法时，失败工具的回执只说明该调用未执行，并带对应字段诊断。合法项仍受 Admission 和预算约束。模型按原调用顺序收到拒绝及实际结果。总预算或运行截止在派发前阻断时，同批按调用保存参数和预算拒绝，供后续历史接续。 [只读工具批次](../optimization/completed/readonly-tool-batch-decoding.md)
-- **业务准入可逐项拒绝。** 同批其他获准动作仍可能执行。被拒项、同批实际结果和未接纳的控制动作各自沿原调用回传。需要单独确认的知识操作混入其他业务动作时，运行系统在派发前拒绝整批业务动作。[动作准入与派发](../../src/personal_agent/application/conversation/service.py)
+- **业务准入可逐项拒绝。** 同批其他获准动作仍可能执行。被拒项、同批实际结果和未接纳的控制动作各自沿原调用回传。工作区变更需要用户确认且必须单独提交。混入其他业务动作时，运行系统在派发前拒绝整批业务动作。[动作准入与派发](../../src/personal_agent/application/conversation/service.py)
 - **普通工具额度耗尽时追加收尾反馈。** 只要还能发起主决策，Runtime 就在原生工具交换之后的 Step Context 提供本轮额度状态及作答指引。该反馈不需要先发生拒绝。随后仍提交的超额动作按原调用接收拒绝回执。[收尾反馈与实发请求](agent-loop.md#11-普通工具额度耗尽后的收尾反馈)
 - **执行与核验反馈跟随实际观察。** 工具失败、资料不可用和核验退回可以进入主循环的执行输入或原交互后的系统反馈。仍然有效的失败及其修复按原时间顺序继承。任务核验开启时，目标核验与回答核验各自接收本职责的判决及后续修复。[上下文模式](agent-loop.md#3-角色历史与压缩边界) · [核验反馈组装](../../src/personal_agent/application/conversation/verification_context.py)
 - **适配层修复使用原请求及同次被拒响应。** 结构化输出修复将原响应与校验信息放入下一次模型请求。有原生调用时保留配对，无合法调用身份时保留可用的原响应数据。主循环关闭适配层的自动动作修复额度，应用层负责该循环的动作纠正。[模型适配](../../src/personal_agent/infra/structured_model.py) · [主循环请求](../../src/personal_agent/application/conversation/service.py)
@@ -64,7 +64,7 @@ Toolathlon `detect-revised-terms` 再次运行时，第 10、11 轮在原生工�
 [目标维护与前置约束](../../src/personal_agent/application/conversation/goal_maintenance.py) · [补丁准入](../../src/personal_agent/application/conversation/goal_changes.py)
 
 
-## 4. 工具、知识操作与委托准入
+## 4. 工具与委托准入
 
 | 出现场景 | 模型收到的反馈及处理出口 |
 | --- | --- |
@@ -72,24 +72,21 @@ Toolathlon `detect-revised-terms` 再次运行时，第 10、11 轮在原生工�
 | 待执行 Python 动作与已生效目标明确冲突 | 按原调用返回该动作未执行、适用目标条件、实际冲突及修订方向。主循环可修改参数后发起新调用。只有同一目标下相同的 Python 参数再次因目标冲突被拒，才纳入重复动作停止判断。同批其他准入通过的动作继续。[动作核验上下文](goal-compliance-verifier.md) |
 | 调用 ID 已绑定一次已提交动作 | 指明已占用的调用身份。先使用已有结果，需要新操作时发起新调用。原生协议绑定调用身份。 |
 | 同批提交完全相同的安全工具请求 | 指出同批首个动作 ID 及两次调用之间没有新观察。保留一项，观察后再决定是否需要不同的后续请求。 |
-| 读取、搜索、知识查询、一般工具或子 Agent 未装配或当前不可用 | 指明实际工具或 Agent 名称，要求选择可用能力或如实说明限制。部分专用知识入口只给出说明限制的出口。 |
+| 读取、搜索、其他工具或子 Agent 未装配或当前不可用 | 指明实际工具或 Agent 名称，要求选择可用能力或如实说明限制。 |
 | 澄清调用混入其他动作或问题参数不合法 | 整批拒绝。确需用户补充时，单独调用澄清并填写一个具体问题。测试模式尝试调用已禁用的澄清时，按未声明工具退回并提示使用当前可用动作。 |
-| 专用知识动作、文件读搜或已登记工具参数校验失败 | 保留原调用和异常详情，要求只改参数以满足本次声明的 Schema。可修复程度取决于具体异常是否写出字段、错误值及约束。 |
+| 文件读搜或已登记工具参数校验失败 | 保留原调用和异常详情，要求只改参数以满足本次声明的 Schema。可修复程度取决于具体异常是否写出字段、错误值及约束。 |
 | 文件引用不在当前任务输入或已提交回执允许的集合 | 要求使用当前输入或已提交回执提供的确切 `file_path`。 |
 | 相同抓取请求已有外置结果，又重复抓取 | 按原调用 ID 配对返回「重复工具调用，本次未执行。」 |
-| 当前交互已有成功的个人知识检索或知识清单，又重复调用 | 要求消费当前成功的检索或清单结果继续工作。 |
-| 保存知识或准备删除知识与其他动作并发提出 | 给出实际动作数量，单独重提已配对的知识操作，等待用户确认。 |
 | 保存所选文字为空、不是已有用户消息中的精确片段，或来源重复 | 给出具体选段位置、来源消息索引和合法用户索引。选取该用户消息中的非空连续原文。 |
-| 准备删除的知识 ID 未在当前主体的清单中出现 | 给出未找到的 ID。已有清单时复用其结果。尚未取得清单且读、删均已声明时，使用当次工具名查找并单独提议匹配的条目。没有匹配项时说明限制或澄清。 |
 | 保存或删除能力没有装配 | 如实说明无法保存或准备删除，避免宣称操作已完成。 |
-| 知识等应用操作的业务校验拒绝，或缺少业务输入 | 返回实际异常文字。要求说明拒绝或询问缺失业务输入，保持用户目标。 |
+| 工作区变更的业务校验拒绝，或缺少必要输入 | 返回实际异常文字。要求说明拒绝或询问缺失业务输入，保持用户目标。 |
 | 同一 Agent 已返回产物，又重复委托 | 先使用已有产物综合。确需独立下游任务时，选择不同可用 Agent 并绑定已观察的产物引用。 |
 | 已有成功产物，但后续委托没有绑定该产物 | 要求为真实依赖任务填写已提供的产物引用，否则综合现有成果。 |
 | 本批普通工具调用超出次数额度 | 超额项按原调用返回 `budget_exhausted`，说明该调用未执行。反馈要求先使用本批已取得的结果，额度用尽后直接作答并说明证据缺口。 |
 | 本批 Agent 委派超出次数额度 | 超额项按原动作返回 `budget_exhausted`，指明委派额度耗尽，提示停止或请求追加。 |
 | 发起下一主决策时普通工具次数额度为零或已用尽 | 普通工具声明保留。末尾的 Step Context 提示依据已有结果直接作答，并说明仍无法核实的部分。步数、累计 token 或截止时间阻止主决策时，本次反馈没有可发送的模型请求。 |
 
-[工具和委托准入](../../src/personal_agent/application/conversation/service.py) · [批次额度分配](../../src/personal_agent/application/conversation/budget.py) · [知识保存准入](../../src/personal_agent/application/conversation/knowledge_save.py) · [工具参数校验](../../src/personal_agent/governance/registry.py)
+[工具和委托准入](../../src/personal_agent/application/conversation/service.py) · [批次额度分配](../../src/personal_agent/application/conversation/budget.py) · [工具参数校验](../../src/personal_agent/governance/registry.py)
 
 ## 5. 原件、执行结果与治理拦截
 
@@ -108,7 +105,6 @@ Toolathlon `detect-revised-terms` 再次运行时，第 10、11 轮在原生工�
 | 任务文件未观察或版本已变化 | `FS_NOT_OBSERVED` 提示先用 `tool_read_file`，`FS_STALE_VERSION` 提示重新读取。回执保留原编辑调用 ID，供下一步修复。运行器保管观察到的摘要，成功读取和编辑返回原文或修改结果。 |
 | Bash 命令执行失败或被拒 | 原生工具消息带回 stdout、stderr 和退出码，超时与输出截断按进程事实标记。授权、预算或工作区快照失败时返回实际错误。工具回执关联原输出文件。 |
 | 网页读取或搜索失败 | 按实际结果返回访问限制、无正文、上游抓取失败、临时网络错误或未交付结果。网页读取错误由工具声明、原 URL 与错误详情共同提供判断依据。搜索服务的动态错误沿工具失败回传。 |
-| 图谱检索未装配或不可用，或指定的笔记、研究运行不可访问 | 分别回传“图谱未配置或未启用”“图谱检索不可用”、实际图谱错误、“未找到该用户可访问的笔记”或“未找到该用户的 Research run”。原调用提供被查 ID。反馈本身不提供替代材料或新的合法 ID。 |
 | MCP 工具被允许调用，但包含未声明参数，或远端返回不合法结果 | 额外参数反馈列出实际字段。远端标记失败时只说明该工具返回错误结果。输出结构不符时附失败位置及具体校验错误，结构化内容与 JSON 文本不同时指出二者冲突。 |
 | 普通 MCP 写调用进入派发后进程中断，恢复时无原结果 | Journal 登记用于识别原调用。恢复生成 `unknown` 工具结果，并用原调用 ID 紧接原模型的工具调用。反馈说明写入可能已生效、先用只读工具核对、无法核实时如实说明。新说明只进入这条工具消息，主 Prompt、工具定义和既有历史顺序沿用原契约。具体故障验收见 [普通 MCP 写调用的进程恢复](../mcpDesign/README.md#普通-mcp-写调用的进程恢复)。 |
 | 工具网关拒绝权限、主体、来源、域名或高风险动作 | 指出被拒的工具、权限域、主体或来源等具体条件。目标域名不允许时提示域名限制，高风险确认缺失时提示需要用户确认。授权绑定不符时给出缺授权、授权指向不同工具或调用、确认绑定缺失、资源定位不匹配等原因。合法替代动作并非各分支都返回。 |
@@ -120,7 +116,7 @@ Toolathlon `detect-revised-terms` 再次运行时，第 10、11 轮在原生工�
 
 [工具执行与读搜](../../src/personal_agent/application/conversation/service.py) · [读取窗口](../../src/personal_agent/application/conversation/file_reading.py) · [搜索窗口](../../src/personal_agent/application/conversation/file_search.py) · [读搜文案](../../src/personal_agent/kernel/prompt_templates/reading_feedback.py) · [文稿约束](../../src/personal_agent/application/artifacts/text_coordinates.py) · [Bash 回执](../../src/personal_agent/tools/bash.py) · [工具网关](../../src/personal_agent/governance/gateway.py) · [权限判定](../../src/personal_agent/governance/policy/engine.py)
 
-[网页读取](../../src/personal_agent/tools/web_read.py) · [图谱检索](../../src/personal_agent/tools/graph_search.py) · [知识读取](../../src/personal_agent/tools/knowledge_lifecycle.py) · [研究运行读取](../../src/personal_agent/tools/research_management.py) · [MCP 输出检查](../../src/personal_agent/tools/mcp.py) · [Agent 执行](../../src/personal_agent/agents/gateway.py) · [实验执行](../../src/personal_agent/application/retrieval_experiment/service.py) · [实验边界](../../src/personal_agent/application/retrieval_experiment/rules.py)
+[网页读取](../../src/personal_agent/tools/web_read.py) · [MCP 输出检查](../../src/personal_agent/tools/mcp.py) · [Agent 执行](../../src/personal_agent/agents/gateway.py) · [实验执行](../../src/personal_agent/application/retrieval_experiment/service.py) · [实验边界](../../src/personal_agent/application/retrieval_experiment/rules.py)
 
 ## 6. 回答、研究与核验拦截
 
@@ -136,10 +132,10 @@ Toolathlon `detect-revised-terms` 再次运行时，第 10、11 轮在原生工�
 
 ## 7. 状态回执与终止边界
 
-- **接纳或准备成功。** 目标读取回传当前版本和条目。目标维护回传实际接纳的快照，按开关提供真实判决或明确未核验。通过的核验保留类型、状态、身份和对应提交。计划接纳及知识命令准备分别报告真实状态。[目标回执](../../src/personal_agent/application/conversation/goal_maintenance.py) · [通过反馈投影](../../src/personal_agent/application/conversation/interaction_projection.py)
+- **接纳或准备成功。** 目标读取回传当前版本和条目。目标维护回传实际接纳的快照，按开关提供真实判决或明确未核验。通过的核验保留类型、状态、身份和对应提交。计划接纳和待确认工作区变更各自报告实际状态。[目标回执](../../src/personal_agent/application/conversation/goal_maintenance.py) · [通过反馈投影](../../src/personal_agent/application/conversation/interaction_projection.py)
 - **用户确认和直接结束。** 等待计划确认、准备保存或删除、用户取消或确认后的执行结果，由用户交互或实际执行回执承载。不支持后台继续、运行时限或总预算耗尽、服务方不可用、容量拒绝、记录恢复失败及无法恢复的核验依赖，按各自边界结束或报告失败。预算允许继续时，重复被拒的动作也按原调用回送每次拒绝反馈。[动作拒绝后的下一步](../optimization/to_verify/conversation-loop-boundaries.md#动作拒绝后的下一步2026-11-22) · [服务停止分支](../../src/personal_agent/application/conversation/service.py)
 - **历史压缩拒绝。** 来源、快照、覆盖范围或决策身份不匹配，原件导出失败，摘要为空、截断或没有缩减，来源变化与激活冲突，以及没有安全旧前缀，均按历史恢复或容量失败处理。摘要不激活，仍按原记录处理。[摘要处理](../../src/personal_agent/application/conversation/history_compaction.py)
-- **内部反馈。**控制动作延期文案仍可渲染，当前源码没有生成该延期状态的调用点。通用网关的无待执行工具调用、仅内部流程使用的工具错误，以及订阅维护、更新笔记或重试运维任务等有专门暴露边界的反馈，按实际消费者区分。只有进入模型请求的内容才适用入模反馈审查。[工具入口](../../src/personal_agent/application/conversation/service.py) · [控制回执](../../src/personal_agent/application/conversation/model_history.py) · [能力暴露](../../src/personal_agent/governance/registry.py)
+- **内部反馈。**控制动作延期文案仍可渲染，当前源码没有生成该延期状态的调用点。通用网关的无待执行工具调用、仅内部流程使用的工具错误，以及专用入口的工具反馈按实际消费者区分。只有进入模型请求的内容才适用入模反馈审查。[工具入口](../../src/personal_agent/application/conversation/service.py) · [控制回执](../../src/personal_agent/application/conversation/model_history.py) · [能力暴露](../../src/personal_agent/governance/registry.py)
 
 ## 8. 表述审查
 
@@ -185,6 +181,6 @@ Toolathlon `detect-revised-terms` 再次运行时，第 10、11 轮在原生工�
 | --- | --- | --- |
 | 历史快照被拒作引用 | 指引固定使用内部读搜工具名。 | 复用原件读搜投影，按快照 ID 及当轮工具声明生成指引。快照仍不具备证据资格。 |
 | 原生调用 ID 已绑定一次已提交动作 | 把 Runtime 管理的 `action_id` 列为可编辑参数。 | 先使用已提交结果，确需新操作时发起新的合法调用。 |
-| 知识保存或删除被拦截 | 固定英文、内部工具名和共用来源说明缺少具体错误。 | 使用当前语言、实际位置和范围。删除指引引用当次声明的清单和删除工具，知识确认流程照常执行。 |
+| 退役前的知识保存或删除被拦截 | 固定英文、内部工具名和共用来源说明缺少具体错误。 | 当时改用对应语言、实际位置和范围。退役决定见 [ADR 0061](../adr/0061-remove-local-knowledge-management.md)。 |
 
 历史验证包含 12 项真实阶段及确定性反事实、8 项审查补充回放。E14 和 E22 正式入口覆盖保存、删除、确认和相应副作用反事实。当时的目标协议及证据由对应实施记录保存。[实施与验收](../optimization/completed/runtime-feedback-repair.md#目标修复和知识确认)

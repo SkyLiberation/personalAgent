@@ -1,5 +1,7 @@
 # 领域设计：知识、周期研究与调查路径撤回
 
+> 涉及应用内知识库、图谱和周期 Research 的章节记录退役前机制。[知识管理退役](../adr/0061-remove-local-knowledge-management.md) · [Research 退役](../adr/0062-remove-research-tools.md)
+
 > **领域边界按“谁拥有长期事实和生命周期”划分，而不是按存储技术、工具名或任务时长划分。** 长期知识与周期研究具有不同的写入口、状态迁移和完成契约，不能被一个通用任务对象抹平；向量库、外部工具和子智能体也不能成为业务事实源。
 
 ## 1. 知识必须保留“内容从哪里来、支撑了什么”
@@ -63,7 +65,7 @@
 
 ### 4.1 检索只负责找到和组织证据
 
-**检索增强生成（Retrieval-Augmented Generation，RAG）的核心不是“接一个向量库”，而是让可见候选经过归一、融合、筛选和预算控制后仍能回到真实来源。** 当前 Conversation 按需读取个人知识、图谱和外部网页，消费有界 Observation 与来源正文，再生成唯一最终答复。Evidence Engine 的装配和 grounding 组件由周期 Research digest 消费；两条责任链见[检索专题](../topics/retrieval-reasoning.md)。
+**检索增强生成（Retrieval-Augmented Generation，RAG）的核心不是“接一个向量库”，而是让可见候选经过归一、融合、筛选和预算控制后仍能回到真实来源。** 现行 Conversation 按需读取附件、外部网页和获准工具返回的正文，再生成最终答复。周期 Research 的 Evidence Engine 属于历史实现。[检索专题](../topics/retrieval-reasoning.md)
 
 ```text
 用户问题与作用域
@@ -134,13 +136,13 @@
 
 订阅定义未来研究契约，单次运行保存本次执行状态，投递记录不可重复发送事实。模型和网页服务提供方可以参与检索总结，但状态迁移、来源要求、部分完成、能力限制和投递幂等由研究业务决定。修改订阅不能篡改历史运行，反馈必须关联产生该结果的订阅和运行。
 
-当前 `E05/E13` 证明研究运行、摘要记录、幂等投递和反馈关联可以贯穿正式业务入口；现有断言对摘要正确性和用户实际收到的内容仍偏弱，因此只能介绍生命周期能力，不能声称研究质量已经充分验证。
+历史 `E05/E13` 记录了研究运行、摘要记录、幂等投递和反馈关联可以贯穿正式业务入口；现有断言对摘要正确性和用户实际收到的内容仍偏弱，因此只能介绍生命周期能力，不能声称研究质量已经充分验证。
 
 ## 8. 为什么撤回动态后台调查
 
 旧动态调查路径维护独立定义、Plan、journal、worker、预算、Verification 和 Completion，但正式 20 样本为 `0/20 delivered`；把 worker 槽位从 1 增到 4 仍为 `0/20`。更关键的是，现有测试先要求“后台、稍后查询或 steering”，再证明系统会创建 Project，没有先证明最简单 Conversation 无法交付真实用户结果。
 
-因此当前按 baseline-first 撤回整个能力。GPT Researcher 仍是 Conversation 可委托的 A2A 执行资源；周期研究仍有订阅、调度和投递的独立业务事实。撤回时的普通 Conversation 对照同样为 `0/20 delivered`，只说明当轮最简单路径也未交付。后续研究链已改变，当前用户结果由[评测盘点](../evals/02-current-case-inventory.md)拥有；取证、选证和修订缺口见[研究能力复盘](10-development-pitfalls.md#14-核验优化不能代替研究能力优化)。
+因此当前按 baseline-first 撤回整个能力。GPT Researcher 仍是 Conversation 可委托的 A2A 执行资源。应用内周期研究已退役。撤回时的普通 Conversation 对照同样为 `0/20 delivered`，只说明当轮最简单路径也未交付。后续研究链已改变，当前用户结果由[评测盘点](../evals/02-current-case-inventory.md)拥有；取证、选证和修订缺口见[研究能力复盘](10-development-pitfalls.md#14-核验优化不能代替研究能力优化)。
 
 ## 9. 外部协议只拥有执行事实
 
@@ -154,6 +156,6 @@
 
 ## 11. 当前实现坐标
 
-**以下名称只用于进入代码，不是划分领域边界的理由。** 正文中的“原始内容—证据位置—可维护陈述”主要映射为 `Artifact`、`EvidenceBlock/EvidenceSpan`、`Claim`；检索与证据选择主要映射为 `KnowledgeService.select_evidence()` 和 `kernel/evidence.py`；固定周期研究映射为 `Subscription/ResearchRun/Delivery`。
+**以下名称只用于进入代码，不是划分领域边界的理由。** 正文中的“原始内容—证据位置—可维护陈述”主要映射为 `Artifact`、`EvidenceBlock/EvidenceSpan`、`Claim`；检索与证据选择主要映射为 `KnowledgeService.select_evidence()` 和 `kernel/evidence.py`；原周期研究映射为 `Subscription/ResearchRun/Delivery`。
 
 Memory 的跨时间分类见[智能体 Memory](04-memory-architecture.md)，通用模型上下文、人工介入、预算和恢复机制见[能力设计](03-capability-axes.md)，证据边界见[证据与发布](06-evidence-and-release.md)。

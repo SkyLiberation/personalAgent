@@ -22,7 +22,6 @@ from .analysis_tasks import AnalysisTaskHistory, task_message_indices, task_swit
 from .errors import ConversationOperationConflict
 from .history_models import HistoryCompactionCheckpoint, HistoryItemKey
 from .history_tool_pruning import active_tool_pruning, prune_history_tool_result
-from .skills import LOAD_SKILL_CAPABILITY, LoadedSkill, LoadedSkillIdentity
 from .goal_maintenance import goal_tool_result
 from .goal_models import GOAL_PENDING_ACTION_REJECTED
 from .verification_admission import INTERACTION_VERIFICATION_CAPABILITY
@@ -229,9 +228,6 @@ def render_control_disposition(disposition: ModelCallDisposition, *, prompts: Pr
         return message
     if disposition.operation == "read_working_plan" and disposition.status == "accepted":
         return prompts.get("conversation.plan.empty").template
-    if disposition.operation_ref is not None:
-        return message + "\n" + prompts.render("conversation.context.control.operation",
-            operation_ref=disposition.operation_ref)
     return message
 
 
@@ -268,13 +264,8 @@ def _paired_rejection_content(
 
 def _successful_skill_name(item: ProjectedInteractionInput | None) -> str | None:
     observation = item.observation if item is not None else None
-    if (isinstance(observation, ActionObservation) and observation.capability_id == LOAD_SKILL_CAPABILITY
-            and observation.status == "succeeded"):
-        data = observation.payload.get("data")
-        if isinstance(observation.payload.get("retrieval"), dict):
-            return LoadedSkillIdentity.model_validate(data).name if data is not None else None
-        return LoadedSkill.model_validate(data).name
-    return None
+    skill = observation.loaded_skill if isinstance(observation, ActionObservation) else None
+    return skill.name if skill is not None else None
 
 
 def project_model_history(

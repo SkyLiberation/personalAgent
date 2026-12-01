@@ -28,6 +28,7 @@ def build_retrieval_experiment_tool(
         args_schema=ExperimentToolArgs,
         response_format="content_and_artifact",
         extras=governance_extras(
+            business_effect="write", concurrency="exclusive", retry_safe=False, group="retrieval_experiment",
             side_effects=("write_local",),
             permission_scope="experiment:execute",
             timeout_seconds=None,

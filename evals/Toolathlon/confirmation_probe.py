@@ -10,13 +10,14 @@ from pathlib import Path
 from typing import Any, TypedDict
 
 from evals.Toolathlon.runner import container, docker, postgres_url, product, product_environment, request, wait_for_product
+from personal_agent.kernel.contracts.tool import SideEffectType, ToolBusinessEffect
+from personal_agent.kernel.mcp_names import mcp_tool_name
 
 
 SERVER_ID = "toolathlon-filesystem"
-USER_ID = "toolathlon-arrange"
-MOVE = "filesystem.move_file"
-CREATE = "filesystem.create_directory"
-LIST = "filesystem.list_directory"
+MOVE = mcp_tool_name(SERVER_ID, "move_file")
+CREATE = mcp_tool_name(SERVER_ID, "create_directory")
+LIST = mcp_tool_name(SERVER_ID, "list_directory")
 MOVE_ARGS = {"source": "/case/source.txt", "destination": "/case/destination.txt"}
 PROBE_CALLS = (
     ("unconfirmed", MOVE, MOVE_ARGS),
@@ -46,23 +47,27 @@ class ProbeReport(TypedDict, total=False):
     environment_error: str
 
 
-def mapping(remote: str, name: str, operation: str, effect: str, **settings: object) -> dict[str, object]:
+def mapping(
+    remote: str, operation: str, side_effect: SideEffectType, *,
+    business_effect: ToolBusinessEffect, **settings: object,
+) -> dict[str, object]:
     return {
-        "remote_name": remote, "name": name, "operations": [operation],
+        "remote_name": remote, "operations": [operation],
+        "business_effect": business_effect, "concurrency": "exclusive", "retry_safe": False,
         "semantic_domains": ["workspace"], "resource_types": ["file"],
         "trust_level": "scoped", "credential_mode": "none", "data_egress_class": "none",
         "attestation_status": "pinned", "freshness_profile": "realtime",
         "output_contract": "workspace_operation", "evidence_contract": "provider_output",
         "failure_semantics": "typed_failure", "permission_scope": f"toolathlon:{operation}",
-        "side_effects": [effect], "max_retries": 0, **settings,
+        "side_effects": [side_effect], "max_retries": 0, **settings,
     }
 
 
 MAPPINGS = [
-    mapping("move_file", MOVE, "update", "write_local",
+    mapping("move_file", "update", "write_local", business_effect="write",
             side_effects=["write_local", "irreversible"], risk_level="high", requires_confirmation=True),
-    mapping("create_directory", CREATE, "create", "write_local"),
-    mapping("list_directory", LIST, "list", "read_local"),
+    mapping("create_directory", "create", "write_local", business_effect="write"),
+    mapping("list_directory", "list", "read_local", business_effect="read", concurrency="parallel", retry_safe=True),
 ]
 
 
@@ -97,7 +102,6 @@ def run(args: argparse.Namespace, report: ProbeReport) -> None:
         }], None)
         env.update(
             PERSONAL_AGENT_POLICY_DENY_SCOPES="toolathlon:create",
-            PERSONAL_AGENT_GRAPHITI_URI="bolt://127.0.0.1:1",
             PERSONAL_AGENT_E2E_TRACE_DIR=str(output / "e2e"),
             PERSONAL_AGENT_PRODUCT_EVIDENCE_DIR=str(output / "product"),
             PYTHONDONTWRITEBYTECODE="1",
@@ -106,9 +110,10 @@ def run(args: argparse.Namespace, report: ProbeReport) -> None:
             if not wait_for_product(base, process, 45):
                 raise RuntimeError("Product Web process exited before startup")
             report["responses"] = {
-                label: request(base, f"/api/tools/{name}/execute", {
-                    "tenant_id": "personal-agent", "user_id": USER_ID, "kwargs": arguments,
-                }, timeout=35)
+                label: request(
+                    base, f"/api/tools/{name}/execute", {"kwargs": arguments},
+                    timeout=35, api_key=env["PERSONAL_AGENT_WEB_OWNER_KEY"],
+                )
                 for label, name, arguments in PROBE_CALLS
             }
 

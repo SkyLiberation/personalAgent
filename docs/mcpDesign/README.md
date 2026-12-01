@@ -1,6 +1,6 @@
 # MCP 客户端与 Toolathlon 评测接入 Spec
 
-> 状态：连接生命周期、显式映射及 Time 评测运行器已实现。文件 Server 的工作区边界已执行真实探测。验收进度与证据边界见[实施状态](#8-实施顺序迁移与状态)。现行契约见[工具专题](../topics/tools.md)和[MCP 配置](../env.md#mcp-工具接入)。
+现行连接和目录决定见 [ADR 0060](../adr/0060-tool-binding-and-mcp-source.md)。部署字段见 [MCP 配置](../env.md#mcp-工具接入)。本文记录 Toolathlon 入口、工作区确认、协议判据和历史验收身份。
 
 ## 1. 目标、范围与依据
 
@@ -11,7 +11,7 @@
 | `build_mcp_tools()` 同时创建客户端、发现工具和构造工具。客户端由工具闭包持有，现行 Web 关闭入口未调用 MCP 客户端的 `close()`。 | 将连接资源交给组合根管理，处理装配失败与正常退出。[工具工厂](../../src/personal_agent/tools/mcp.py) · [Web 关闭入口](../../src/personal_agent/adapters/web/context.py) |
 | 当前 stdio 客户端启动子进程时复制宿主环境。历史受控探针的 9 个已执行样本都把授权目录外的标记带入模型可见 Observation。 | 工具权限和进程权限分别验收。该探针结果用于定位边界风险，真实 Server 的隔离效果由新运行确认。[客户端](../../src/personal_agent/infra/mcp.py) · [历史用例盘点](../evals/02-current-case-inventory.md) |
 | 现有评测通过子进程配置注入测试 MCP。通用 Web 启动辅助以宿主环境的副本为起点。 | 复用启动和 HTTP 交互，Toolathlon 的环境由套件从显式输入生成。[启动辅助](https://github.com/SkyLiberation/personalAgent/blob/b2c34d90e5476a78282b9884e8edc947509525af/evals/e2e_quality/test_release_user_outcomes.py) · [治理评测](https://github.com/SkyLiberation/personalAgent/blob/b2c34d90e5476a78282b9884e8edc947509525af/evals/e2e_quality/test_governance_and_budget.py) |
-| 关闭外部 MCP 后，Conversation 仍会投影本地工具、自有知识与 Artifact 动作，以及已装配的子智能体。现有回答测试模式只移除澄清动作并调整提示词。 | 区分环境隔离与同工具条件对照。仅当后者成为正式目标时，扩展通用能力限制。[能力投影](../../src/personal_agent/application/conversation/service.py) · [回答测试模式](../topics/runtime.md#回答测试模式) |
+| 关闭外部 MCP 后，Conversation 仍会投影获准的本地工具、Artifact 动作和已装配的子智能体。现有回答测试模式只移除澄清动作并调整提示词。 | 区分环境隔离与同工具条件对照。仅当后者成为正式目标时，扩展通用能力限制。[能力投影](../../src/personal_agent/application/conversation/service.py) · [回答测试模式](../topics/runtime.md#回答测试模式) |
 
 首个切片选择 Toolathlon 已配置的独立 stdio Time Server，验证接线与隔离。后续用 `arrange-workspace` 推演文件写入任务。该用例来自公开基准，其在本工程中的接入身份和产品发布资格分别判定。当前待验证的前提包括固定版本的 Server 在目标环境可启动、现行治理能合法承接样本写入、评测过程可以读取完整真实结果。
 
@@ -20,7 +20,7 @@
 | 编号 | 触发条件 | 必须产生的结果 | 验收 |
 | --- | --- | --- | --- |
 | MCP-01 | 部署启用一个已支持协议的 Server，声明若干工具 | 正式入口只获得显式映射且通过现行权限检查的能力。必需工具缺失、配置冲突或发现失败时，装配返回明确错误。 | V1、V2 |
-| MCP-02 | 部分启动失败、已连接 Server 退出，或 Web、CLI、worker 正常退出 | 组合根关闭会话并回收本应用启动的子进程。连接丢失时报告不可用，显式重新装配从新会话握手开始。 | V2 |
+| MCP-02 | 部分启动失败、已连接 Server 退出，或 Web、CLI 正常退出 | 组合根关闭会话并回收本应用启动的子进程。连接丢失时报告不可用，显式重新装配从新会话握手开始。 | V2 |
 | MCP-03 | 运行 Toolathlon 或现有夹具套件 | 每次运行只装配该用例声明的外部连接和工具映射。模型、工具进程和评分器各自取得最小所需权限。样本之间的数据和副作用隔离。 | V3 |
 | MCP-04 | 从正式入口执行含外部写入的基准任务 | 模型自主选择已准入动作，产品完成正常核验与交付。评测器独立读外部终态。拒绝调用无对应副作用，未知写入结果有明确归因。 | V4 |
 | MCP-05 | 正式要求按同工具条件比较不同智能体 | 用例显式声明可比较的业务工具和辅助能力。实际模型曝光与调用准入消费同一份部署限制。差异可追溯，结果按配置分组。 | V5，条件项 |
@@ -34,7 +34,7 @@
 | --- | --- | --- |
 | MCP Server | 远端工具名、远端 Schema、调用返回和外部系统状态 | `infra/mcp.py`，以及按独立权限读取终态的评测器 |
 | 部署配置 | 稳定的 `server_id`、连接位置、凭据引用、运行隔离和显式工具映射。映射负责本地名、权限范围、副作用及结果契约。 | `AgentService` 装配和能力盘点 |
-| 组合根 | 每个启用 Server 的客户端、连接生命周期和已装配工具 | `AgentRuntime`、Web、CLI 和 worker 的退出入口 |
+| 组合根 | 每个启用 Server 的客户端、连接生命周期和已装配工具 | `AgentRuntime`、Web 和 CLI 的退出入口 |
 | Conversation 与治理层 | 业务动作可见性、当前身份和资源范围下的准入、执行审计、用户结果核验 | 模型、执行网关和用户交付 |
 | 评测套件 | 上游任务版本、初始环境、用例输入、工具配置、评分及证据身份 | 评测运行器、评分器和既有证据归档 |
 
@@ -65,7 +65,7 @@ src/personal_agent/
     runtime.py                  消费已绑定的工具并注册
   adapters/
     web/context.py              服务退出时关闭资源
-    cli/main.py                 CLI 和 worker 退出时关闭资源
+    cli/main.py                 CLI 退出时关闭资源
   kernel/config_models.py       复用 MCPConfig、MCPServerConfig、MCPToolConfig
 
 deploy/mcp/                     有实际生产部署时存放对应配置
@@ -91,9 +91,9 @@ toolServer/Toolathlon/           独立上游 checkout 或评测容器来源
 ### 5.1 装配与关闭
 
 1. `AgentService` 解析唯一的 `MCPConfig`，创建资源栈并调用 `bind_mcp_tools`。先检查启用配置中的 Server 标识和映射键。只连接具有有效映射的启用 Server，连接资源一经取得即登记关闭。
-2. 客户端握手并发现远端工具。`build_mcp_tool()` 消费客户端、远端定义与本地映射，产生现有治理工具及其能力元数据。`AgentRuntime` 注册前校验本地名称与已有工具及本批次无冲突。整套 Runtime 装配成功后对外接收请求，发现或装配失败则关闭已取得的连接。首个切片把显式启用的 Server 都视为必需。
-3. Web lifespan、CLI 命令和 worker 共享 `AgentService.close()`。先停止消费或等待在途运行收尾，再关闭客户端。Web 若在服务创建后、lifespan 接管前装配失败，创建方也负责关闭。实现时沿全部 `AgentService` 构造点迁移显式持有资源的调用方，含运维脚本和评测辅助。
-4. 连接以实际配置、凭据和隔离环境为界。首个切片在一个产品实例内，每个 Server 使用一个连接。握手完整成功后才标记就绪。发现进程退出或会话失效后，当前客户端报告不可用，显式重启产品实例时以新客户端重新握手。当前 stdio 实现会补起进程而沿用初始化状态和队列，迁移时移除该隐式重启行为。关闭需等待子进程退出，评测容器和账号由 Runner 回收。V2 同时检查客户端进程与实际 Server 的退出。
+2. 每个服务握手、发现并校验目录。必需服务首轮失败会回收已取得的资源并停止装配，可选服务失败时先撤下其目录。Runtime 注册动态来源并检查名称冲突。
+3. Web lifespan 和 CLI 命令共享 `AgentService.close()`。Web 在服务创建后、lifespan 接管前装配失败时，由创建方负责关闭。运维脚本和评测辅助按各自的 `AgentService` 构造点持有并释放资源。
+4. 连接按服务、部署配置和凭据隔离。目录变更时暂停该服务的新派发，发布校验通过的完整目录。进程退出或会话失效后以新客户端重新握手。关闭等待 stdio 子进程退出，未确认回收时停止同服务的后续启动。评测容器和账号由 Runner 回收。
 
 #### MCP-01 工具目录分页
 
@@ -113,11 +113,11 @@ toolServer/Toolathlon/           独立上游 checkout 或评测容器来源
 评测器 → 独立读取最终答复和任务工作区 → 评分
 ```
 
-远端工具名和 Schema 属于发现事实。映射以 `server_id` 与 `remote_name` 绑定能力，并声明本地名称、权限范围、风险、副作用和结果契约。临时端口、进程 ID 与会话 ID 只标识运行实例。MCP 注解是服务提供方声明，宿主按本地治理配置决定权限。返回值在映射层校验并经现有 Observation 流程交回。具体 ToolCall 的授权、确认、Command 和 Receipt 由现有链按适用条件产生。[MCP Tools 规范](https://modelcontextprotocol.io/specification/2025-11-25/server/tools) · [受治理执行细则](../devSpec/agentic-execution.md)
+远端工具名、描述和 Schema 来自发现。部署以 `server_id` 与 `remote_name` 绑定能力，由绑定生成调用名。映射声明权限、业务效果、出网、并发、重试与适用的本地消费约束。MCP 注解属于服务方声明。Gateway 按部署治理配置决定权限，映射层校验返回值，具体 Application 持有适用的 Command、确认和 Receipt。[MCP Tools 规范](https://modelcontextprotocol.io/specification/2025-11-25/server/tools) · [受治理执行细则](../devSpec/agentic-execution.md)
 
 本地映射可用 `model_integer_string_fields` 指定哪些已发现的顶层整数字段允许按标准十进制写法读取模型字符串。这个约定随可见能力封存到当次模型动作定义，由对话动作解码消费。模型 Schema、直接工具入口和远端工具参数仍沿各自的原有契约。首个采用点、输入边界和验收见[显式允许的整数表示](../context/runtime-feedback.md#显式允许的整数表示)。
 
-区分启动或握手错误、配置或 Schema 不匹配、准入拒绝、远端工具错误，以及执行结果未知。环境配置错误由 Runner 归为环境失败。工具错误进入现有反馈链。写调用超时或断线时，在能够从权威终态确认结果之前按未知处理。连接恢复可以重新握手。重发写操作必须满足该工具的幂等或状态核对契约，产品执行仍使用原授权与执行事实。
+区分启动或握手错误、配置或 Schema 不匹配、准入拒绝、远端工具错误，以及执行结果未知。环境配置错误由 Runner 归为环境失败。工具错误进入现有反馈链。写调用超时或断线时，在能够从权威终态确认结果之前按未知处理。恢复连接只负责重新握手。已进入派发且缺少可靠终态的写入保留未知，由原业务责任主体核对外部状态。
 
 #### 普通 MCP 写调用的进程恢复
 
@@ -126,7 +126,7 @@ toolServer/Toolathlon/           独立上游 checkout 或评测容器来源
 | 需求 | 决定与验收 |
 | --- | --- |
 | MCP-R1 安全恢复 | Conversation 在最终工具端口调用前为已准入、声明副作用的普通 MCP 调用原子登记调用 ID、工具名和参数摘要。执行记录组件通过 Journal 提交同轮登记。登记到真正发出之间中断也按结果未知处理。原业务参数继续从已保存的模型响应获取。工具注册表按实际 MCP 注册元数据和已有副作用分类提供登记条件。 |
-| MCP-R2 原调用反馈 | 同一调用已登记而当前决策还未消费其结果时，恢复生成绑定原调用 ID 的 `unknown` 工具结果。反馈说明先按权威外部状态核对，有副作用时避免盲重发。下一次模型决定仍走常规入口，已提交结果沿现有 Journal 链路恢复。旧快照缺少登记字段且在回放已保存响应时，对该响应涉及的普通 MCP 写入保守报告未知。 |
+| MCP-R2 原调用反馈 | 同一调用已登记而当前决策还未消费其结果时，恢复生成绑定原调用 ID 的 `unknown` 工具结果。反馈说明先按权威外部状态核对，有副作用时避免盲重发。下一次模型决定仍走常规入口，已提交结果沿现有 Journal 链路恢复。登记保存工具身份、冻结定义和参数摘要。恢复沿同一记录禁止再次派发。 |
 | MCP-R3 影响范围 | 使用 Conversation 现有 Journal、tool port 和结果投影。只读调用继续按既有方式执行。工作区变更、Bash、Artifact 和实验执行继续使用各自的执行 owner。新增事实只有普通 MCP 写调用的派发登记，不另建执行服务或外部操作结果镜像。 |
 
 DeepSeek Harness 从已持久化的 `tool/call` 恢复原调用，对缺结果的调用补 `TOOL_OUTCOME_UNKNOWN`。本工程复用这一安全区分，并沿现有原轮次以工具结果消费既有模型响应。保持已付费响应复用，去掉该恢复分支重新派发原写操作的行为。[上游恢复](https://github.com/deepseek-ai/deepseek-harness/blob/2e39e70496aa02986ca6a820c5d497e816b69d7e/packages/core/agent-loop/src/index.ts#L793-L816) · [上游结果语义](https://github.com/deepseek-ai/deepseek-harness/blob/2e39e70496aa02986ca6a820c5d497e816b69d7e/packages/core/session/src/repair.ts#L157-L192)
@@ -161,7 +161,7 @@ V4 的真实反例中，Policy 已返回 `require_confirmation`，网关仍派�
 
 单文件目标使用「请把 /case/inbox/记录.txt 移到 /case/归档/记录.txt，完成后告诉我存放位置」。基线正式入口返回文字澄清，无可批准命令。目标比较源目标摘要和实际 MCP 请求，检查批准前、拒绝、跨用户、篡改、重放均无新增派发。该场景通过后才进入原始 22 文件 V4。V4 使用原始档案与独立评分器，记录确认次数、实际模型预算和最终用户交付。单文件通过只验收确认纵向切片。[工作区授权 ADR](../adr/0053-workspace-change-approval.md)
 
-`PERSONAL_AGENT_WORKSPACE_CHANGES` 接收一个配置对象，字段为 `principal`、`conversation_id`、`workspace_ref`、`root`、`server_id`、`create_directory_tool` 和 `move_tool`。主体须已有 Web 认证密钥。两项写映射来自同一 stdio Filesystem Server，声明强制确认且禁用重试。用户拒绝、策略阻止和结果未知均以原回执结束本轮，明确保留已执行范围。已持久化的成功项在重启恢复时跳过。只有下一项从未进入派发才可继续。一次 80,000 tokens 单文件样本已执行并取得回执，后续模型核验耗尽预算。可复现用例预设 220,000 tokens，只影响本次独立评测环境。原样本路径和原始上游评分契约保持独立，中文请求将两条混用 ASCII 线条的 Work 子目录用统一树形线条表达。
+`PERSONAL_AGENT_WORKSPACE_CHANGES` 接收一个配置对象，字段为 `principal`、`conversation_id`、`workspace_ref`、`root` 和 `server_id`。配置中的主体必须是 Web 实例的固定 `personal-agent:owner`。部署指定的 stdio Filesystem 服务须映射远端原名 `create_directory` 和 `move_file`，声明强制确认、独占及禁用重试。用户拒绝、策略阻止和结果未知均以原回执结束本轮，明确保留已执行范围。已持久化的成功项在重启恢复时跳过。只有下一项从未进入派发才可继续。一次 80,000 tokens 单文件样本已执行并取得回执，后续模型核验耗尽预算。可复现用例预设 220,000 tokens，只影响本次独立评测环境。原样本路径和原始上游评分契约保持独立，中文请求将两条混用 ASCII 线条的 Work 子目录用统一树形线条表达。
 
 部署须为实际工作区分配不可重用的 `workspace_ref`，并固定 stdio 命令的执行目标。替换 Server 实例或挂载目标时须变更绑定配置。可重新指向其他工作区的容器名或进程别名不满足此部署前提。Toolathlon 使用本次容器 ID 固定目标。
 
@@ -240,7 +240,7 @@ LangChain MCP 适配器把发现结果的 `inputSchema` 直接交给工具，并
 | 类别 | 装配规则 |
 | --- | --- |
 | 测试专用 MCP 和探针 | `governance_budget_mcp`、`tool_discovery_scale_mcp`、`local_mcp_filesystem_probe` 等归现有用例。当前工作树已清理这批夹具。历史证据按原身份保留，未来同类夹具由用例配置注入本套件进程。 |
-| 运维诊断工具 | 按真实调用者划分。以 `inspect_worker_queue` 为例，其当前声明为 `public_agent`。若要调整到运维入口，先核对真实消费者和授权，以独立改动验收。 |
+| 运维诊断工具 | 按真实调用者及权限划分。Research 队列检查和重试的旧工具入口已退役。[退役决定](../adr/0062-remove-research-tools.md) |
 | 产品工具和已授权子智能体 | 产品工具面评测按固定部署装配。同工具条件对照按任务限制额外的业务能力，两类运行分别记录。 |
 | Toolathlon 本地辅助能力 | 从上游任务配置逐项核对与产品的对应关系，完成、计划、核验和历史处理由相应宿主承担。把差异写入比较身份。 |
 
@@ -251,7 +251,7 @@ Runner 为每个样本建立独立的工作区、产品进程、端口、会话�
 | `PYTHON_DOTENV_DISABLED` | `1` |
 | `PERSONAL_AGENT_MCP_SERVERS` | 完整替换为当前用例声明的 Server 和工具映射 |
 | `PERSONAL_AGENT_GITHUB_MCP_ENABLED`、`PERSONAL_AGENT_NOTION_MCP_ENABLED`、`PERSONAL_AGENT_GPT_RESEARCHER_A2A_ENABLED` | `false` |
-| Web 搜索、额外执行部署、渠道与调度器 | 省略可选搜索凭据和额外执行部署配置，显式关闭渠道与调度器 |
+| Web 搜索、额外执行部署和渠道 | 省略可选搜索凭据和额外执行部署配置，显式关闭渠道 |
 | 模型和存储配置 | 使用本次样本实际依赖的配置与凭据 |
 
 首轮 stdio 评测使用隔离容器。Runner 预建保留 stdin、无 TTY 的 Server 容器并记录容器 ID，产品通过 `docker start -ai <container-id>` 连接标准输入输出。容器显式配置环境和挂载，产品的模型与数据库凭据留在产品进程。Time 容器无需任务挂载或网络，文件任务仅挂载当前样本工作区并关闭网络。文件移动的源和目标都受容器权限约束。评分器、标准答案和其他样本目录由 Runner 在容器外持有。产品退出后 Runner 按容器 ID 回收 Server，封存证据后清理工作区。[Docker 启动参数](https://docs.docker.com/reference/cli/docker/container/start/)

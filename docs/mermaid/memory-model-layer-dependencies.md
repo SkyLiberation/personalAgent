@@ -1,5 +1,7 @@
 # Memory 事实与投影依赖图
 
+> 涉及应用内知识库、笔记或图谱的章节记录退役前机制。[退役决定](../adr/0061-remove-local-knowledge-management.md)
+
 ```mermaid
 flowchart LR
     User["User / external source"]

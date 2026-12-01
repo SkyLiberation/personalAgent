@@ -6,7 +6,7 @@
 
 B01 中，模型能请求用户确认，但系统没有待确认状态，用户回复后无法继续。相同材料经显式固化入口可写入知识。修复需要接通确认协议。
 
-模型选择用户消息中的知识原文。Conversation 校验来源角色和逐字匹配，冻结主体、来源及内容，生成待确认 Command。Journal 保存确认状态及 Receipt。确认后调用 `KnowledgeService.solidify_conversation`；拒绝或错误作用域无写入，成功后的重复确认复用原结果。现行入口使用 Turn 身份绑定确认。[Web 路由](../../src/personal_agent/adapters/web/routes/conversation.py) · [保存用例](../../src/personal_agent/application/conversation/knowledge_save.py)
+模型选择用户消息中的知识原文。Conversation 校验来源角色和逐字匹配，冻结主体、来源及内容，生成待确认 Command。Journal 保存确认状态及 Receipt。确认后调用 `KnowledgeService.solidify_conversation`；拒绝或错误作用域无写入，成功后的重复确认复用原结果。现行入口使用 Turn 身份绑定确认。[Web 路由](../../src/personal_agent/adapters/web/routes/conversation.py) · [保存用例](https://github.com/SkyLiberation/personalAgent/blob/d17db563c55eb2f3531949e29fb2dd1dd67c769c/src/personal_agent/application/conversation/knowledge_save.py)
 
 采用业务专用 Command 和确认入口，复用既有知识写入。原空转 Procedure 已移除。E14 的结果判据包含确认前零写入、确认后可查到准确知识原文、控制语义不入知识及重复确认不重写。
 
