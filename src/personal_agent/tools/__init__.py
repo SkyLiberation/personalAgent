@@ -15,7 +15,6 @@ from personal_agent.tools.enterprise_knowledge import build_enterprise_knowledge
 from personal_agent.tools.write_artifact import build_write_artifact_tool
 from personal_agent.tools.retrieval_experiment import build_retrieval_experiment_tool
 from personal_agent.tools.bash import build_bash_tool
-from personal_agent.tools.interaction_verifier import build_verify_interaction_draft_tool
 from personal_agent.tools.mcp_capability import (
     build_execution_capability_portfolio,
     build_capability_portfolio,
@@ -35,7 +34,6 @@ __all__ = [
     "build_write_artifact_tool",
     "build_retrieval_experiment_tool",
     "build_bash_tool",
-    "build_verify_interaction_draft_tool",
     "build_execution_capability_portfolio",
     "build_capability_portfolio",
     "build_mcp_capability_portfolio",

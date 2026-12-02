@@ -5,7 +5,6 @@ import json
 
 from pydantic import BaseModel, ConfigDict
 
-from personal_agent.capabilities.contracts.verification_prompt import verification_judgment_text
 from personal_agent.kernel.contracts.resource import ResourceRef
 from personal_agent.kernel.prompt_registry import PromptCatalog
 from personal_agent.kernel.prompts import DEFAULT_PROMPTS
@@ -13,11 +12,12 @@ from .context_materialization import (
     FILE_READ_CAPABILITIES,
     GREP_FILE_CAPABILITY,
 )
-from .goal_models import GOAL_PENDING_ACTION_REJECTED
-from .models import ActionObservation, ArtifactSourceInput, DecisionFeedback, InteractionInput
-from .verification_admission import INTERACTION_VERIFICATION_CAPABILITY, observed_receipts
-from personal_agent.application.artifacts.models import artifact_file_path, supports_text_snapshot
+from .models import ActionObservation, ArtifactSourceInput, DecisionFeedback, InteractionInput, InteractionTrace
+from personal_agent.application.artifacts.models import artifact_file_path
+from personal_agent.capabilities.contracts.model import ModelActionDefinition
 from .file_search import GrepFileArguments
+
+
 class ProjectedInteractionInput(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
     observation: InteractionInput
@@ -52,14 +52,34 @@ def project_interaction_inputs(inputs: Iterable[InteractionInput]) -> tuple[Proj
     return tuple(result)
 
 
+def user_turn_attachments(
+    sources: Iterable[InteractionTrace], readable_refs: Iterable[ResourceRef], *,
+    actions: tuple[ModelActionDefinition, ...], prompts: PromptCatalog,
+) -> dict[int, str]:
+    """Keep each visible upload with its original user message on the frozen branch."""
+    remaining = set(readable_refs)
+    sections: dict[int, str] = {}
+    for turn in sources:
+        if turn.messages[-1].role != "user" or not turn.input_artifact_refs:
+            continue
+        originals = {item.resource.resource_ref: item for item in turn.inputs if isinstance(item, ArtifactSourceInput)}
+        attached = []
+        for ref in turn.input_artifact_refs:
+            if ref in remaining and ref in originals:
+                attached.append(render_interaction_input(ProjectedInteractionInput(observation=originals[ref]),
+                                                        prompts=prompts, attachment_actions=actions))
+                remaining.remove(ref)
+        if attached:
+            sections[len(turn.messages) - 1] = "\n\n".join(attached)
+    return sections
+
+
 _DIAGNOSTIC_LABELS = frozenset({"schema_enum", "schema_type", "schema_required", "schema_additionalProperties"})
 
 
 def render_decision_feedback(
     feedback: DecisionFeedback, *, prompts: PromptCatalog, submitted_arguments: Mapping[str, object] | None = None,
 ) -> str:
-    if feedback.reason_code == GOAL_PENDING_ACTION_REJECTED:
-        return f"{feedback.message}\n{feedback.required_repair}"
     message = (prompts.render("conversation.context.feedback.action", action_name=feedback.action_name, message=feedback.message)
                if feedback.action_name else feedback.message)
     details = []
@@ -105,12 +125,6 @@ def _render_observation(
         parts.append(prompts.render("conversation.context.tool.call", action_id=observation.action_id))
     if observation.plan_step_id is not None:
         parts.append(prompts.render("conversation.context.tool.plan_step", step_id=observation.plan_step_id))
-    if observation.capability_id == INTERACTION_VERIFICATION_CAPABILITY:
-        receipts = observed_receipts((observation,), capability_names=frozenset({INTERACTION_VERIFICATION_CAPABILITY}))
-        if receipts:
-            parts.append(verification_judgment_text(receipts[0], prompts=prompts))
-            return "\n".join(parts)
-
     payload = dict(observation.payload)
     payload.pop("dispatch_settled", None)
     if view is not None:
@@ -178,19 +192,29 @@ def _render_observation(
 
 def render_interaction_input(
     item: ProjectedInteractionInput, *, prompts: PromptCatalog = DEFAULT_PROMPTS, native_tool_result: bool = False,
+    attachment_actions: tuple[ModelActionDefinition, ...] | None = None,
 ) -> str:
     """Present decision facts and keep actual source lines and call data verbatim."""
     observation = item.observation
     if isinstance(observation, DecisionFeedback):
         return render_decision_feedback(observation, prompts=prompts)
     if isinstance(observation, ActionObservation):
+        if notice := observation.deferred_notice:
+            return prompts.render("conversation.deferred_result", data=json.dumps({
+                "work": notice.work.model_dump(mode="json"), "version": notice.version,
+                "status": notice.status, "summary": notice.summary,
+                "resources": [{"ref": ref.model_dump(mode="json"), "file_path": artifact_file_path(ref)}
+                              for ref in notice.resources],
+            }, ensure_ascii=False))
         return _render_observation(observation, item, prompts=prompts, native_tool_result=native_tool_result)
     if isinstance(observation, ArtifactSourceInput):
+        from .file_tools import attachment_address
+
         resource = observation.resource
-        if supports_text_snapshot(resource.content_type):
+        if address := attachment_address(resource, attachment_actions):
             return prompts.render(
                 "conversation.context.attachment.text", filename=resource.filename,
-                size=resource.size_bytes, file_path=artifact_file_path(resource.resource_ref),
+                size=resource.size_bytes, file_path=address,
             )
         return prompts.render(
             "conversation.context.attachment.metadata", filename=resource.filename,

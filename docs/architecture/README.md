@@ -6,6 +6,7 @@
 
 | 任务 | 阅读入口 | 正文责任 |
 | --- | --- | --- |
+| 只读分析现有代码设计 | [Agent 代码设计分析](../../.agents/skills/analyze-agent-code-design/SKILL.md)、[代码地图](code-map.md) | 从代表性链路核对设计声明、实际职责与物理目录 |
 | 定义、设计或维护架构并判断业务适配 | [架构设计与维护 skill](../../.agents/skills/design-project-architecture/SKILL.md)、[ARC](../devSpec/architecture-ownership.md) | skill 提供业务驱动的设计与维护方法，ARC 拥有事实、分层及准入门禁 |
 | 理解系统与用户目标的执行链 | [当前核心架构](core-architecture-current-state.md) | 全局职责、决策与执行交接、产品边界 |
 | 定位 Session、Turn 与主决策步骤 | [当前生命周期坐标](core-architecture-current-state.md#32-会话运行与主决策的现状)、[Session、Turn 与 Step 替换规格](../optimization/to_verify/conversation-loop-boundaries.md#320-sessionturn-与-step-生命周期)、[ADR 0054](../adr/0054-session-run-step-journal.md) | 架构正文说明现行实现，Spec 定义由服务端 Session 驱动的后续切换 |
@@ -28,7 +29,7 @@
 | 必须遵守的事实归属、依赖与演进规则 | [ARC](../devSpec/architecture-ownership.md)；横切实现的强制边界由 [COD](../devSpec/code-structure.md#51-横切关注点与显式组合)拥有 |
 | 设计规格、实现前依据和验证顺序 | [Spec 结构](../chinese-writing-spec.md#62-spec-结构与需求追溯)、[EVD](../devSpec/change-evidence.md#7-强制开发与设计流程)；在对应问题的唯一设计中记录架构影响 |
 | 实质架构决定、兼容及实施例外 | [ADR 准入](../devSpec/migration-release.md#2-adr-准入)与对应 ADR |
-| 尚未闭环的方案和实际产品结果 | [设计优化队列](../future/design-optimization-backlog.md)、[评测盘点](../evals/02-current-case-inventory.md) |
+| 尚未闭环的方案和实际产品结果 | [候选索引](../optimization/to_verify/README.md)、[评测盘点](../evals/02-current-case-inventory.md) |
 
 代码地图标明物理布局与架构约束的差异。架构变更按 [ARC](../devSpec/architecture-ownership.md#8-架构基线与持续演进)同步。
 

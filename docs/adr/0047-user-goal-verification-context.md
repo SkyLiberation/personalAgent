@@ -1,5 +1,7 @@
 # ADR 0047：分别核验目标定义与回答交付
 
+2026-12-02 更新。每轮目标维护、通用语义核验及其实验开关已由[会话 Goal 决定](0066-session-goal.md)取代。下文保留本决定作出时的契约。
+
 2026-11-03 决定，后续统一接入 Conversation。两类核验的独立开关见 [ADR 0050](0050-verification-feature-flags.md)，现行目标和任务范围见 [ADR 0048](0048-conversation-goal-maintenance.md)。
 
 ## 问题与决定

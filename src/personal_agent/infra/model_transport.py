@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 import re
+from threading import Event
 from time import perf_counter
 from typing import Any, Callable, Iterator
 from uuid import uuid4
@@ -21,9 +22,45 @@ from personal_agent.capabilities.contracts.model import (
     ProviderExceptionFrame,
 )
 from personal_agent.kernel.logging_utils import log_event
+from personal_agent.kernel.timing import ProcessInstant
 
 logger = logging.getLogger(__name__)
 _OBSERVATION_KEY = "personal_agent.model_transport"
+
+
+class ModelTransportAttempt:
+    """One SDK dispatch, shared by its HTTP stream and its provider response."""
+
+    def __init__(self) -> None:
+        self.attempt_id = uuid4().hex
+        self.entered = Event()
+        self.started: float = 0
+        self.dispatched_at: ProcessInstant | None = None
+        self.provider_finished = Event()
+        self.finished_at: float | None = None
+        self.first_byte_ms: float | None = None
+        self.first_delta_ms: float | None = None
+        self.last_delta_ms: float | None = None
+        self.terminal_frame_ms: float | None = None
+
+    def enter(self) -> None:
+        self.dispatched_at = ProcessInstant.now()
+        self.started = self.dispatched_at.seconds
+        self.entered.set()
+
+    def elapsed_ms(self) -> float:
+        return (perf_counter() - self.started) * 1000
+
+    def finish(self) -> None:
+        if self.finished_at is None:
+            self.finished_at = perf_counter()
+            self.provider_finished.set()
+
+    def observe_delta(self) -> None:
+        elapsed = self.elapsed_ms()
+        if self.first_delta_ms is None:
+            self.first_delta_ms = elapsed
+        self.last_delta_ms = elapsed
 
 
 def clean_provider_diagnostic(value: object, api_key: str = "") -> str | None:
@@ -69,10 +106,11 @@ def provider_exception_chain(error: BaseException, api_key: str = "") -> tuple[P
 
 
 class _RequestObservation:
-    def __init__(self, request: httpx.Request, api_key: str) -> None:
-        self.started = perf_counter()
+    def __init__(self, request: httpx.Request, api_key: str, attempt: ModelTransportAttempt) -> None:
+        self.attempt = attempt
+        self.started = attempt.started
         self.api_key = api_key
-        self.value = ModelTransportDiagnostics(attempt_id=uuid4().hex, provider_host=request.url.host,
+        self.value = ModelTransportDiagnostics(attempt_id=attempt.attempt_id, provider_host=request.url.host,
                                                elapsed_seconds=0)
         self.exceptions: tuple[ProviderExceptionFrame, ...] = ()
         self.upstream_trace: Callable[[str, dict[str, Any]], None] | None = None
@@ -141,6 +179,8 @@ class _ObservedBody(httpx.SyncByteStream):
                     if chunk:
                         value = self.observation.value
                         elapsed = perf_counter() - self.observation.started
+                        if self.observation.attempt.first_byte_ms is None:
+                            self.observation.attempt.first_byte_ms = elapsed * 1000
                         self.observation.update(first_byte_seconds=value.first_byte_seconds if value.first_byte_seconds is not None else elapsed,
                                                 last_byte_seconds=elapsed, body_bytes=value.body_bytes + len(chunk),
                                                 body_chunks=value.body_chunks + 1)
@@ -169,13 +209,13 @@ class _ObservedBody(httpx.SyncByteStream):
                 pass
 
 
-def model_http_client(*, api_key: str, timeout: float) -> httpx.Client:
+def model_http_client(*, api_key: str, timeout: float, attempt: ModelTransportAttempt) -> httpx.Client:
     """Keep SDK defaults while explicitly installing request-local observers."""
     def request_hook(request: httpx.Request) -> None:
         try:
             previous = request.extensions.get(_OBSERVATION_KEY)
             previous_trace = previous.upstream_trace if isinstance(previous, _RequestObservation) else request.extensions.get("trace")
-            observation = _RequestObservation(request, api_key)
+            observation = _RequestObservation(request, api_key, attempt)
             observation.upstream_trace = previous_trace if callable(previous_trace) else None
             request.extensions[_OBSERVATION_KEY] = observation
 

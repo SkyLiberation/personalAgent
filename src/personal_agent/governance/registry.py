@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Protocol
 
@@ -21,6 +22,7 @@ from personal_agent.kernel.contracts.tool import (
     ToolErrorKind,
     ToolExposure,
 )
+from personal_agent.kernel.contracts.tool_origin import ModelToolOrigin, RuntimeToolOrigin
 from personal_agent.kernel.contracts.tool_result import JSON_TOOL_RESULT, ToolResultContract
 from personal_agent.kernel.contracts.tool_runtime import ToolAuditSink, ToolGatewayContext
 from personal_agent.kernel.observability import PolicyDecisionRecorder
@@ -65,11 +67,13 @@ class ToolExecutor:
         policy_engine: PolicyEvaluator | None = None,
         policy_decisions: PolicyDecisionRecorder | None = None,
         prompts: PromptCatalog = DEFAULT_PROMPTS,
+        authorize_dispatch: Callable[[ToolDefinition, dict[str, Any], ToolGatewayContext], bool] | None = None,
     ) -> None:
         self._prompts = prompts
         self._gateway = ToolGateway(
             prompts=prompts, audit_sink=audit_sink, policy_engine=policy_engine,
             policy_decisions=policy_decisions,
+            authorize_dispatch=authorize_dispatch,
         )
         self._registered: dict[str, _RegisteredTool] = {}
         self._sources: list[ToolDefinitionSource] = []
@@ -257,13 +261,14 @@ class ToolExecutor:
             definition, arguments,
             ToolGatewayContext(
                 execution_scope=execution_scope, execution_mode="direct",
-                tool_call_id=f"direct-{name}", source_platform=source_platform,
+                tool_call_id=f"direct-{name}", origin=RuntimeToolOrigin(), source_platform=source_platform,
             ),
         )
 
     def invoke_interaction(
         self, name: str, arguments: dict[str, Any], *,
         execution_scope: ExecutionScope, tool_call_id: str, source_platform: str,
+        origin: ModelToolOrigin,
         allowed_resource_refs: tuple[ResourceRef, ...] = (),
         accepted_request_digest: str | None = None,
         expected_binding: ToolBindingIdentity | None = None,
@@ -275,7 +280,7 @@ class ToolExecutor:
             definition, arguments,
             ToolGatewayContext(
                 execution_scope=execution_scope, execution_mode="direct",
-                tool_call_id=tool_call_id, source_platform=source_platform,
+                tool_call_id=tool_call_id, origin=origin, source_platform=source_platform,
                 allowed_resource_refs=allowed_resource_refs, accepted_request_digest=accepted_request_digest,
             ),
         )
@@ -294,7 +299,7 @@ class ToolExecutor:
             definition, arguments,
             ToolGatewayContext(
                 execution_scope=execution_scope, execution_mode="direct",
-                tool_call_id=tool_call_id, source_platform=source_platform,
+                tool_call_id=tool_call_id, origin=RuntimeToolOrigin(), source_platform=source_platform,
             ),
         )
 

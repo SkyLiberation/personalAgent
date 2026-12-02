@@ -175,6 +175,7 @@ class PostgresAgentRunStore(PostgresStoreBase):
                         updated_at = NOW()
                     WHERE submission_key = %s
                       AND definition_digest = %s
+                      AND payload->'projection'->>'status' = 'created'
                     RETURNING payload
                     """,
                     (
@@ -185,13 +186,27 @@ class PostgresAgentRunStore(PostgresStoreBase):
                     ),
                 )
                 row = cur.fetchone()
+                if row is None:
+                    cur.execute(
+                        """
+                        SELECT payload FROM agent_runs
+                        WHERE submission_key = %s AND definition_digest = %s
+                        """,
+                        (submission_key, definition_digest),
+                    )
+                    row = cur.fetchone()
         if row is None:
             raise AgentSubmissionConflict(
                 "submission reservation or definition digest does not match"
             )
-        return _record_from_payload(row["payload"])
+        stored = _record_from_payload(row["payload"])
+        if stored.projection.external_task_id != run.projection.external_task_id:
+            raise AgentSubmissionConflict("provider returned conflicting task bindings")
+        return stored
 
-    def put(self, run: ChildAgentRunRecord) -> ChildAgentRunRecord:
+    def put(
+        self, run: ChildAgentRunRecord, *, expected: ChildAgentRunRecord,
+    ) -> ChildAgentRunRecord:
         self.ensure_schema()
         with self._connect(row_factory=dict_row) as conn:
             with conn.cursor() as cur:
@@ -202,16 +217,23 @@ class PostgresAgentRunStore(PostgresStoreBase):
                         payload = %s,
                         revision = revision + 1,
                         updated_at = NOW()
-                    WHERE agent_run_id = %s
+                    WHERE agent_run_id = %s AND payload = %s
                     RETURNING payload
                     """,
                     (
                         run.projection.external_task_id,
                         Jsonb(_record_payload(run)),
                         run.definition.agent_run_id,
+                        Jsonb(_record_payload(expected)),
                     ),
                 )
                 row = cur.fetchone()
+                if row is None:
+                    cur.execute(
+                        "SELECT payload FROM agent_runs WHERE agent_run_id = %s",
+                        (run.definition.agent_run_id,),
+                    )
+                    row = cur.fetchone()
         if row is None:
             raise KeyError(
                 f"Unknown agent_run_id={run.definition.agent_run_id!r}."

@@ -22,7 +22,7 @@ Procedure 只封装 prepare、confirm、commit、receipt、compensate 和 reconc
 
 **新增或修改 Plan 与 ToolCall 协议时，模型只在工作状态发生变化时更新 Plan，具体工具只接收完成业务动作所需的参数。** 禁止要求模型在每次搜索、读取、写入或智能体调用中重复提交 canonical Plan 已经拥有的步骤标识；这种镜像字段不能增加语义信息，只会扩大服务提供方 Schema、Admission 和恢复失败面。
 
-普通进度清单可以直接创建和更新。用户要求先审阅时，审阅前只可执行 Policy 投影为 planning-safe 的动作。其他执行会关闭新 Plan 的审阅迁移。
+普通进度清单可以直接创建和更新。用户要求先审阅时，模型须在相关执行前登记审阅限制。已生效的审阅限制只允许 Policy 投影为 planning-safe 的业务调用。没有该限制时仍按各业务调用的授权执行，先于新计划开展的非 planning-safe 执行会关闭事前审阅迁移。[计划审阅与同批结算](../adr/0025-revisable-plan-progress.md#2026-12-02-送审与同批调用)
 
 Plan 协议必须遵守以下责任边界：
 

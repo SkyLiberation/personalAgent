@@ -10,11 +10,10 @@
 PERSONAL_AGENT_SKILL_SCOPES='{"projects":[{"session_id":"pdf-project","root":"D:/projects/pdf"}]}'
 ```
 
-`PERSONAL_AGENT_CONVERSATION_GOAL_MODE` 默认 `enabled`。设为 `disabled` 时，授权工具按各自准入规则提供。由于现有回答核验消费已接纳 Goal，该部署须将 `features.answer_verification` 设为 `false`。切换模式使用新进程和新会话，恢复沿用原模式。[Goal 装配规格](optimization/to_verify/analysis-goal-maintenance.md#goal-模块的可选装配)
+Web 宿主为该会话装配 Goal 服务和自动续轮。服务重启后可用 `/goal resume` 重新激活。CLI、飞书提供普通回答。[会话 Goal](adr/0066-session-goal.md)
 
-部署可通过 `PERSONAL_AGENT_ANSWER_RESULT` 的 JSON 配置开启回答测试模式，例如 `{"test_mode":true}`；默认 `false`，且只接受 `test_mode` 字段。目标和回答核验由 [`config/feature_flags.toml`](../config/feature_flags.toml) 的 `features.goal_verification`、`features.answer_verification` 控制，默认均开启。`PERSONAL_AGENT_FEATURE_FLAGS_CONFIG` 可指定另一份 TOML；未指定时从进程工作目录的 `config/feature_flags.toml` 读取。文件缺失、格式错误、未知键、缺项或非布尔值时启动失败。
+`PERSONAL_AGENT_ANSWER_RESULT` 的 JSON 字段 `test_mode` 默认 false，部署可显式开启回答测试模式。
 
-开关在进程启动时读取，经 Runtime 注入并在 Journal 的运行及对话边界绑定。修改配置后使用新进程和独立会话；恢复不能切换实验臂。关闭核验不生成通过事实，不提供完整核验或发布资格；两类核验的适用范围、关闭语义和比较条件由[实验组 1](evals/feature-flag-experiments.md)拥有，决定见 [ADR 0050](adr/0050-verification-feature-flags.md)。
 
 参考 [.env.example](../.env.example)。
 
@@ -62,6 +61,14 @@ token 边界按已提交用量检查，最后一次模型请求可能使实际�
 独立任务可在 `retain_task_workspace: true` 的许可上启用 `persistent_bash: true`。同一任务内的 Bash 进程和临时文件可跨轮复用，工作区关闭或服务关停时结束持久进程。旧的部署文件须移除 `expires_at` 后用于新会话，封存轮次和检查点继续使用其原版本。
 
 匹配许可的对话取得 `bash` 并聚合历轮已消费额度。它与 `PERSONAL_AGENT_RETRIEVAL_EXPERIMENT_CONFIG` 互斥。检索实验环境可基于其既有部署身份装配本机 Bash。工作区及执行契约见 [Bash 沙箱决定](adr/0056-bash-workspace.md#linux-原生沙箱迁移)。
+
+## 子会话与后台作业
+
+`PERSONAL_AGENT_DEFERRED_WORK` 接受 JSON。`local_agents: true` 开放本地子会话。`deadline_seconds` 默认 1200，`max_active_agents` 和 `max_active_jobs` 默认各 2。`child_tokens` 和 `child_steps` 默认 8000 与 3，每次激活从原轮的共享额度中预留。启用具名工具组时加入 `delegation` 才开放子会话工具。
+
+共享工作区使用 `workspace_dir` 和 `tool_workspace_root` 绑定同一目录。`workspace_writers` 和 `workspace_readers` 登记工具完整名称及需要检查的所有目标参数。`workspace_handles` 登记内存文档工具的句柄参数 `argument` 和目标后缀 `suffix`。其他可供子级读取的已隔离原件服务由 `child_read_tools` 选择。子会话只能用其授权路径操作生成中的工作区文件。
+
+Bash 许可中的 `allow_background: true` 开放 `run_in_background`、`job_status` 和 `cancel_job`。该模式使用独立临时沙箱，不能与共享或持久 Bash 工作区同时配置。Web 进程启动后扫描原持久存储并恢复可继续的工作。[后台持久化决定](adr/0064-continuable-agents-and-background-results.md)
 
 ## 飞书配置
 
@@ -156,7 +163,7 @@ instruction 提供给模型，Runtime 随后执行同一 Pydantic 校验；首�
 截至 2026-09-29，当前使用的 [MiMo Chat Completions API](https://mimo.mi.com/docs/en-US/api/chat/openai-api) 对该模型只公布 `thinking.type=enabled|disabled`，没有思考强度档位或 `reasoning_effort` 参数。[MiMo Responses API](https://mimo.mi.com/docs/en-US/api/chat/responses) 虽接受 `reasoning.effort` 的 `none`、`minimal`、`low`、`medium`、`high` 等值，官方明确说明 `none` 关闭思考，其余有效值当前均以相同方式开启思考，不能调节实际强度；`max_completion_tokens` 只限制思考与正文的总输出量。本轮研究验证维持现有 `enabled` 配置。
 诊断输出额度独立声明，不通过 `extra_body` 覆盖调用方的 typed 输出预算。已有应用进程需
 重新加载配置才能使用切换后的模型；配置不代表所有生成式 Adapter 已通过真实集成验收。
-正式 Conversation 意图识别及其既有修订请求共用 32,768 输出上限，Action/Final 调用方也指定 32,768，额度均包含思考与正文；Conversation 语义核验调用也指定 32,768；具体构造和职责见[核验专题](topics/verification-and-completion.md)。这些额度修正用于避免已复现的思考截断，不代表完整链路预算或答案质量已验收。正式入口的预算诊断和独立组件请求分别记录于[连续链路证据](evals/02-current-case-inventory.md#mimo-thinking-连续链路与意图输出预算)与[MiMo thinking 组件诊断](evals/02-current-case-inventory.md#mimo-thinking-成文与对话反问诊断)，不能混算。
+正式 Conversation 意图识别及其既有修订请求共用 32,768 输出上限，Action/Final 调用方也指定 32,768，额度均包含思考与正文；具体构造和职责见[核验专题](topics/verification-and-completion.md)。这些额度修正用于避免已复现的思考截断，不代表完整链路预算或答案质量已验收。正式入口的预算诊断和独立组件请求分别记录于[连续链路证据](evals/02-current-case-inventory.md#mimo-thinking-连续链路与意图输出预算)与[MiMo thinking 组件诊断](evals/02-current-case-inventory.md#mimo-thinking-成文与对话反问诊断)，不能混算。
 
 旧后台调查路径在正式 20 样本中为 `0/20 delivered`，且没有证明独立生命周期不可替代的
 需求 baseline，因此相关服务、队列和配置已经撤回。当前 Conversation 同类研究请求重跑也为

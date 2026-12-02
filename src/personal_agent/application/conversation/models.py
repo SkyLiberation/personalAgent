@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from collections.abc import Iterable
+from datetime import UTC, datetime
 from typing import Annotated, Any, Literal
 from uuid import uuid4
 
@@ -7,18 +9,19 @@ from pydantic import (
     AliasChoices, AwareDatetime, BaseModel, ConfigDict, Field, TypeAdapter, ValidationInfo,
     field_validator, model_serializer, model_validator,
 )
-from personal_agent.capabilities.contracts.model import ModelActionInvocation, ModelAssistantMessage, ModelCapacityCheck, ModelHistoryEntry, ModelToolExchange, StructuredModelRequest, ModelActionDefinition, ModelOutputTransport, model_request_digest
-from personal_agent.capabilities.contracts.verification import (
-    ActionGoalJudgment,
-    ConversationAnswerSegment,
-)
+from personal_agent.capabilities.contracts.model import ModelActionInvocation, ModelAssistantMessage, ModelCapacityCheck, ModelHistoryEntry, ModelToolExchange, StructuredModelRequest, ModelActionDefinition, ModelOutputTransport, ToolStepHandlerKey, model_request_digest
+from personal_agent.capabilities.contracts.model import ModelAttemptRecord
+from personal_agent.kernel.contracts.answer_result import ConversationAnswerSegment
 
 from personal_agent.kernel.contracts.resource import ResourceRef
+from personal_agent.kernel.contracts.background import CompletionNotice
 from personal_agent.kernel.contracts.answer_result import AnswerProtocolVersion, AnswerResultConfig
-from personal_agent.kernel.contracts.goal import ConversationGoalMode
-from personal_agent.kernel.feature_flags import FeatureFlags
 from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal, ExecutionScope, SessionId, TurnId
 from personal_agent.kernel.contracts.tool import ConversationToolProfile, ToolBindingIdentity
+from personal_agent.kernel.contracts.tool_origin import ModelToolOrigin
+from personal_agent.kernel.timing import ProcessInstant
+from .turn_timing import TurnTiming
+from .session_goal import GoalRoundSource
 from personal_agent.kernel.contracts.tool_result import ToolResultView
 from personal_agent.application.conversation.workspace_changes import WorkspaceChangeConfirmation, WorkspaceChangeOperation
 from personal_agent.application.artifacts.models import (
@@ -41,9 +44,9 @@ from .tool_requests import WriteArtifactArgs
 from .skills import LOAD_SKILL_CAPABILITY, LoadedSkillIdentity, PublishedSkillScripts
 from .mcp_loading import MCPLoadReceipt, MCPToolDirectory
 from .history_models import (
-    HistoryCompactionCheckpoint, HistoryItemKey, HistoryToolPruningBoundary, VerificationHistoryCheckpoint,
+    HistoryCompactionCheckpoint, HistoryItemKey, HistoryToolPruningBoundary,
 )
-from .goal_models import AnalysisGoalRef, GoalItemId, GoalMaintenanceInvocation, GoalOperationRecord, GoalReadInvocation
+from .errors import ConversationOperationConflict
 
 
 ConversationInteractionMode = Literal["default", "auto"]
@@ -68,7 +71,7 @@ class ConversationMessage(_StrictModel):
         },
     )
 
-    role: Literal["user", "assistant"]
+    role: Literal["user", "assistant", "system"]
     content: str = Field(min_length=1)
 
     @field_validator("content")
@@ -127,8 +130,6 @@ WORKING_PLAN_MAX_STEPS = 12
 
 class WorkingPlanStepProposal(_StrictModel):
     step_id: str | None = Field(default=None, min_length=1, max_length=100)
-    goal_item_ids: tuple[GoalItemId, ...] | None = Field(default=None, max_length=32,
-        description="Active goal item IDs this step serves. Omit only to keep an existing step's IDs or when there is no structured goal.")
     description: str = Field(
         min_length=1,
         max_length=1_000,
@@ -184,7 +185,6 @@ class ConversationWorkingPlanStep(_StrictModel):
     )
     status: Literal["pending", "in_progress", "completed", "cancelled", "superseded"]
     completion_action_ids: tuple[str, ...] = ()
-    goal_item_ids: tuple[GoalItemId, ...] = ()
 
 
 class ConversationWorkingPlan(_StrictModel):
@@ -211,27 +211,14 @@ class ToolCallProposal(_StrictModel):
     tool_name: str = Field(min_length=1)
     arguments: dict[str, Any] = Field(default_factory=dict)
     binding: ToolBindingIdentity
+    handler_key: ToolStepHandlerKey | None = None
     concurrency: Literal["parallel", "exclusive"] = "exclusive"
     deduplicate: bool = False
     read_only: bool = False
     planning_safe: bool = False
 
 
-class AgentDelegationProposal(_StrictModel):
-    kind: Literal["agent_delegation"] = "agent_delegation"
-    action_id: str = Field(
-        default_factory=lambda: f"act_{uuid4().hex[:16]}", min_length=1
-    )
-    agent_id: str = Field(min_length=1)
-    bounded_sub_goal: str = Field(min_length=1, max_length=4_000)
-    context_projection_refs: tuple[str, ...] = ()
-    expected_artifact_types: tuple[str, ...] = ()
-    token_budget: int = Field(default=4_000, ge=1)
-    cost_budget: float = Field(default=1.0, ge=0)
-    time_budget_seconds: int = Field(default=240, ge=1, le=240)
-
-
-ActionProposal = ToolCallProposal | AgentDelegationProposal
+ActionProposal = ToolCallProposal
 
 
 class FinalMessage(_StrictModel):
@@ -243,7 +230,6 @@ class FinalMessage(_StrictModel):
 
     @property
     def message(self) -> str:
-        """Render the sole canonical body; never serialize a writable duplicate."""
         return "".join(segment.text for segment in self.segments)
 
 
@@ -259,16 +245,20 @@ class ReportTurnStatusArguments(_StrictModel):
         return message
 
 
+ExecutionRestriction = Literal["read_only", "plan_review", "paused"]
+
+
+class RestrictExecutionArguments(_StrictModel):
+    mode: ExecutionRestriction
+
+
 class RequestClarificationArguments(_StrictModel):
     question: str = Field(min_length=1, max_length=2_000, pattern=r"\S")
 
 
-class ClarificationInvocation(RequestClarificationArguments):
-    call_id: str = Field(min_length=1)
-
-
 class AnswerResultInvocation(_StrictModel):
     """A bound native operation; its module owns the business parameter decode."""
+
     call_id: str = Field(min_length=1)
     operation: str = Field(min_length=1)
     arguments: dict[str, Any]
@@ -284,28 +274,9 @@ class SubmittedFinal(_StrictModel):
     final: FinalMessage
 
 
-class ContinueTurnProposal(_StrictModel):
-    """Continue required work through actions, a coordination boundary, or both."""
-
-    kind: Literal["continue_turn"] = "continue_turn"
-    actions: tuple[ActionProposal, ...] = ()
-    working_plan: WorkingPlanProposal | None = None
-    wait_for_user: bool = False
-    message: str = Field(default="", max_length=4_000)
-    working_plan_call_id: str | None = Field(default=None, min_length=1)
-    goal_maintenance: GoalMaintenanceInvocation | None = None
-    goal_read: GoalReadInvocation | None = None
-
-    @model_validator(mode="after")
-    def _action_ids_are_unique(self) -> "ContinueTurnProposal":
-        action_ids = [action.action_id for action in self.actions]
-        if len(action_ids) != len(set(action_ids)):
-            raise ValueError("actions in one turn require unique action_id values")
-        return self
-
-
 class EffectiveToolCapability(_StrictModel):
     name: str
+    wire_name: str | None = None
     description: str
     input_schema: dict[str, Any]
     strict: bool = True
@@ -315,23 +286,16 @@ class EffectiveToolCapability(_StrictModel):
     safely_retryable: bool
     emits_verified_artifact: bool = False
     binding: ToolBindingIdentity | None = None
+    handler_key: ToolStepHandlerKey | None = None
+    step_note: str = ""
     concurrency: Literal["parallel", "exclusive"] = "exclusive"
     tool_loading: Literal["eager", "on-demand"] | None = None
-
-
-class EffectiveAgentCapability(_StrictModel):
-    agent_id: str
-    description: str
-    task_types: tuple[str, ...] = ()
-    allowed_operations: tuple[str, ...] = ()
 
 
 class EffectiveCapabilities(_StrictModel):
     """Transient projection from registries and current availability."""
 
     tools: tuple[EffectiveToolCapability, ...] = ()
-    agents: tuple[EffectiveAgentCapability, ...] = ()
-    skill_summaries: str = ""
     mcp_directories: tuple[MCPToolDirectory, ...] = ()
 
 
@@ -387,18 +351,24 @@ class DecisionFeedback(_StrictModel):
 
 class ActionObservation(_StrictModel):
     evidence_eligible: bool = True
+    # Review timing uses the sealed branch used for execution, even if its grant later changes.
+    planning_safe_at_dispatch: bool = False
 
     @model_serializer(mode="wrap")
     def serialize_evidence_boundary(self, handler):
         serialized = handler(self)
         if self.evidence_eligible:
             serialized.pop("evidence_eligible", None)
+        if not self.planning_safe_at_dispatch:
+            serialized.pop("planning_safe_at_dispatch", None)
         if self.skill_scripts is None:
             serialized.pop("skill_scripts", None)
         if self.mcp_load_receipt is None:
             serialized.pop("mcp_load_receipt", None)
         if self.result_view is None:
             serialized.pop("result_view", None)
+        if self.deferred_notice is None:
+            serialized.pop("deferred_notice", None)
         return serialized
     kind: Literal[
         "context_evidence",
@@ -411,6 +381,7 @@ class ActionObservation(_StrictModel):
     status: Literal["succeeded", "failed", "running", "cancelled", "unknown"]
     payload: dict[str, Any] = Field(default_factory=dict)
     result_view: ToolResultView | None = None
+    deferred_notice: CompletionNotice | None = None
     skill_scripts: PublishedSkillScripts | None = None
     mcp_load_receipt: MCPLoadReceipt | None = None
     plan_step_id: str | None = Field(default=None, min_length=1, max_length=100)
@@ -419,8 +390,7 @@ class ActionObservation(_StrictModel):
         min_length=64,
         max_length=64,
         description=(
-            "Canonical digest of the admitted tool name and arguments that produced "
-            "this observation. It identifies an exact retry; it is not authorization."
+            "Digest of the tool arguments, or of the exact accepted request for a pre-dispatch cancellation."
         ),
     )
 
@@ -474,11 +444,11 @@ class ArtifactSourceInput(_StrictModel):
 class _AcceptedToolRequest(_StrictModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
     action_id: str = Field(min_length=1)
+    origin: ModelToolOrigin
     execution_scope: ExecutionScope
     request_digest: ContentDigest
     binding: ToolBindingIdentity
     plan_step_id: str | None = None
-    goal_ref: AnalysisGoalRef | None = None
 
 
 class AcceptedArtifactToolRequest(_AcceptedToolRequest):
@@ -513,6 +483,7 @@ class MCPWriteDispatch(_StrictModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True)
     action_id: str = Field(min_length=1)
+    origin: ModelToolOrigin
     tool_name: str = Field(min_length=1)
     request_digest: ContentDigest
     binding: ToolBindingIdentity
@@ -585,6 +556,8 @@ class TurnContextComposition(_StrictModel):
     prompt_version: str = ""
     input_tokens: int | None = None
     capacity: ModelCapacityCheck | None = None
+    history_input_pressure_tokens: int | None = Field(default=None, ge=0)
+    invocation_id: str | None = None
 
     @property
     def total_chars(self) -> int:
@@ -619,8 +592,8 @@ class ResearchExperimentDelivery(_StrictModel):
 class ModelCallDisposition(_StrictModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
     call_id: str = Field(min_length=1)
-    operation: Literal["working_plan", "read_working_plan", "answer_result", "maintain_goal",
-                       "read_current_goal", "request_clarification"]
+    operation: Literal["working_plan", "read_working_plan", "answer_result", "request_clarification", "restrict_execution"]
+    restriction: ExecutionRestriction | None = None
     status: Literal["accepted", "deferred"]
     plan_id: str | None = None
     plan_revision: int | None = Field(default=None, ge=1)
@@ -630,6 +603,8 @@ class ModelCallDisposition(_StrictModel):
 
     @model_validator(mode="after")
     def _bound_control_fact(self):
+        if (self.operation == "restrict_execution" and self.status == "accepted") != (self.restriction is not None):
+            raise ValueError("accepted execution restriction requires its mode")
         if (self.plan_id is None) != (self.plan_revision is None):
             raise ValueError("plan disposition requires both identity and revision")
         if self.operation == "working_plan" and self.status == "accepted" and self.plan_id is None:
@@ -718,6 +693,25 @@ class ModelResponseReference(_StrictModel):
     content_digest: ContentDigest
 
 
+class ToolCallInterval(BaseModel):
+    """Caller-side boundaries of one model tool, including time awaiting confirmation."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    call_id: str = Field(min_length=1)
+    started_at: AwareDatetime
+    settled_at: AwareDatetime | None = None
+    local_handler: bool = False
+
+    @classmethod
+    def settle_batch(cls, call_ids: Iterable[str], started_at: datetime) -> tuple["ToolCallInterval", ...]:
+        settled_at = datetime.now(UTC)
+        return tuple(cls(call_id=call_id, started_at=started_at, settled_at=settled_at) for call_id in call_ids)
+
+    def extends(self, previous: "ToolCallInterval") -> bool:
+        return (self.started_at == previous.started_at and self.local_handler == previous.local_handler
+                and (previous.settled_at is None or self == previous))
+
+
 class ModelDecisionRecord(_StrictModel):
     """Journal-owned invocation and actual responses, including invalid output."""
 
@@ -726,18 +720,54 @@ class ModelDecisionRecord(_StrictModel):
     operation: str = Field(min_length=1)
     request: ModelRequestReference
     step_no: int | None = Field(default=None, ge=1, validation_alias=AliasChoices("step_no", "turn_index"))
+    step_started_at: ProcessInstant | None = None
+    assistant_assembled_at: ProcessInstant | None = None
+    step_closed_at: ProcessInstant | None = None
     input_start: int = Field(ge=0)
+    attempts: tuple[ModelAttemptRecord, ...] = ()
     response_refs: tuple[ModelResponseReference, ...] = ()
     assistant: ModelAssistantMessage | None = None
     protocol_exchanges: tuple[ModelToolExchange, ...] = ()
     dispositions: tuple[ModelCallDisposition, ...] = ()
+    tool_intervals: tuple[ToolCallInterval, ...] = ()
     blocked_by: HistoryItemKey | None = None
     status: Literal["pending", "decoded", "invalid", "failed"] = "pending"
     diagnostics: str | None = None
     consumed: bool = False
 
+    def with_tool_intervals(self, observations: Iterable[ToolCallInterval]) -> "ModelDecisionRecord":
+        if not observations:
+            return self
+        intervals = {item.call_id: item for item in self.tool_intervals}
+        call_ids = set(self.assistant.call_ids) if self.assistant is not None else set()
+        for item in observations:
+            if item.call_id not in call_ids:
+                raise ConversationOperationConflict("工具计时缺少同一步骤的原生调用")
+            previous = intervals.get(item.call_id)
+            if previous is not None and not item.extends(previous):
+                raise ConversationOperationConflict("已记录的工具计时不可改写")
+            intervals[item.call_id] = item
+        merged = tuple(intervals.values())
+        return self if merged == self.tool_intervals else self.model_copy(update={"tool_intervals": merged})
+
+    def consume(self) -> "ModelDecisionRecord":
+        if self.consumed:
+            return self
+        return self.model_copy(update={"consumed": True,
+            "step_closed_at": ProcessInstant.now() if self.step_no is not None else None})
+
+    @property
+    def active_response_refs(self) -> tuple[ModelResponseReference, ...]:
+        timed_out = {attempt.attempt_id for attempt in self.attempts if attempt.caller_timed_out}
+        return tuple(ref for ref in self.response_refs if ref.attempt_id not in timed_out)
+
     @model_validator(mode="after")
     def _original_references_are_bound(self):
+        interval_ids = {interval.call_id for interval in self.tool_intervals}
+        if len(interval_ids) != len(self.tool_intervals) or interval_ids.difference(
+            self.assistant.call_ids if self.assistant else ()
+        ):
+            raise ValueError("tool interval must belong to one native call of this decision")
         if self.request.invocation_id != self.invocation_id or self.request.operation != self.operation:
             raise ValueError("model request reference is bound to another invocation")
         if self.request.kind == "tool_calling":
@@ -747,47 +777,32 @@ class ModelDecisionRecord(_StrictModel):
             raise ValueError("only a main model decision belongs to a Step")
         if len({ref.attempt_id for ref in self.response_refs}) != len(self.response_refs):
             raise ValueError("model response references repeat an attempt identity")
+        attempts = {item.attempt_id: item for item in self.attempts}
+        if len(attempts) != len(self.attempts):
+            raise ValueError("model invocation repeats a transport attempt")
+        received = {a.attempt_id for a in self.attempts if a.decode_status is not None}
+        if received != {ref.attempt_id for ref in self.response_refs}:
+            raise ValueError("model receipt must be bound to its transport attempt")
         if any(ref.invocation_id != self.invocation_id or ref.sequence != index
                for index, ref in enumerate(self.response_refs)):
             raise ValueError("model response references are not in committed sequence")
         return self
 
 
-class ActionGoalBinding(_StrictModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
-    action_id: str
-    goal_ref: AnalysisGoalRef
-    request_digest: ContentDigest
-    input_refs: tuple[ResourceRef, ...]
-    prompt_version: str
-
-
-class ActionGoalReview(_StrictModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
-    binding: ActionGoalBinding
-    judgment: ActionGoalJudgment
-
-    @model_validator(mode="after")
-    def judgment_matches_action(self) -> ActionGoalReview:
-        if self.binding.action_id != self.judgment.action_id:
-            raise ValueError("action goal judgment does not match its action")
-        return self
-
-
 class InteractionTrace(_StrictModel):
-    action_goal_reviews: tuple[ActionGoalReview, ...] = ()
-    goal_compliance_history_compacted_through: int = Field(default=0, ge=0, validation_alias=AliasChoices(
-        "goal_compliance_history_compacted_through", "action_goal_history_compacted_through"))
-    goal_operations: tuple[GoalOperationRecord, ...] = ()
+    goal_round: GoalRoundSource | None = None
+    direct_goal_command: str | None = None
+    requested_session_creation: bool | None = None
+    inherited_read_only: bool = False
+    timing: TurnTiming | None = None
+    source_platform: str = "web"
+    deferred_deadline_at: AwareDatetime | None = None
     answer_protocol_version: AnswerProtocolVersion | None = None
     answer_result_binding: AnswerResultConfig | None = None
-    feature_flags_binding: FeatureFlags = Field(default_factory=FeatureFlags)
     tool_profile_binding: ConversationToolProfile = Field(default_factory=ConversationToolProfile)
     skill_scope_digest: ContentDigest | None = None
-    goal_mode: ConversationGoalMode = ConversationGoalMode.ENABLED
     history_compaction: HistoryCompactionCheckpoint | None = None
     history_tool_pruning: tuple[HistoryToolPruningBoundary, ...] = ()
-    verification_history_compactions: tuple[VerificationHistoryCheckpoint, ...] = Field(default=(), max_length=2)
     revision: int = Field(default=1, ge=1)
     turn_id: TurnId
     session_id: SessionId
@@ -818,12 +833,7 @@ class InteractionTrace(_StrictModel):
     def read_retired_metadata(cls, value):
         if not isinstance(value, dict):
             return value
-        fields = {key: item for key, item in value.items() if key != "review_criteria"}
-        flags = fields.get("feature_flags_binding")
-        if isinstance(flags, dict):
-            fields["feature_flags_binding"] = {key: item for key, item in flags.items()
-                                               if key not in {"interaction_intent_classification", "low_budget_warning"}}
-        return fields
+        return {key: item for key, item in value.items() if key != "review_criteria"}
 
     @model_validator(mode="before")
     @classmethod
@@ -848,33 +858,53 @@ class InteractionTrace(_StrictModel):
 
     @property
     def responded_steps(self) -> tuple[ModelDecisionRecord, ...]:
-        return tuple(record for record in self.model_decisions if record.step_no is not None and record.response_refs)
+        return tuple(record for record in self.model_decisions if record.step_no is not None and record.active_response_refs)
 
-    def goal_messages(self, *, step: int | None = None) -> tuple[ConversationMessage, ...]:
-        return self.messages + tuple(
-            ConversationMessage(role="user", content=item.text)
-            for item in self.steering if step is None or item.after_step < step
-        )
+    @property
+    def pending_plan_review(self) -> ModelCallDisposition | None:
+        step = next(iter(reversed(self.responded_steps)), None)
+        if step is None or not step.consumed:
+            return None
+        return next((item for item in step.dispositions if item.plan_waiting), None)
+
+    def dispatch_cancelled(self, action_id: str, request_digest: str) -> bool:
+        return any(isinstance(item, ActionObservation) and item.action_id == action_id
+                   and item.status == "cancelled" and item.execution_request_digest == request_digest
+                   for item in self.inputs)
+
+    def require_tool_decision(self, origin: ModelToolOrigin, action_id: str) -> ModelDecisionRecord:
+        record = next((step for step in self.responded_steps if step.invocation_id == origin.invocation_id), None)
+        if record is None or record.assistant is None or action_id not in record.assistant.call_ids:
+            raise ConversationOperationConflict("工具调用缺少匹配的原主模型决策")
+        return record
 
     @property
     def current_step_no(self) -> int:
         """Step whose response owns the current decision, or zero before any response."""
         return next((record.step_no for record in reversed(self.model_decisions)
-                     if record.step_no is not None and record.response_refs), 0)
+                     if record.step_no is not None and record.active_response_refs), 0)
 
     @property
     def bash_profile_digest(self) -> ContentDigest | None:
         return self.bash_authorization_digest or self.deployment_digest
 
     @property
-    def first_goal_operation(self) -> GoalOperationRecord | None:
-        return next((item for item in self.goal_operations if item.operation != "read"), None)
+    def execution_restrictions(self) -> frozenset[ExecutionRestriction]:
+        restrictions = {item.restriction for decision in self.model_decisions
+                        for item in decision.dispositions if item.restriction is not None}
+        if self.inherited_read_only:
+            restrictions.add("read_only")
+        return frozenset(restrictions)
 
     @model_validator(mode="after")
     def execution_authorization_is_bound(self) -> InteractionTrace:
-        kinds = tuple(item.kind for item in self.verification_history_compactions)
-        if len(kinds) != len(set(kinds)):
-            raise ValueError("verification history has duplicate responsibility checkpoints")
+        if self.inherited_read_only and self.goal_round is None:
+            raise ValueError("Only an automatic goal round may inherit its originating read-only boundary")
+        if self.direct_goal_command is not None and (
+            self.goal_round is None or self.goal_round.round_number != 1 or len(self.messages) != 1
+            or self.messages[0].role != "system"
+        ):
+            raise ValueError("只有空会话的首个 Goal 自动轮可附带真实创建命令")
         steps = [record.step_no for record in self.model_decisions if record.step_no is not None]
         if steps != sorted(set(steps)) or any(record.input_start > len(self.inputs) for record in self.model_decisions):
             raise ValueError("native decision history is out of order or outside committed interaction facts")
@@ -893,6 +923,7 @@ ConversationTurnDisposition = Literal[
     "plan_ready",
     "limitation",
     "failed",
+    "waiting_results",
 ]
 
 
@@ -904,8 +935,11 @@ class ConversationSessionSummary(_StrictModel):
 
 class ConversationHistoryTurn(_StrictModel):
     turn_id: TurnId
+    goal_round: GoalRoundSource | None = None
     messages: tuple[ConversationMessage, ...]
+    progress_messages: tuple[ConversationMessage, ...] = ()
     input_artifacts: tuple[ArtifactResourceItem, ...] = ()
+    resources: tuple[ArtifactResourceItem, ...] = ()
     disposition: ConversationTurnDisposition | Literal["pending"]
 
 
@@ -922,16 +956,13 @@ class ConversationTurnView(_StrictModel):
 __all__ = [
     "ActionObservation",
     "ActionProposal",
-    "AgentDelegationProposal",
     "CommittedUsage",
-    "ContinueTurnProposal",
     "ConversationInteractionMode",
     "ConversationMessage",
     "ConversationWorkingPlan",
     "ConversationWorkingPlanStep",
     "ConversationTurnView",
     "DecisionFeedback",
-    "EffectiveAgentCapability",
     "EffectiveCapabilities",
     "EffectiveToolCapability",
     "FinalMessage",

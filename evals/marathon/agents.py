@@ -17,7 +17,9 @@ from pydantic import BaseModel, Field
 
 from evals.conversation_http import product, stream_turn, turn_path, wait_for_product
 from evals.deepseek_runtime import native_runtime, write_profile
+from evals.deepseek_usage import read_harness_usage
 from evals.longDS.retrieval_capture_audit import SdkResponseObservation
+from personal_agent.capabilities.contracts.model_usage import ModelUsageSample
 from evals.longDS.run_longds_harness import write_record
 from evals.Toolathlon.runner import container, postgres_url, product_environment
 from personal_agent.adapters.web.auth import WEB_OWNER_PRINCIPAL
@@ -69,7 +71,6 @@ def personal(
     skill_root: Path | None = None,
     user_skill_home: Path | None = None,
     project_skill_root: Path | None = None,
-    apply_benchmark_flags: bool = True,
 ):
     session_id = f"marathon-{uuid4().hex}"
     authorization = BashExecutionAuthorization(
@@ -114,7 +115,6 @@ def personal(
             ],
             model_env,
             bash_deployment=deployment,
-            apply_benchmark_flags=apply_benchmark_flags,
         )
         auth = env["PERSONAL_AGENT_WEB_OWNER_KEY"]
         for name in (
@@ -167,14 +167,14 @@ def personal(
                 for path in responses - seen:
                     item = SdkResponseObservation.model_validate_json(path.read_bytes())
                     if item.completed and item.response and item.response.usage:
-                        usage.append(item.response.usage)
+                        usage.append(ModelUsageSample.from_provider(item.response.usage))
                 seen.update(responses)
                 requests = set((output / "sdk").glob("*.http.request.json"))
                 delivery.model_requests = len(requests - sent)
                 sent.update(requests)
                 delivery.tokens = sum(item.known_tokens for item in usage)
                 delivery.peak_input = max(
-                    (u.prompt_tokens for u in usage if u.prompt_tokens is not None),
+                    (u.input_tokens for u in usage if u.input_tokens is not None),
                     default=None,
                 )
                 trace = output / f"turn-{number:03}.trace.json"
@@ -248,32 +248,8 @@ def personal_turn(
 
 
 def harness_usage(events: Iterable[dict]) -> tuple[int, int | None]:
-    """Read true provider usage from native assistant settlements and summaries."""
-    inputs: list[int] = []
-    total = 0
-    for event in events:
-        kind = event["type"]
-        if kind not in {"assistant/message", "assistant/attempt", "compaction/summary"}:
-            continue
-        data = event.get("data") or {}
-        usage = data.get("usage")
-        if usage is None and kind in {"assistant/message", "assistant/attempt"}:
-            for record in reversed(data.get("stream", [])):
-                chunk = record.get("chunk", record)
-                if chunk.get("type") == "usage":
-                    usage = chunk.get("usage")
-                    break
-        if not usage:
-            continue
-        context = sum(
-            usage.get(k, 0) or 0
-            for k in ("inputTokens", "cacheReadTokens", "cacheWriteTokens")
-        )
-        inputs.append(context)
-        total += usage.get("totalTokens") or (
-            context + (usage.get("outputTokens") or 0)
-        )
-    return total, max(inputs, default=None)
+    usage = read_harness_usage(events)
+    return usage.known_tokens, usage.peak_input
 
 
 @contextmanager

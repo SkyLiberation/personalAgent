@@ -1,0 +1,145 @@
+"""Conversation tool adapters for deferred work and continuable child sessions."""
+
+from collections.abc import Callable
+from datetime import datetime
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from personal_agent.application.artifacts.models import artifact_file_path
+from personal_agent.application.delegation import AcceptedActivation, ChildAdmissionUnknown, ContinuableAgents
+from personal_agent.kernel.contracts.agent import SubagentProfile
+from personal_agent.kernel.contracts.background import DeferredWorkRef, ParentTaskBinding
+from personal_agent.kernel.contracts.derivation import canonical_digest
+from personal_agent.kernel.contracts.resource import ResourceRef
+from personal_agent.kernel.contracts.tool import ToolArtifact, ToolBindingIdentity, ToolDefinition, ToolError, ToolGovernance
+from personal_agent.kernel.contracts.tool_runtime import ToolGatewayContext
+
+
+AWAIT_RESULTS = "await_results"
+DEFERRED_CONTROLS = frozenset({AWAIT_RESULTS, "start_agent", "send_to_agent", "close_agent"})
+
+
+class _Arguments(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+class AwaitResults(_Arguments):
+    refs: tuple[DeferredWorkRef, ...] = Field(min_length=1, max_length=16)
+    progress: str | None = Field(default=None, max_length=4000)
+
+
+class StartAgent(_Arguments):
+    profile: str = Field(min_length=1, max_length=80)
+    task: str = Field(min_length=1, max_length=8000)
+    input_refs: tuple[str, ...] = Field(default=(), description="Exact file_path values of the visible artifacts the child may read.")
+    output_paths: tuple[str, ...] = Field(default=(), description=(
+        "Every workspace output file that this child is authorized to create or change. "
+        "Use the exact requested names and casing. Use an empty list for a read-only child."
+    ))
+
+
+class ScopedStartAgent(StartAgent):
+    output_paths: tuple[str, ...] = Field(description=StartAgent.model_fields["output_paths"].description)
+
+
+class SendAgent(_Arguments):
+    child_ref: str = Field(min_length=1)
+    message: str = Field(min_length=1, max_length=8000)
+    input_refs: tuple[str, ...] = Field(default=(), description="Exact visible file_path values for newly granted artifacts.")
+
+
+class CloseAgent(_Arguments):
+    child_ref: str = Field(min_length=1)
+
+
+def _definition(name: str, args: type[BaseModel], description: str, invoke: Callable,
+                *, group: str, profile_names: tuple[str, ...] = ()) -> ToolDefinition:
+    schema = args.model_json_schema()
+    if profile_names:
+        schema["properties"]["profile"]["enum"] = list(profile_names)
+    binding = ToolBindingIdentity(operation_id=name, branch_id="conversation",
+                                  definition_digest=canonical_digest((name, schema, description)))
+    return ToolDefinition(
+        name=name, description=description, input_schema=schema, binding=binding,
+        governance=ToolGovernance(business_effect="write", concurrency="exclusive", retry_safe=True,
+                                  permission_scope="conversation:deferred_work", side_effects=("write_local",)),
+        validate_arguments=args.model_validate, execute=invoke, group=group, conversation_only=True, strict=False,
+    )
+
+
+def _accepted(value: AcceptedActivation) -> ToolArtifact:
+    return ToolArtifact(ok=True, data={"status": "accepted", "child_ref": value.child_ref,
+        "activation_ref": value.activation_ref.model_dump(mode="json")})
+
+
+def deferred_control_definitions(*, parent_for: Callable[[ToolGatewayContext], ParentTaskBinding],
+                                 known_work: Callable[[ParentTaskBinding, DeferredWorkRef], bool],
+                                 read_only_for: Callable[[ParentTaskBinding], bool],
+                                 deadline_for: Callable[[ParentTaskBinding], datetime],
+                                 agents: ContinuableAgents | None, profiles: tuple[SubagentProfile, ...],
+                                 output_paths_for: Callable[[tuple[str, ...]], tuple[str, ...]],
+                                 requires_workspace_scope: bool = False) -> tuple[ToolDefinition, ...]:
+    def wait(args: AwaitResults, context: ToolGatewayContext) -> ToolArtifact:
+        parent = parent_for(context)
+        if len(set(args.refs)) != len(args.refs) or any(not known_work(parent, ref) for ref in args.refs):
+            raise PermissionError("Wait requires distinct work references from this task")
+        return ToolArtifact(ok=True, data=args.model_dump(mode="json"))
+
+    definitions = [_definition(AWAIT_RESULTS, AwaitResults,
+        "Wait for any of the accepted work references in this task. Provide a user-facing progress message when appropriate.",
+        wait, group="conversation_control")]
+    if agents is None or not profiles:
+        return tuple(definitions)
+
+    def authorized_inputs(paths: tuple[str, ...], context: ToolGatewayContext) -> tuple[ResourceRef, ...]:
+        visible: dict[str, set[ResourceRef]] = {}
+        for ref in context.allowed_resource_refs:
+            if ref.resource_type == "artifact":
+                visible.setdefault(artifact_file_path(ref), set()).add(ref)
+        if len(set(paths)) != len(paths) or any(len(visible.get(path, ())) != 1 for path in paths):
+            raise PermissionError("input_refs must use distinct, exact file_path values visible to this task")
+        return tuple(next(iter(visible[path])) for path in paths)
+
+    def start(args: StartAgent, context: ToolGatewayContext) -> ToolArtifact:
+        parent = parent_for(context)
+        if read_only_for(parent) and (args.profile != "local" or args.output_paths):
+            raise PermissionError("只读任务只能启动无文件写入授权的本地子会话。")
+        try:
+            return _accepted(agents.start(parent=parent, action_id=context.tool_call_id,
+                profile=args.profile, task=args.task, input_refs=authorized_inputs(args.input_refs, context),
+                output_paths=output_paths_for(args.output_paths), source_platform=context.source_platform or "web",
+                deadline=deadline_for(parent)))
+        except ChildAdmissionUnknown as error:
+            raise ToolError(str(error), kind="unknown") from error
+
+    def send(args: SendAgent, context: ToolGatewayContext) -> ToolArtifact:
+        parent = parent_for(context)
+        try:
+            return _accepted(agents.send(parent=parent, action_id=context.tool_call_id,
+                child_ref=args.child_ref, message=args.message, input_refs=authorized_inputs(args.input_refs, context),
+                source_platform=context.source_platform or "web", deadline=deadline_for(parent),
+                read_only=read_only_for(parent)))
+        except ChildAdmissionUnknown as error:
+            raise ToolError(str(error), kind="unknown") from error
+
+    def close(args: CloseAgent, context: ToolGatewayContext) -> ToolArtifact:
+        agents.close(parent=parent_for(context), child_ref=args.child_ref)
+        return ToolArtifact(ok=True, data={"status": "closed", "child_ref": args.child_ref})
+
+    description = ("Start bounded work and receive a handle immediately. Put attachment file_path values in input_refs. "
+                   "To assign file writing to a child, put every exact destination in output_paths. "
+                   "Paths mentioned only in the task text do not grant access. Profiles: ") + ", ".join(
+        f"{profile.agent_id} ({'continuable local session' if profile.protocol == 'local' else 'single external run'}): "
+        f"{profile.description}"
+        for profile in profiles
+    )
+    definitions.extend((
+        _definition("start_agent", ScopedStartAgent if requires_workspace_scope else StartAgent,
+                    description, start, group="delegation",
+                    profile_names=tuple(profile.agent_id for profile in profiles)),
+        _definition("send_to_agent", SendAgent, "Queue follow-up work for the same direct local child session.",
+                    send, group="delegation"),
+        _definition("close_agent", CloseAgent, "Close a direct child for future work and request cancellation of active work.",
+                    close, group="delegation"),
+    ))
+    return tuple(definitions)

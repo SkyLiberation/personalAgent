@@ -19,6 +19,7 @@ from pydantic import (
     model_validator,
 )
 
+from personal_agent.kernel.contracts.background import DeferredWorkRef, ParentTaskBinding
 from personal_agent.kernel.contracts.resource import ResourceRef
 from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal, ExecutionScope
 from personal_agent.kernel.prompts import DEFAULT_PROMPTS
@@ -35,10 +36,10 @@ Seconds = Annotated[float, Field(ge=0, allow_inf_nan=False)]
 PositiveSeconds = Annotated[float, Field(gt=0, allow_inf_nan=False)]
 PositiveInteger = Annotated[int, Field(strict=True, gt=0)]
 ProcessStatus = Literal[
-    "dispatching", "succeeded", "failed", "timed_out", "output_limit", "unknown"
+    "dispatching", "succeeded", "failed", "timed_out", "output_limit", "cancelled", "unknown"
 ]
 ResultStatus = Literal[
-    "succeeded", "failed", "timed_out", "output_limit", "unknown", "invalid_output"
+    "succeeded", "failed", "timed_out", "output_limit", "cancelled", "unknown", "invalid_output"
 ]
 ErrorCode = Literal[
     "execution_failed",
@@ -48,6 +49,7 @@ ErrorCode = Literal[
     "invalid_output",
     "output_unavailable",
     "workspace_unavailable",
+    "cancelled",
 ]
 _FILENAME = re.compile(r"[A-Za-z0-9_.-]{1,64}\Z")
 _DEVICES = frozenset(
@@ -123,7 +125,9 @@ class BashWorkspaceFileAction(BashModel):
     file_path: str = Field(pattern=rf"^{BASH_TEMP_DIR}/[^\x00-\x1f]+$", max_length=4096)
 
 
-class BashArgs(BashShellArgs):
+class BashForegroundArgs(BashShellArgs):
+    model_config = ConfigDict(title="BashArgs")
+
     workspace_file: BashWorkspaceFileAction | None = None
 
     @model_serializer(mode="wrap")
@@ -131,7 +135,18 @@ class BashArgs(BashShellArgs):
         value = handler(self)
         if self.workspace_file is None:
             value.pop("workspace_file", None)
+        if value.get("run_in_background") is False:
+            value.pop("run_in_background")
         return value
+
+
+class BashBackgroundShellArgs(BashShellArgs):
+    run_in_background: bool = Field(default=False, description=DEFAULT_PROMPTS.get(
+        "bash_execution.parameter.run_in_background").template)
+
+
+class BashArgs(BashForegroundArgs, BashBackgroundShellArgs):
+    pass
 
 
 class BashWorkspaceFile(BashModel):
@@ -181,12 +196,13 @@ class BashExecutionProfile(BashModel):
     workspace: BashWorkspaceBinding | None = None
     task_workspace: BashTaskWorkspacePolicy | None = None
     persistent_bash: bool = False
+    allow_background: bool = False
     allow_network: bool = True
     hidden_directories: tuple[Path, ...] = ()
 
 
 class BashExecutionAuthorization(BashModel):
-    """Operator-owned permit for one foreground analysis conversation."""
+    """Operator-owned permit for one analysis conversation."""
 
     authorized_principal: AuthenticatedPrincipal
     conversation_id: str = Field(min_length=1, max_length=200, pattern=r"^[A-Za-z0-9._:-]+$")
@@ -197,6 +213,7 @@ class BashExecutionAuthorization(BashModel):
     workspace: BashWorkspaceBinding | None = None
     retain_task_workspace: Literal[True] | None = None
     persistent_bash: Literal[True] | None = None
+    allow_background: Literal[True] | None = None
     allow_network: bool = True
     hidden_directories: tuple[Path, ...] = ()
 
@@ -206,6 +223,8 @@ class BashExecutionAuthorization(BashModel):
             raise ValueError("Task workspaces require the standalone Bash profile")
         if self.persistent_bash and not self.retain_task_workspace:
             raise ValueError("Persistent Bash requires an authorized task workspace")
+        if self.allow_background and (self.workspace is not None or self.retain_task_workspace):
+            raise ValueError("Background Bash requires an isolated workspace per command")
         if any(not path.is_absolute() or path.parent == path for path in self.hidden_directories):
             raise ValueError("Hidden Bash directories must be absolute non-root paths")
         return self
@@ -225,6 +244,7 @@ class BashExecutionAuthorization(BashModel):
             limits=self.limits,
             workspace=self.workspace,
             persistent_bash=self.persistent_bash is True,
+            allow_background=self.allow_background is True,
             allow_network=self.allow_network,
             hidden_directories=self.hidden_directories,
             task_workspace=BashTaskWorkspacePolicy(
@@ -261,6 +281,7 @@ class BashExecutionCommand(BashModel):
     command_digest: Digest
     task_workspace: BashTaskWorkspaceAccess | None = None
     workspace_file: BashWorkspaceFileAction | None = None
+    background_parent: ParentTaskBinding | None = None
 
     @model_serializer(mode="wrap")
     def serialize_workspace_file(self, handler):
@@ -273,6 +294,8 @@ class BashExecutionCommand(BashModel):
         payload = self.model_dump(mode="json", exclude={"command_digest"})
         if self.task_workspace is None:
             payload.pop("task_workspace")
+        if self.background_parent is None:
+            payload.pop("background_parent")
         return canonical_digest(payload)
 
     @model_validator(mode="after")
@@ -280,6 +303,12 @@ class BashExecutionCommand(BashModel):
         prompts = info.context if isinstance(info.context, PromptCatalog) else DEFAULT_PROMPTS
         if self.workspace_file is not None and self.task_workspace is None:
             raise ValueError("file operations require an authorized task workspace")
+        if self.background_parent is not None and (
+            self.background_parent.principal != self.execution_scope.principal
+            or self.background_parent.session_id != self.execution_scope.session_id
+            or self.workspace_file is not None
+        ):
+            raise ValueError("Bash background job is outside its authorized execution scope")
         if self.deadline_at <= self.accepted_at:
             raise ValueError(prompts.render('bash_validation.deadline'))
         if (
@@ -307,6 +336,12 @@ class BashExecutionCommand(BashModel):
         if self.command_digest != self.bound_digest():
             raise ValueError(prompts.render('bash_validation.command_digest'))
         return self
+
+    @property
+    def job_ref(self) -> DeferredWorkRef:
+        if self.background_parent is None:
+            raise ValueError("Foreground Bash commands have no job reference")
+        return DeferredWorkRef(kind="job", id=self.command_digest)
 
 
 class BashExecutionFact(BashModel):
@@ -353,6 +388,59 @@ class BashBackendOutcome(BashModel):
     execution: BashExecutionFact
     stdout: bytes
     stderr: bytes
+
+
+class BashJobSource(BashModel):
+    """Locator for the original frozen Command in the accepted tool request."""
+
+    execution_scope: ExecutionScope
+    action_id: Identifier
+    request_digest: Digest
+    command_digest: Digest
+
+    @model_validator(mode="after")
+    def validate_source(self) -> BashJobSource:
+        if self.execution_scope.turn_id is None or self.execution_scope.task_id != self.action_id:
+            raise ValueError("Bash job must reference its original accepted action")
+        return self
+
+    @classmethod
+    def from_command(cls, command: BashExecutionCommand) -> BashJobSource:
+        return cls(execution_scope=command.execution_scope, action_id=command.action_id,
+                   request_digest=command.request_digest, command_digest=command.command_digest)
+
+
+class BashJobRecord(BashModel):
+    source: BashJobSource
+    admission: Literal["pending", "accepted", "rejected"] = "pending"
+    cancel_requested: bool = False
+    dispatched: bool = False
+    receipt: BashExecutionReceipt | None = None
+    result_version: int = Field(default=0, ge=0)
+    delivered_version: int = Field(default=0, ge=0)
+
+    @model_validator(mode="after")
+    def validate_record(self) -> BashJobRecord:
+        if (self.admission != "accepted" and (self.dispatched or self.cancel_requested or self.receipt is not None)
+                or (self.receipt is None) != (self.result_version == 0)
+                or self.delivered_version > self.result_version):
+            raise ValueError("Bash job has inconsistent dispatch or delivery state")
+        if self.receipt is not None and (self.receipt.command_digest != self.source.command_digest
+                                         or self.receipt.action_id != self.source.action_id):
+            raise ValueError("Bash job receipt is bound to another action")
+        return self
+
+
+class BashJobAccepted(BashModel):
+    status: Literal["accepted"] = "accepted"
+    job_ref: DeferredWorkRef
+
+
+class BashJobStatus(BashModel):
+    job_ref: DeferredWorkRef
+    status: ResultStatus | Literal["queued", "running"]
+    cancel_requested: bool
+    receipt: BashExecutionReceipt | None = None
 
 
 class BashInputManifest(BashModel):

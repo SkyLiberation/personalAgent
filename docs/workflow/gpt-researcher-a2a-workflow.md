@@ -6,23 +6,24 @@ GPT Researcher 是 Conversation 可选择的外部 Agent 执行资源。父 Conv
 
 ```text
 中文用户目标
-  -> Conversation 物化已装配且可用的 Agent 动作
-  -> 模型提出 agent_id、bounded_sub_goal、预期产物与预算
+  -> Conversation 物化授权后的 start_agent
+  -> 模型选择 gpt_researcher profile 并提供有界任务
   -> Application 校验能力与委派边界
   -> AgentTask + DelegationGrant + 稳定 submission_key
-  -> AgentGateway 提交与轮询
-  -> 子级状态、ArtifactRef 与有界内容进入 ActionObservation
+  -> 返回 activation_ref，父级可继续独立工作
+  -> 后台执行侧通过 AgentGateway 提交与轮询
+  -> 子级状态、ArtifactRef 与有界内容进入父级收件箱
   -> 父 Conversation 判断补证、综合与最终交付
   -> 适用 Verification 与 Completion
 ```
 
-真实消费者位于 [ConversationService](../../src/personal_agent/application/conversation/service.py)，原生动作由 [model_actions.py](../../src/personal_agent/application/conversation/model_actions.py)投影；执行与作用域由 [AgentGateway](../../src/personal_agent/agents/gateway.py)和 [Agent 契约](../../src/personal_agent/kernel/contracts/agent.py)约束。配置与外部服务启动见 [env.md](../env.md#gpt-researcher-a2a-配置)。
+原生委派动作由 [Conversation 工具](../../src/personal_agent/application/conversation/deferred_controls.py) 声明。外部激活由 [委派执行](../../src/personal_agent/application/delegation.py) 调用 [AgentGateway](../../src/personal_agent/agents/gateway.py)。配置与外部服务启动见 [env.md](../env.md#gpt-researcher-a2a-配置)。
 
 ## 提交、预算与恢复
 
 父级从已准入委派构造 `AgentTask` 和 `DelegationGrant`，以运行引用与 `action_id` 派生稳定提交键。Gateway 的 durable submission 保护重复提交，事实与恢复规则见 [ADR 0004](../adr/0004-durable-agent-submission-and-artifact-reference.md)。
 
-当前父级等待子任务直到终态或该委派的时间预算耗尽；超时时通过 Gateway 终止等待并返回执行状态。子级 Artifact 按父级身份与 owner 读取，有界摘录和完整内容引用一起交回。它们不能自动成为长期知识或父级完成事实。
+外部 A2A 激活只接受一次任务，返回句柄后由后台执行侧轮询。达到期限或关闭原任务时，执行侧通过 Gateway 对账或请求停止。父级在下一次安全模型步骤消费有界摘录和原件引用，也可通过 `await_results` 登记等待。[原轮续跑决定](../adr/0064-continuable-agents-and-background-results.md)
 
 能力未装配或不可用时，Application 返回明确反馈。模型的 Agent 选择、Gateway 的授权和实际远端结果分别记录；拒绝后不能由执行器静默替换 provider 或改写子目标。
 

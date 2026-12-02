@@ -1,7 +1,5 @@
 from personal_agent.application.conversation.models import (
     ActionObservation,
-    AgentDelegationProposal,
-    ContinueTurnProposal,
     ConversationEvent,
     ConversationInteractionMode,
     ConversationMessage,
@@ -33,8 +31,6 @@ from personal_agent.application.conversation.service import ConversationEventLis
 
 __all__ = [
     "ActionObservation",
-    "AgentDelegationProposal",
-    "ContinueTurnProposal",
     "ConversationEvent",
     "ConversationEventListener",
     "ConversationInteractionMode",

@@ -9,11 +9,6 @@ TRANSLATIONS = {
         version="2026-10-27.en.v1",
         template='Experiment completion validation is unavailable; the completed answer cannot be restored.',
     ),
-    'conversation.service.experiment_delivery_restore_unavailable': PromptTranslation(
-        source_version='2026-10-27.v1',
-        version="2026-10-27.en.v1",
-        template='The experiment delivery service is unavailable; the report submission cannot be restored.',
-    ),
     'conversation.service.run_deadline_limitation': PromptTranslation(
         source_version='2026-10-27.v1',
         version="2026-10-27.en.v1",
@@ -34,16 +29,6 @@ TRANSLATIONS = {
         version="2026-10-27.en.v1",
         template="Continue execution or complete this task's results according to the actual gaps. Existing experiments and drafts are preserved; rewriting the report alone cannot establish completion.",
     ),
-    'conversation.service.experiment_validation_unavailable': PromptTranslation(
-        source_version='2026-10-27.v1',
-        version="2026-10-27.en.v1",
-        template='Experiment completion validation is unavailable; the answer cannot be completed.',
-    ),
-    'conversation.service.experiment_incomplete_prefix': PromptTranslation(
-        source_version='2026-10-27.v1',
-        version="2026-10-27.en.v1",
-        template='Experiment delivery is still incomplete: ',
-    ),
     'conversation.service.artifact_unavailable': PromptTranslation(
         source_version='2026-10-27.v1',
         version="2026-10-27.en.v1",
@@ -58,11 +43,6 @@ TRANSLATIONS = {
         source_version='2026-10-27.v1',
         version="2026-10-27.en.v1",
         template='Background tasks that continue after this response ends, or can be queried or adjusted later, are not currently supported. No background work was started. You can continue the work in the current conversation.',
-    ),
-    'conversation.service.verification_budget_exhausted': PromptTranslation(
-        source_version='2026-10-27.v1',
-        version="2026-10-27.en.v1",
-        template='The tool-call budget is exhausted; no new verification has started.',
     ),
     'conversation.service.answer_result_repair': PromptTranslation(
         source_version='2026-10-27.v1',

@@ -2,7 +2,7 @@
 
 **Runtime 负责装配和执行机械事实，不拥有用户目标、领域状态或最终完成语义。** 当前普通交互是一个基于 typed Observation 的 Conversation loop；固定事务由各自 Application/Domain 拥有。
 
-Conversation 循环拥有执行、计量和唯一 `FinalMessage`。部署配置控制目标、回答的适用核验与回答测试模式，默认开启两类核验。Journal 绑定配置，恢复及同对话新 run 沿用原绑定。提交契约见 [ADR 0055](../adr/0055-unified-conversation-answer.md)，核验开关见 [ADR 0050](../adr/0050-verification-feature-flags.md)。
+Conversation 循环拥有执行、计量和最终答复。普通答复由主模型直接交付。检索实验由专有的结果契约检查。[ADR 0066](../adr/0066-session-goal.md)
 
 主循环采用原生 assistant 消息与动作协议，实施决定见 [ADR 0045](../adr/0045-native-intent-loop-and-recorded-model-output.md)。原生交换在真实 assistant／tool 消息之后追加对应 Runtime 反馈，取消了“仅最新”筛选；但新的真实运行已复现跨 run 同号回执被误删，以及两次压缩后仍超容量，当前完整历史契约尚未通过。归属、已成立部分与重新打开范围见[目标维护 Spec §9.18—§9.19](../optimization/to_verify/analysis-goal-maintenance.md#918-核验反馈与实际修复按原交互进入主循环)。实际生成、完整任务结果及限制由[统一设计](../optimization/to_verify/conversation-loop-schema.md)与[评测盘点](../evals/02-current-case-inventory.md)维护。
 
@@ -22,9 +22,8 @@ HTTP / CLI / Message Adapter
 
 ## Conversation loop
 
-每个用户轮次通过 `submit_goal_patch` 提交版本化目标。Journal 保存来源、已接纳变更及执行控制。目标接纳后开放已授权工具，按需使用 `read_current_goal({})`。业务动作仍由原权限和执行边界约束。[统一主循环规格](../optimization/to_verify/analysis-goal-maintenance.md#统一-conversation-主循环)
+同一轮内，模型可以使用业务工具并消费回执，也可以直接交付。长任务可通过 `create_goal` 或用户的 `/goal` 创建，宿主在会话空闲且已激活时接纳新的自动轮。[会话服务和驱动](../adr/0066-session-goal.md)
 
-目标与回答核验消费各自的历史、提交及反馈。回答核验使用生效目标、实际稿件及引用证据；绑定的检索实验沿用专有完成契约。运行中的验收条件由当前 Goal 派生，独立前置意图分类已退役。[目标核验](../context/goal-verifier.md) · [回答核验](../context/goal-compliance-verifier.md)
 
 `AgentRuntime` 装配 Conversation 的预算组件。它根据已提交用量和运行截止判断能否发起新模型请求或派发动作，并分配工具及 Agent 委派额度。Journal 持有用量、执行预留和结算，恢复沿用原截止。具体关口见[运行预算](../budge/README.md)。
 
@@ -33,15 +32,13 @@ HTTP / CLI / Message Adapter
 ```text
 messages + authenticated principal
   -> scoped context/capability materialization
-  -> goal patch and applicable goal verification
   -> action phase: one or more compatible Provider action calls
   -> deterministic Admission / budget / concurrency checks
   -> governed Tool/Agent/Application action execution
   -> ActionObservation | DecisionFeedback
   -> 模型继续选择动作，或以原生 assistant 正文／带属性提交形成完整候选
   -> 绑定检索实验：完整候选 -> SubmittedFinal -> 引用及实验文件检查 -> Completion
-  -> 普通：完整候选 -> 按配置核验目标遵循与引用证据 -> Completion
-  -> 交付确切通过的回答，或继续修订
+  -> 普通答复按提交的原文交付
 ```
 
 网页读取和其他工具回执作为模型成文的材料。成功读取网页后仍沿同一提交协议交付完整回答，引用可空；需要绑定已读取的来源时，由 Runtime 从当次可见原文核对坐标。
@@ -62,15 +59,14 @@ Conversation 把本轮 `EffectiveCapabilities` 物化为逐动作 `ModelActionDe
 
 主循环使用 `action_choice=auto`，有调用时先处理调用，无调用的完整合法 assistant 正文由回答模块解释为候选。内部 typed 输出工具按请求声明要求输出；服务提供方参数适配由[模型组合](../architecture/cross-cutting.md#2-模型调用的实际组合)拥有。
 
-当前原生引用候选由 `FinalMessage.segments` 唯一保存正文及引用，`message` 仅为按序拼接的只读属性；旧正文写字段已删除，外部 `ConversationMessage.content` 仍为字符串。代码检查已验证回执与该正文相同后交付。最新完整提交与原子修订契约见 [ADR 0031](../adr/0031-complete-final-revisions.md)，完整交接检查点已成立，局部合并仅有 Offline 消费证据，完整 E2E 未通过。原生分段迁移与证据边界见 [ADR 0023](../adr/0023-native-answer-segments-and-visible-citations.md)。
+当前原生引用候选由 `FinalMessage.segments` 唯一保存正文及引用，`message` 仅为按序拼接的只读属性；旧正文写字段已删除，外部 `ConversationMessage.content` 仍为字符串。Runtime 交付已提交的正文。最新完整提交与原子修订契约见 [ADR 0031](../adr/0031-complete-final-revisions.md)，完整交接检查点已成立，局部合并仅有 Offline 消费证据，完整 E2E 未通过。原生分段迁移与证据边界见 [ADR 0023](../adr/0023-native-answer-segments-and-visible-citations.md)。
 
 Plan 是否开始新一轮以同一会话和身份下 Journal 已接纳的 answer 为边界。未交付任务的修订保持 Plan 身份，跨轮恢复保留该 Plan 的成功执行资料。普通进度更新直接继续，用户要求先审阅时用工具进入等待。读写字段及可见性见[本地工具](../context/local-tools.md#5-conversation-直接声明的本地动作)，整体决定见 [ADR 0025](../adr/0025-revisable-plan-progress.md)。
 
-目标就绪后的完整 Markdown 正文形成 `answer` 候选。模型单独调用 `control_report_turn_status(message, disposition)` 时形成 `limitation` 或 `failed` 候选。两者进入同一 `FinalMessage` 出口。有工具调用时，正文用于说明当前动作。空白、reasoning、截断或非法角色不形成候选。交付前执行适用核验、预算、计划及未决执行检查。回答被拒后，原稿及真实反馈回原循环，模型继续取证或重新提交完整回答，见 [ADR 0049](../adr/0049-answer-regeneration-in-original-loop.md)。
+无工具调用的完整 Markdown 正文形成 `answer` 候选。模型单独调用 `control_report_turn_status(message, disposition)` 时形成 `limitation` 或 `failed` 候选。两者进入同一 `FinalMessage` 出口。有工具调用时，正文用于说明当前动作。空白、reasoning、截断或非法角色不形成候选。交付前检查预算、计划及未决执行。回答被拒后，原稿及真实反馈回原循环，模型继续取证或重新提交完整回答，见 [ADR 0049](../adr/0049-answer-regeneration-in-original-loop.md)。
 
 意图判断及后台来源修订使用 `prompted_json`，以通用 Schema 指令、原始 JSON 文本和严格类型／来源校验承载，不请求工具或 API 格式功能。其他已迁移的内部 typed 能力使用原生输出声明，由 Infra 通过 LangChain 公共转换导出参数。两类承载都保留原件，按请求执行有限修复，不强转业务值。模板与版本见 [Prompt Registry](../llm-prompts.md)，验证范围见[统一设计 §15](../optimization/to_verify/conversation-loop-schema.md#15-内部意图判断采用提示式json的候选)。
 
-验收条件约束结果，不表示已有待改正文或充分资料。模型根据任务选择合法 `disposition`；普通交互有冻结标准并提交 `answer` 时，运行系统执行适用语义核验。`clarification_required`、`limitation` 和 `failed` 不因标准存在而改成成功答案。该边界修复的实际用户结果见[评测记录](../evals/02-current-case-inventory.md#验收条件不再推导改稿任务的边界修复)。
 
 ### 回答测试模式
 
@@ -84,7 +80,7 @@ LongDS 无人值守入口采用测试模式。各阶段先组装可用动作，�
 
 整稿 verifier 注册为 `workflow_activity`，由运行系统调用并生成 `SemanticVerificationReceipt`，不进入模型可见能力。Verifier 聚合 `passed|failed`；运行系统将失败反馈交回主循环，模型可重新作答或继续取证。下一轮额度耗尽时停止。
 
-新主决策在能力物化前检查步数、token 和截止。普通工具额度耗尽后，Runtime 在派发前拦截调用，有决策余额时提示模型基于已取得的结果作答。已有付费原件可继续解码，交付仍经过适用核验。用量阈值按已知消费检查，在途请求可超出阈值。[预算执行](../budge/README.md#主决策与工具额度独立) · [评测盘点](../evals/02-current-case-inventory.md)
+新主决策在能力物化前检查步数、token 和截止。普通工具额度耗尽后，Runtime 在派发前拦截调用，有决策余额时提示模型基于已取得的结果作答。已有付费原件可继续解码，交付仍经过适用的业务结果检查。用量阈值按已知消费检查，在途请求可超出阈值。[预算执行](../budge/README.md#主决策与工具额度独立) · [评测盘点](../evals/02-current-case-inventory.md)
 
 正常动作批次在 Plan／continue 准入后、工具持久接受前，先由现有 Journal 提交本批已发生的模型费用、Context 和已接纳 Plan。后续提交写完整用量并保留 latest 业务事实，两个动作不重复累加同一响应费用；提交失败不继续派发。该顺序的真实阶段反事实已验收，完整重启与交付仍独立验收，见[研究 Spec](../optimization/to_verify/verify_results/research-experiment.md#2-决策状态先于持久接受)与 [ADR 0035](../adr/0035-research-experiment-artifact-delivery.md)。
 
@@ -143,4 +139,4 @@ Conversation 拥有最终答复。模型根据当前目标选择可读附件、�
 
 REST／SSE 共享安全错误投影，分别标明模型输出协议、上游请求或本地运行错误；字段与状态映射见 [API](../api.md#post-apiconversationturns)。
 
-独立分析的目标核验与回答核验已按职责拆分，当前契约见[Spec §9.14](../optimization/to_verify/analysis-goal-maintenance.md#914-分离目标核验与回答核验的职责及历史)。两者分别输出`UserRequirementAssessment`并聚合为原回执；新连续前三轮已交付，原分[1,1,1]、预声明用户结果通过／通过／失败，见[记录§34](../optimization/to_verify/verify_results/analysis-correctness.md#34-分离目标与回答核验的空会话连续前三轮)；旧失败由[记录§33](../optimization/to_verify/verify_results/analysis-correctness.md#33-逐项用户要求核验的空会话连续前三轮)保留。
+旧核验实验及当时使用的配置见[历史评测](../optimization/to_verify/verify_results/analysis-correctness.md)。

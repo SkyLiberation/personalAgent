@@ -4,6 +4,8 @@ from contextlib import ExitStack
 from typing import TYPE_CHECKING
 
 from personal_agent.application.conversation.models import ConversationHistoryTurn, ConversationSessionSummary
+from personal_agent.application.conversation.runtime_metrics import SessionMetricsView, TurnMetricsView
+from personal_agent.application.conversation.session_goal import SessionGoalView
 from personal_agent.kernel.config import Settings
 from personal_agent.kernel.contracts.policy import EntrySource
 from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal, ExecutionScope, SessionId
@@ -25,7 +27,7 @@ class AgentService:
 
     def __init__(
         self, settings: Settings | None = None,
-        *, skill_catalog: "SkillCatalog | None" = None,
+        *, skill_catalog: "SkillCatalog | None" = None, host_web_goals: bool = False,
     ) -> None:
         resolved_settings = settings or Settings.from_env()
         prompts = create_prompt_catalog(resolved_settings.prompt_language)
@@ -38,10 +40,14 @@ class AgentService:
                 prompts=prompts,
                 mcp_sources=mcp_sources,
                 skill_catalog=skill_catalog,
+                host_web_goals=host_web_goals,
             )
 
             resources.callback(self.runtime.close)
             self._resources = resources.pop_all()
+
+    def startup(self) -> None:
+        self.runtime.startup()
 
     def close(self) -> None:
         self._resources.close()
@@ -120,15 +126,26 @@ class AgentService:
     def conversation_trace(self, *args, **kwargs):
         return self.runtime.conversation_trace(*args, **kwargs)
 
+    def conversation_metrics(self, turn_id: str, *, step_no: int | None, principal: AuthenticatedPrincipal,
+                             include_audit: bool) -> TurnMetricsView:
+        return self.runtime.conversation_metrics(turn_id, step_no=step_no, principal=principal, include_audit=include_audit)
+
     def list_conversation_sessions(
         self, *, principal: AuthenticatedPrincipal,
     ) -> tuple[ConversationSessionSummary, ...]:
         return self.runtime.list_conversation_sessions(principal=principal)
 
+    def conversation_session_metrics(self, session_id: SessionId, *, principal: AuthenticatedPrincipal,
+                                     include_audit: bool) -> SessionMetricsView:
+        return self.runtime.conversation_session_metrics(session_id, principal=principal, include_audit=include_audit)
+
     def conversation_session_history(
         self, session_id: SessionId, *, principal: AuthenticatedPrincipal,
     ) -> tuple[ConversationHistoryTurn, ...]:
         return self.runtime.conversation_session_history(session_id, principal=principal)
+
+    def session_goal(self, session_id: SessionId, *, principal: AuthenticatedPrincipal, command: str | None = None) -> SessionGoalView:
+        return self.runtime.session_goal(session_id, principal=principal, command=command)
 
     def steer_conversation_turn(self, *args, **kwargs):
         return self.runtime.steer_conversation_turn(*args, **kwargs)

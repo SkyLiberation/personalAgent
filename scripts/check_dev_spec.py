@@ -237,14 +237,12 @@ def main() -> int:
         CLAUDE,
         ROOT / "docs" / "README.md",
         ROOT / "docs" / "chinese-writing-spec.md",
-        ROOT / "docs" / "future" / "README.md",
         ROOT / "docs" / "optimization" / "README.md",
         ROOT / "docs" / "evals" / "README.md",
         *MODULE_INSTRUCTIONS,
     ]
     link_sources.extend(sorted(SPEC_DIR.glob("*.md")))
     link_sources.extend(sorted((ROOT / "docs" / "architecture").rglob("*.md")))
-    link_sources.extend(sorted((ROOT / "docs" / "agentRef").glob("*.md")))
     checked_links, checked_anchors = check_links(link_sources)
 
     digest = hashlib.sha256(agents_bytes).hexdigest().upper()

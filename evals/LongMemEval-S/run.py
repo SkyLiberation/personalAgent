@@ -1,4 +1,4 @@
-"""Collect, run and grade a five-question, Goal-disabled LongMemEval-S comparison."""
+"""Collect, run and grade a five-question LongMemEval-S comparison."""
 
 from __future__ import annotations
 
@@ -50,7 +50,6 @@ def capture(args: argparse.Namespace, samples: tuple[Sample, ...]) -> None:
         "dataset_sha256": DATA_SHA256,
         "query_ids": [sample.question_id for sample in samples],
         "trials_per_side": 1,
-        "goal_mode": {side: "disabled" for side in SIDES},
         "chat_model": model.model,
         "chat_host": urlsplit(model.base_url).hostname,
         "harness_image": args.harness_image,

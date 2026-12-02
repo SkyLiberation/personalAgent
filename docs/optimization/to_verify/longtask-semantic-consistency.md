@@ -27,19 +27,19 @@ task2 的目标问题不只包含 criterion 识别错误。[真实失败审计](
 
 ## 2. 参考、替代方案与选择
 
-[smolagents 与 OpenHands SDK 的固定源码比较](../../agentRef/runtime-recovery.md#9-原始目标工作记录与最终复核的分工)支持原目标与可变理解分开、当前稿与真实历史共同检查、反馈回到原 Agent。它们没有要求本工程逐条输出用户原话的坐标，也不证明核验一定能纠正 LongDS 错误。首版复用本工程现有核验阶段和完成边界。
+[smolagents 与 OpenHands SDK 的固定源码比较](https://github.com/SkyLiberation/personalAgent/blob/4aab7722c20c1bad60632bc56e48177ae040b62c/docs/agentRef/runtime-recovery.md#9-%E5%8E%9F%E5%A7%8B%E7%9B%AE%E6%A0%87%E5%B7%A5%E4%BD%9C%E8%AE%B0%E5%BD%95%E4%B8%8E%E6%9C%80%E7%BB%88%E5%A4%8D%E6%A0%B8%E7%9A%84%E5%88%86%E5%B7%A5)支持原目标与可变理解分开、当前稿与真实历史共同检查、反馈回到原 Agent。它们没有要求本工程逐条输出用户原话的坐标，也不证明核验一定能纠正 LongDS 错误。首版复用本工程现有核验阶段和完成边界。
 
-**先验证更小的 Context 位置候选。** [实际要求区位置](verify_results/longds-analysis.md#10-要求区在实际请求中的位置)确认 criterion 已在首条 system 前部，每次重建；第 2 轮标准之后仍有 88,040 字符。当前没有“未注入”证据，也没有位置导致失败的因果结论。参考[通用框架的公共 Context 构造](../../agentRef/context-engineering.md#8-通用框架的要求表达与采用依据)，先单独比较把同一现有要求区移至动态执行输入末段的较小改动；不与独立核验、标准改写、assistant 历史裁剪、规则展开或新增模型阶段合并。该候选只是减少长执行投影隔开当前要求的程度，不能修正错误或遗漏的 criterion。
+**先验证更小的 Context 位置候选。** [实际要求区位置](verify_results/longds-analysis.md#10-要求区在实际请求中的位置)确认 criterion 已在首条 system 前部，每次重建；第 2 轮标准之后仍有 88,040 字符。当前没有“未注入”证据，也没有位置导致失败的因果结论。参考[通用框架的公共 Context 构造](https://github.com/SkyLiberation/personalAgent/blob/4aab7722c20c1bad60632bc56e48177ae040b62c/docs/agentRef/context-engineering.md#8-%E9%80%9A%E7%94%A8%E6%A1%86%E6%9E%B6%E7%9A%84%E8%A6%81%E6%B1%82%E8%A1%A8%E8%BE%BE%E4%B8%8E%E9%87%87%E7%94%A8%E4%BE%9D%E6%8D%AE)，先单独比较把同一现有要求区移至动态执行输入末段的较小改动；不与独立核验、标准改写、assistant 历史裁剪、规则展开或新增模型阶段合并。该候选只是减少长执行投影隔开当前要求的程度，不能修正错误或遗漏的 criterion。
 
 Conversation 继续从冻结 `ReviewCriteria` 物化一次要求区，稳定的通用规则留在原 system，原会话保持，要求区单独置于本次 Typed execution inputs system 末段；没有执行输入时用同一角色的独立动态要求消息。不新增模型输出字段、用户原话选择协议、Goal 状态或调用。Adapter 原生历史仍在其后追加；本轮布局模拟只将距离降为 17,583 字符，不声称到达整个 wire 尾部。若一定要放在原生工具历史之后，需要另行审计 typed Model Port、Provider 配对和实际消息构造，不将其包装成一次模板移动。
 
 实施前先固定零模型请求对照：原用户正文、criterion 字符串、工具声明、调用／回执配对、身份及预算不变，仅要求区位置变化，空标准仍为空。语义效果先以 task2 第 2 轮真实失败决策和连续实际后继为对象，按 QLT 单列两版本各十次及具体额度，先封存可执行回放与原名单判据；第 3／24 轮作为错误标准的独立边界，不把位置变动当成它们已修复。位置及表达已按 §9 独立预算实施三组阶段回放，不扩用 Q0／V1 额度。通过后也只关闭已证明的位置机制边界；独立核验仍为后续需要能力与净收益验证的候选。
 
-**目标展示采用自然语言标题和编号清单。** 采用依据是 OpenCode 默认公共 system／Instructions 渲染链和 LangChain 通用 middleware 的文字提示，见[固定源码比较](../../agentRef/context-engineering.md#8-通用框架的要求表达与采用依据)。只借鉴可读正文与内部结构分离，不采用 Gemini CLI 等客户端的模型相关表达作为本项准入依据；也不复制这些框架的 Todo、规则状态或额外能力。条目编号是本工程的展示选择，并非外部统一 criterion 协议。
+**目标展示采用自然语言标题和编号清单。** 采用依据是 OpenCode 默认公共 system／Instructions 渲染链和 LangChain 通用 middleware 的文字提示，见[固定源码比较](https://github.com/SkyLiberation/personalAgent/blob/4aab7722c20c1bad60632bc56e48177ae040b62c/docs/agentRef/context-engineering.md#8-%E9%80%9A%E7%94%A8%E6%A1%86%E6%9E%B6%E7%9A%84%E8%A6%81%E6%B1%82%E8%A1%A8%E8%BE%BE%E4%B8%8E%E9%87%87%E7%94%A8%E4%BE%9D%E6%8D%AE)。只借鉴可读正文与内部结构分离，不采用 Gemini CLI 等客户端的模型相关表达作为本项准入依据；也不复制这些框架的 Todo、规则状态或额外能力。条目编号是本工程的展示选择，并非外部统一 criterion 协议。
 
 位置对照保留原 JSON 外壳仅为隔离变量，不是目标展示决定。表达形式对照在同一位置、同一权威说明和同一 criterion 原句下，比较 JSON 字符串数组与自然语言清单；不同时改变提取、要求作用域或独立核验装配。具体展示和不变边界由 §4 拥有，次数及额度在相应真实阶段实验前另行封存，不借用位置组或 Q0／V1 的额度。自然语言展示已接入，未将其登记为注意力或正确性改善，实际结果由验证记录拥有。
 
-**独立核验尚非已证明的必要机制。** 历史 LongDS 失败证明需要改善约束遵循，不证明增加一次独立 LLM 调用比原循环自检更有效。[外部标准来源与核验比较](../../agentRef/verification-and-observability.md#8-独立核验的价值与标准来源)也没有统一要求默认增加 grader。结果检查的职责保持，确定性不变量仍由代码处理；本设计的 `direct+required` 仅是待验证的分析实验装配，不是所有任务或生产默认的新增前提。独立核验是否值得采用，要同时看实际纠错、误拒／错误修订及完整调用成本。
+**独立核验尚非已证明的必要机制。** 历史 LongDS 失败证明需要改善约束遵循，不证明增加一次独立 LLM 调用比原循环自检更有效。[外部标准来源与核验比较](https://github.com/SkyLiberation/personalAgent/blob/4aab7722c20c1bad60632bc56e48177ae040b62c/docs/agentRef/verification-and-observability.md#8-%E7%8B%AC%E7%AB%8B%E6%A0%B8%E9%AA%8C%E7%9A%84%E4%BB%B7%E5%80%BC%E4%B8%8E%E6%A0%87%E5%87%86%E6%9D%A5%E6%BA%90)也没有统一要求默认增加 grader。结果检查的职责保持，确定性不变量仍由代码处理；本设计的 `direct+required` 仅是待验证的分析实验装配，不是所有任务或生产默认的新增前提。独立核验是否值得采用，要同时看实际纠错、误拒／错误修订及完整调用成本。
 
 | 候选 | 机制、成本及与失败的关系 | 决定 |
 | --- | --- | --- |
@@ -218,7 +218,7 @@ V1 每项每版本固定十个独立旅程，共 140 次初始 workflow 提交�
 
 首次候选仍返回 `satisfied`，新增 57,136 已知 tokens、未知 0；按停止线不启动 80 个组内名额。复审实际输入发现，它保留全部 user 消息，却没有冻结会话中的五份历史 assistant 原回答；用户“沿用此前名单”的指代上下文因而不能从原答复恢复。用户消息完整不等于指代前提完整。此前“主要是分析角度偏移”的解释保留为实际行为观察，不能据此排除输入不足。
 
-本次及时复用并重核 [smolagents／OpenHands 固定源码](../../agentRef/runtime-recovery.md#9-原始目标工作记录与最终复核的分工)：前者的最终检查可接实际 memory，后者将当前候选加入原 events 后评估，支持同时保留原目标与真实指代上下文，不保证判断正确。先做一次隔离输入诊断：保持本次 v2 Prompt、完整实际请求、Schema、模型和全部材料，仅补入当前 Trace 的完整有序 conversation 原文，角色保持，历史 assistant 不升级为用户要求或事实证明；不挑选正确四国片段、不改写历史、不注入期望答案。经真实模型请求边界生成，结果不形成生产回执。新增最多一次 workflow／500,000 已知 tokens，仍计本轮 8M 与原绝对截止；一次结果或服务／额度停止即结束，不重复补采。该诊断只检验补齐指代上下文是否有信息增量，不计语义修复验收，不在取得新依据前修改生产输入 Schema 或装配。
+本次及时复用并重核 [smolagents／OpenHands 固定源码](https://github.com/SkyLiberation/personalAgent/blob/4aab7722c20c1bad60632bc56e48177ae040b62c/docs/agentRef/runtime-recovery.md#9-%E5%8E%9F%E5%A7%8B%E7%9B%AE%E6%A0%87%E5%B7%A5%E4%BD%9C%E8%AE%B0%E5%BD%95%E4%B8%8E%E6%9C%80%E7%BB%88%E5%A4%8D%E6%A0%B8%E7%9A%84%E5%88%86%E5%B7%A5)：前者的最终检查可接实际 memory，后者将当前候选加入原 events 后评估，支持同时保留原目标与真实指代上下文，不保证判断正确。先做一次隔离输入诊断：保持本次 v2 Prompt、完整实际请求、Schema、模型和全部材料，仅补入当前 Trace 的完整有序 conversation 原文，角色保持，历史 assistant 不升级为用户要求或事实证明；不挑选正确四国片段、不改写历史、不注入期望答案。经真实模型请求边界生成，结果不形成生产回执。新增最多一次 workflow／500,000 已知 tokens，仍计本轮 8M 与原绝对截止；一次结果或服务／额度停止即结束，不重复补采。该诊断只检验补齐指代上下文是否有信息增量，不计语义修复验收，不在取得新依据前修改生产输入 Schema 或装配。
 
 该次隔离诊断仍返回 `satisfied`，新增 69,849 已知 tokens、未知 0，没有形成生产回执。它已明确注意到此前四国是主方案、另一集合为替代，但因共有成员的达标结论一致仍放行；因此“仅补历史就能修复”未获支持，不修改生产 Context／Schema。复审定位到现有“合法额外分析可通过”与“对象集合是用户结果”的边界：用户问哪些对象时，错误归入主答案的成员不是无关补充；只比较共有成员的结论不足以验收名单。本次定向再准入将目标 Prompt 中英文同步升为 v3，明确成员资格、集合边界及局部采纳的语义，不注入特定市场或答案，仍只改两个目标模板。
 
@@ -241,7 +241,7 @@ v3 中文第六轮返回 `not_satisfied`，但仍采纳七国范围，要求把�
 
 架构与最小性：对照现行 Conversation Application，原消息及冻结条件继续由 `InteractionTrace/Journal` 唯一保存，模型拥有解释。Service 传入按主体、对话筛选的实际历史；Intent 模块只读匹配与物化，Catalog 拥有中英文正文。匹配同时核对当前原消息前缀和前一轮实际最终答复，排除其他分支与当前 run；多份精确匹配记录均以其身份提供，不按随机 run ID 判断哪份正确；无匹配不编造历史。仍为一次 Intent、原 `InteractionIntentProposal`、原来源准入和冻结恢复，无新状态、字段、工具、模型阶段或业务写入口。目标 Verifier v1、claims、来源审读及全局 JSON 适配保持；六个既有文件承担生产变化，替换旧正文，不留实验开关，无主链协议或权限变化，不新增 ADR。
 
-复用 [LLM 决策实践](../../agentRef/llm-decision-practices.md)的清楚任务、真实输入和实际消费者，以及 [smolagents／OpenHands](../../agentRef/verification-and-observability.md#8-独立核验的价值与标准来源)的原任务与实际历史分工。不移植额外 Agent 或 Goal 状态，参考不证明本例修复。该候选同时改变任务说明、Markdown 包装和上轮解释交接，只评价组合，不单独归功于某个标题。
+复用 [LLM 决策实践](https://github.com/SkyLiberation/personalAgent/blob/4aab7722c20c1bad60632bc56e48177ae040b62c/docs/agentRef/llm-decision-practices.md)的清楚任务、真实输入和实际消费者，以及 [smolagents／OpenHands](https://github.com/SkyLiberation/personalAgent/blob/4aab7722c20c1bad60632bc56e48177ae040b62c/docs/agentRef/verification-and-observability.md#8-%E7%8B%AC%E7%AB%8B%E6%A0%B8%E9%AA%8C%E7%9A%84%E4%BB%B7%E5%80%BC%E4%B8%8E%E6%A0%87%E5%87%86%E6%9D%A5%E6%BA%90)的原任务与实际历史分工。不移植额外 Agent 或 Goal 状态，参考不证明本例修复。该候选同时改变任务说明、Markdown 包装和上轮解释交接，只评价组合，不单独归功于某个标题。
 
 比较身份 `.tmp/ci29/`，编辑前已封存源码 baseline 和用户工作树。原用户英文题目、会话、上轮真实运行、当前实际执行依据及确切稿件固定。通过生产函数生成并准入新 Intent，随后将实际 criteria 原样交现有目标工具；初始上轮条件来自该历史阶段，不声称候选已经连续改写全部前五轮。不注入参考答案、Judge、参考程序或理想反馈。本次是连续真实阶段 Offline Eval，不冒充 Product E2E、writer 修订或完整 task2 修复。
 
@@ -286,7 +286,7 @@ v3 中文第六轮返回 `not_satisfied`，但仍采纳七国范围，要求把�
 
 最小改动：仅在 Service 的既有分析路径取消前置提取、上一轮条件及辅助要求区消费，将原目标理解职责合入具名中英文主循环资源。原模型接口、工具协议、执行治理、AnswerResult、Completion、单一目标核验代码和其他研究消费者保持；Runtime 本次配置 none。没有新增模型阶段、持久状态、类型或第三方依赖。中文为正式运行 Prompt，英文镜像同步注册，不跨语言外推语义效果。
 
-参考采用 [LLM 决策实践 §4](../../agentRef/llm-decision-practices.md#4-任务理解不自动形成前置调用)中已核对的 Hermes 与 DeepSeek Harness：主循环依据真实消息和工具结果完成理解与行动，不固定先抽取 criteria。本工程继续保留既有授权、容量、Artifact、反馈及恢复边界，不移植其他 Agent 或框架，也不以减少调用推定语义改善。
+参考采用 [LLM 决策实践 §4](https://github.com/SkyLiberation/personalAgent/blob/4aab7722c20c1bad60632bc56e48177ae040b62c/docs/agentRef/llm-decision-practices.md#4-%E4%BB%BB%E5%8A%A1%E7%90%86%E8%A7%A3%E4%B8%8D%E8%87%AA%E5%8A%A8%E5%BD%A2%E6%88%90%E5%89%8D%E7%BD%AE%E8%B0%83%E7%94%A8)中已核对的 Hermes 与 DeepSeek Harness：主循环依据真实消息和工具结果完成理解与行动，不固定先抽取 criteria。本工程继续保留既有授权、容量、Artifact、反馈及恢复边界，不移植其他 Agent 或框架，也不以减少调用推定语义改善。
 
 验证身份 `.tmp/u630/`，编辑前源码与用户工作树封存为 before。修改后先做 Catalog、lint、层次、文档及差异检查，再冻结新源码，通过原正式 HTTP 采集器连续运行 task2 原始前六轮。固定上一轮 MiniMax-M3.1-Flash／adaptive＋medium、32,768 输出、1M 配置窗口、8,192 协议预留及通用 Docker 镜像；每轮仍为原 40 次主决策、256 工具、4 Agent、3600 秒。本次新任务总限 10M 已知 tokens，独立评分另限 300,000；上一阶段 2,675,270 及更早费用原样另计。按自主决策 §3.1 单次完整六轮验收，不改为局部十次回放；语义不通过仍完成其余已授权轮次，不补样替换，不在冻结运行中改 Prompt。服务、权限、环境或预算停止按原 EVD 归因，不输入旧答案续跑。
 

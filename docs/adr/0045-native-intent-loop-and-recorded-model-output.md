@@ -10,7 +10,7 @@
 
 ## 决定与责任
 
-主循环使用原生消息及工具调用。合法调用按动作处理，纯正文可直接形成回答候选。首版强制所有正文先提交工具，被第 17 轮真实反例否定。空准备动作与第二次普通成文已删除。拒稿后由原循环补证或完整重提。现行结构化提交及旧 claim 路径退出由 ADR 0055 记录。[Loop 设计](../optimization/to_verify/conversation-loop-schema.md) · [开源机制对照](../agentRef/model-interaction-protocols.md) · [完整重提](0049-answer-regeneration-in-original-loop.md) · [统一答复](0055-unified-conversation-answer.md)
+主循环使用原生消息及工具调用。合法调用按动作处理，纯正文可直接形成回答候选。首版强制所有正文先提交工具，被第 17 轮真实反例否定。空准备动作与第二次普通成文已删除。拒稿后由原循环补证或完整重提。现行结构化提交及旧 claim 路径退出由 ADR 0055 记录。[Loop 设计](../optimization/to_verify/conversation-loop-schema.md) · [开源机制对照](https://github.com/SkyLiberation/personalAgent/blob/4aab7722c20c1bad60632bc56e48177ae040b62c/docs/agentRef/model-interaction-protocols.md) · [完整重提](0049-answer-regeneration-in-original-loop.md) · [统一答复](0055-unified-conversation-answer.md)
 
 模型决定语义、工具、代码及正文。Runtime 恢复身份／范围／版本，Admission 只接纳或拒绝，执行 owner 写事实，Verifier 与 Completion 各守原职责。原生终止和研究操作独占批次，执行前检查，不根据模型自述批准自己。
 

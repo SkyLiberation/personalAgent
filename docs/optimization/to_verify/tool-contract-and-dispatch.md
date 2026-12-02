@@ -2,7 +2,7 @@
 
 > 历史记录。相关应用内能力已退役，本文保留当时的设计和证据。[退役决定](../../adr/0061-remove-local-knowledge-management.md)
 
-问题编号 `CONVERSATION-TOOL-CONTRACT-001`。步骤绑定、派发、回执与 MCP 连接恢复已接入。已关闭问题及决定性证据见[实施记录](../completed/tool-binding-and-mcp-runtime.md)。现行行为见[工具专题](../../topics/tools.md)和 [ADR 0060](../../adr/0060-tool-binding-and-mcp-source.md)。准入状态由 [Future 队列](../../future/design-optimization-backlog.md)维护。
+问题编号 `CONVERSATION-TOOL-CONTRACT-001`。步骤绑定、派发、回执与 MCP 连接恢复已接入。已关闭问题及决定性证据见[实施记录](../completed/tool-binding-and-mcp-runtime.md)。现行行为见[工具专题](../../topics/tools.md)和 [ADR 0060](../../adr/0060-tool-binding-and-mcp-source.md)。
 
 ## 知识检索补证
 

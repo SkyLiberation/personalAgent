@@ -19,7 +19,7 @@ Web 组合根将工程级与用户级目录绑定到固定 owner。已认证的 
 1. **注册和筛选。** 配置中存在可由模型调用的技能时，组合根注册只读工具 `load_skill`，主模型看到的调用名是 `tool_load_skill`。是否声明由 `skills` 工具组、`skills:read` 权限、当前会话可见目录、目标阶段和执行控制共同决定。普通工具次数耗尽时保留声明，派发前拦截加载。[组合根](../../src/personal_agent/orchestration/runtime.py#L430-L437) · [工具准入](../../src/personal_agent/tools/load_skill.py) · [Conversation 工具列表](tool.md#当前本地工具列表)
 2. **披露目录。** 本步能够执行加载时，主请求末尾的 Step Context 以 `user` 消息携带 `<available_skills>`，每项只有 `name` 和 `description`。固定工具描述要求用户点名或任务明确匹配时先按名加载。参数 Schema 只声明 `name` 的形状，随会话变化的目录留在 Step Context。同一次请求的能力筛选和目录渲染共享一次可见目录合并。准备钩子刷新运行输入时，同时刷新有效能力和目录。普通工具次数耗尽时省略目录，末尾改为提供额度收尾指引。[额度收尾反馈](agent-loop.md#11-普通工具额度耗尽后的收尾反馈) · [工具说明](../../src/personal_agent/kernel/prompt_templates/skills.py)
 3. **按名执行。** 模型以 `{"name":"<技能名>"}` 调用。工具按网关传入的认证主体、会话和入口选择一次同名包。成功的内部结果必含 `name`、`source` 和 `instructions`。包的宿主目录留在进程内。名称不可用时返回“该技能不可用。请核对当前会话技能目录中的准确名称。”[加载实现](../../src/personal_agent/tools/load_skill.py#L12-L38)
-4. **回送正文。** 下一次请求以 `tool` 消息和原 `tool_call_id` 配对。回执在体积上限内时，主循环把完整 Markdown 放入 `<skill_instructions>`。序列化回执超过 50 KiB 时，保留技能名称和来源，将正文原样写入会话文件，并提供有界预览及原件定位。模型可通过获准的读搜工具续读。外置失败时回执说明原件不可补读。技能提供执行说明，配套文件和命令仍经获准工具处理。Runtime 按既有规则决定工具权限、Goal、核验与交付。[正文渲染](../../src/personal_agent/application/conversation/interaction_projection.py#L101-L115) · [回执外置](../../src/personal_agent/application/conversation/service.py#L3490-L3557) · [模型消息配对](../../src/personal_agent/infra/structured_model.py#L309-L327)
+4. **回送正文。** 下一次请求以 `tool` 消息和原 `tool_call_id` 配对。回执在体积上限内时，主循环把完整 Markdown 放入 `<skill_instructions>`。序列化回执超过 50 KiB 时，保留技能名称和来源，将正文原样写入会话文件，并提供有界预览及原件定位。模型可通过获准的读搜工具续读。外置失败时回执说明原件不可补读。技能提供执行说明，配套文件和命令仍经获准工具处理。Runtime 按既有规则决定工具权限、执行和交付。[正文渲染](../../src/personal_agent/application/conversation/interaction_projection.py#L101-L115) · [回执外置](../../src/personal_agent/application/conversation/service.py#L3490-L3557) · [模型消息配对](../../src/personal_agent/infra/structured_model.py#L309-L327)
 
 ### 2.1 随包脚本
 
@@ -74,7 +74,7 @@ Task 2 的旧核验反馈组在第 11 轮保存 `launch_stats.pkl`，第 12 轮�
 
 ## 6. 实发请求示例
 
-正式 Web Conversation 的中文回执核对任务要求先同批读取两个 `review-goal-after-update`，再逐步重读。以下是同一用户轮次内 MiniMax-M3.1-Flash 主循环的消息位置。各请求开头的 `messages[0]` 是系统规则，`messages[1]` 是用户原话，`messages[2]` 是 Goal 上下文。表中位置从 0 开始，省略重复出现的历史消息。
+以下是旧版强制维护 Goal 时封存的技能回执样本。正式 Web Conversation 的中文回执核对任务要求先同批读取两个 `review-goal-after-update`，再逐步重读。以下是同一用户轮次内 MiniMax-M3.1-Flash 主循环的消息位置。各请求开头的 `messages[0]` 是系统规则，`messages[1]` 是用户原话，`messages[2]` 是 Goal 上下文。表中位置从 0 开始，省略重复出现的历史消息。
 
 | 出站请求 | 与 Skill 相关的消息 |
 | --- | --- |

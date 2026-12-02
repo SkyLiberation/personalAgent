@@ -156,4 +156,4 @@ SSE 在 Turn 登记后返回原轮次身份，交付完成后再发送答案分�
 
 ## 证据与后续准入
 
-当前已执行的用户结果与限制见[评测盘点](../evals/02-current-case-inventory.md)。已确认且尚未解决的问题由 [Future 队列](../future/design-optimization-backlog.md)维护；入口能力列表只描述代码存在的调用路径。
+当前已执行的用户结果与限制见[评测盘点](../evals/02-current-case-inventory.md)。待验证方案见[候选索引](../optimization/to_verify/README.md)。入口能力列表描述现有调用路径。

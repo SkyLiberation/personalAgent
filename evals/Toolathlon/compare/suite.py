@@ -23,7 +23,6 @@ from evals.Toolathlon.case_tools import EXECUTE_BASH, BashSandbox, TaskToolRequi
 from evals.Toolathlon.compare import mcp_tools, redis_helm
 from personal_agent.infra.mcp import MCPJsonRpcClient
 from personal_agent.kernel.contracts.tool import ToolLoading
-from personal_agent.kernel.feature_flags import load_feature_flags
 from personal_agent.kernel.mcp_names import mcp_loader_name, mcp_tool_name
 
 import preflight
@@ -37,7 +36,6 @@ MODEL = redis_helm.MODEL
 REVISION = redis_helm.REVISION
 WALL_SECONDS = 1200
 BUDGET = Namespace(max_total_tokens=8_000_000, max_model_turns=64, max_tool_calls=128)
-FLAGS = runner.benchmark_feature_flags(load_feature_flags())
 SHARED = {"canvas", "emails", "woocommerce", "notion", "github", "google_sheet", "google_calendar",
           "google_forms", "huggingface", "k8s"}
 SKIP = {"google-cloud", "snowflake"}
@@ -167,7 +165,7 @@ def personal(gateway, port, out, question, result, health, selection, *, session
             deployment_path = out / "bash-deployment.json"
             write(deployment_path, deployment.model_dump(mode="json"))
             result["bash_tool"] = {"registered": False}
-        env = runner.product_environment(out, connection, [server], Path(".env"), feature_flags=FLAGS,
+        env = runner.product_environment(out, connection, [server], Path(".env"),
                                          bash_deployment=deployment_path)
         api_key = env["PERSONAL_AGENT_WEB_OWNER_KEY"]
         if web_allowed_domains is not None:
@@ -224,8 +222,6 @@ def personal(gateway, port, out, question, result, health, selection, *, session
         result.update(trace=trace_path.name, trace_sha256=sha256(trace_path.read_bytes()).hexdigest(), **trace["usage"])
         result["model_requests"] = trace["usage"]["model_calls"]
         result["trace_disposition"] = (trace["final_message"] or {}).get("disposition")
-        result["flags"] = trace["feature_flags_binding"]
-        assert result["flags"] == FLAGS.model_dump()
         assert "writer" not in trace["answer_result_binding"]
         blocked_research_actions = []
         inventories = []
@@ -266,8 +262,6 @@ def personal(gateway, port, out, question, result, health, selection, *, session
             )
         else:
             result["mcp_model_tools"] = mcp_tools.audit_model_tools(baseline_mcp, inventories)
-        assert all(not goal["verification_ref"] for goal in trace["goal_operations"])
-        assert not any(item.get("capability_id") == "verify_interaction_draft" for item in trace["inputs"])
         if deployment is not None:
             evidence = case_tools.bash_tool_evidence(out, trace)
             result["bash_tool"].update(evidence)
@@ -445,8 +439,8 @@ def run(resources):
                       ROOT / "fixture_recipients.js", ROOT / "route-probe.json",
             Path(runner.__file__), Path(case_tools.__file__), Path(mcp_tools.__file__), Path(redis_helm.__file__),
                       Path("evals/conversation_http.py"), Path("evals/web_process.py"), Path("evals/Toolathlon/workspace_inputs.py"),
-                      Path(redis_helm.__file__).with_name("official_session.py"), Path("config/feature_flags.toml")))
-    identity = {"upstream_revision": REVISION, "model": MODEL, "personal_flags": FLAGS.model_dump(),
+                      Path(redis_helm.__file__).with_name("official_session.py")))
+    identity = {"upstream_revision": REVISION, "model": MODEL,
                 "personal_budget": vars(BUDGET), "personal_mcp_tool_loading": args.mcp_tool_loading,
                 "official_config": config, "wall_seconds": WALL_SECONDS,
                 "official_sse_seconds": 90, "fixture_image": preflight.PDF_IMAGE,

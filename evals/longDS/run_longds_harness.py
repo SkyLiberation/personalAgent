@@ -16,6 +16,7 @@ from uuid import uuid4
 from dotenv import dotenv_values
 
 from evals.deepseek_runtime import VERSION, native_runtime, write_profile
+from evals.deepseek_usage import read_harness_usage
 from evals.run_deepseek_harness import SDK_SOURCE, sha256
 from . import harness_preflight
 from .longds_materials import LongDSPreparation, json_bytes, seal, verify_preparation
@@ -86,7 +87,7 @@ def run_task(
         "image": image, "session_id": f"longds-{uuid4().hex}", "started_at": datetime.now(UTC).isoformat(),
         "requested_turns": 0, "answered_turns": 0, "planned_turns": len(prepared.turns),
         "run_kind": "tool_preflight" if probe is not None else "longds_capture",
-        "known_tokens": 0, "unknown_usage_steps": 0, "stop_reason": "preflight",
+        "known_tokens": 0, "unknown_usage_steps": 0, "unknown_usage_attempts": 0, "stop_reason": "preflight",
         "persistent_bash": persistent_bash, "goal_mode": "disabled",
         "memory_mb": memory_mb,
         "step_limit": step_limit, "task_token_limit": task_token_limit, "turn_timeout_seconds": turn_timeout_seconds,
@@ -123,20 +124,20 @@ def run_task(
                 report["requested_turns"] += 1
                 write_record(run / "progress.json", report)
                 result = session.run(prompt)
-                usage = [event["data"]["usage"] for event in result.events
-                         if event.get("type") == "assistant/message" and event.get("data", {}).get("usage")]
+                usage = read_harness_usage(result.events)
                 counts = Counter(event["type"] for event in result.events)
-                tokens = sum(int(item.get("totalTokens") or sum(item.get(field, 0) for field in (
-                    "inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens",
-                ))) for item in usage)
-                report["known_tokens"] += tokens
-                report["unknown_usage_steps"] += max(0, counts["step/start"] - len(usage))
+                report["known_tokens"] += usage.known_tokens
+                report["unknown_usage_steps"] += usage.unknown_usage_steps
+                report["unknown_usage_attempts"] += usage.unknown_usage_attempts
                 delivered = result.finish_reason == "completed" and bool(result.final_response.strip())
                 write_record(prefix.with_suffix(".json"), {
                     "turn_id": turn.turn_id, "session_id": result.session_id,
                     "finish_reason": result.finish_reason, "answer": result.final_response, "delivered": delivered,
                     "wall_seconds": round(monotonic() - turn_started, 3), "steps": counts["step/start"],
-                    "tool_calls": counts["tool/call"], "tokens": tokens, "usage": usage, "events": result.events,
+                    "tool_calls": counts["tool/call"], "tokens": usage.known_tokens,
+                    "usage": [s.model_dump(exclude_none=True) if s is not None else None for s in usage.main_attempts],
+                    "compaction_usage": [s.model_dump(exclude_none=True) if s is not None else None for s in usage.summaries],
+                    "unknown_usage_attempts": usage.unknown_usage_attempts, "events": result.events,
                 })
                 if not delivered:
                     report["stop_reason"] = f"terminal_{result.finish_reason}"

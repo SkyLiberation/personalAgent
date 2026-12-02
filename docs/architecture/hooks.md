@@ -92,7 +92,7 @@ Task 2 第 8、20 轮的普通请求在变更前、挂载后和空装配下序�
 
 ## 模型传输 Hook
 
-`OpenAIModelClient._client()` 使用 `model_http_client()` 构造保留 SDK 默认设置的 HTTPX Client。回调在发出实际请求的线程上执行。每次 HTTP 请求都有独立的 `attempt_id`，观测状态存在该 `httpx.Request.extensions` 中。[SDK 装配](../../src/personal_agent/infra/structured_model.py#L290-L298) · [HTTPX 注册](../../src/personal_agent/infra/model_transport.py#L172-L214)
+`OpenAIModelClient` 创建一次 SDK 尝试并传给 HTTPX Client。回调在发出请求的线程上执行。请求诊断、有效流增量和完整响应使用同一 `attempt_id`，请求级观测状态位于 `httpx.Request.extensions`。[SDK 装配](../../src/personal_agent/infra/structured_model.py) · [HTTPX 注册](../../src/personal_agent/infra/model_transport.py)
 
 | 回调 | 触发与结果 |
 | --- | --- |
@@ -102,4 +102,4 @@ Task 2 第 8、20 轮的普通请求在变更前、挂载后和空装配下序�
 
 模型 Adapter 将可取得的传输快照附到原失败诊断。日志时间和字节数描述 HTTP 传输，模型用量由 SDK 响应记录负责。[失败映射](../../src/personal_agent/infra/structured_model.py#L428-L451) · [观测字段](../topics/runtime.md#可观测与评测)
 
-模型 Port 另有两项具名回调。`before_send` 在新请求派发前执行预算准入，拒绝时阻止当次发送。`response_sink` 在本地解码前将已取得的响应原件写入 Journal，写入异常向调用方传播。这两项在模型调用点显式绑定，恢复优先消费已记录的原件。[调用点](../../src/personal_agent/application/conversation/service.py#L2648-L2654) · [发送准入](../../src/personal_agent/infra/structured_model.py#L488-L496) · [响应落盘](../../src/personal_agent/infra/structured_model.py#L585-L606) · [调用组合](cross-cutting.md#2-模型调用的实际组合)
+模型 Port 在派发前通过 `before_send` 检查预算。Conversation 绑定的记录器先保存响应原件，再由 Journal 在同一修订提交引用、接收状态及费用。解码单独记录结论。恢复从已提交原件继续，查询只消费经授权的记录。[尝试与恢复](../../src/personal_agent/application/conversation/model_invocations.py) · [调用组合](cross-cutting.md#2-模型调用的实际组合)

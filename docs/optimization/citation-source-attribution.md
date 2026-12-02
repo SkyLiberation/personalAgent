@@ -10,7 +10,7 @@
 
 ## 信息丢失的责任边界
 
-失败发生时的引用构造在生成逐行 `AvailableCitation` 时保留 `line.text`，随后构造的 `CitedEvidence` 只有局部 `id` 和 `text`。[局部核验器](../../src/personal_agent/tools/interaction_verifier.py)只接收本段的 `CitedDraftUnit`，没有收到该行原有的来源归属。
+失败发生时的引用构造在生成逐行 `AvailableCitation` 时保留 `line.text`，随后构造的 `CitedEvidence` 只有局部 `id` 和 `text`。局部核验器（旧版 `src/personal_agent/tools/interaction_verifier.py`）只接收本段的 `CitedDraftUnit`，没有收到该行原有的来源归属。
 
 引用目录仍能关联所属观察；来源读取投影也能从执行记录关联到官方 URL。缺口位于引用到核验输入的投影，不是模型声明“取证充分”改变了来源事实。完整观察引用和逐行引用的上下文不同，本条证据只定位逐行引用，不能概括为所有引用都会丢失来源。
 

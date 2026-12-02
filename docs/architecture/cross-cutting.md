@@ -12,9 +12,9 @@
 | 模型调用准入 | [GovernedModelClient](../../src/personal_agent/capabilities/model_resolution.py)，由模型工厂装配 | 根据当前请求与 Context 引用建立单次调用 grant；语义结果仍由调用方消费和核验 |
 | 模型 Provider 参数 | [策略契约](../../src/personal_agent/kernel/model_provider.py)及[配置工厂与独立实现](../../src/personal_agent/infra/model_providers/)，在构造时选择并注入 | 公共编码与厂商规则分别拥有；不持有 SDK Client，不接管业务、重试或恢复 |
 | 模型重试 | [RetryingStructuredModelClient](../../src/personal_agent/infra/structured_model.py) | typed 调用边界的暂时失败重试，汇总已知耗用；SDK transport 重试由 Adapter 禁用 |
-| 模型计量与观测 | 同文件的 `UsageRecordingStructuredModelClient`、`ObservedStructuredModelClient` | 记录实际响应、耗用、失败和追踪；不决定业务成功 |
+| 模型用量 | [用量契约](../../src/personal_agent/capabilities/contracts/model_usage.py) | 适配器从每次完整响应提取输入、缓存、输出和推理 token。预算、诊断和 LongDS 读取同一口径，缺失字段保留为空 |
 | 模型 HTTP 诊断 | [model_transport.py](../../src/personal_agent/infra/model_transport.py)，由 `OpenAIModelClient._client()` 为 SDK 默认 HTTPX Client 显式装配 hook | 请求内 recorder 记录响应头、原始正文块进度和实际连接对端；typed 快照随原异常传至 retry／Conversation 日志，不改变模型载荷、传输策略或用量 |
-| 请求内用量收集 | [collect_llm_usage](../../src/personal_agent/kernel/llm_telemetry.py) | `ContextVar` 与上下文管理器限定收集范围，退出时恢复；不作为身份或授权来源 |
+| 外部模型追踪 | [ObservedStructuredModelClient](../../src/personal_agent/infra/structured_model.py) | 依现场配置导出追踪及本次新增响应的已知用量 |
 | 工具治理 | [ToolExecutor](../../src/personal_agent/governance/gateway.py) | 显式校验 grant、消费 Policy 决定并审计。获准后处理限流、超时和执行 |
 | 策略观测归属 | [PolicyDecisionRecorder](../../src/personal_agent/kernel/observability.py) 与 [PolicyDecisionEvent](../../src/personal_agent/kernel/contracts/policy.py) 由 `AgentRuntime` 装配 | Runtime 实例绑定本实例存储；事件不决定授权，可选 sink 失败语义保持，见 [ADR 0034](../adr/0034-runtime-policy-audit-isolation.md) |
 | 业务确认与迁移 | [工作区变更用例](../../src/personal_agent/application/conversation/workspace_changes.py) | 业务 owner 拥有 Command、确认绑定、合法迁移和恢复，通用切面不接管这些判断 |
@@ -35,18 +35,17 @@
 Application 调用 StructuredModelClient.generate(request)
   -> GovernedModelClient：单次模型调用准入
   -> ObservedStructuredModelClient：可选追踪
-  -> UsageRecordingStructuredModelClient：记录聚合耗用
   -> RetryingStructuredModelClient：有界暂时失败重试
   -> 配置选定的 Adapter：SDK 调用、协议解析和 typed 输出
 ```
 
-返回与异常沿相反方向传播。计量位于重试外层，消费重试器汇总的响应信息；观测开关决定追踪包装是否装配。输出协议修复与暂时失败重试是不同边界，额度由现行请求和配置约束，不能叠加为无界重试。
+返回与异常沿相反方向传播。适配器在解码前把完整响应和本次用量交给 Conversation。Journal 以尝试 ID 去重并提交预算。追踪开关决定是否装配外部追踪包装器。输出协议修复和暂时失败重试分别遵循当前请求和配置的额度。
 
 结构化模型工厂从 [`StructuredConfig.model`](../../src/personal_agent/kernel/config_models.py) 取得模型名，并将同一名称绑定到治理客户端。默认配置与本地 `Settings.from_env()` 的前后对照确认，删除旧同值属性后，配置 Schema、配置序列化和客户端绑定一致。
 
 Conversation 的普通核验工作流由 Runtime 注入按受信 `ExecutionScope` 绑定的模型调用方法；各次分段／整体核验分别执行当前 run 准入及 Journal 消费提交。工具同步执行，模型单请求超时及运行截止拥有停止责任，避免外层线程超时遗留继续消费的核验。该入口仍调用上述模型 Port 组合，任务额度由 Conversation／Journal 拥有，不由遥测收集器授权或计费。
 
-模型调用统一消费完整的 `StructuredModelResponse`。Adapter 的 `_create_structured_completion()` 可用 SDK 流式 transport 取得最终完整响应；MiMo 官方 API／中国区 Token Plan 的原生工具调用也使用 SDK 流式合并及完整用量，wire 选择为服务方支持的 `auto`，原请求的 required 校验与有界修复保持。工具流仅关闭 SDK 本地 strict 自动参数解析，完整参数交原解码器，部分增量不进入执行；其上下文关闭、deadline、重试及耗用继续经过上述组合。协议依据及验证边界见[传输规格](../optimization/model-provider-transport.md#2026-10-23-mimo-工具流式接入规格)。
+模型调用交付完整的 `StructuredModelResponse`。结构化回复和原生工具主步骤在适配器中通过 SDK 合并流式增量，同时记录首个有效增量及提供方返回的用量。容量预检和实际发送共用传输策略。MiMo 的原生工具请求使用服务方支持的 `tool_choice=auto`。适配器收齐参数后再解码，按请求的 required 约束校验和有界修复；只有完整调用可以进入执行。[传输规格](../optimization/model-provider-transport.md#2026-10-23-mimo-工具流式接入规格) · [主步骤的观测口径](../topics/observability-governance.md#14-会话步骤与尝试的统计口径)
 
 MiMo策略在最终出站工具参数中，对缺少显式type且可证明为对象的直接参数采用有限本地引用展开；仅支持无环、纯defs引用且无作用域变化的闭包，其他Schema保持原样。复用既有LangChain helper，保留definitions、联合约束和canonical本地校验，不再strictify，也不接纳字符串参数。其他Provider不消费该适配；实际容量仍按最终wire计算。采用依据及局部验收见[引用投影方案](../optimization/completed/tool-schema-reference-projection.md)。
 
@@ -60,7 +59,7 @@ Loop 已将逐响应记录和续接接入同一 Port：response_sink 在 typed �
 
 正式 [SSE 入口](../../src/personal_agent/adapters/web/routes/conversation.py)调用 `AgentService.converse()`，将 Conversation 已验收答案分块返回，协议见 [API](../api.md)。子 Agent 的事件流由 [AgentGateway](../../src/personal_agent/agents/gateway.py)承接。旧模型 token 流 Port 与包装器没有当前消费者，已退役，删除及行为保持证据见[完成记录](../optimization/completed/model-streaming-retirement.md)。
 
-主模型调用用 `turn_id` 和 `invocation_id` 定位请求及响应原件。`step_no` 为轮内主决策顺序，响应记录与 HTTP 诊断各有 `attempt_id`。[生命周期 Spec](../optimization/to_verify/conversation-loop-boundaries.md#320-sessionturn-与-step-生命周期)
+主模型调用用 `turn_id` 和 `invocation_id` 定位请求及响应原件。`step_no` 为轮内主决策顺序。每次本地传输分配一个 `attempt_id`，同次传输的 HTTP 诊断、完整响应和费用通过该身份关联。[生命周期 Spec](../optimization/to_verify/conversation-loop-boundaries.md#320-sessionturn-与-step-生命周期)
 
 生成式 Provider 在构造时由配置与[唯一策略工厂](../../src/personal_agent/infra/model_providers/__init__.py)选定，SDK 请求过程只调用注入的 `ModelProviderPolicy.prepare_chat_parameters()`。未显式声明时识别已知官方 hostname；自定义服务可以使用注册 ID。未注册 ID 在装配时明确拒绝，不能静默降为通用服务。配置加载器只向相同实际 provider/endpoint/model 的消费者继承 canonical 附加参数；独立绑定、显式空对象和非法 JSON 仍分别表示独立配置、清空与拒绝。`model_override` 选择不同模型时使用该模型的服务方默认值，环境契约由[环境说明](../env.md#provider-选择与参数绑定)拥有。
 
@@ -77,11 +76,9 @@ Loop 已将逐响应记录和续接接入同一 Port：response_sink 在 typed �
 
 新增兼容服务时，在 `infra/model_providers/` 增加实现，并在同目录注册表增加 ID→工厂；配置显式指定该 ID，已有消费者便会从同一工厂取得策略。只有静态能力差异时，可直接注册 `lambda: OpenAICompatiblePolicy(ChatModelCapabilities("max_completion_tokens", ("temperature",)))`。有动态协议差异时继承公共策略，覆写 `configure()` 或 `prepare_tools()`，公共 SDK 和已有策略无需修改。注册表也可作为工厂参数传入，不依赖进程全局可变注册或动态包扫描。
 
-该选择属于外部协议适配；观测、重试等调用 middleware 仍沿用本节原有 Decorator 链。实际接入和离线证据由[策略重构记录](../optimization/completed/model-provider-extensibility.md)拥有，不外推三家全部业务路径的真实模型集成。旧 `kernel/llm_trace.py` 请求辅助没有生产消费者，不列作额外生成入口。
+外部协议适配、追踪和重试的职责分别由策略和上述包装器承担。服务方策略接入的验证范围见[策略重构记录](../optimization/completed/model-provider-extensibility.md)。结构化解析器通过 [`log_llm_parse`](../../src/personal_agent/kernel/llm_trace.py) 记录解析结果。
 
 ## 3. 选择最小隔离机制
-
-按[编码质量 skill 的机制选择表](../../.agents/skills/write-quality-code/SKILL.md#2-隔离切面保持业务主流程清楚)选择最小隔离方式，并沿本页第 1、2 节核对现行实现与装配。
 
 能力模块组织业务协作者，middleware 包装明确的调用，生命周期 hook 通知事实消费者。能力装配及其余扩展位置见[主循环扩展设计](../optimization/to_verify/conversation-loop-boundaries.md#35-扩展架构能力模块middleware-与-hook)。
 
@@ -105,4 +102,3 @@ Conversation 的 `turn/start`、`user/message`、`step/end` 订阅和各适配�
 | --- | --- | --- |
 | [Spring Framework：AOP Concepts](https://docs.spring.io/spring-framework/reference/core/aop/introduction-defn.html) | 横切关注点、切入点、advice；建议选用满足目标的最小能力 advice | 借鉴职责隔离与最小拦截，使用现有 typed Port 显式组合；不引入 Java 代理和自动织入 |
 | [Spring Framework：Advice Ordering](https://docs.spring.io/spring-framework/reference/core/aop/ataspectj/advice.html#advice-ordering) | 多个 advice 的执行次序需要明确约束 | 本工程顺序由工厂代码显式表达，不依赖隐含优先级 |
-| [Python 3.11：contextvars](https://docs.python.org/3.11/library/contextvars.html) | 上下文局部变量、token 恢复及 `asyncio` 支持 | 解释现有用量收集；不据此推定任意跨线程传播或业务授权成立 |

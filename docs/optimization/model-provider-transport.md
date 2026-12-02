@@ -22,7 +22,7 @@
 
 服务端用量查询也已核实：[MiniMax 官方 M Plan FAQ](https://platform.minimax.cn/docs/m-plan/faq)提供只读 `GET https://www.minimax.cn/v1/token_plan/remains`。使用当前配置凭据的[实际查询](../../.tmp/minimax-usage-inquiry-20261024/quota-query.json)返回 HTTP 200、业务状态码 0，五小时额度剩余 92%、周额度剩余 97%。它提供套餐窗口额度，不是失败请求的 token 明细；返回的计数字段为 0，不能据此推断消费为 0。当前公开文档未找到按失败文本请求 ID 补查精确 token 的接口，且原失败未收到响应头或服务端请求 ID；重试响应的 `usage` 仍只归重试请求。此查询不能补齐旧请求的未知费用，也不构成套餐耗尽导致停止的证据。
 
-本轮重复阻塞复审复用已核对的[优秀智能体请求／重试机制](../agentRef/runtime-recovery.md#32-单请求超时重试与任务截止)：OpenHands固定SDK实现区分单次attempt、流式空闲和任务截止，Gemini固定实现按异常及尝试数处理取消／重试；它们都不能证明本地代理可靠或允许清除未知用量。与此前MiMo的HTTP200后正文断流不同，本次没有响应头，不能把两次失败视作相同断连根因。[MiniMax官方协议](https://platform.minimax.cn/docs/api-reference/text-chat-openai)提供stream／stream_options，[HTTPX配置](https://www.python-httpx.org/environment_variables/)提供trust_env及代理控制。流式覆盖或隔离代理路径是可区分的后续候选，需要以本次完整失败阶段分别验证；当前只记录待证方向，未准入新生产补丁或付费实验，不把同时改变网络路径与协议后的成功归因于medium。
+本轮重复阻塞复审复用已核对的[优秀智能体请求／重试机制](https://github.com/SkyLiberation/personalAgent/blob/4aab7722c20c1bad60632bc56e48177ae040b62c/docs/agentRef/runtime-recovery.md#32-%E5%8D%95%E8%AF%B7%E6%B1%82%E8%B6%85%E6%97%B6%E9%87%8D%E8%AF%95%E4%B8%8E%E4%BB%BB%E5%8A%A1%E6%88%AA%E6%AD%A2)：OpenHands固定SDK实现区分单次attempt、流式空闲和任务截止，Gemini固定实现按异常及尝试数处理取消／重试；它们都不能证明本地代理可靠或允许清除未知用量。与此前MiMo的HTTP200后正文断流不同，本次没有响应头，不能把两次失败视作相同断连根因。[MiniMax官方协议](https://platform.minimax.cn/docs/api-reference/text-chat-openai)提供stream／stream_options，[HTTPX配置](https://www.python-httpx.org/environment_variables/)提供trust_env及代理控制。流式覆盖或隔离代理路径是可区分的后续候选，需要以本次完整失败阶段分别验证；当前只记录待证方向，未准入新生产补丁或付费实验，不把同时改变网络路径与协议后的成功归因于medium。
 
 ## 2026-10-23 原生工具会话续接规格
 
@@ -32,7 +32,7 @@
 
 MiniMax low 正式首轮在两次 Python 参数拒绝后停止，三键及 16 文件齐全，最新反馈已实际送达；错误是空字符串程序引用与字符串版本号重复。五个工具决策请求都重新发送 `system/user/system` 状态快照，没有上一轮原生 assistant／tool 历史。同轨迹已有 `reasoning_content`，但未被正式续接消费。完整审计见 [Python Spec §3.6](to_verify/python-data-analysis-tool.md#36-minimax-首轮的参数修复再次失败2026-10-23)。这证明协议覆盖缺口，不证明它是参数错误的唯一原因。
 
-2026-10-23 核对 [MiniMax 工具循环](https://platform.minimax.cn/docs/guides/text-m3-function-call)、[DeepSeek thinking 工具续接](https://api-docs.deepseek.com/guides/thinking_mode/)、[OpenAI function calling](https://developers.openai.com/api/docs/guides/function-calling)、[Claude thinking 工具工作流](https://platform.claude.com/docs/en/build-with-claude/thinking-tool-workflows)与 [Gemini thinking](https://ai.google.dev/gemini-api/docs/thinking)：保留原生动作消息并关联工具结果是共同方向，思考正文、完整内容块、签名或 reasoning items 的具体要求随协议和模型不同。本轮只实现现有 OpenAI 兼容 Adapter 的实际续接，不新增 Anthropic／Gemini Adapter。既有 AutoGen／OpenHands 的实际工具装配来源继续复用[参数参考](../agentRef/tool-execution-and-safety.md#10-python工具的参数结构与字段说明)，不以外部能力代替本地验证。
+2026-10-23 核对 [MiniMax 工具循环](https://platform.minimax.cn/docs/guides/text-m3-function-call)、[DeepSeek thinking 工具续接](https://api-docs.deepseek.com/guides/thinking_mode/)、[OpenAI function calling](https://developers.openai.com/api/docs/guides/function-calling)、[Claude thinking 工具工作流](https://platform.claude.com/docs/en/build-with-claude/thinking-tool-workflows)与 [Gemini thinking](https://ai.google.dev/gemini-api/docs/thinking)：保留原生动作消息并关联工具结果是共同方向，思考正文、完整内容块、签名或 reasoning items 的具体要求随协议和模型不同。本轮只实现现有 OpenAI 兼容 Adapter 的实际续接，不新增 Anthropic／Gemini Adapter。既有 AutoGen／OpenHands 的实际工具装配来源继续复用[参数参考](https://github.com/SkyLiberation/personalAgent/blob/4aab7722c20c1bad60632bc56e48177ae040b62c/docs/agentRef/tool-execution-and-safety.md#10-python%E5%B7%A5%E5%85%B7%E7%9A%84%E5%8F%82%E6%95%B0%E7%BB%93%E6%9E%84%E4%B8%8E%E5%AD%97%E6%AE%B5%E8%AF%B4%E6%98%8E)，不以外部能力代替本地验证。
 
 | 需求 | 可观察契约 |
 | --- | --- |

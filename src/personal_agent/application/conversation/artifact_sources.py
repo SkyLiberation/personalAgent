@@ -3,9 +3,7 @@
 from collections.abc import Iterable
 from personal_agent.application.bash_execution.models import BashExecutionReceipt
 from personal_agent.kernel.contracts.resource import ResourceRef
-from .goal_models import AnalysisGoalRef
 from .models import (
-    AcceptedArtifactToolRequest,
     AcceptedBashToolRequest,
     ActionObservation,
     ArtifactSourceInput,
@@ -20,26 +18,13 @@ def input_resource_refs(inputs: Iterable[InteractionInput]) -> tuple[ResourceRef
     for item in inputs:
         if isinstance(item, ArtifactSourceInput):
             refs.append(item.resource.resource_ref)
+        elif isinstance(item, ActionObservation) and item.deferred_notice is not None:
+            refs.extend(item.deferred_notice.resources)
         elif isinstance(item, ActionObservation) and item.status == "succeeded":
             retrieval = item.payload.get("retrieval")
             if isinstance(retrieval, dict) and "resource_ref" in retrieval:
                 refs.append(OffloadedSource.model_validate(retrieval).resource_ref)
     return tuple(dict.fromkeys(refs))
-
-
-def trace_goal_draft_refs(trace: InteractionTrace, *, base: AnalysisGoalRef | None = None) -> tuple[ResourceRef, ...]:
-    refs = {op.draft_ref for op in trace.goal_operations
-            if op.operation == "read" and op.draft_ref is not None and (base is None or op.base_goal_ref == base)}
-    pending = [item.receipt for item in trace.accepted_tool_requests
-               if isinstance(item, AcceptedArtifactToolRequest) and item.receipt is not None]
-    while pending:
-        added = [receipt for receipt in pending
-                 if receipt.source_artifact_refs and all(ref in refs for ref in receipt.source_artifact_refs)]
-        if not added:
-            break
-        refs.update(receipt.resource_ref for receipt in added)
-        pending = [receipt for receipt in pending if receipt not in added]
-    return tuple(sorted(refs, key=lambda ref: ref.resource_id))
 
 
 def _bash_receipt_refs(receipt: BashExecutionReceipt) -> tuple[ResourceRef, ...]:
@@ -77,9 +62,8 @@ def tool_result_artifact_refs(trace: InteractionTrace) -> dict[str, tuple[Resour
     return refs
 
 
-def trace_resource_refs(trace: InteractionTrace, *, include_goal_drafts: bool = True) -> tuple[ResourceRef, ...]:
+def trace_resource_refs(trace: InteractionTrace) -> tuple[ResourceRef, ...]:
     refs = list(input_resource_refs(trace.inputs))
-    refs.extend(operation.draft_ref for operation in trace.goal_operations if operation.draft_ref is not None)
     refs.extend(trace.input_artifact_refs)
     if trace.history_compaction is not None:
         refs.extend((*trace.history_compaction.prior_snapshot_refs, trace.history_compaction.snapshot_ref))
@@ -91,7 +75,4 @@ def trace_resource_refs(trace: InteractionTrace, *, include_goal_drafts: bool = 
             refs.extend(published.get(accepted.action_id, ()))
     for record in trace.experiment_records:
         refs.extend(published.get(record.action_id, ()))
-    if not include_goal_drafts:
-        drafts = set(trace_goal_draft_refs(trace))
-        return tuple(dict.fromkeys(ref for ref in refs if ref not in drafts))
     return tuple(dict.fromkeys(refs))

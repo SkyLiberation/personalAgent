@@ -155,7 +155,6 @@ def run_side(side: str, args: argparse.Namespace, output: Path, prompt: str) -> 
                 driver = personal(
                     path, bound, args.model_env, args.postgres_image,
                     workspace=WORKSPACE, skill_root=bundled, user_skill_home=home, project_skill_root=project,
-                    apply_benchmark_flags=not args.product_flags,
                 )
             else:
                 driver = harness(
@@ -200,7 +199,6 @@ def main() -> int:
     parser.add_argument("--personal-skill", action="store_true", help="Configure the native skill directory on the project Agent")
     parser.add_argument("--personal-skill-scope", choices=("project", "user", "bundled"), default="bundled")
     parser.add_argument("--agent", choices=("both", "personal-agent", "deepseek-harness"), default="both")
-    parser.add_argument("--product-flags", action="store_true", help="Use configured product feature flags without benchmark overrides")
     args = parser.parse_args()
     for name in ("upstream", "output", "model_env"):
         setattr(args, name, getattr(args, name).resolve())
@@ -230,7 +228,6 @@ def main() -> int:
         "agents": sides,
         "personal_skill": args.personal_skill,
         "personal_skill_scope": args.personal_skill_scope if args.personal_skill and "personal-agent" in sides else None,
-        "product_feature_flags": args.product_flags,
         **harness_identity,
     })
     with ThreadPoolExecutor(max_workers=len(sides)) as workers:

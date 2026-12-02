@@ -28,9 +28,7 @@ from personal_agent.adapters.web.auth import WEB_OWNER_PRINCIPAL
 from personal_agent.adapters.web.routes.artifacts import ArtifactResourceView
 from personal_agent.kernel.config_models import InteractionLoopConfig
 from personal_agent.kernel.contracts.tool import ConversationToolProfile
-from personal_agent.kernel.contracts.goal import ConversationGoalMode
 from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal
-from personal_agent.kernel.feature_flags import FeatureFlags
 
 from .web_process import ActualWebProcess, record_server_process
 
@@ -47,13 +45,6 @@ if TYPE_CHECKING:
 ROOT = Path(__file__).resolve().parents[1]
 UNVERIFIED_FLOW = "unverified_flow_capture"
 TURNS_PATH = "/api/conversation/turns"
-
-
-def benchmark_feature_flags(flags: FeatureFlags) -> FeatureFlags:
-    return flags.model_copy(update={
-        "goal_verification": False,
-        "answer_verification": False,
-    })
 
 
 def request(
@@ -170,9 +161,7 @@ class WebSettingsSnapshot(BaseModel):
     structured: WebModelSettings
     openai: WebModelSettings
     budget: InteractionLoopConfig
-    feature_flags: FeatureFlags
     conversation_tools: ConversationToolProfile = ConversationToolProfile()
-    conversation_goal_mode: ConversationGoalMode = ConversationGoalMode.ENABLED
     session_event_hooks: tuple[WebSessionEventHook, ...] = ()
     owner: AuthenticatedPrincipal | None = None
     skill_home: Path | None = None
@@ -226,9 +215,7 @@ def _record_web_settings(
         structured=WebModelSettings.from_config(settings.structured),
         openai=WebModelSettings.from_config(settings.openai),
         budget=settings.interaction_loop,
-        feature_flags=settings.feature_flags,
         conversation_tools=settings.conversation_tools,
-        conversation_goal_mode=settings.conversation_goal_mode,
         session_event_hooks=session_event_hooks,
         owner=WEB_OWNER_PRINCIPAL,
         skill_home=skill_home,

@@ -2,6 +2,12 @@
 
 截至 2026 年 12 月 1 日，三种配置均交付并评完 LongDS Lite 全部 24 题、每种配置 777 轮。**启用数据分析 Verifier 的 personalAgent 通过 409 轮（52.64%），比未启用的 personalAgent 多 66 轮，比 DeepSeek Harness 多 80 轮。** DeepSeek Harness 的已知生成 token 最少，单题采集时长中位数也最短。[闭环评测归档](../../../.tmp/ld-final-v-1201/report.json) · [原对照归档](../../../.tmp/ld-close-1130/combined.json)
 
+## 12 月 2 日无 Skill、Goal 和运行时核验的 personalAgent
+
+本次计划从新会话跑 LongDS v1.1 Lite 全部 24 题、777 个英文用户轮，沿用封存的公开题目、原件、MiniMax M3.1 Flash medium 和独立评分配置。评测快照关闭 Skill 与会话 Goal 的装配，运行时使用普通答复流程，评测入口不挂载步骤核验 Hook。先检查真实 HTTP 装配和 Bash 原件隔离，再核对首个真实模型请求的工具声明。评分器在采集封存后按官方判据评分。
+
+本次复用 12 月 1 日全量运行的较大预算，每题 token 上限从常规 60M 提至 120M，每用户轮主决策上限从 40 提至 80，工具调用用上一轮全量的 80 次，HTTP 等待从 3,600 秒提至 7,200 秒，单次 Bash 从 60 秒提至 120 秒。历史大原件任务曾用约 104M tokens，且曾在 40 步上限耗尽首轮。每题独立评分保留 1M tokens 上限，最多并行 3 题。t11 沿用 4 GiB、128 PID，t19 沿用已封存的 NLTK 和英文停用词。供应商拒绝额度时停止派发并保留当时的交付与评分状态。[历史预算依据](../../evals/04-running-and-release.md#大原件与失败任务复跑)
+
 ## 整体表现
 
 下表的「未启用」和「闭环」均指 personalAgent，分别对应关闭与启用步骤级数据分析 Verifier 的配置。三列均使用各自封存的完整答复和有效评分。每轮计 0 或 1 分，通过率以 777 轮为分母。两种 personalAgent 配置的代码、预算和个别用例的运行环境也有差异，分数差异反映整套配置的表现。[闭环装配与运行](../../evals/04-running-and-release.md#评测-hook-装配) · [原对照运行](../../evals/04-running-and-release.md#大原件与失败任务复跑)

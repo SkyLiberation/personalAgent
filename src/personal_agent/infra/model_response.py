@@ -1,7 +1,7 @@
 """Normalize provider responses into the existing typed model wire contracts.
 
 This module owns response envelopes, streamed content, native action calls and
-usage aggregation. SDK calls, deadlines, protocol repair and observability are
+SDK payload restoration. SDK calls, deadlines, protocol repair and observability are
 assembled by ``structured_model``; Application owns business admission.
 """
 
@@ -48,44 +48,6 @@ def _restore_provider_response(record: ModelResponseRecord) -> Any:
 
 class _EmptyNestedCompletionError(RuntimeError):
     """A provider accepted the request but returned no nested completion."""
-
-
-def _usage(response: Any) -> dict[str, int]:
-    usage = getattr(response, "usage", None)
-    if usage is None:
-        return {}
-    values: dict[str, int] = {}
-    for key, attrs in (
-        ("input_tokens", ("input_tokens", "prompt_tokens")),
-        ("output_tokens", ("output_tokens", "completion_tokens")),
-        ("total_tokens", ("total_tokens",)),
-    ):
-        for attr in attrs:
-            value = getattr(usage, attr, None)
-            if isinstance(value, int):
-                values[key] = value
-                break
-    if (
-        "total_tokens" not in values
-        and "input_tokens" in values
-        and "output_tokens" in values
-    ):
-        values["total_tokens"] = values["input_tokens"] + values["output_tokens"]
-    return values
-
-
-def _aggregate_usage(responses: list[Any]) -> dict[str, int]:
-    return _sum_usage([_usage(response) for response in responses])
-
-
-def _sum_usage(usages: list[dict[str, int]]) -> dict[str, int]:
-    """Keep complete component totals and the known total-token lower bound."""
-    totals: dict[str, int] = {}
-    for key in ("input_tokens", "output_tokens", "total_tokens"):
-        values = [usage[key] for usage in usages if key in usage]
-        if values and (key == "total_tokens" or len(values) == len(usages)):
-            totals[key] = sum(values)
-    return totals
 
 
 def _require_chat_choices(response: Any) -> Any:
@@ -259,6 +221,12 @@ def _extract_action_invocations(
                     if not call_id
                     else "provider_action_call_id_duplicate"
                 ),
+            )
+        if "\x00" in call_id:
+            raise StructuredOutputFailure(
+                request.operation,
+                "provider action call_id contains an invalid character",
+                reason_code="provider_action_call_id_invalid",
             )
         seen_call_ids.add(call_id)
         if isinstance(function, dict):

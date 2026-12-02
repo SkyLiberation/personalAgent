@@ -110,9 +110,9 @@ flowchart LR
 
 业务模块在 Composition Root 显式装配，复用现有 Registry 和调用协议；middleware 沿 Model Port／Gateway 包装计量、追踪及适用技术重试；hook 通知已提交进展，不拥有目标、执行或完成的写权限。Context 语义变换属于具名协作，不能藏入任意 hook。这些职责不要求先建跨业务插件平台。
 
-执行与文件工具的固定源码比较见[原采用依据](verify_results/analysis-correctness.md#7-原执行与文件工具的采用依据)；组件参考继续从[工具执行与安全](../../agentRef/tool-execution-and-safety.md)定位。
+执行与文件工具的固定源码比较见[原采用依据](verify_results/analysis-correctness.md#7-原执行与文件工具的采用依据)；组件参考继续从[工具执行与安全](https://github.com/SkyLiberation/personalAgent/blob/4aab7722c20c1bad60632bc56e48177ae040b62c/docs/agentRef/tool-execution-and-safety.md)定位。
 
-压缩的两个独立源码比较由[Context 参考](../../agentRef/context-engineering.md#5-压缩的实际装配消费与恢复)拥有，完整子能力调用由[委托比较](../../agentRef/multi-agent-and-delegation.md)拥有。外部机制只支持候选取舍，不能代替本例失败和收益证据。
+压缩的两个独立源码比较由[Context 参考](https://github.com/SkyLiberation/personalAgent/blob/4aab7722c20c1bad60632bc56e48177ae040b62c/docs/agentRef/context-engineering.md#5-%E5%8E%8B%E7%BC%A9%E7%9A%84%E5%AE%9E%E9%99%85%E8%A3%85%E9%85%8D%E6%B6%88%E8%B4%B9%E4%B8%8E%E6%81%A2%E5%A4%8D)拥有，完整子能力调用由[委托比较](https://github.com/SkyLiberation/personalAgent/blob/4aab7722c20c1bad60632bc56e48177ae040b62c/docs/agentRef/multi-agent-and-delegation.md)拥有。外部机制只支持候选取舍，不能代替本例失败和收益证据。
 
 ## 6. 当前范围、继续条件与完成边界
 
@@ -123,7 +123,7 @@ flowchart LR
 3. [NUM 成文候选](analysis-result-correctness.md)的原件提交、claim 消融和其他机制收益单独比较，不能与 SEM 捆绑后分别声称收益。
 4. 用户结果、执行事实、恢复、压缩、agency 和 Harness 贡献分别判定。局部达到原判据即关闭；完整任务未达标保持未完成，不重写旧分数或追加已关闭边界的义务。
 
-当前架构由[架构入口](../../architecture/README.md)拥有；Python、Loop Schema 和历史压缩继续引用原专题。准入状态唯一登记于[Future 队列](../../future/design-optimization-backlog.md)，各子 Spec 不再复制队列或正式成绩表。
+当前架构由[架构入口](../../architecture/README.md)拥有；Python、Loop Schema 和历史压缩继续引用原专题。各子方案记录自身状态和证据边界。
 
 统一核验按§9.11完成接入及真实空会话前三轮；原LongDS分[1,0,1]，用户结果通过／失败／失败。第三问原评分忽略额外不合格市场，不能代替完整用户目标验收；目标与回答均漏放，机制、输入保真与语义效果分开报告。当时明细和停止边界由[记录§31](verify_results/analysis-correctness.md#31-统一目标与回答核验的空会话连续前三轮)拥有。
 

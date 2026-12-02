@@ -149,11 +149,10 @@ class GPTResearcherA2AAdapter:
     def cancel(self, run: ChildAgentRunRecord, context: AgentGatewayContext) -> ChildAgentRunRecord:
         task_id = _required_external_task_id(run)
         response = self._client.cancel_task(task_id)
-        refreshed = self._run_from_response(
+        return self._run_from_response(
             run.definition.task, context, response,
             agent_run_id=run.definition.agent_run_id,
         )
-        return replace(refreshed, projection=replace(refreshed.projection, status="cancelled"))
 
     def stream(self, run: ChildAgentRunRecord, context: AgentGatewayContext) -> Iterator[ChildAgentRunEvent]:
         task_id = _required_external_task_id(run)

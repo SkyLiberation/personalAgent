@@ -17,14 +17,13 @@ from dotenv import dotenv_values
 
 from evals.Toolathlon.time_case import ANSWER, MAPPING, QUESTION, SERVER_ID, TOOL, UPSTREAM_REVISION
 from evals.conversation_http import (
-    UNVERIFIED_FLOW, benchmark_feature_flags, effective_structured_model, product, request,
+    UNVERIFIED_FLOW, effective_structured_model, product, request,
     submit_turn, wait_for_product,
 )
 from personal_agent.adapters.web.routes.conversation import ConversationTurnRequest
 from personal_agent.application.conversation.models import InteractionTrace
 from personal_agent.infra.storage.sqlite_conversation_journal import SqliteInteractionJournal
 from personal_agent.kernel.config_models import InteractionLoopConfig
-from personal_agent.kernel.feature_flags import FeatureFlags, load_feature_flags, write_feature_flags
 from personal_agent.kernel.mcp_names import mcp_loader_name, mcp_tool_name
 
 
@@ -76,7 +75,6 @@ class TimeRunReport(TypedDict, total=False):
     model: str | None
     evidence_class: str
     release_eligible: bool
-    feature_flags: dict[str, bool]
     mapped_remote_tools: list[dict[str, str]]
     started: bool
     mcp_connectors: list[dict[str, Any]]
@@ -164,19 +162,13 @@ def model_request_paths(output: Path) -> list[Path]:
 
 def product_environment(
     output: Path, db_url: str, servers: list[dict], model_env: Path | None, *,
-    feature_flags: FeatureFlags | None = None,
     bash_deployment: Path | None = None,
-    apply_benchmark_flags: bool = True,
 ):
     if model_env is not None and not model_env.is_file():
         raise FileNotFoundError(model_env)
     values = dotenv_values(model_env) if model_env is not None else {}
     env = {name: os.environ[name] for name in _SYSTEM_ENV if name in os.environ}
     env.update({name: value for name, value in values.items() if value is not None})
-    flags_path = (output / "feature_flags.toml").resolve()
-    source_flags = Path(env.get("PERSONAL_AGENT_FEATURE_FLAGS_CONFIG", "config/feature_flags.toml"))
-    flags = feature_flags or load_feature_flags(source_flags)
-    write_feature_flags(flags_path, benchmark_feature_flags(flags) if apply_benchmark_flags else flags)
     env.update(
         PERSONAL_AGENT_DATA_DIR=str(output / "product-data"),
         PERSONAL_AGENT_POSTGRES_URL=db_url,
@@ -184,7 +176,6 @@ def product_environment(
         PERSONAL_AGENT_WEB_ADMIN_KEY="",
         PERSONAL_AGENT_BASH_EXECUTION_CONFIG=str(bash_deployment.resolve()) if bash_deployment else "",
         PERSONAL_AGENT_RETRIEVAL_EXPERIMENT_CONFIG="",
-        PERSONAL_AGENT_FEATURE_FLAGS_CONFIG=str(flags_path),
         PERSONAL_AGENT_MCP_SERVERS=json.dumps({
             "enabled": True,
             "servers": [
@@ -244,7 +235,6 @@ def run(args: argparse.Namespace, report: TimeRunReport) -> None:
         if args.model_env is not None:
             report["evidence_class"] = UNVERIFIED_FLOW
             report["release_eligible"] = False
-            report["feature_flags"] = load_feature_flags(Path(env["PERSONAL_AGENT_FEATURE_FLAGS_CONFIG"])).model_dump()
         report["mapped_remote_tools"] = [
             {"server_id": entry["server_id"], "remote_name": tool["remote_name"],
              "local_name": mcp_tool_name(entry["server_id"], tool["remote_name"])}

@@ -156,10 +156,13 @@ class MeteredJudge:
             if record.request_sha256 != sha256(request.read_bytes()).hexdigest():
                 raise ValueError("评分调用与原始请求字节不一致")
             usage = record.response.usage if record.response is not None else None
-            if not record.completed or usage is None or any(getattr(usage, k) is None for k in ("prompt_tokens", "completion_tokens", "total_tokens")):
-                unknown += 1
+            counts = ("prompt_tokens", "completion_tokens", "total_tokens")
+            if record.completed and usage is not None and all(
+                type(usage.get(key)) is int and usage[key] >= 0 for key in counts
+            ):
+                known += usage["total_tokens"]
             else:
-                known += usage.total_tokens
+                unknown += 1
         return known, unknown
 
     def judge(self, directory: Path, *, turn_id: int, context: str, question: str,

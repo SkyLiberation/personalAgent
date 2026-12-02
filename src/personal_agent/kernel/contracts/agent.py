@@ -32,6 +32,14 @@ ChildAgentRunEventType = Literal[
 ]
 
 
+class AgentSubmissionOutcomeUnknown(RuntimeError):
+    """A reserved provider submission cannot be safely retried or reconciled."""
+
+
+class AgentCapacityUnavailable(RuntimeError):
+    """The provider's durable in-flight run limit is currently exhausted."""
+
+
 @dataclass(frozen=True, slots=True)
 class AgentGovernance:
     exposure: str = "public_agent"
@@ -184,6 +192,8 @@ def new_agent_event_id() -> str:
 __all__ = [
     "AgentAdapter",
     "AgentArtifact",
+    "AgentCapacityUnavailable",
+    "AgentSubmissionOutcomeUnknown",
     "CAPACITY_OCCUPYING_AGENT_RUN_STATUSES",
     "ChildAgentArtifactIndex",
     "ChildAgentRunDefinition",

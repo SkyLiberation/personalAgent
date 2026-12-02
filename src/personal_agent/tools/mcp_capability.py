@@ -187,7 +187,6 @@ def _local_tool_capability_shape(
     default_operations: tuple[str, ...],
 ) -> tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...], int]:
     shapes: dict[str, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...], int]] = {
-        "verify_interaction_draft": (("verification",), ("draft", "evidence"), ("verify",), 1),
         "web_search": (("web", "docs"), ("web_page",), ("search", "read"), 2),
     }
     return shapes.get(

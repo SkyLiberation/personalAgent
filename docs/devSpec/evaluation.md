@@ -14,7 +14,7 @@
 
 题目、语料、标签和评分参考以上游版本为准。数据集目录维护加载、工具环境、执行适配和指标计算，复用共用模块。保留上游来源、版本及样本标识，校验输入、输出和配置身份，并显式记录失败。变更同步[评测索引](../evals/README.md)及运行入口。
 
-接入公开数据集的 Conversation 用户结果评测须复用 [conversation_http.py](../../evals/conversation_http.py) 启动正式应用、检查就绪、上传本题原件和提交对话，并沿用本阶段的 `benchmark_feature_flags()`。各数据集入口按上游任务准备输入和专用环境，调用对应评分流程。正式应用解析模型设置，共用入口归档子进程实际生效的配置。[运行说明](../evals/04-running-and-release.md#conversation-评测共用入口)
+接入公开数据集的 Conversation 用户结果评测须复用 [conversation_http.py](../../evals/conversation_http.py) 启动正式应用、检查就绪、上传本题原件和提交对话。各数据集入口按上游任务准备输入和专用环境，调用对应评分流程。正式应用解析模型设置，共用入口归档子进程实际生效的配置。[运行说明](../evals/04-running-and-release.md#conversation-评测共用入口)
 
 ## 3. 公开用例选样与检查点
 

@@ -10,7 +10,7 @@
 
 固定输入取得准确拒绝，正式链验证了必检项、无效报告拒绝及回执文本绑定；新正式稿仍被错误放行。这些结果按各自输入分别保留，不把局部拦截写成完整交付，也不因后续独立误判撤回已成立的门禁。
 
-全局关系见[总览](conversation-source-support.md)，准入状态见 [Future 队列](../future/design-optimization-backlog.md)。下列“当轮”均指原运行身份，旧计划不构成今天的活动方案。
+全局关系见[总览](conversation-source-support.md)。下列“当轮”均指原运行身份，旧计划不构成今天的活动方案。
 
 ## 同一问题的尝试索引
 
@@ -30,7 +30,7 @@
 
 ## 47. 由生产 Verifier 拦截无据答案的可行性
 
-2026-09-10 的只读审查确认，`ConversationService._verify_before_send` 已提交草稿、验收条件、来源引用及实际执行资料；未通过时不发送草稿，通过时发送同一回执正文。`build_verify_interaction_draft_tool` 要求每条标准有结果，仅全项 `satisfied` 才聚合通过，`insufficient_evidence` 也会阻止交付。当轮实现坐标为 [service.py](../../src/personal_agent/application/conversation/service.py)、[interaction_verifier.py](../../src/personal_agent/tools/interaction_verifier.py)和[验证契约](../../src/personal_agent/capabilities/contracts/verification.py)。
+2026-09-10 的只读审查确认，`ConversationService._verify_before_send` 已提交草稿、验收条件、来源引用及实际执行资料；未通过时不发送草稿，通过时发送同一回执正文。`build_verify_interaction_draft_tool` 要求每条标准有结果，仅全项 `satisfied` 才聚合通过，`insufficient_evidence` 也会阻止交付。当轮实现坐标为 [service.py](../../src/personal_agent/application/conversation/service.py)、interaction_verifier.py（旧版 `src/personal_agent/tools/interaction_verifier.py`）和验证契约（旧版 `src/personal_agent/capabilities/contracts/verification.py`）。
 
 第 33 节已核对错误原稿、通过回执与实际输出一致，漏放位于语义判断。第 25 节复核逐字覆盖 28 个片段，仍放行五个预声明核心反例中的四个；其输入不是本轮生产 Verifier 输入，不能据此计算生产准确率，却足以否定“再要求逐句检查就必然有效”。当轮输出上限 1,200 tokens，尚无证据表明截断造成上述漏放。
 

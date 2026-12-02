@@ -6,7 +6,7 @@ from personal_agent.kernel.contracts.resource import ResourceRef
 
 from .analysis_tasks import TaskHistorySource, task_traces
 from .artifact_sources import bash_audit_artifact_refs, trace_resource_refs
-from .model_history import selected_analysis_turns, task_switch_input_indices
+from .model_history import prior_analysis_turns
 from .models import ActionObservation, InteractionTrace
 from .skills import LOAD_SKILL_CAPABILITY
 
@@ -16,10 +16,8 @@ def readable_resource_refs(trace: InteractionTrace, history: TaskHistorySource) 
     return _readable_branch_refs(sources)
 
 def _readable_branch_refs(sources: tuple[InteractionTrace, ...]) -> tuple[ResourceRef, ...]:
-    current_ref = sources[-1].turn_id
-    return tuple(dict.fromkeys(ref for item in sources
-                               for ref in trace_resource_refs(
-                                   item, include_goal_drafts=item.turn_id == current_ref)))
+    return tuple(dict.fromkeys(ref for item in sources for ref in trace_resource_refs(item)))
+
 
 def bash_workspace_files(
     trace: InteractionTrace, history: TaskHistorySource, *, input_scope: BashInputScope = "history",
@@ -55,20 +53,16 @@ def loaded_skill_workspace_files(trace: InteractionTrace, history: TaskHistorySo
     return _skill_workspace_files(_resource_source_traces(trace, history))
 
 def _resource_source_traces(trace: InteractionTrace, history: TaskHistorySource) -> tuple[InteractionTrace, ...]:
-    return (*selected_analysis_turns(trace, task_traces(trace, history)), trace)
+    return (*prior_analysis_turns(trace, task_traces(trace, history)), trace)
 
 def _skill_workspace_files(sources: tuple[InteractionTrace, ...]) -> tuple[BashWorkspaceFile, ...]:
     files: dict[str, BashWorkspaceFile] = {}
     for source in sources:
         loads = [
-            (index, item.skill_scripts) for index, item in enumerate(source.inputs)
+            item.skill_scripts for item in source.inputs
             if isinstance(item, ActionObservation) and item.capability_id == LOAD_SKILL_CAPABILITY
             and item.status == "succeeded" and item.skill_scripts is not None
         ]
-        if not loads:
-            continue
-        excluded = task_switch_input_indices(source)
-        for index, scripts in loads:
-            if index not in excluded:
-                files.update((file.name, file) for file in scripts.files)
+        for scripts in loads:
+            files.update((file.name, file) for file in scripts.files)
     return tuple(files.values())

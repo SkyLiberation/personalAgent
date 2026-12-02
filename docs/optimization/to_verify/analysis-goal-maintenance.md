@@ -1,5 +1,110 @@
 # 长程分析执行目标维护 Spec
 
+## 同一会话的可选长任务 Goal
+
+**2026-12-02 已实施。显式命令及普通交付已实跑，自然语言委托的分轮验收未通过。** 用户要求对齐 DeepSeek Harness 的 Goal 和模型工具，移除目标语义核验，普通回答直接交付。只有业务契约明确要求时才独立核验。本节拥有替换方案。从“Goal 模块的可选装配”起记录替换前的机制和历史实验。本次运行使用新数据目录。
+
+### 起点与采用依据
+
+Netflix Task 3 第一次真实模型请求只有 `submit_goal_patch` 和 `control_report_turn_status`。接纳 Goal 后，第二次请求才提供 Bash、读取和编辑等动作。36 个用户轮次均提交了目标操作。改造前的 Web 入口还拒绝“无 Goal、开启回答核验”的组合。当时的后台宿主只能凭结果通知恢复原父 Turn。改造前在仓库根用 `rg -l 'GoalOperationRecord|goal_operations|current_analysis_goal|goal_verification|submit_goal_patch' src/personal_agent` 检索，命中 27 个生产文件。[实发请求与装配依据](#已确认的耦合与参考实现) · [配置与权限反例](#dynarev-独立关闭验证) · [后台宿主](../../../src/personal_agent/orchestration/deferred_host.py)
+
+采用上游固定提交 `841f76d3` 的分工。模型通过三个工具维护当前会话的目标，Goal 服务写入状态，外层驱动器在会话空闲后决定是否投递新的 Turn。普通工具循环沿原规则结束。模型判断目标语义；运行时验证来源、状态迁移及目标版本。创建、更新和标记完成均未调用独立目标核验模型。只改默认开关无法提供长任务续跑，也会留下目标与交付的构造依赖。[Goal 服务](https://github.com/deepseek-ai/deepseek-harness/blob/841f76d3c51966375ebed9b25512ebce4ac02079/packages/goal/goal/src/index.ts#L300-L425) · [原生工具](https://github.com/deepseek-ai/deepseek-harness/blob/841f76d3c51966375ebed9b25512ebce4ac02079/packages/goal/tool-goal/src/index.ts#L194-L313) · [续跑驱动](https://github.com/deepseek-ai/deepseek-harness/blob/841f76d3c51966375ebed9b25512ebce4ac02079/packages/goal/goal-round-driver/src/index.ts#L104-L208)
+
+### 入口、状态与交付
+
+| 场景 | 唯一写入口与可观察结果 |
+| --- | --- |
+| 普通问题 | 首个主模型请求可选择已授权业务工具或直接返回正文。正常结束时沿现有最终正文、资源引用和交付提交路径返回。主循环不建 Goal，也不派发通用目标或回答语义核验。业务方在组合根声明适用的结果契约，消费原提交和所需执行证据。 |
+| 长任务开始 | 用户可通过 `/goal <目标>` 明确创建。顶层主模型也可从直接用户委托判断需要跨 Turn 持续工作。创建写入当前会话的唯一 Goal，生成 ID、首版和活动状态；创建方所在进程允许自动续跑。已经存在未完成目标时拒绝第二次创建。每次允许的修改由服务比较目标 ID 和版本后提交。 |
+| 模型工具 | `get_goal()` 在无目标时返回 `{"goal":null}`。`create_goal(objective, max_goal_rounds?)` 接受目标和可选正整数上限，默认 256。`update_goal(goal_id, revision, action, objective?, max_goal_rounds?, blocked_reason?)` 的动作是 `edit / pause / resume / complete / blocked`。三者共用上游结果形状，含 `goal.id / revision / objective / phase / roundsStarted / maxGoalRounds`，阻塞时含 `blockedReason`，顶层另有 `activation`。编辑用替换字段，阻塞需给出具体原因。清除只属于用户入口。 |
+| 来源与控制 | 创建、编辑、暂停及模型请求恢复须有顶层直接用户输入。模型在本 Goal 的确切自动轮还可报告完成或阻塞。模型无法恢复已明确暂停的目标，用户可用 `/goal resume` 恢复；`/goal`、`edit`、`pause`、`clear` 共用同一业务写入口。模型自报阻塞沿用上游默认轮数下限 3，提示要求同一阻碍持续存在；代码只校验可数的轮次和非空原因。执行和授权事实仍由本地工具网关写入。 |
+| 自动续跑 | Turn 提交、释放会话写锁后，由单独驱动检查当前目标、进程激活、会话待办和授权。空闲且仍为 `active + armed` 时，按目标 ID、修订号和下一轮号向同一会话提交一个来源为 Goal 的新 Turn。正式入场时复查版本，在同一次事务内登记轮号和 Turn 身份，重复唤醒只命中同一轮。服务重启恢复阶段及计数，进程激活初始为 `disarmed`。用户输入优先；旧预订、跨主体及子 Agent 伪造来源均拒绝。模型请求和历史视图区分系统续跑指令与用户授权。 |
+| 等待和终止 | 待答澄清、计划审阅、待批命令、结果未决或正在工作的子级占用原交接边界。后台通知恢复原 Turn，等它结束再决定 Goal 续轮。轮数耗尽记为 `blocked` 并写明原因；已交付的轮次可查询。自动轮报告 `complete / blocked` 后进入收尾步骤，向用户报告成果或阻碍。收尾失败时可恢复同一 Turn，已提交的 Goal 状态保持。 |
+
+### 架构与替换范围
+
+1. **会话 Goal 服务**放在 Conversation Application，拥有目标 ID、修订、目标正文、阶段、轮数上限及阻塞原因的合法写入。Journal 通过现有会话作用域和 SQLite 事务保存 Goal 变更与已接纳续轮；原生工具和用户命令调用同一服务。进程内激活归正在服务该会话的驱动。读取结果从权威记录及进程激活状态组合。普通模型步骤不依赖 Goal 的具体存储实现。
+2. **会话轮次驱动**由组合根显式装配。复用现有会话独占、轮次登记、模型执行和历史接口，给内部续轮增加可信的 typed 来源及独立提交入口。公开 HTTP 或聊天请求只能提供用户输入。末步的 `on_turn_stopping` 发生在最终提交前，不能在其中开启新轮。Web 的 Goal 控制应能在长任务工作中暂停，过期驱动不得再启动工具或新轮。CLI、飞书等入口的宿主存活期及答复回送随其真实装配验证。[当前轮次入口](../../../src/personal_agent/application/conversation/service.py#L280) · [会话锁与持久化](../../../src/personal_agent/infra/storage/sqlite_conversation_journal.py#L106)
+3. **任务、Plan、授权与后台结果**分别消费各自事实。普通历史由认证主体、会话及冻结前驱确定；可继续子任务由原父 Turn 和激活身份定位。工作区沿用已有会话授权和冻结附件。计划审阅由 Plan 接纳并在执行前限制工具，暂停及只读权限有独立于 Goal 文本的执行入口。普通对话中的“先给计划”“只读”仍作用于本次请求。完整替换时逐个迁出当前读取 `first_goal_operation`、`goal_operations` 或 `AnalysisGoalRef` 的消费者，尤其是 Plan、后台工具和工作区。[Plan 准入](../../../src/personal_agent/application/conversation/working_plan.py#L105) · [后台执行权限](../../../src/personal_agent/application/conversation/deferred_runtime.py#L31)
+4. **核验与清理**。删除旧目标补丁、目标定义核验、强制读回技能及对应模型操作、提示、历史投影、绑定、回执和实验开关，从中英文模型工具声明、计量、配置和正式评测移除旧协议。普通回答及 Bash 取消通用 Goal 语义检查，保留业务明确要求的核验、命令授权、工作区审批和交付证据检查。实施时同步现行架构、上下文、工具、开关登记、运行说明及取代旧决定的 ADR。无版本双写、兼容别名或旧数据读取分支。
+
+主循环的稳定提示说明三个工具的选择条件。直接用户请求进入现有用户消息，自动轮单独呈现目标正文、当前版本和“第几轮／上限”，保留前驱工具结果和原生调用配对。历史和 Web 展示自动轮的结果及所属目标，用户消息列表仅展示真实用户原话。原任务的临时插问可以直接回答；修改或替换会话目标须走明确的修改或清除操作。[上游续轮提示](https://github.com/deepseek-ai/deepseek-harness/blob/841f76d3c51966375ebed9b25512ebce4ac02079/packages/goal/goal-round-driver/src/prompt.ts#L12-L25)
+
+在 Conversation 的正式调用方中，当前独立模型核验由全局配置触发。取消后，首版登记的业务专属语义核验调用为零。检索实验已有确定性交付校验，缺失所需运行证据时由该用例拒绝。本次不为可能的后续消费者预建核验接口。[研究实验交付入口](../../../src/personal_agent/application/conversation/research_delivery.py#L44)
+
+首版在共用 Runtime 和常驻 Web/API 宿主交付自动续轮，公开 API 和页面从同一认证会话历史读取进度及结果，关闭再打开页面也能读取。单次 CLI 的进程在输出单轮后关闭，飞书的回信入口依赖来信上下文；若要在退出或回调结束后主动回送，需要增加宿主或消息投递能力。未装配续轮及回送能力的入口只提供普通回答，不能接受跨轮工作。CLI 与飞书保留普通回答。[Web 历史](../../../src/personal_agent/adapters/web/routes/conversation.py#L156) · [CLI 宿主](../../../src/personal_agent/adapters/cli/main.py#L101) · [飞书回复入口](../../../src/personal_agent/adapters/feishu/service.py#L112)
+
+### 实施顺序
+
+- [x] 用会话 Goal 服务和三个模型工具替换旧协议，在现有 SQLite 会话存储实现原子版本校验和轮次登记。
+- [x] 通过可信轮次来源接入 Web 驱动、用户命令和历史展示；验证空闲、暂停、重复唤醒与重启。
+- [x] 清理主循环、上下文、工具和配置对强制目标及通用核验的依赖，将 Plan、权限和业务交付移回对应入口。
+- [x] 同步操作文档、ADR 与运行入口，执行下面的正式用户用例及静态检查。
+
+### 准入与验收
+
+| 用例 | 从正式入口观测的结果与反例 |
+| --- | --- |
+| 普通回答和用户修正 | 新会话提出可直接回答的问题；再复用本页已有容量占比两轮输入。分别核对正文、修正后的分母和数值。无 Goal 即可首步作答或使用已授权工具。实发无旧补丁、目标判决和默认回答判决。显式业务验收缺必要证据时仍由原业务入口拒绝。 |
+| 明确要求自动续跑 | 使用含 `100、200、-50` 的三笔金额 CSV。用户要求“这条消息先确认收到并结束这一轮。之后不用等我发消息，在这个会话继续，给我三笔金额的净额”。独立用 `/goal` 验证人类命令。第一轮交付确认，随后没有新用户消息，第二个 Turn 自主读取数据，最终可见净额 250、同一目标的完成状态和一次收尾。只有后台通知恢复原 Turn 的轨迹，单列为后台分支。 |
+| 停止、恢复和并发 | 在同一任务上暂停、重启、读取和恢复。重启前后的目标与已接纳轮数一致；未重新激活时零新轮。覆盖旧版本、双唤醒、真实用户与续轮竞争、自动轮改写目标、轮数耗尽和越权访问。用实际请求和 Journal 回放验证确定性拒绝及零重复派发。 |
+| 原有业务边界 | 复用已有计划审阅、待批工作区命令和后台 CSV 净额 250 用例。先审阅再执行，未授权时零写入，后台回执进入原父 Turn。正式入口产生的用户结果和局部机制分别记分。 |
+
+使用新会话和数据目录。每个自然场景先跑一条完整链，从原始输入到实际交付，记录首请求、工具回执、后续动作、终答、模型调用及用量。同一确定性边界在固定轨迹上检查拒绝分支。出现重复派发、续轮冒充用户或权限扩大时停止对应实现准入。现有轨迹用于证明改造前置步骤和对照输入，本次运行的结果见下文。
+
+### 2026-12-02 首次正式运行与定向修正
+
+三轮真实普通回答分别得到 23、75.0%、60.0%，每轮一次主模型调用。CSV 用户明确把计算安排在确认消息之后，首次完整运行却在同一批请求读取附件并创建 Goal，随后在原 Turn 计算 250 并报告完成，自动轮计数为零。结果数值成立，用户指定的交付顺序失败。原实发把 Goal 工具使用策略与步骤资料一起放入用户侧，稳定系统说明只要求完成当前任务。按上游系统提示扩展位置，将会话 Goal 策略放入稳定的系统段；创建工具说明区分本轮确认与用户明确留给后续轮的工作。重新从空会话提交同一原话和 CSV，以原 Turn 先交付确认、第二个自动 Turn 实际读取及计算、同一 Goal 标记完成并交付净额 250 为判据。此修正不把所有创建 Goal 的 Turn 强制截断。[首次完整运行](../../../.tmp/session-goal-20261202/web-03/report.json)
+
+### 重复失败后的消息来源复审
+
+第二次正式运行中，模型按用户分工写对了 Goal 正文。随后一条真实消息的来源在组装环节发生改变：用户并未再次发言，附件元数据却以新的 `role=user` 出现在 `create_goal` 的工具回执之后。上游固定提交的创建工具只返回 JSON，循环处理的是原工具响应；其录制轨迹可在该处直接给出确认，也可以继续调用。对本次完整第二步实发请求只改变附件位置，将同样的元数据附回原用户输入，模型一次回复确认，零工具调用，使用 5,030 tokens。这个回放只证明固定输入的差异。[对照请求](../../../.tmp/session-goal-20261202/attachment-replay-request.json) · [单变量回放](../../../.tmp/session-goal-20261202/attachment-replay-result.json)
+
+当前调整针对输入投影：会话附件使用认证分支上的原用户或系统输入作为来源，读回执继续与原 assistant 调用配对。新 Turn 只由真实用户提交或宿主正式接纳产生。Goal 工具协议、授权和完成判定保持原决定。若附件可见性或历史配对失真，撤回投影调整。用同一自然 CSV 任务从新会话验证，另检查旧轮与续轮的附件定位和工具权限。
+
+### 已受理工具在续轮失效后恢复
+
+Netflix Task 2 的真实 SQLite Journal 在同一 Bash 调用的修订 7 至 11 依次记录已受理、已冻结命令、`dispatching`、后端已报告失败但尚无回执、最终失败回执。行动标识为 `call_78044534dc36607be3ea81c4`，原轮次为 `turn_9874b9db7ed68db5148c0042`。[原 Journal](../../../.tmp/analysis-skill-netflix2-20261125/capture/server-data/conversation_journal/sessions.sqlite3)
+
+当原自动轮在这些阶段被暂停、取代或需要让给用户时，恢复只允许对原执行取回结果。命令已冻结但尚无派发记录时，记录本次工具在派发前取消，并释放其执行预留。已有派发记录时，按相同命令身份对账。结果仍未知时保留原轮并阻止下一轮，待后端结果可查后再恢复。原回执已确认时重建该工具的回执。验收以保存的修订为输入，分别核对首次派发次数、原命令身份、回执及后续轮准入。模型运行和 CSV 候选独立评估。
+
+在 12 月 2 日 Web 交易任务的原 SQLite、Bash 命令和物理输出副本上验证了 6 个恢复场景。固定主循环的自动轮状态为已失效，按第 21 至 25 修订依次恢复。仅受理和仅冻结命令的两个场景取消工具并释放预留，派发中及已执行未生成回执的两个场景各对原命令读取一次物理结果，已经有回执的场景直接恢复。额外移除派发中场景的物理输出后，观察和回执均为 `unknown`，新输入被拒绝。放回原捕获，原轮完成对账和让行，工具次数未重复扣取。六个场景均以原轮 `limitation` 结束，随后均可接受新输入，首次启动进程的次数为零。本次离线覆盖前台 Bash 的恢复状态。[回放程序](../../../.tmp/session-goal-20261202/durable_recovery.py) · [六个结果](../../../.tmp/session-goal-20261202/durable-1c942976/report.json)
+
+### 空会话通过命令创建目标
+
+空会话通过 Web 命令创建 Goal 时，首个自动轮只有系统指令，尚无普通聊天历史。MiniMax-M3.1-Flash 对这份请求返回 HTTP 400，错误为 `chat content is empty`。该轮已登记，模型没有返回可执行动作。此前先暂停再恢复的样本，其第二轮已能读取前一轮的助手答复。[失败请求与服务日志](../../../.tmp/session-goal-20261202/host-4bcf141/read-after-rate-limit-2218e/web.log)
+
+Goal 服务在创建事件中保留用户提交的完整命令。空会话首个自动轮引用该事件，实发请求携带真实命令原文和宿主的系统续跑指令。轮次来源、工具权限和 Web 历史仍由已登记的 Goal 轮决定。已有人类消息的会话沿用已冻结的聊天历史。验收从空会话以原文提交 `/goal` 计算三笔金额，核对首请求中的原文和角色、轮次登记及用户可读的净额 250。首轮应在无额外用户消息时完成，重复提交和伪造用户来源的反例沿用同一轮的 Journal 检查。
+
+在新会话和新数据目录中实跑 1 次。首个 SDK 请求含两条系统消息和一条用户创建命令，原文中的两个连续空格保留。第 1 个自动轮读取状态、标记完成并交付净额 250。HTTP 历史只有该轮的助手答复，Goal 为 `complete`、`roundsStarted=1`。该轮用了 3 次模型调用、11,166 tokens，入场至提交耗时 5.89 秒。[首个实发请求](../../../.tmp/session-goal-20261202/host-34d9aa2/standalone/sdk/fb8af146986640bc8101bc4f6d1a2d1c.http.request.json) · [正式入口与交付](../../../.tmp/session-goal-20261202/host-34d9aa2/report.json)
+
+### 首步来源呈现与停止条件
+
+附件归回原消息后，原二步回放中的伪用户输入已消除。新的正式 Web 运行在第一步即同时读取附件和查询 Goal，最终得到 250，未创建 Goal。最早偏差现在发生在首次动作选择。实发用户消息以应用生成的文件路径收尾；该段与用户实际提交的请求缺少来源标识。仅对这份首次实发做一次隔离诊断，在同一 user 消息中将上传资料与用户原话分段、有标记地展示，用户原话放在末尾。保留其他全部输入、工具和模型设置。只在首次动作正确交接时采用此表示并进行一次正式复验。若仍先执行用户推迟的业务工作，则停止此条候选，保留实际通过的消息来源和宿主能力，明确自然语言自动建 Goal 的实测边界。[首次请求和结果](../../../.tmp/session-goal-20261202/web-05/report.json)
+
+
+
+### 已有 Goal 会话的第一条用户消息重试
+
+从真实 `/goal` 的创建事件恢复到自动轮登记前。此时会话已有目标且尚无聊天历史，进程重启后自动续轮处于未激活状态。用户以 `create_session=false` 发送第一条消息，得到 12。以原请求重试返回 409，改为 `true` 却得到 200。旧判断从消息条数反推创建意图。将请求携带的创建意图随首次接纳冻结，同一请求键校验原意图、用户原话与附件。用同一已归档创建事件复验，原请求应读回同一 Turn，改变意图应拒绝，三次请求只登记一个 Turn。实际复验按顺序得到 200、200、409，会话只登记一轮。[故障回放](../../../.tmp/session-goal-20261202/host-7f27236/report.json) · [同一事件复验](../../../.tmp/session-goal-20261202/host-2533bd8/report.json)
+
+### 浏览器提问框与会话入口
+
+浏览器提问框发送纯文本时使用会话 API，但选择附件后转到独立的知识入库和询问接口，未提交会话 ID 或已上传的 Artifact 引用。CSV 场景经该入口无法进入当前会话。浏览器按正式会话契约先上传文件，将返回的 `resource_ref` 连同原话送入现有 Turn。重试沿用该请求和附件引用。带文件的斜杠命令沿用后端拒绝条件。用真实浏览器上传小文件并核对同一会话历史、用户附带的正式引用与答复，验收这一入口。Chrome 里选择 receipt.csv，上传后中断首次请求，刷新后重试，上传次数仍为 1。同一会话两轮，模型从附件读出 `R-E98A9FB3, 37`，正式下载与原文件字节一致。[浏览器修复前](../../../.tmp/session-goal-20261202/host-34d9aa2/browser-attachment-old.json) · [浏览器修复后](../../../.tmp/session-goal-20261202/host-34d9aa2/browser-attachment-new.json) · [上传和会话契约](../../api.md) · [浏览器提问框](../../../frontend/src/App.tsx)
+
+### 2026-12-02 验收结果
+
+| 入口或契约 | 观测与结论 |
+| --- | --- |
+| 普通 Web 对话 | 三个用户轮分别交付 23、75.0% 和修正分母后的 60.0%。每轮一次主模型调用，均未写 Goal 或调用通用核验模型。[Web 原始结果](../../../.tmp/session-goal-20261202/web-01/report.json) · [浏览器发送 3+4 收到 7](../../../.tmp/session-goal-20261202/host-34d9aa2/browser-composer-200.json) |
+| 显式命令、暂停与用户插问 | 从空会话发出一次 `/goal` 即得到净额 250。另一会话的真实插问先得到 5，后续自动轮再交付 250。暂停后重启保留阶段和轮数，用户显式恢复后继续。浏览器重新打开同一会话能读到结果。复制完成回执已提交、正文尚未提交的同一轮真实修订，冷启后只调用一次主模型交付 250，Goal 写入次数仍为两次。[空会话命令复验](../../../.tmp/session-goal-20261202/host-f5431d1/report.json) · [命令与插问](../../../.tmp/session-goal-20261202/host-34d9aa2/report.json) · [暂停与重启](../../../.tmp/session-goal-20261202/host-4bcf141/report.json) · [页面读回](../../../.tmp/session-goal-20261202/host-4bcf141/browser.json) |
+| 自然语言 CSV 委托 | 三个新会话均算出 250，均在用户原轮完成，未按要求先确认再另开一轮。最新样本先读取附件并查询 Goal，最终未建 Goal。单变量首步回放仍调用 `tool_read_file`，此候选按预定条件停止。自然语言建 Goal 继续由主模型判断。[前两次正式运行的实发与决策](../../../.tmp/session-goal-20261202/physical-evidence.json) · [最近一次正式交付](../../../.tmp/session-goal-20261202/web-05/report.json) · [首步回放](../../../.tmp/session-goal-20261202/first-input-replay-result.json) |
+| 状态、入场与工具 | 25 项离线检查覆盖工具参数与响应、并发版本冲突、跨主体访问、轮数上限、已登记续轮、进程重启及真实命令来源。[状态检查记录](../../../.tmp/session-goal-20261202/replay-da355e29/report.json) |
+| CLI、飞书、计划和审批 | CLI 与飞书生产回调各交付一次普通答案。飞书回调用真实模型，本次未连接外部平台。Web 计划审阅停在 `plan_ready` 等待确认，Toolathlon 拒绝真实工作区命令后零写入。[CLI](../../../.tmp/session-goal-20261202/channels-01/cli.json) · [飞书回调](../../../.tmp/session-goal-20261202/business-01/reply.json) · [计划](../../../.tmp/session-goal-20261202/channels-01/plan.json) · [拒绝审批](../../../.tmp/session-goal-20261202/approval-01/report.json) |
+| 后台交付与业务专有契约 | 后台 Bash 回执在原父 Turn 交付净额 250，本次首个 HTTP 结果已是终答。研究交付以真实计划及终答轨迹回放，缺少已提交结果时判为 `fact_missing`，普通答案按 `answer` 处理。此处覆盖提交边界。[后台运行](../../../.tmp/session-goal-20261202/deferred-01/v3-parent.json) · [缺结果](../../../.tmp/session-goal-20261202/business-01/fact_missing.json) · [已提交答案](../../../.tmp/session-goal-20261202/business-01/answer.json) |
+
+静态检查覆盖 13 个包、35 条依赖边，未发现环或越层。替换前的 5 组旧协议标识命中 27 个生产文件，本版命中数为零。删除的旧 Goal、核验与配置文件共 17 个。源码编译、Ruff、开发规范检查与前端生产构建通过。
+
 ## Goal 模块的可选装配
 
 普通 Conversation 默认装配 Goal。部署可关闭 Goal 并沿用同一主循环、工具组和权限配置。2026-11-23 的首次关闭验证在隔离 LongDS 中执行，结果见下文。
@@ -22,7 +127,7 @@ DeepSeek Harness `2e39e704` 把三类协作独立装配。`GoalService` 把变�
 | GOAL-MOD-4 工作区和权限 | 持久 Bash 工作区在开启时由当前目标任务及匹配前驱提供归属，关闭时由既有 Bash 会话授权和冻结前驱提供归属。恢复绑定 Bash 授权的轮次时核对原授权，预算和执行检查已冻结的轮次截止。MCP、网络读取和工作区变更继续各自经能力投影、Policy、工具准入和适用确认。[Bash 许可生命周期](../../adr/0056-bash-workspace.md#bash-许可随部署生效) |
 | GOAL-MOD-5 独立装配与核验 | 部署配置选择是否装配 Goal。启动、新建轮次和恢复不以工具组、MCP、网络策略、测试模式或持久 Bash 的存在作为 Goal 关闭条件。目标定义核验随 Goal 操作触发。现有回答核验消费已接纳 Goal，关闭 Goal 的配置须关闭该项核验，矛盾配置在构造时拒绝。LongDS 自己设置隔离和禁网条件。 |
 
-工作区身份归授权及 Journal 确定性派生，目标约束归 Goal 模块，回答验收由交付责任链执行。`answer_goal_context` 保持实际草稿与已接纳目标的绑定。[工作区归属](../../../src/personal_agent/application/conversation/journal.py#L921) · [答复核验绑定](../../../src/personal_agent/application/conversation/goal_compliance.py#L169)
+工作区身份归授权及 Journal 确定性派生，目标约束归 Goal 模块，回答验收由交付责任链执行。`answer_goal_context` 保持实际草稿与已接纳目标的绑定。[工作区归属](../../../src/personal_agent/application/conversation/journal.py#L921) · 答复核验绑定（旧版 `src/personal_agent/application/conversation/goal_compliance.py:169`）
 
 关闭模式下，普通 Plan 的 `wait_for_user` 继续经现有 Plan 准入。提交待审 Plan 的步骤零业务动作。LongDS 采集若收到待审状态就在该处封存，同一模式恢复该 Turn 时返回已提交的待审状态。启用模式的历史审批和执行控制由模式绑定保护，跨模式恢复在读取待执行动作前拒绝。[Plan 待审准入](../../../src/personal_agent/application/conversation/working_plan.py#L105)
 
@@ -376,8 +481,8 @@ Runtime 的目标前置拒绝、版本／来源错误、业务准入拒绝及协
 
 | 职责 | 落点与直接协作者 | 实施要求 |
 | --- | --- | --- |
-| 目标参数、目标版本引用及成功操作事实 | [goal_models.py](../../../src/personal_agent/application/conversation/goal_models.py)；由原 [models.py](../../../src/personal_agent/application/conversation/models.py)承载进 Trace | 只定义真实读写者需要的 typed 契约，不混入计划、执行或完成状态 |
-| 目标版本、分支、完整批次和本轮前置条件 | [goal_maintenance.py](../../../src/personal_agent/application/conversation/goal_maintenance.py)；消费目标类型及原冻结输入 | 同职责集中准入与状态推导，返回接受或具体拒绝，不替模型解释或修补目标；成果资源仍由原工具边界校验 |
+| 目标参数、目标版本引用及成功操作事实 | goal_models.py（旧版 `src/personal_agent/application/conversation/goal_models.py`）；由原 [models.py](../../../src/personal_agent/application/conversation/models.py)承载进 Trace | 只定义真实读写者需要的 typed 契约，不混入计划、执行或完成状态 |
+| 目标版本、分支、完整批次和本轮前置条件 | goal_maintenance.py（旧版 `src/personal_agent/application/conversation/goal_maintenance.py`）；消费目标类型及原冻结输入 | 同职责集中准入与状态推导，返回接受或具体拒绝，不替模型解释或修补目标；成果资源仍由原工具边界校验 |
 | 工具声明、原生决定解析与分阶段工具面 | 原 [model_actions.py](../../../src/personal_agent/application/conversation/model_actions.py)、[service.py](../../../src/personal_agent/application/conversation/service.py) | 复用原动作协议及主循环；Service 装配具名协作，不堆入目标规则 |
 | 唯一写入口、同 run 恢复及分支目标读取 | 原 [journal.py](../../../src/personal_agent/application/conversation/journal.py)、[models.py](../../../src/personal_agent/application/conversation/models.py) | 原成功操作序列及其调用处置共同提交，当前目标只读推导；无独立目标存储 |
 | 工具结果配对、跨轮续接及当前视图 | 原 [model_history.py](../../../src/personal_agent/application/conversation/model_history.py)、[context_materialization.py](../../../src/personal_agent/application/conversation/context_materialization.py)、[history_compaction.py](../../../src/personal_agent/application/conversation/history_compaction.py) | 目标回执纳入现行控制结果协议，不能只保存状态而漏掉回执；补齐匹配历史的 Runtime 反馈投影，保持原身份和当前反馈的区分，压缩继续消费原轨迹 |
@@ -481,7 +586,7 @@ gm635 已结束并封存：8 次主请求、159,129 tokens、未知 0、84.391 �
 
 用户已授权优化对应描述并继续验证。审计 gm635 第二轮两份完整实际请求及八份 SDK 工具定义：Schema 语法正确且逐项与 typed 模型一致，但所有字段均无 description；总说明只列三个目标字段及成果引用，没有给各字段职责、无引用填法或完整调用形状。两次真实修复反馈均已给出具体字段路径及数组规则，第二次仍原样提交。由此只确认首次参数说明存在可定位缺口，不能推定补说明一定解除阻塞，也不能把恢复失败归为没有收到反馈。
 
-复核并复用[已有参数设计源码对照](../../agentRef/tool-execution-and-safety.md#10-python工具的参数结构与字段说明)：AutoGen 004749e6 的 Field 描述进入模型参数，OpenHands d39f7ae0 的工具字段直接携带 description；本轮重新核对本地十份固定源码的 SHA-256 全部一致。外部实时 raw 访问不可用时不伪造新源码证据。采用字段语义随 Schema 进入实际请求的机制；继续用本工程既有双语 Catalog、本地拒绝及同调用反馈，不引入模型、宽松转换、重试或状态。Gemini 3c311bea 的 WriteTodos 工具另证数组仍须执行前校验，不据此删除本地校验。一个通用合法形状示例只用于消除已复现的对象包装／空字符串歧义，不嵌入 LongDS 字段、国家、阈值或答案。
+复核并复用[已有参数设计源码对照](https://github.com/SkyLiberation/personalAgent/blob/4aab7722c20c1bad60632bc56e48177ae040b62c/docs/agentRef/tool-execution-and-safety.md#10-python%E5%B7%A5%E5%85%B7%E7%9A%84%E5%8F%82%E6%95%B0%E7%BB%93%E6%9E%84%E4%B8%8E%E5%AD%97%E6%AE%B5%E8%AF%B4%E6%98%8E)：AutoGen 004749e6 的 Field 描述进入模型参数，OpenHands d39f7ae0 的工具字段直接携带 description；本轮重新核对本地十份固定源码的 SHA-256 全部一致。外部实时 raw 访问不可用时不伪造新源码证据。采用字段语义随 Schema 进入实际请求的机制；继续用本工程既有双语 Catalog、本地拒绝及同调用反馈，不引入模型、宽松转换、重试或状态。Gemini 3c311bea 的 WriteTodos 工具另证数组仍须执行前校验，不据此删除本地校验。一个通用合法形状示例只用于消除已复现的对象包装／空字符串歧义，不嵌入 LongDS 字段、国家、阈值或答案。
 
 最小改动是 goal_models 的 Field 元数据、目标工具总说明及两者英文资源；主任务 v4、当前目标、反馈正文、参数结构、Admission、上下文组织、strict=false 和恢复上限均保持。Conversation 仍拥有参数契约，现有 Structured Model Adapter 调用 Catalog.localize_schema 后传给 Provider；无新增装配、模块、业务字段或持久事实。整体复审认为本轮描述改动有实际输入缺口依据，其他协议修复不能继续串加；撤回仅恢复这四份文件的本轮描述差异，不影响已取消索引和原目标机制。
 
@@ -672,7 +777,7 @@ Conversation继续拥有本轮问题和提交稿，核验器拥有语义判决�
 
 #### 9.10.2 从现行调用链确定责任与落点
 
-正式入口仍为 `POST /api/conversation/turn` → 原生产装配 → `ConversationService`。当前主循环先持久化原始模型响应，再调用 `goal_decision_outcome`，非读取的合法结果直接作为 `GoalOperationRecord` 与 accepted 处置提交；缺口就在这次提交之前，见[目标规则](../../../src/personal_agent/application/conversation/goal_maintenance.py)和[主循环](../../../src/personal_agent/application/conversation/service.py)。最终回答由同一 Service 的 `_verify_before_send` 经原 Tool Port 调用 `verify_interaction_draft`；[Composition Root](../../../src/personal_agent/orchestration/runtime.py)注册它并注入 `generate_verification`，模型调用仍由原预算及 Journal 计量。
+正式入口仍为 `POST /api/conversation/turn` → 原生产装配 → `ConversationService`。当前主循环先持久化原始模型响应，再调用 `goal_decision_outcome`，非读取的合法结果直接作为 `GoalOperationRecord` 与 accepted 处置提交；缺口就在这次提交之前，见目标规则（旧版 `src/personal_agent/application/conversation/goal_maintenance.py`）和[主循环](../../../src/personal_agent/application/conversation/service.py)。最终回答由同一 Service 的 `_verify_before_send` 经原 Tool Port 调用 `verify_interaction_draft`；[Composition Root](../../../src/personal_agent/orchestration/runtime.py)注册它并注入 `generate_verification`，模型调用仍由原预算及 Journal 计量。
 
 | 责任与消费者 | 最小改动与边界 |
 | --- | --- |
@@ -818,9 +923,9 @@ gv646 首个错误目标判定已触发预声明失败早停：核验器实际�
 
 #### 9.10.8 参考采用与整体设计复审
 
-复用 [LLM 决策实践对照](../../agentRef/llm-decision-practices.md)中已核对的两个独立 A 级实现：PydanticAI `922ee561846333665a5bd5391e175b4b20867667` 的 Agent 装配 → `_agent_graph` → `OutputValidator` → 真实反馈／再次请求，采用产物被消费者接纳前验证、失败由原循环修订；LangChain `b15a385cb1aa4507b86a3ba1e6430748b0c4ae4b` 的 `create_agent` → 输出解析 → 原 call ID 反馈 → 继续模型，采用输入、Schema、解析及反馈实际消费一致。它们没有替本工程提供“所有目标写入都必须由 LLM 核验”的默认契约；这个触发由本次用户要求和真实失败确定，调用次数及误拒成本仍须本地验收。
+复用 [LLM 决策实践对照](https://github.com/SkyLiberation/personalAgent/blob/4aab7722c20c1bad60632bc56e48177ae040b62c/docs/agentRef/llm-decision-practices.md)中已核对的两个独立 A 级实现：PydanticAI `922ee561846333665a5bd5391e175b4b20867667` 的 Agent 装配 → `_agent_graph` → `OutputValidator` → 真实反馈／再次请求，采用产物被消费者接纳前验证、失败由原循环修订；LangChain `b15a385cb1aa4507b86a3ba1e6430748b0c4ae4b` 的 `create_agent` → 输出解析 → 原 call ID 反馈 → 继续模型，采用输入、Schema、解析及反馈实际消费一致。它们没有替本工程提供“所有目标写入都必须由 LLM 核验”的默认契约；这个触发由本次用户要求和真实失败确定，调用次数及误拒成本仍须本地验收。
 
-有序历史与当前状态分工复用 [Hermes／DeepSeek Harness Context 源码对照](../../agentRef/model-context-lifecycle.md)：从同一权威运行记录派生模型可见输入，保留原交互顺序与工具配对，按预算压缩。采纳这些机制，不复制对方完整会话数据库、自动续跑或多 Agent 架构；固定版本和未执行第三方项目的边界保持。
+有序历史与当前状态分工复用 [Hermes／DeepSeek Harness Context 源码对照](https://github.com/SkyLiberation/personalAgent/blob/4aab7722c20c1bad60632bc56e48177ae040b62c/docs/agentRef/model-context-lifecycle.md)：从同一权威运行记录派生模型可见输入，保留原交互顺序与工具配对，按预算压缩。采纳这些机制，不复制对方完整会话数据库、自动续跑或多 Agent 架构；固定版本和未执行第三方项目的边界保持。
 
 整体 critic 已将设计阶段的冲突直接修入本节：两类判定共用任务及历史；读取排除而沿用纳入；候选不得提前生效；目标回执不得替代回答通过；`none` 的装配缺口明确修正；旧目标不高于用户原话。独立构建审查进一步发现两项缺口并已修正：维护前取证工具不可达，因此允许忠实记录未知项并提供受统一核验的既有非业务出口；主循环检查点不能保存另一种历史，因此由同一 Journal 独立管理一份统一核验检查点，明确读取、更新及跨轮恢复。模型仍拥有目标解释、修订、方法、补证与交付选择，Runtime 只固定提交前依赖及真实状态迁移。预期价值是提前暴露目标失真，代价是新增模型耗用和误拒机会；这些是待验证假设，不用机制存在证明收益。本轮隔离输入与判定已经实现并运行，但语义准入未通过；生产写入前调用、压缩与装配，以及正式前三轮均未执行。已停止继续修改同类候选，待基于新证据重审任务设计。
 
@@ -1108,7 +1213,7 @@ Return checks. Each item contains a concrete user requirement in requirement, a 
 
 本轮复用并核对固定源码及实际消费者：OpenHands `98849457621881ae2414719b82b8bc1cf535b4ab`的`run_goal → on_run_finished → judge_goal`在执行结束后以原objective和实际transcript判断完成；它的完成审计不证明执行前的目标定义正确，本工程不再将同一完成任务兼用于写入前核验。源码及SHA由[原来源清单](../../../.tmp/goal-verifier-redesign-20261102/source-index.json)拥有。
 
-Context责任隔离采用已核对的[Hermes与DeepSeek Harness源码实践](../../agentRef/model-context-lifecycle.md#3-同一任务的不同调用不必共享所有历史)：独立职责取得显式任务与必要材料，运行记录与本次可见历史分开。两者均有独立输入和继承模式，并未实现本工程这套目标／回答双核验；本地按职责筛选及各自摘要是适配决定，不据外部存在声称识别正确率。没有运行第三方代码或模型。
+Context责任隔离采用已核对的[Hermes与DeepSeek Harness源码实践](https://github.com/SkyLiberation/personalAgent/blob/4aab7722c20c1bad60632bc56e48177ae040b62c/docs/agentRef/model-context-lifecycle.md#3-%E5%90%8C%E4%B8%80%E4%BB%BB%E5%8A%A1%E7%9A%84%E4%B8%8D%E5%90%8C%E8%B0%83%E7%94%A8%E4%B8%8D%E5%BF%85%E5%85%B1%E4%BA%AB%E6%89%80%E6%9C%89%E5%8E%86%E5%8F%B2)：独立职责取得显式任务与必要材料，运行记录与本次可见历史分开。两者均有独立输入和继承模式，并未实现本工程这套目标／回答双核验；本地按职责筛选及各自摘要是适配决定，不据外部存在声称识别正确率。没有运行第三方代码或模型。
 
 整体critic结论：直接删除首次误拒所依据的回答状态，且目标核验任务只含定义判断，因果假设可被实际首轮证伪；回答仍保留原始要求和此前回答，防止丢失跨轮对象。主要代价是两种提示及摘要职责绑定，使用一个canonical日志避免双写。核验模型仍可能误解用户，保留原结果判据；不以历史分离、报告合法或反馈到达代替正确判断。目标生成、业务方法、修复及是否交付仍由主模型选择，不预填期望名单或理想反馈。当前设计无待用户决定的实现阻断项。
 
@@ -1150,7 +1255,7 @@ Context责任隔离采用已核对的[Hermes与DeepSeek Harness源码实践](../
 
 实际状态：全量尝试已停止并评分，34轮计划实际请求3轮、正常交付2轮，原分[1,0]；第三轮返回limitation，后31轮未执行。第三轮两次`control_revise_final`均将整数段号写成字符串，首个拒绝进入下一请求，第二次仍错，Runtime按原有界修复规则停止；不是60M预算耗尽。第二轮已接受目标将候选比较改为top-5，回答及核验沿用，造成原用户结果失败。源码581文件全程不变，实际输入和两类历史接续审计成立；压缩及第六轮未到达。结果、同轨迹依据及新增34次实际调用／1384154已知tokens／1次未知用量见[记录§35](verify_results/analysis-correctness.md#35-当前实现的task2全量连续运行)，不重启生成或补采覆盖失败。
 
-数字类型的只读复审（2026-11-03）：当前581文件与§9.14三轮原分[1,1,1]的冻结清单一致，新增／缺失／内容变化均0；修订工具及整数段号在2026-10-26提交`5e0963e`已存在。上次9份主请求提供该工具但调用0次，本次调用2次均错，不能归为拆分核验器新增字段。[源码一致性核对](../../../.tmp/task2-full-split-20261103/source-consistency-check.json)及[外部参数解析／反馈比较](../../agentRef/tool-execution-and-safety.md#14-数字参数类型解析与错误修复)提供依据。当前段号字段无description，实际反馈仅字段路径与schema_type，缺少直接的期望／实际类型说明；第二次已有推理记录仍明确知道应为整数，故补描述或反馈尚不能声称足以解决。只含一块正文时可复用现有完整正文提交而无需模型选择块号，是待准入的简化方向；多块修订才需要定位选择。PydanticAI默认类型解析与本工程原载荷校验不是同一契约，本轮不引入转换、不修改生产或重跑，源码与上次运行继续一致。
+数字类型的只读复审（2026-11-03）：当前581文件与§9.14三轮原分[1,1,1]的冻结清单一致，新增／缺失／内容变化均0；修订工具及整数段号在2026-10-26提交`5e0963e`已存在。上次9份主请求提供该工具但调用0次，本次调用2次均错，不能归为拆分核验器新增字段。[源码一致性核对](../../../.tmp/task2-full-split-20261103/source-consistency-check.json)及[外部参数解析／反馈比较](https://github.com/SkyLiberation/personalAgent/blob/4aab7722c20c1bad60632bc56e48177ae040b62c/docs/agentRef/tool-execution-and-safety.md#14-%E6%95%B0%E5%AD%97%E5%8F%82%E6%95%B0%E7%B1%BB%E5%9E%8B%E8%A7%A3%E6%9E%90%E4%B8%8E%E9%94%99%E8%AF%AF%E4%BF%AE%E5%A4%8D)提供依据。当前段号字段无description，实际反馈仅字段路径与schema_type，缺少直接的期望／实际类型说明；第二次已有推理记录仍明确知道应为整数，故补描述或反馈尚不能声称足以解决。只含一块正文时可复用现有完整正文提交而无需模型选择块号，是待准入的简化方向；多块修订才需要定位选择。PydanticAI默认类型解析与本工程原载荷校验不是同一契约，本轮不引入转换、不修改生产或重跑，源码与上次运行继续一致。
 
 此前单块／多块编辑Schema建议未实施。2026-11-03用户要求仿照smolagents返回原循环重新生成后，撤回该建议，由§9.16唯一维护当前采用方案；不同时保留两套候选。
 
@@ -1166,7 +1271,7 @@ Context责任隔离采用已核对的[Hermes与DeepSeek Harness源码实践](../
 | REGEN-2 移除无须生成的编辑参数 | DirectAnswerResult不再声明／解码revise_final，删除四个专用编辑类型及唯一合并模块，不留别名或转换 | 实际SDK中无该工具及段号Schema，原完整提交入口可达；用户结果单独计分 |
 | REGEN-3 历史及引用边界保持 | 原稿、引用及拒绝由原Journal／Context续接；新稿所需引用由模型从当前合法范围选择，原binder、Verifier与Completion检查 | 原始消息、原生交换、历史反馈及两类核验事件绑定通过；不自动继承旧稿通过状态或擅自补引用 |
 
-采用固定源码：smolagents `96f33faaf028479119ec8d34507b47694cf14e34`的MultiStepAgent在配置final_answer_checks时执行检查；失败写入ActionStep.error、追加memory.steps，下一步从真实历史继续，重新交回完整final_answer，没有本工程这套答案段落编辑协议。PydanticAI `922ee561846333665a5bd5391e175b4b20867667`的工具／输出校验错误按原call ID返回并继续原循环，下次仍提交对应完整结果；两者错误种类与默认检查不同，不据此替换本工程必需目标核验。固定原件及消费者见[交付协议参考](../../agentRef/model-interaction-protocols.md)和[参数／反馈参考](../../agentRef/tool-execution-and-safety.md#14-数字参数类型解析与错误修复)。只采用反馈后继续生成的组织方式，不照搬最大步数兜底、检查默认空或直接FINISHED的结束权限。
+采用固定源码：smolagents `96f33faaf028479119ec8d34507b47694cf14e34`的MultiStepAgent在配置final_answer_checks时执行检查；失败写入ActionStep.error、追加memory.steps，下一步从真实历史继续，重新交回完整final_answer，没有本工程这套答案段落编辑协议。PydanticAI `922ee561846333665a5bd5391e175b4b20867667`的工具／输出校验错误按原call ID返回并继续原循环，下次仍提交对应完整结果；两者错误种类与默认检查不同，不据此替换本工程必需目标核验。固定原件及消费者见[交付协议参考](https://github.com/SkyLiberation/personalAgent/blob/4aab7722c20c1bad60632bc56e48177ae040b62c/docs/agentRef/model-interaction-protocols.md)和[参数／反馈参考](https://github.com/SkyLiberation/personalAgent/blob/4aab7722c20c1bad60632bc56e48177ae040b62c/docs/agentRef/tool-execution-and-safety.md#14-%E6%95%B0%E5%AD%97%E5%8F%82%E6%95%B0%E7%B1%BB%E5%9E%8B%E8%A7%A3%E6%9E%90%E4%B8%8E%E9%94%99%E8%AF%AF%E4%BF%AE%E5%A4%8D)。只采用反馈后继续生成的组织方式，不照搬最大步数兜底、检查默认空或直接FINISHED的结束权限。
 
 架构与实现：Interface、Composition Root、Model Port、Journal及Verifier不变；Conversation内部DirectAnswerResult只解释模型完整答案，Service继续拥有唯一循环及交付门禁。删除answer_results.py的专用编辑声明／解码、models.py的FinalSegmentEdit／FinalRevision／两种参数类型及final_revisions.py，清理中英文专用Prompt。普通新正文或带references的submit_final沿原FinalMessage出口执行；claims的业务局部修订并非答案按段工具，继续保持。引用定位仍由Runtime恢复typed身份；完整重提不再承诺旧正文／引用自动保留，必要引用须进入新稿并接受原校验。该代价明确取代ADR0031的普通回答局部合并设计，决定见ADR0049。
 
@@ -1263,7 +1368,7 @@ Context责任隔离采用已核对的[Hermes与DeepSeek Harness源码实践](../
 | 压力前置与完整摘要 | DeepSeek Harness `b150a551` 的 pre-step、80% 阈值、16% 尾部、配对区间及严格缩减 | 主请求组装后经模型 Port 无网络测量，再由原 HistoryCompactor 摘要完整有序前缀；保留最近两次决定及其反馈、约16%近期交互。摘要输入包含用户原话、目标操作、实际调用和结果、核验、修复及真实交付状态 |
 | 最终预算与有界失败 | DeepAgents 完整请求检查、输出预留及严格更小的重试 | 既有 Provider Adapter 继续拥有最终 wire-body 估算；新增同一 Port 的只读测量，装饰器透明转交。主循环最多两次摘要，不增加 Provider 重试；硬容量仍不足时保留原失败，不放宽输入或预算 |
 
-源码和校验见 `.tmp/context-unload-source-review-20261103/` 及[既有压缩参考](../../agentRef/context-engineering.md#5-压缩的实际装配消费与恢复)。不照搬外置失败仍摘要的有损降级，不从原件尚未进入模型推断任务未完成。
+源码和校验见 `.tmp/context-unload-source-review-20261103/` 及[既有压缩参考](https://github.com/SkyLiberation/personalAgent/blob/4aab7722c20c1bad60632bc56e48177ae040b62c/docs/agentRef/context-engineering.md#5-%E5%8E%8B%E7%BC%A9%E7%9A%84%E5%AE%9E%E9%99%85%E8%A3%85%E9%85%8D%E6%B6%88%E8%B4%B9%E4%B8%8E%E6%81%A2%E5%A4%8D)。不照搬外置失败仍摘要的有损降级，不从原件尚未进入模型推断任务未完成。
 
 #### 契约与实际消费
 

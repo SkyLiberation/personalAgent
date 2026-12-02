@@ -87,6 +87,10 @@ class ConversationOperationConflict(RuntimeError):
     pass
 
 
+class ConversationOriginalMissing(ConversationOperationConflict):
+    """A committed reference exists but its original bytes are unavailable."""
+
+
 class ConversationTurnBlocked(ConversationOperationConflict):
     def __init__(self, turn_id: str) -> None:
         super().__init__("请先恢复或处理该会话的未完成轮次")
@@ -105,6 +109,14 @@ class ConversationSteeringPending(RuntimeError):
     """The original turn received a supplement before its terminal commit."""
 
 
+class ConversationDeferredPending(RuntimeError):
+    """The original turn still has deferred work or unread results."""
+
+    def __init__(self, *, unread: bool) -> None:
+        super().__init__("后台结果尚未交付到原轮次")
+        self.unread = unread
+
+
 class ConversationInputError(ValueError):
     """An explicitly rejected caller input, distinct from Runtime invariants."""
 
@@ -112,6 +124,7 @@ class ConversationInputError(ValueError):
 __all__ = [
     "ConversationInputError",
     "ConversationOperationConflict",
+    "ConversationOriginalMissing",
     "ConversationOperationNotFound",
     "ConversationFailureStage",
     "ConversationFailure",

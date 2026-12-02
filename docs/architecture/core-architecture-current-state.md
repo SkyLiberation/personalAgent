@@ -1,19 +1,19 @@
 # personalAgent 当前核心架构
 
-> 本文按现行代码说明全局责任和主链；实际包布局见[代码地图](code-map.md)，横切装配见[横切机制](cross-cutting.md)。实际结果按[评测盘点](../evals/02-current-case-inventory.md)中的归档身份解释，未闭环事项见[设计优化队列](../future/design-optimization-backlog.md)。
+> 本文按现行代码说明全局责任和主链；实际包布局见[代码地图](code-map.md)，横切装配见[横切机制](cross-cutting.md)。实际结果按[评测盘点](../evals/02-current-case-inventory.md)中的归档身份解释，未闭环事项见[候选索引](../optimization/to_verify/README.md)。
 
 ## 1. 核心判断
 
 personalAgent 是一个受治理的知识智能体。模型负责开放世界语义判断，确定性系统负责权限、准入、状态迁移和不变量；执行系统产生事实，Verifier 判断目标是否语义满足，Completion 门禁检查必需结果契约是否齐全。
 
-目标与回答核验默认开启，由 Settings 读取 typed feature flags、AgentRuntime 注入 Conversation、Journal 绑定运行及会话。关闭核验仍需实际接纳事实，也不会产生语义通过回执。开关契约见 [ADR 0050](../adr/0050-verification-feature-flags.md)。
+主模型直接交付普通回答，业务用例按其结果契约验证交付。可选 Goal 独立于该链路。[ADR 0066](../adr/0066-session-goal.md)
 
 ```text
 用户目标 + 可见 Context + 已提交 Observation
   -> 模型产生 typed Proposal
   -> Admission / Policy 接受或拒绝
   -> Tool / Agent / Application Use Case 产生执行事实
-  -> Verification 判断语义结果
+  -> 业务明确要求时检查结果契约
   -> Completion 关闭或保留待完成义务
 ```
 
@@ -47,22 +47,20 @@ Proposal 不是权限、Command、Receipt 或完成证明。工具返回成功�
 3. 将用户目标、已提交 `Observation`、反馈及适用的步骤接续信息物化到 LLM Context。
 4. 动作相位由模型原生调用提出业务动作或独立工作清单控制；Application 对 Proposal 做 Schema、曝光、权限、预算和业务准入。
 5. 已准入动作经 Tool/Agent/Application 执行入口产生 `Observation`，回到同一循环。
-6. 模型以完整正文提交普通答复，以 `control_report_turn_status` 报告限制或失败；两条入口产生同一类 `FinalMessage`。Runtime 保存 `SubmittedFinal`，执行适用核验及领域检查后交付同一稿件。拒稿后，原循环可继续取证或完整重提。提交规格见 [ADR 0055](../adr/0055-unified-conversation-answer.md)，检索实验的领域检查见 [ADR 0037](../adr/0037-experiment-submission-first-delivery.md)。
-7. 运行系统按装配契约完成适用核验和 Completion，交付确切 `FinalMessage` 正文。用户授权的无语义核验诊断不产生通过回执，也不计完整产品 E2E；边界见 [ADR 0050](../adr/0050-verification-feature-flags.md)。
+6. 模型以完整正文提交普通答复，以 `control_report_turn_status` 报告限制或失败。两者进入同一个 FinalMessage 出口。检索实验由其[领域交付入口](../adr/0037-experiment-submission-first-delivery.md)检查必需结果。
 
-Conversation 约束每个用户轮次先维护目标。`submit_goal_patch` 提交任务选择和版本化条目增量，`read_current_goal` 可按需读取生效快照。Journal 保存任务归属、执行控制和已接纳补丁。主循环、代码与回答核验从同一可见分支的选中任务恢复适用历史。启用目标核验时，通过后提交任务归属和增量。[任务切换上下文](../context/agent-loop.md#同一对话中的任务切换)
+常驻宿主可在原 Turn 结束后启动会话 Goal 的下一轮。模型动作与用户命令共用会话服务，旧轮投递不能越过暂停和版本检查。[会话 Goal](../adr/0066-session-goal.md)
 
 相位、提交与重试见 [Runtime](../topics/runtime.md)，判据与交付边界见[核验专题](../topics/verification-and-completion.md)。
 
-当前[职责分离设计](../optimization/to_verify/analysis-goal-maintenance.md#914-分离目标核验与回答核验的职责及历史)将非读取目标操作接到目标定义核验，将最终交付接到回答核验。两者复用原执行网关与回执，使用独立提示、判据及同职责历史；目标通过不代表交付完成。
 
 `ConversationWorkingPlan` 只协调当前对话的可验收工作项。模型可以根据用户调整提出新版本，Application 保护已完成事实和新旧版本边界。工作项清单不拥有 queue、lease、审批或 Agent 运行事实。
 
 ### 3.1 当前主循环的职责混合
 
-启用目标核验时在目标写入前核验任务定义，启用回答核验时在普通交付前核验实际回答。`task_context.kind`由Runtime绑定，`turns`按用户轮次保留完整原话，events只含本职责的提议及对应判决、修订；每个回答事件从当时已接受目标操作恢复确切 passed 回执作为 `verified_goal`，跨轮及同轮目标修订不会覆盖旧回答。核验请求逐条呈现原话、提交及判决，通过报告在主循环与核验发送投影中精简，失败反馈完整。原Journal为唯一事实来源，准入和完成消费原报告，主循环原生调用配对保持。摘要按职责独立绑定，普通工具材料不交给核验；契约见[ADR0047](../adr/0047-user-goal-verification-context.md)，机制与限定证据见[固化方案](../optimization/completed/verification-context-goal-binding.md)。
+普通回答的权限、预算、步骤结算与用户交接由主循环协调。本地控制的参数和处置由步骤绑定的能力解释，工作计划拥有状态修订及审阅资格。业务结果检查位于各自的交付入口。[会话控制工具](code-map.md#2-从功能进入代码)
 
-上述主链是责任说明，当前实现尚未完整隔离各职责。`answer_results.py` 解释完整正文及结构化提交；`ConversationService` 仍驱动请求、适用核验、Journal 和部分 Context 物化。原生协议的生成、交付及恢复证据见 [Loop 运行结果](../optimization/to_verify/conversation-loop-schema.md#16-完整运行结果与实际边界)。
+上述主链是责任说明，当前实现尚未完整隔离各职责。`answer_results.py` 解释完整正文及结构化提交；`ConversationService` 仍驱动请求、业务交付、Journal 和部分 Context 物化。原生协议的生成、交付及恢复证据见 [Loop 运行结果](../optimization/to_verify/conversation-loop-schema.md#16-完整运行结果与实际边界)。
 
 网页及其他工具回执供主模型写作，最终答复仍由 Conversation 按统一契约交付。
 
@@ -78,7 +76,7 @@ Conversation 约束每个用户轮次先维护目标。`submit_goal_patch` 提�
 
 ## 4. 后台持续运行边界
 
-当前 Conversation 只在请求内执行 Tool 或委托 Agent；GPT Researcher 是 `AgentGateway` 后的执行资源，不拥有第二套业务 Plan、Completion 或研究循环。明确要求响应结束后继续运行、稍后查询、暂停或调整的输入，经已接纳目标中的交付方式识别后返回 `limitation`。
+Web 的会话 Goal 可推进新的自动轮。后台子任务完成时由原父 Turn 接收回执，依赖明确的结果等待和恢复流程。[会话 Goal](../adr/0066-session-goal.md) · [后台回送](../adr/0064-continuable-agents-and-background-results.md)
 
 应用内 Research 的一次性简报、订阅与后台调度已退役。[ADR 0062](../adr/0062-remove-research-tools.md)
 
@@ -149,6 +147,6 @@ Trace、event、receipt 和评测归档记录事实，不改变生产决策。�
 - [当前端到端用例盘点](../evals/02-current-case-inventory.md)；
 - [Baseline-first 审计](../evals/03-baseline-first-audit.md)；
 - [评测执行与发布](../evals/04-running-and-release.md)；
-- [设计优化队列](../future/design-optimization-backlog.md)。
+- [候选索引](../optimization/to_verify/README.md)。
 
-独立分析的目标核验与回答核验已按职责拆分，当前契约见[Spec §9.14](../optimization/to_verify/analysis-goal-maintenance.md#914-分离目标核验与回答核验的职责及历史)。两者分别输出`UserRequirementAssessment`并聚合为原回执；新连续前三轮已交付，原分[1,1,1]、预声明用户结果通过／通过／失败，见[记录§34](../optimization/to_verify/verify_results/analysis-correctness.md#34-分离目标与回答核验的空会话连续前三轮)；旧失败由[记录§33](../optimization/to_verify/verify_results/analysis-correctness.md#33-逐项用户要求核验的空会话连续前三轮)保留。
+旧核验机制的真实运行保留在[历史实验](../optimization/to_verify/verify_results/analysis-correctness.md)。本版验收由[会话目标规格](../optimization/to_verify/analysis-goal-maintenance.md#准入与验收)记录。

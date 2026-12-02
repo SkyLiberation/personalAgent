@@ -50,7 +50,7 @@ DeepSeek 的 `skill-filesystem` 在本次配置从受信任的 `bundledSkillDir`
 
 默认核验运行保存了项目源码快照、实际装配、DeepSeek SDK 提交、运行时及技能插件的 SHA-256。最终评分使用本 Agent 原生 Bash 回执格式，包括退出码。早期归档保留各自的评分投影。四组每组各运行一次，结论限于这一道公开英文用例。复现命令见[评测入口](../../../evals/Skill-Use-Bench/README.md)。
 
-Ruff 导入检查、依赖层检查和本报告的本地链接检查通过。`check_dev_spec.py` 报告现有文档 `docs/agentRef/context-engineering.md` 引用的 2026-10-18 源码清单不在本地。
+Ruff 导入检查、依赖层检查和本报告的本地链接检查通过。当时 `check_dev_spec.py` 报告外部上下文对照中引用的 2026-10-18 源码清单不在本地。
 
 ## 工程级与用户级技能验证
 

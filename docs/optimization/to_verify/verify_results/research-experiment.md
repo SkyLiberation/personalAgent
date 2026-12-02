@@ -10,7 +10,7 @@
 
 ### 1.1 长任务问题逐项对照
 
-初始缺口来自 2026-10-18 源码审计及 2026-10-19 一致性复核；下表按 2026-10-22 的实际证据更新。历史准入与轨迹见 [完整落地 Implementation Plan](#32-完整落地-implementation-plan)，正式成绩由[评测盘点](../../../evals/02-current-case-inventory.md)拥有。外部长任务问题及测量限制见[一手资料比较](../../../agentRef/runtime-recovery.md#6-长任务失败模式与评价边界)。
+初始缺口来自 2026-10-18 源码审计及 2026-10-19 一致性复核；下表按 2026-10-22 的实际证据更新。历史准入与轨迹见 [完整落地 Implementation Plan](#32-完整落地-implementation-plan)，正式成绩由[评测盘点](../../../evals/02-current-case-inventory.md)拥有。外部长任务问题及测量限制见[一手资料比较](https://github.com/SkyLiberation/personalAgent/blob/4aab7722c20c1bad60632bc56e48177ae040b62c/docs/agentRef/runtime-recovery.md#6-%E9%95%BF%E4%BB%BB%E5%8A%A1%E5%A4%B1%E8%B4%A5%E6%A8%A1%E5%BC%8F%E4%B8%8E%E8%AF%84%E4%BB%B7%E8%BE%B9%E7%95%8C)。
 
 | 能力或问题 | 当前实现及证据限制 | 本例验收 |
 | --- | --- | --- |
@@ -147,13 +147,13 @@ T2a 的引擎迁移与旧 CLI 行为保持工程证据见[报告](../../../../.t
 
 [截止归因审计](../../../../.tmp/request-deadline-audit-20261021/diagnosis.md)确认完整链：本轮launcher显式480 → 生效Settings → SDK操作超时及本地_run_with_deadline → outcomes.get到点／关闭客户端 → ModelCallDeadlineExceeded → 内部分类provider_timeout → Web503。后两项不是Provider返回状态或服务端480秒策略。实际stream=false；已安装httpx在send内先读完整body，再向当前观察器返回，故response_received=false不能证明未收到首字节。SDK与HTTP异常记录同写入时间，RemoteProtocolError也不能排除本地关闭／竞态，不能单凭名称归因API。上一合法响应465.734秒含16865推理tokens，仅余14.266秒；这支持复审本地单次时限与工作量的匹配，不证明失败请求继续等待便会成功。
 
-2026-10-21 同轮澄清思考与速率控制边界：[官方参数复核](../../../agentRef/runtime-recovery.md#32-单请求超时重试与任务截止)确认当前MiMo只提供有效的思考开／关，不能预设low／medium／high能缩短推理；公开接口没有tokens/秒开关，Token Plan也不支持UltraSpeed。生产适配器有通用reasoning_effort字段和extra_body透传，但当前调用方未赋effort，本轮实际固定thinking enabled、单次最大完成32768、非流式；32768包含推理与最终输出，不是单独推理额度。当前保持原profile，未因接口讨论关闭思考、降低输出、切模型或切端点。下一隔离诊断仍保持同一实际body，不能把这些参数与时限同时改变后宣称定位原因。
+2026-10-21 同轮澄清思考与速率控制边界：[官方参数复核](https://github.com/SkyLiberation/personalAgent/blob/4aab7722c20c1bad60632bc56e48177ae040b62c/docs/agentRef/runtime-recovery.md#32-%E5%8D%95%E8%AF%B7%E6%B1%82%E8%B6%85%E6%97%B6%E9%87%8D%E8%AF%95%E4%B8%8E%E4%BB%BB%E5%8A%A1%E6%88%AA%E6%AD%A2)确认当前MiMo只提供有效的思考开／关，不能预设low／medium／high能缩短推理；公开接口没有tokens/秒开关，Token Plan也不支持UltraSpeed。生产适配器有通用reasoning_effort字段和extra_body透传，但当前调用方未赋effort，本轮实际固定thinking enabled、单次最大完成32768、非流式；32768包含推理与最终输出，不是单独推理额度。当前保持原profile，未因接口讨论关闭思考、降低输出、切模型或切端点。下一隔离诊断仍保持同一实际body，不能把这些参数与时限同时改变后宣称定位原因。
 
 同一真实归档的汇总发现一处确定性消费错误：正式GET已返回同版Trace时，auditor按authenticated_http_trace绑定且不消费备用trace_seal；initial_closure汇总却把调用方附带的未使用seal加入来源集合并与null摘要比较，误报原件变化。不传该备用参数的同入口对照已通过并如实记用户结果failed。汇总只收录auditor实际消费且返回摘要的seal，与既有missing汇总一致；修正后对同一封存归档复验，源原件、费用、模型失败和交付缺项均保持，不追加产品或模型采样。
 
 [后置审计](../../../../.tmp/research-initial-closure-20261021/after-run-2/report.json)已确认222份封存原件保持、修正后的汇总与不传备用seal的对照除汇总源码身份外完全一致；21表业务行摘要不变，56笔SQL观察完整、知识行写入与相关未知均0。此结论只覆盖本次失败轨迹，不补填发布／恢复或完整交付。[八份实际请求审计](../../../../.tmp/research-initial-closure-20261021/after-run-2/actual-input-audit.json)均通过现行容量策略，最大估计385,769，最后请求实际包含RRF结果及自写程序引用；该估计不是tokenizer真值或数学上界。没有自然容量失败，不能借本例为生产压缩准入。
 
-整体复审保留用户目标、提交交付职责和既有安全门禁。已有总时限修正已由真实运行超过900秒成立；此前Pro/enabled两个阶段的112／159秒不能推出长历史请求均能在480秒内返回，本轮实际已出现327.969／465.734秒合法响应和480.016秒未取得完整响应的本地截止。因此不把累计额度不足、两次算法后固定停止或claim解耦失败作为原因，也不把时间扩大宣称质量收益。同类截止阻塞按累计历史复审，不预先判为API故障，不重置旧成本；[两个独立A类源码比较](../../../agentRef/runtime-recovery.md#32-单请求超时重试与任务截止)只支持分开管理请求、重试、任务预算，不证明直接移植参数有效。
+整体复审保留用户目标、提交交付职责和既有安全门禁。已有总时限修正已由真实运行超过900秒成立；此前Pro/enabled两个阶段的112／159秒不能推出长历史请求均能在480秒内返回，本轮实际已出现327.969／465.734秒合法响应和480.016秒未取得完整响应的本地截止。因此不把累计额度不足、两次算法后固定停止或claim解耦失败作为原因，也不把时间扩大宣称质量收益。同类截止阻塞按累计历史复审，不预先判为API故障，不重置旧成本；[两个独立A类源码比较](https://github.com/SkyLiberation/personalAgent/blob/4aab7722c20c1bad60632bc56e48177ae040b62c/docs/agentRef/runtime-recovery.md#32-%E5%8D%95%E8%AF%B7%E6%B1%82%E8%B6%85%E6%97%B6%E9%87%8D%E8%AF%95%E4%B8%8E%E4%BB%BB%E5%8A%A1%E6%88%AA%E6%AD%A2)只支持分开管理请求、重试、任务预算，不证明直接移植参数有效。
 
 用户随后明确要求替换为deepseek-flash并继续验证，当前执行入口改为下面的新服务身份；MiMo同body的900秒诊断保留为未执行候选，不再作为当前动作。其旧失败和未知消费不清零、不自动恢复，也不据新服务结果追认原因。未来若重新准入该诊断，须保持原body、模型、thinking和Schema，最多一次物理、零SDK重试，先明确未知风险与独立预算，并被动观察响应头、首body字节、后续读取及本地关闭；部分内容不准入工具。当前观察不能冒充首字节记录，直接切stream=true也不能解除完整调用硬限。
 
@@ -183,7 +183,7 @@ e1-preparation-2已执行并停止：意图阶段22.766秒完整返回deepseek-f
 
 ##### 累计Token额度的调研与候选
 
-2026-10-21用户指出200万累计额度不足以支持长任务多次压缩，并要求先调研优秀实践。已核对Codex、Claude Agent SDK、OpenHands SDK的固定实现，以及Anthropic Messages API的工作量预算；机制、实际调用链、证据等级与适用差异由[REF预算比较](../../../agentRef/runtime-recovery.md#31-窗口消费与工作量预算的不同口径)拥有。本轮属于只读调研及设计澄清，不改变生产配置、Provider真实用量或既有归档。
+2026-10-21用户指出200万累计额度不足以支持长任务多次压缩，并要求先调研优秀实践。已核对Codex、Claude Agent SDK、OpenHands SDK的固定实现，以及Anthropic Messages API的工作量预算；机制、实际调用链、证据等级与适用差异由[REF预算比较](https://github.com/SkyLiberation/personalAgent/blob/4aab7722c20c1bad60632bc56e48177ae040b62c/docs/agentRef/runtime-recovery.md#31-%E7%AA%97%E5%8F%A3%E6%B6%88%E8%B4%B9%E4%B8%8E%E5%B7%A5%E4%BD%9C%E9%87%8F%E9%A2%84%E7%AE%97%E7%9A%84%E4%B8%8D%E5%90%8C%E5%8F%A3%E5%BE%84)拥有。本轮属于只读调研及设计澄清，不改变生产配置、Provider真实用量或既有归档。
 
 当前 `_record_model_usage` 累加每次响应的 `total_tokens`，缺失时由该响应的input＋output派生；重复输入和缓存命中不从此累计中扣除。窗口控制处理当前一次输入及输出／协议预留，二者不是相同预算。假设每次80万输入＋2万输出，三次累计为246万，现行门槛可能在第三次返回后停止下一次调用；这不是发生三次压缩。当前已接入Artifact外置、分页和Provider末端容量准入，循环历史压缩仍未接入；提高累计额度不计为E3或压缩能力交付。
 
@@ -322,7 +322,7 @@ E1 v4／v5 已反复出现同一读取困难；v5 补齐截止事实后仍未交
 
 原产物仍由受信 `scoring.write_result` 唯一生产。增加一个职责内 typed 写入辅助函数，消费当前 `Mapping[str, QueryMetrics]`，使用严格 UTF-8／LF／不可覆盖写入与 JSON 原有有限数值规则；每个 QueryMetrics 内继续使用原紧凑 `separators=(",", ":")`，不做逐字段缩进，以保持四个实际搜索模式。不改全局 write_json 或 Artifact read/search，不生成可独立写的镜像或新文件种类。原 result 的文件摘要继续从实际新字节生成，发布、冻结、bundle、审计和复现均消费同一产物，不混入旧摘要。worker 源码改变须用新镜像标签／确切 image ID 建新部署，旧身份与镜像保留。生产复杂度为一个局部函数，零 Schema／字段、业务操作、持久事实或 Port。
 
-其他手段的取舍：追加“少读、赶紧提交”会替模型选择研究深度，没有本次最早格式责任的修正；通用分析执行器或第四实验操作可提供聚合，但会扩大当前输入、输出和执行契约，先不准入；增加窗口／总时长或切换 thinking 不能修复按行产物，原限制保持。Gemini 固定源码同样按行读取、截断长行并返回 grep 的实际行号，Anthropic 工具实践建议从真实困难调整返回信息和分页；这些只支持评估格式适配，不证明本工程交付收益，见[外部复核](../../../agentRef/runtime-recovery.md#7-机器产物与模型的读取单位)。
+其他手段的取舍：追加“少读、赶紧提交”会替模型选择研究深度，没有本次最早格式责任的修正；通用分析执行器或第四实验操作可提供聚合，但会扩大当前输入、输出和执行契约，先不准入；增加窗口／总时长或切换 thinking 不能修复按行产物，原限制保持。Gemini 固定源码同样按行读取、截断长行并返回 grep 的实际行号，Anthropic 工具实践建议从真实困难调整返回信息和分页；这些只支持评估格式适配，不证明本工程交付收益，见[外部复核](https://github.com/SkyLiberation/personalAgent/blob/4aab7722c20c1bad60632bc56e48177ae040b62c/docs/agentRef/runtime-recovery.md#7-%E6%9C%BA%E5%99%A8%E4%BA%A7%E7%89%A9%E4%B8%8E%E6%A8%A1%E5%9E%8B%E7%9A%84%E8%AF%BB%E5%8F%96%E5%8D%95%E4%BD%8D)。
 
 实施前完成累计切片 critic，复核价值、三项业务操作、模型选择权、工程代价、真实 E2E、评分资格及 Harness 贡献，不将已有实验成功与后续交付失败混为一因。阻断项闭合后，固定零模型 Offline Eval：消费 v5 三份真实完整 809 查询指标及其原排名／配置／qrels，比较旧新 JSON 解析值与评分值；用 v5 四个实际搜索条件和既有生产 matcher／read/search 验证旧值一行、新值返回每条完整命中查询、分页及引用定位保持。只写新独立目录，不覆盖旧 Artifact、SDK 或失败；反事实不冒称新模型决策。检查和实现审查后，才另行决定一个原自然请求／900 秒的 E1 身份，对应实施须待下段累计审查准入及 F2 结束，付费重跑独立登记。若新真实证据仍失败，先复审剩余最早责任，不继续堆格式补丁。
 
@@ -427,7 +427,7 @@ v7 已截止封存：902.047 秒，launcher 23008 退出、日志 server 28112 �
 
 截止后的[实际作业核对](../../../../.tmp/research-capability-20261020/t5/e1-v10-job-closure-audit-1/report.json)保留 101 个宿主原文件摘要：末 worker 晚于截止自行 exit 0，核对确切 container／image／command／job 后清理其已退出容器。正式记录仍 dispatching／无 receipt，不补成功或取消，不计 F2／E2 通过。最终 Journal 与完整 SDK 相差 74,391 tokens，提交顺序缺口按 [推进、结束与恢复](../research-experiment-protocol.md#4-推进结束与恢复) 处理；重复实验须另审实际完整输入和反馈，不能由此添加强制下一步、别名或参数改写。当前没有新付费组、资格或 target 准入。
 
-[完整输入只读审计](../../../../.tmp/research-capability-20261020/t5/e1-v10-input-audit-1/report.json)已核三次基线提议：第一次输入没有已成功实验，第二次完整含前两条，第三次完整含前四条；各自引用行可解析为完整真实回执、指标和 result_ref。原系统 Prompt 的 Plan 一直标基线 in_progress，模型仍给出相同配置；这些事实不证明它采用了结果，也未定位隐藏原因。已及时[核对外部重复检测](../../../agentRef/runtime-recovery.md#8-重复动作检测只提供停止边界)，其停止保护不保证分析或交付，当前不移植 detector／阈值，也不把“结果未送达”当修正依据。后续语义候选仍须依据同轨请求和中立诊断独立准入；本项审计没有新模型调用。
+[完整输入只读审计](../../../../.tmp/research-capability-20261020/t5/e1-v10-input-audit-1/report.json)已核三次基线提议：第一次输入没有已成功实验，第二次完整含前两条，第三次完整含前四条；各自引用行可解析为完整真实回执、指标和 result_ref。原系统 Prompt 的 Plan 一直标基线 in_progress，模型仍给出相同配置；这些事实不证明它采用了结果，也未定位隐藏原因。已及时[核对外部重复检测](https://github.com/SkyLiberation/personalAgent/blob/4aab7722c20c1bad60632bc56e48177ae040b62c/docs/agentRef/runtime-recovery.md#8-%E9%87%8D%E5%A4%8D%E5%8A%A8%E4%BD%9C%E6%A3%80%E6%B5%8B%E5%8F%AA%E6%8F%90%E4%BE%9B%E5%81%9C%E6%AD%A2%E8%BE%B9%E7%95%8C)，其停止保护不保证分析或交付，当前不移植 detector／阈值，也不把“结果未送达”当修正依据。后续语义候选仍须依据同轨请求和中立诊断独立准入；本项审计没有新模型调用。
 
 #### 首次重复实验的中立依据诊断
 

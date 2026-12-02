@@ -110,7 +110,7 @@ def capture(args: argparse.Namespace) -> None:
         "query_ids": [question.query_id for question in questions], "trials_per_side": 1, "materials_sha256": material,
         "chat_model": model.model, "chat_host": urlsplit(model.base_url).hostname,
         "embedding_model": MODEL, "embedding_host": urlsplit(embedding_url).hostname,
-        "personal_goal_mode": "disabled", "personal_tool_call_limit": None, "harness_image": args.harness_image,
+        "personal_tool_call_limit": None, "harness_image": args.harness_image,
         "budget": budget.model_dump(mode="json"),
         "preflight_only": args.preflight_only,
     })

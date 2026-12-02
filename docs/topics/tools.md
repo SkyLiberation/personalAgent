@@ -18,7 +18,9 @@ Application Service
 
 工具定义拥有参数、执行绑定、治理属性以及结果校验和渲染。Application 服务拥有业务写入、确认及领域不变量。组合根在 [orchestration/runtime.py](../../src/personal_agent/orchestration/runtime.py)装配真实服务、注册表、Policy 和持久化适配器。
 
-模型原生动作由 [model_actions.py](../../src/personal_agent/application/conversation/model_actions.py)投影和解码。工具参数表达业务动作；工作进度通过独立 `control_working_plan` 提交，执行系统从已准入工作清单关联活动项。主循环同时接受动作和合法 assistant 正文，回答模块将正文或显式提交恢复为同一种 `FinalMessage`。当前协议见 [ADR 0045](../adr/0045-native-intent-loop-and-recorded-model-output.md)，计划控制见 [ADR 0016](../adr/0016-separate-plan-control-from-action-execution.md)。
+普通工具注册已有执行定义即可进入会话投影。组合根为 Skill、文件读取、MCP 加载器和工作区确认注册各自的会话处理方式。步骤声明保存其版本与物理绑定，目录指引从当步动作筛选。缺原版本时按原调用 ID 拒绝。Bash、Artifact 写入和检索实验的请求登记、期限和恢复由各自策略处理。[组合根装配](../../src/personal_agent/orchestration/conversation_tools.py) · [步骤契约](../../src/personal_agent/application/conversation/tool_step.py) · [持久执行](../../src/personal_agent/application/conversation/durable_tools.py)
+
+模型原生动作由 [model_actions.py](../../src/personal_agent/application/conversation/model_actions.py)投影和解码。工具参数表达业务动作；工作进度通过独立 `control_working_plan` 提交，执行系统从已准入工作清单关联活动项。组合根为工作计划、澄清与执行限制注册本地控制工具。声明和处理方式绑定本步，控制结果由 Conversation 提交。主循环同时接受动作和合法 assistant 正文，回答模块将正文或显式提交恢复为同一种 `FinalMessage`。当前协议见 [ADR 0045](../adr/0045-native-intent-loop-and-recorded-model-output.md)，计划控制见 [ADR 0016](../adr/0016-separate-plan-control-from-action-execution.md)。
 
 原生 `function.parameters` 直接表达业务参数。模型可见调用名来自本步 `ModelActionDefinition.name`。解码器从同一已存定义取得绑定身份和合法分支，并形成内部 `Proposal`。Artifact 与 `/tmp` 的分支按本步许可和实际路径单选。过期绑定按原调用 ID 返回拒绝。检索工具保留 `action`。`tool_edit` 使用 `strict=false` 保留可选的 `replace_all`，本地声明仍校验字段形状。参数类型、权限、接受摘要与恢复由原责任主体校验。[参数协议](../adr/0043-direct-code-agent-tool-parameters.md)
 
@@ -97,4 +99,4 @@ Gateway 通过 `PolicyEvaluator` 获取并审计决定。只有 `allow` 才进�
 
 ## 证据入口
 
-工具选择、参数、曝光、授权和错误恢复分别按 [QLT](../devSpec/quality-security.md#1-测试职责与覆盖)选择真实 E2E 检查点或 Offline Eval；历史单元测试只读保留。当前用例与结果由[评测盘点](../evals/02-current-case-inventory.md)拥有，开放问题及准入状态由 [Future 队列](../future/design-optimization-backlog.md)拥有。
+工具选择、参数、曝光、授权和错误恢复分别按 [QLT](../devSpec/quality-security.md#1-测试职责与覆盖)选择真实 E2E 检查点或 Offline Eval；历史单元测试只读保留。当前用例与结果由[评测盘点](../evals/02-current-case-inventory.md)拥有，待验证方案见[候选索引](../optimization/to_verify/README.md)。

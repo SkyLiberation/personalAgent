@@ -1,6 +1,6 @@
 # Provider 失败诊断交接
 
-`MODEL-PROVIDER-DIAGNOSTICS-001` 处理模型服务失败后具体错误事实未进入运行日志的问题，准入由 [Future 队列](../../future/design-optimization-backlog.md)拥有。上位研究问题见[未收敛总览](../claim-revision-nonconvergence.md)。
+`MODEL-PROVIDER-DIAGNOSTICS-001` 处理模型服务失败后具体错误事实未进入运行日志的问题。上位研究问题见[未收敛总览](../claim-revision-nonconvergence.md)。
 
 2026-10-24 发现的本地输出失败与公有 HTTP／SSE 归因问题，已按[整个 Loop Schema 统一设计 §7](conversation-loop-schema.md#7-失败分类与-http-边界)接入生产，原三份失败产物到实际 REST／SSE 注册路由的 4 次 Offline 请求通过。该项处理本地输出和错误呈现，不是新的网络断连诊断；[回放范围](../../../.tmp/loop-schema-redesign-20261024/p5-interface-replay.md)与历史传输结论分别保留。
 

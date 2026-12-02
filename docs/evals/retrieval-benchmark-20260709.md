@@ -1,6 +1,6 @@
 # Open / Galileo 历史检索评测
 
-本报告收敛原更新于 2026-07-09 的检索盘点，保留当轮指标、配置与比较限制。它对应旧 Ask 及离线策略，不定义当前 Conversation 架构或活动候选。当前读取链见[检索专题](../topics/retrieval-reasoning.md)，未解决问题只由 [Future 队列](../future/design-optimization-backlog.md)登记。
+本报告收敛原更新于 2026-07-09 的检索盘点，保留当轮指标、配置与比较限制。它对应旧 Ask 及离线策略，不定义当前 Conversation 架构或活动候选。当前读取链见[检索专题](../topics/retrieval-reasoning.md)。
 
 ## 历史结论与复用边界
 

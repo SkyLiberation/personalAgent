@@ -18,9 +18,8 @@ from zipfile import ZIP_DEFLATED, ZipFile
 from dotenv import load_dotenv
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
-from evals.conversation_http import UNVERIFIED_FLOW, benchmark_feature_flags
+from evals.conversation_http import UNVERIFIED_FLOW
 from personal_agent.kernel.config import Settings
-from personal_agent.kernel.feature_flags import write_feature_flags
 
 from .longds_judge import JudgeScoreReport, MeteredJudge, require_qualification, score
 from .longds_judge_config import LongDSJudgeSettings, build_judge_configuration
@@ -226,14 +225,11 @@ def configure(output: Path) -> Settings:
     expected = json.loads(REFERENCE_CONFIGURATION.read_bytes())["expected_configuration"]
     # New captures bind the shared unattended LongDS configuration.
     answer_config = LONGDS_ANSWER_RESULT
-    effective_flags = benchmark_feature_flags(settings.feature_flags)
-    flag_path = (output / "feature_flags.toml").resolve()
-    write_feature_flags(flag_path, effective_flags)
+    capture_fields = _configuration(settings).keys()
+    expected = {key: value for key, value in expected.items() if key in capture_fields}
     expected = {**expected, "answer_result": answer_config.model_dump(mode="json"),
                 "conversation_tools": LONGDS_CONVERSATION_TOOLS.model_dump(mode="json"),
-                "conversation_goal_mode": "enabled",
-                "budget": {**expected["budget"], "max_total_tokens": TOKEN_LIMIT},
-                "feature_flags": effective_flags.model_dump(mode="json")}
+                "budget": {**expected["budget"], "max_total_tokens": TOKEN_LIMIT}}
     if (settings.structured.model != expected["structured"]["model"]
             or settings.openai.model != expected["openai"]["model"]
             or settings.structured.extra_body != expected["structured"]["extra_body"]):
@@ -254,12 +250,11 @@ def configure(output: Path) -> Settings:
         PERSONAL_AGENT_INTERACTION_MAX_AGENT_CALLS="4", PERSONAL_AGENT_INTERACTION_MAX_TOTAL_TOKENS=str(TOKEN_LIMIT),
         PERSONAL_AGENT_ANSWER_RESULT=answer_config.model_dump_json(),
         PERSONAL_AGENT_CONVERSATION_TOOLS=LONGDS_CONVERSATION_TOOLS.model_dump_json(),
-        PERSONAL_AGENT_CONVERSATION_GOAL_MODE=expected["conversation_goal_mode"],
-        PERSONAL_AGENT_FEATURE_FLAGS_CONFIG=str(flag_path), PYTHONDONTWRITEBYTECODE="1")
+        PYTHONDONTWRITEBYTECODE="1")
     effective = Settings.from_env()
     current = _configuration(effective)
     # Resolve metadata that predates the current capture configuration.
-    if (current.keys() - expected.keys() - {"prompt_language", "web_search_available"}
+    if (current.keys() - expected.keys() - {"prompt_language", "web_search_available", "deny_scopes"}
             or any(key not in current or current[key] != value for key, value in expected.items())):
         raise ValueError("实际模型、容量或执行配置与原完整运行不一致")
     return effective

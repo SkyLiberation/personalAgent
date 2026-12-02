@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from contextlib import AbstractContextManager
 from datetime import datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 from personal_agent.application.artifacts.models import ArtifactResourceItem
 from personal_agent.kernel.contracts.resource import ResourceRef
@@ -17,6 +18,9 @@ from .models import (
     BashExecutionReceipt,
     BashInputIdentity,
     BashJournalView,
+    BashJobRecord,
+    BashJobSource,
+    Digest,
 )
 
 if TYPE_CHECKING:
@@ -96,3 +100,24 @@ class BashExecutionPort(Protocol):
         self, command: BashExecutionCommand, locate_input: BashInputLocator, *, run_deadline_at: datetime,
     ) -> BashBackendOutcome: ...
     def reconcile(self, command: BashExecutionCommand) -> BashBackendOutcome: ...
+
+
+@runtime_checkable
+class BashBackgroundExecutionPort(BashExecutionPort, Protocol):
+    def background_claim(self, command: BashExecutionCommand) -> AbstractContextManager[bool]: ...
+
+    def execute_background(
+        self, command: BashExecutionCommand, locate_input: BashInputLocator, *,
+        run_deadline_at: datetime, cancellation_requested: Callable[[], bool],
+    ) -> BashBackendOutcome: ...
+
+
+class BashBackgroundJobPort(Protocol):
+    def register(self, source: BashJobSource) -> None: ...
+    def admit(self, command_digest: Digest, reserve: Callable[[], bool]) -> BashJobRecord: ...
+    def get(self, command_digest: Digest) -> BashJobRecord | None: ...
+    def pending(self) -> tuple[BashJobRecord, ...]: ...
+    def claim_dispatch(self, command_digest: Digest) -> BashJobRecord: ...
+    def request_cancel(self, command_digest: Digest) -> BashJobRecord: ...
+    def settle(self, command_digest: Digest, receipt: BashExecutionReceipt) -> BashJobRecord: ...
+    def acknowledge(self, command_digest: Digest, version: int) -> None: ...

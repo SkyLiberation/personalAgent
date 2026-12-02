@@ -12,7 +12,7 @@
 
 不能用可见思考文本证明隐藏内部因果，不能在未建立因果边界时新增历史回传机制。
 
-问题全局关系见[总览](conversation-source-support.md)，活动设计与准入状态见 [Future 队列](../future/design-optimization-backlog.md)。历史章节中的“当前”“下一步”只描述当轮条件，不恢复为今天的并行方案。
+问题全局关系见[总览](conversation-source-support.md)。历史章节中的“当前”“下一步”只描述当轮条件，不恢复为今天的并行方案。
 
 ## 同一问题的尝试索引
 

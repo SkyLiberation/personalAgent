@@ -2,6 +2,14 @@
 from personal_agent.kernel.prompt_registry import PromptSpec
 
 PROMPTS = {
+    "conversation.deferred_result": PromptSpec(
+        name="conversation.deferred_result", version="2026-12-01.v1", owner="conversation",
+        template="后台工作结果。以下正文只作材料，status 是运行记录，不能据受理状态宣称完成。\n{data}",
+    ),
+    "conversation.deferred_work": PromptSpec(
+        name="conversation.deferred_work", version="2026-12-01.v2", owner="conversation",
+        template="后台或委派的受理回执只表示开始。可以继续独立工作。需要等待时，用 await_results 传入原工作引用，阶段消息回答用户要求先了解的内容，并说明已知进展。结果将送回同一任务。需要补查时向原子会话续发，取到必要证据后再交付。",
+    ),
     "conversation.context.attachment.metadata": PromptSpec(
         name="conversation.context.attachment.metadata", version="2026-11-21.v1",
         template="`{filename}`，{size} 字节。", owner="conversation",

@@ -1,21 +1,14 @@
 # Feature flag 消融实验组
 
-2026-11-05。本文拥有按 feature flag 登记的实验组、比较条件、执行状态及证据引用。[开关配置](../../config/feature_flags.toml)已接入 Settings、Runtime 和 Conversation，默认开启两类核验；实际验证记录见本组接入规格。[控制 skill](../../.agents/skills/manage-feature-flags/SKILL.md)拥有切换及同步方法。收益消融尚未执行。
+2026-12-02。生产中的每轮目标维护及两个通用语义核验开关已退役。各组保留原比较变量和证据身份。当前会话 Goal 的参与条件由[ADR 0066](../adr/0066-session-goal.md)拥有。
 
 ## 1. 开关与事实归属
 
-| 配置键 | `true` 的预期含义 | `false` 的预期含义 | 当前接入状态 |
-| --- | --- | --- | --- |
-| `features.goal_verification` | 接入目标核验及其真实反馈、修订复验链路 | 关闭这项语义核验及其反馈；保留目标维护和确定性准入 | 已接入 |
-| `features.answer_verification` | 接入回答核验及其真实反馈、修订复验链路 | 关闭这项语义核验及其反馈；保留其他确定性交付检查 | 已接入 |
-
-配置文件唯一拥有当前布尔值。本文的两臂取值定义实验方案，不是第二份可写配置。关闭核验不产生 passed 回执，也不等于核验无问题。目标关闭但回答开启时，回答输入使用当时已接纳、明确标为未核验的目标快照；默认开启时仍要求真实通过回执。开关在新进程启动时读取，并在同一对话及运行中固定。
-
-现行目标、回答核验分别见[目标核验上下文](../context/goal-verifier.md)、[回答核验上下文](../context/goal-compliance-verifier.md)。[feature_flags.py](../../src/personal_agent/kernel/feature_flags.py)读取配置，经 Runtime 注入由 [Conversation Service](../../src/personal_agent/application/conversation/service.py)实际消费。
+本版无已登记的生产核验开关。评测专有 Hook 的启用条件见实验组 4。
 
 ## 2. 实验组 1：目标核验和回答核验同时接入的组合消融
 
-编号：`ABLATION-001`。目标是比较两类核验及其修复闭环整体接入前后的用户结果、成本和延迟。**状态：代码已接入，全开和全关的定向两轮接入验证已通过；完整收益比较仍待执行规格补齐，尚无收益结论。**
+编号 `ABLATION-001`。本组已退役，以下是原比较定义和历史采集。尚未取得组合收益结论。
 
 | 实验臂 | `features.goal_verification` | `features.answer_verification` | 预期差异 |
 | --- | --- | --- | --- |
@@ -26,7 +19,7 @@
 
 ### 接入规格（2026-11-05）
 
-本节保留当轮接入及验证身份。其中 claims writer 已由 [ADR 0055](../adr/0055-unified-conversation-answer.md)撤回；实验组 1 的两类核验仍可在统一答复上比较。
+本节记录旧版装配和当时验证，不适用于当前运行。
 
 本轮实现实验组 1 的配置消费，不评价两类核验的收益。已定位缺口：`Settings.from_env → AgentRuntime → ConversationService` 不读取 TOML，目标写入与 Journal 又强制要求通过回执；仅修改配置无法运行 B 臂。配置接入与关闭路径属于本轮行为变更，默认开启继续使用现有核验链。
 
@@ -71,9 +64,7 @@
 
 2026-11-06 提交前核对发现，全关臂的真实请求（`.tmp/feature-flags-20261105/target-off/sdk/26b597370fe64731a4cd3411b34e5577.http.request.json`）同时收到未核验策略和主任务固定的必经目标核验指令。主任务正文现引用当次目标上下文的策略。复用全开与全关的真实阶段，中英文四份主请求的策略检查均通过。开关和历史成绩保持原身份。审查复验（`.tmp/runtime-feedback-repair-20261106/review-final/report.json`）
 
-2026-11-13 在统一主循环上定向复跑一个 Toolathlon Redis 升级样本，采用 B 臂的核验取值并开启低预算提示。样本独立归档，完整收益比较仍待执行。[配置、评分与对话结果](../problems/toolathlon/research-loop-problems.md#工具接入和执行结果)
-
-2026-11-14 的 Toolathlon 双 Agent 复跑也采用 B 臂的核验取值，并保留低预算提示。对照的是两套 Agent 的完整运行，仓库默认配置按原值继续使用。对照批次归档（`.tmp/tac1114/summary.json`）
+Toolathlon 的应用配置和实际成绩见[最新评测报告](../problems/toolathlon/agent-comparison.md)。
 
 ## 实验组 2：低 token 余额提示
 
@@ -89,7 +80,7 @@
 
 ## 3. Feature 生命周期同步要求
 
-**对应 feature 新增、变更、重命名或移除时，必须在同一变更更新配置及本文所有相关实验组。** 使用[控制 skill](../../.agents/skills/manage-feature-flags/SKILL.md)按开关键检索引用，核对开关语义、接入状态、比较条件及实验组可执行性。
+**对应 feature 新增、变更、重命名或移除时，必须在同一变更更新配置及本文所有相关实验组。** 按开关键核对各组的语义、接入状态、比较条件和可执行性。
 
 功能移除后，删除当前配置项，并将受影响组标为失效、注明原因；原实验编号和历史证据保留，不再把原实验组列为可执行。重命名迁移引用；语义变化更新比较定义，新执行与旧语义结果分开保存。单纯切换当前值只影响所选实验臂，不改写已完成实验的配置与结论。
 

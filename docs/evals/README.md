@@ -2,7 +2,7 @@
 
 当前 `evals/` 保留以下公开数据集的评测及其共用工具。数据集发布者提供原始问题、语料与评分参考，仓库维护加载、执行适配和指标计算。
 
-各套件的运行额度、扩大预算的更新顺序及跨 Agent 对照要求见[测试限制](../../evals/TEST_LIMITS.md)。
+各套件的运行额度和扩大预算的更新顺序见[测试限制](../../evals/TEST_LIMITS.md)。启动双方盲测或归因逐题差异用[数据集对照评测](../../.agents/skills/compare-dataset-agents/SKILL.md)，只读比较已有成绩与耗时用[测试集性能比对](../../.agents/skills/compare-agent-benchmark-performance/SKILL.md)。
 
 [Feature flag 实验组](feature-flag-experiments.md)登记开关语义、比较条件和执行证据。
 
@@ -20,6 +20,7 @@
 | [Marathon 对照](../problems/marathon/marathon-0.md) | [CTXAgent 公开用例 `marathon:0`](https://github.com/MatthiasHBusch/CTXAgent/blob/77ec7a9e9127e3258b035af32dc7f13730979902/bench/tasks_mix.py) |
 | [Skill-Use-Bench 对照](../problems/Skill-Use-Bench/SF03_t1_merge_unordered.md) | [公开 PDF 合并用例 `SF03_t1_merge_unordered`](https://github.com/JinyiHan99/Skill-Use-Bench/blob/1a80e93479e1a9f5ce4be2e27550edaf7f9d6ffc/benchmark/pdftk-server/tasks/t1_merge_unordered.yaml) |
 | [BrowseComp-Plus 对照](../../evals/BrowseComp-Plus/README.md) | [公开检索问答、语料及预计算向量](https://huggingface.co/collections/Tevatron/browsecomp-plus) |
+| [MS-Eval 单题验证](../../evals/MS-Eval/README.md) | [Toolathlon-Gym `arxiv-survey-presentation` 原题和评分器](https://github.com/Danield21/toolathlon_gym/tree/872ebef73f170a565136d4521ddb02b41872362e/tasks/finalpool/arxiv-survey-presentation) |
 
 [Toolathlon MCP 接线、文件隔离与 PDF 交付](04-running-and-release.md#toolathlon-mcp-验证)使用上游工具配置和镜像，按实际边界记录支持证据。工作区和 PDF 用例共享[对话预算配置](04-running-and-release.md#对话预算)，可通过[并行入口](04-running-and-release.md#多用例并行执行)批量调度。
 

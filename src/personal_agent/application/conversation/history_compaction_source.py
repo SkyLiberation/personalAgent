@@ -10,13 +10,11 @@ from personal_agent.capabilities.contracts.model import ModelAssistantMessage
 from personal_agent.kernel.prompt_registry import PromptCatalog
 
 from .artifact_sources import input_resource_refs
-from .analysis_tasks import task_switch_turn
 from .interaction_projection import ProjectedInteractionInput, render_interaction_input
 from .context_materialization import materialize_interaction_inputs
-from .goal_maintenance import goal_tool_result
 from .history_models import HistoryCompactionCheckpoint, HistoryRunCoverage
 from .history_tool_pruning import prune_history_tool_result
-from .model_history import decision_input_indices, goal_pending_rejection, render_control_disposition
+from .model_history import decision_input_indices, render_control_disposition
 from .models import AcceptedArtifactToolRequest, AcceptedBashToolRequest, ActionObservation, InteractionInput, InteractionTrace, ModelDecisionRecord
 from .skills import LOAD_SKILL_CAPABILITY
 
@@ -27,18 +25,12 @@ def history_digest(value: object) -> str:
 
 
 def main_decisions(trace: InteractionTrace) -> tuple[ModelDecisionRecord, ...]:
-    switch_turn = task_switch_turn(trace)
     return tuple(record for record in trace.model_decisions
-                 if record.step_no is not None and record.step_no > switch_turn
+                 if record.step_no is not None
                  and record.assistant is not None and record.consumed)
 
 
 def decision_source(trace: InteractionTrace, record: ModelDecisionRecord) -> dict:
-    rejected = goal_pending_rejection(trace, record)
-    if rejected is not None:
-        return {"decision_turn": record.step_no, "results_and_feedback": [
-            rejected.model_dump(mode="json", exclude={"rejected_action_invocations"})
-        ]}
     # Summaries need observable choices and results, not provider-private reasoning.
     assistant = {key: value for key, value in record.assistant.payload.items()
                  if key in {"role", "content", "tool_calls"}}
@@ -58,29 +50,22 @@ def decision_source(trace: InteractionTrace, record: ModelDecisionRecord) -> dic
             })
             for item in record.dispositions
         ],
-        "goal_operations": [item.model_dump(mode="json", exclude={"patch": {
-            field for field in ("resolve_clarification", "delivery")
-            if item.patch is not None and getattr(item.patch, field) is None
-        }}) for item in trace.goal_operations
-                            if item.decision_turn == record.step_no],
     }
 
 
 def run_source(trace: InteractionTrace, through_turn: int, includes_final: bool,
                *, after_turn: int = 0) -> dict:
-    source = {
+    return {
         "run_ref": trace.turn_id,
-        "user_request": trace.messages[-1].model_dump(mode="json"),
+        "request": trace.messages[-1].model_dump(mode="json"),
+        **({"goal_creation": {"role": "user", "content": trace.direct_goal_command}}
+           if trace.direct_goal_command is not None else {}),
         "decisions": [decision_source(trace, record) for record in main_decisions(trace)
                       if after_turn < record.step_no <= through_turn],
         "delivered_result": trace.final_message.model_dump(mode="json")
                             if includes_final and trace.final_message is not None else None,
         "delivered": includes_final,
     }
-    switch_turn = task_switch_turn(trace)
-    if after_turn < switch_turn <= through_turn and trace.first_goal_operation is not None:
-        source["goal_after_task_selection"] = trace.first_goal_operation.verification_text()
-    return source
 
 
 def snapshot_json(value: object) -> str:
@@ -200,10 +185,6 @@ def _summarizer_decision(
     trace: InteractionTrace, record: ModelDecisionRecord, *, prompts: PromptCatalog, prune_results: bool,
 ) -> str:
     parts = [prompts.render("conversation.context.history_decision", turn=record.step_no)]
-    rejected = goal_pending_rejection(trace, record)
-    if rejected is not None:
-        parts.append(_summarizer_observation(rejected, prompts=prompts))
-        return "\n\n".join(parts)
     for exchange in record.protocol_exchanges:
         parts.extend(_assistant_history(exchange.assistant, prompts=prompts))
         parts.extend(prompts.render("conversation.context.history_protocol_result",
@@ -213,10 +194,8 @@ def _summarizer_decision(
     parts.extend(_assistant_history(record.assistant, prompts=prompts))
     parts.extend(_summarizer_observation(trace.inputs[index], prompts=prompts, prune_result=prune_results)
                  for index in decision_input_indices(trace, record))
-    goal_ops = {op.call_id: op for op in trace.goal_operations if op.decision_turn == record.step_no}
     for disposition in record.dispositions:
-        text = (goal_tool_result(goal_ops[disposition.call_id], prompts=prompts)
-                if disposition.call_id in goal_ops else render_control_disposition(disposition, prompts=prompts))
+        text = render_control_disposition(disposition, prompts=prompts)
         parts.append(prompts.render("conversation.context.history_protocol_result", call_id=disposition.call_id, text=text))
     return "\n\n".join(parts)
 
@@ -226,11 +205,11 @@ def render_history_run(
     prompts: PromptCatalog,
 ) -> str:
     """Build only the model view. Snapshot export keeps the original typed data."""
-    parts = [prompts.render("conversation.context.history_run", run_ref=coverage.run_ref,
-                           question=trace.messages[-1].content)]
-    switch_turn = task_switch_turn(trace)
-    if after_turn < switch_turn <= coverage.through_turn and trace.first_goal_operation is not None:
-        parts.append(goal_tool_result(trace.first_goal_operation, prompts=prompts))
+    key = "conversation.context.history_goal_round" if trace.goal_round is not None else "conversation.context.history_run"
+    parts = [prompts.render(key, run_ref=coverage.run_ref, question=trace.messages[-1].content)]
+    if trace.direct_goal_command is not None:
+        parts.append(prompts.render("conversation.context.history_run",
+                                    run_ref=coverage.run_ref, question=trace.direct_goal_command))
     parts.extend(_summarizer_decision(trace, record, prompts=prompts, prune_results=record.step_no <= pruned_through_step)
                  for record in main_decisions(trace)
                  if after_turn < record.step_no <= coverage.through_turn)

@@ -278,6 +278,38 @@ class WebApiConfig(_StrictBase):
     rate_limit_window_seconds: int = Field(default=60, ge=1)
 
 
+class DeferredWorkspaceHandleConfig(_StrictBase):
+    suffix: str = Field(pattern=r"^\.[a-zA-Z0-9]+$")
+    argument: str = Field(min_length=1)
+
+
+class DeferredWorkConfig(_StrictBase):
+    local_agents: bool = False
+    deadline_seconds: int = Field(default=1_200, ge=1)
+    max_active_agents: int = Field(default=2, ge=1)
+    max_active_jobs: int = Field(default=2, ge=1)
+    child_tokens: int = Field(default=8_000, ge=1)
+    child_steps: int = Field(default=3, ge=1)
+    workspace_dir: Path | None = None
+    tool_workspace_root: str = "/workspace"
+    # Only deployment-reviewed, exact string arguments that name every affected file.
+    workspace_writers: dict[str, tuple[str, ...]] = Field(default_factory=dict)
+    workspace_readers: dict[str, tuple[str, ...]] = Field(default_factory=dict)
+    workspace_handles: dict[str, DeferredWorkspaceHandleConfig] = Field(default_factory=dict)
+    child_read_tools: tuple[str, ...] = ()
+
+    @model_validator(mode="after")
+    def require_workspace_binding(self):
+        if (self.workspace_writers or self.workspace_readers or self.workspace_handles) and self.workspace_dir is None:
+            raise ValueError("workspace tool bindings require workspace_dir")
+        if any(not names or len(set(names)) != len(names)
+               for names in (*self.workspace_writers.values(), *self.workspace_readers.values())):
+            raise ValueError("each workspace operation binding requires unique target field names")
+        if set(self.child_read_tools) & (set(self.workspace_readers) | set(self.workspace_handles)):
+            raise ValueError("workspace reads use their scoped bindings")
+        return self
+
+
 class LangSmithConfig(_StrictBase):
     enabled: bool = False
     api_key: str | None = None

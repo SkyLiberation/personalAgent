@@ -1,18 +1,18 @@
-# 目标遵循核验器上下文模式
+# 旧版动作与回答核验的历史上下文
 
-内联 Goal 路径按已提交任务归属构造代码与回答核验请求。新任务和临时插问从本轮开始，恢复旧任务时续接该任务的目标、结果和核验历史。[主循环任务切换](agent-loop.md#同一对话中的任务切换)
+本文用于解读逐轮 Goal 版本的动作和回答核验归档。2026 年 12 月 2 日，普通回答改为直接交付；业务需要的证据检查仍由对应入口执行。[现行决定](../adr/0066-session-goal.md) · [现行主循环](agent-loop.md)
 
 目标遵循核验在 Python 执行前检查待执行动作，在回答交付前检查回答。Runtime 为两个检查时点生成同一条核验时间线，并在末尾标明当前待验对象。动作判决仍绑定调用及资源版本，回答判决仍绑定本次草稿。目标定义核验独立核对用户要求与 goal 的变更。[目标定义核验](goal-verifier.md)
 
 ## 1. 目标与责任
 
-`features.answer_verification` 控制 Python 执行前检查及统一主循环的普通回答核验。开启目标定义核验时，正常回答须绑定已通过的目标。关闭时，使用实际接纳的目标。回答的引用原文与受治理工作区的执行事实随当前稿件进入核验。[统一主循环规格](../optimization/to_verify/analysis-goal-maintenance.md#统一-conversation-主循环)
+在旧实验组中，`features.answer_verification` 决定是否在 Python 执行前和回答交付前调用核验模型。该模型消费绑定目标和稿件的执行记录。[旧版统一主循环规格](../optimization/to_verify/analysis-goal-maintenance.md#统一-conversation-主循环)
 
 唯一业务判据是当前待验动作或待交付回答绑定的生效 goal。历史 goal、判决、反馈和执行结果按原归属展示，供核对前序做法、修订和依赖。原始用户问题、背景、无关工具历史及原始数据文件留在拥有它们的环节。核验器不能调用主循环工具。
 
 执行前逐笔判断待执行代码是否与当前有效条目冲突。可识别的冲突退回原调用，主模型修改后重新提交。交付前检查草稿、当前条目的验收条件及适用的真实执行记录。用户要求实际执行或交付产物时，缺少必要记录须指出具体缺口。文本交付可直接检查文本。当前执行证据投影覆盖 Python 动作、执行状态和可用输出。
 
-动作和回答核验随请求解释生效 Goal JSON 的字段，按本轮适用条目和验收条件判断，沿用[快照字段定义](goal-verifier.md#快照字段与来源)。澄清问题的判断由目标定义核验消费。当前结果核验始终携带完整生效条目。LongDS 前两轮 9 次遵循核验实发均包含字段说明。[实发审计](../../.tmp/goal-context-20261112/product-audit.json)
+动作和回答核验随请求解释生效 Goal JSON 的字段，按本轮适用条目和验收条件判断，沿用[快照字段定义](goal-verifier.md#快照字段与来源)。澄清问题的判断由目标定义核验消费。当前结果核验始终携带完整生效条目。LongDS 前两轮 9 次遵循核验实发均包含字段说明。实发审计（`.tmp/goal-context-20261112/product-audit.json`）
 
 ## 2. 按轮次接续
 
@@ -43,8 +43,8 @@
 
 ## 4. 实现与验证
 
-基线第 20 轮执行前请求只包含动作历史，第 12 轮回答核验请求只包含回答历史。改动以这两个实发请求为对照。离线使用同一真实会话恢复两个阶段，断言同一历史顺序、同轮修订位置、独立的当前待验对象和其生效 goal、无原始问题、同一容量计算与覆盖。第 12 轮草稿的精度自相矛盾作为语义验收点。语义结果由真实模型验证独立记录。[执行前请求](../../.tmp/agv20roll-s/c-recovery/sdk/b1c797c88c25492d8dff19a1ccffe092.http.request.json) · [交付前请求](../../.tmp/agv20roll/c-recovery/sdk/e81936f6cedc4ff887bbb1a9615c430b.http.request.json)
+基线第 20 轮执行前请求只包含动作历史，第 12 轮回答核验请求只包含回答历史。改动以这两个实发请求为对照。离线使用同一真实会话恢复两个阶段，断言同一历史顺序、同轮修订位置、独立的当前待验对象和其生效 goal、无原始问题、同一容量计算与覆盖。第 12 轮草稿的精度自相矛盾作为语义验收点。语义结果由真实模型验证独立记录。执行前请求（`.tmp/agv20roll-s/c-recovery/sdk/b1c797c88c25492d8dff19a1ccffe092.http.request.json`） · 交付前请求（`.tmp/agv20roll/c-recovery/sdk/e81936f6cedc4ff887bbb1a9615c430b.http.request.json`）
 
-[统一历史投影](../../src/personal_agent/application/conversation/goal_compliance_history.py) 从真实决策、目标变更、执行观察和回执恢复顺序。[请求构造与容量预检](../../src/personal_agent/application/conversation/goal_compliance.py) 提供两个时点共用的历史和覆盖检查。Runtime 入口为 [ConversationService](../../src/personal_agent/application/conversation/service.py)，原始记录由 [Journal](../../src/personal_agent/application/conversation/journal.py) 保存。授权、调用身份、答案回执和恢复沿已有执行边界绑定。
+旧版从 Journal 的模型决策、目标变更、执行观察和判决回执恢复时间线并预检容量。该源码入口已随协议更换，原始请求与结果保留原运行身份。
 
-中英文存档回放已核对第 14 轮的「回答退回 → Python 修复 → 回答复验」和第 12 轮精度冲突原文。第 20 轮完整请求含预留估算约 161–165 万 token，精简前 12 轮后低于当时配置的 100 万 token 窗口，最近两轮和当前待验对象保持原文。恢复后两阶段采用同一覆盖边界。本次验证为真实轨迹离线回放，新增模型调用为零，模型能否识别并退回精度冲突仍待验证。[回放报告](../../.tmp/goal-compliance/report.json)
+中英文存档回放已核对第 14 轮的「回答退回 → Python 修复 → 回答复验」和第 12 轮精度冲突原文。第 20 轮完整请求含预留估算约 161–165 万 token，精简前 12 轮后低于当时配置的 100 万 token 窗口，最近两轮和当前待验对象保持原文。恢复后两阶段采用同一覆盖边界。本次验证为真实轨迹离线回放，新增模型调用为零，模型能否识别并退回精度冲突仍待验证。回放报告（`.tmp/goal-compliance/report.json`）

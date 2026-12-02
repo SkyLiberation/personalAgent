@@ -1,6 +1,6 @@
 # Conversation Loop 的模型交互契约统一设计
 
-2026-10-25 的统一协议已进入正式链路。第 16 节记录原生动作、直接答复和 LongDS 36 轮的实际结果。第 17.7 节记录 2026-11-18 普通正文与状态工具的替换契约。现行答复和入口见 [ADR 0055](../../adr/0055-unified-conversation-answer.md)及[运行专题](../../topics/runtime.md)。问题准入见 [Future 队列](../../future/design-optimization-backlog.md)。
+2026-10-25 的统一协议已进入正式链路。第 16 节记录原生动作、直接答复和 LongDS 36 轮的实际结果。第 17.7 节记录 2026-11-18 普通正文与状态工具的替换契约。现行答复和入口见 [ADR 0055](../../adr/0055-unified-conversation-answer.md)及[运行专题](../../topics/runtime.md)。
 
 [ADR 0055](../../adr/0055-unified-conversation-answer.md)已移除 Conversation claim 的 writer、选证和对应评测。下列旧提交工具、行坐标、direct／claims、核验及防绕过规则只解释各自的历史版本。两类核验的装配见 [ADR 0050](../../adr/0050-verification-feature-flags.md)。
 
@@ -34,7 +34,7 @@
 
 ## 2. 采用的参考与本工程差异
 
-实际装配、固定提交和限制见[参考比较](../../agentRef/model-interaction-protocols.md)。以下每项采用决定均来自已读源码或已有工程契约，未验证结果保持待验收。
+实际装配、固定提交和限制见[参考比较](https://github.com/SkyLiberation/personalAgent/blob/4aab7722c20c1bad60632bc56e48177ae040b62c/docs/agentRef/model-interaction-protocols.md)。以下每项采用决定均来自已读源码或已有工程契约，未验证结果保持待验收。
 
 | 决定 | 参考与依据 | 本工程适配及未采用部分 |
 | --- | --- | --- |
@@ -521,7 +521,7 @@ main10仍不重开，但复用必须按实际新差异重做当前正式Root首w
 
 ### 17.2 参考与候选取舍
 
-外部装配及差异由[交互参考 §4](../../agentRef/model-interaction-protocols.md#4-终答入口与框架职责的组织)拥有。S1 正常步骤显式终答，S2 分离内容事件与回合控制，S3 同时接收内容和 Finish。不能将三者归纳为必须只有一种 Provider 消息形态，也不能把其结束状态直接替换本工程的 Goal 完成。
+外部装配及差异由[交互参考 §4](https://github.com/SkyLiberation/personalAgent/blob/4aab7722c20c1bad60632bc56e48177ae040b62c/docs/agentRef/model-interaction-protocols.md#4-%E7%BB%88%E7%AD%94%E5%85%A5%E5%8F%A3%E4%B8%8E%E6%A1%86%E6%9E%B6%E8%81%8C%E8%B4%A3%E7%9A%84%E7%BB%84%E7%BB%87)拥有。S1 正常步骤显式终答，S2 分离内容事件与回合控制，S3 同时接收内容和 Finish。不能将三者归纳为必须只有一种 Provider 消息形态，也不能把其结束状态直接替换本工程的 Goal 完成。
 
 推荐沿用原生正文和调用的外部协议，在 Application 内保持唯一结果契约，收窄等价业务操作：普通新答案使用正文；显式提交只承担正文之外的既有业务属性；已有稿修订及原件恢复分别表达其真实操作。与单纯删除 `submit_final` 相比，这保留已有引用和沟通意图消费者；与所有答案强制工具相比，这保留已验证的普通正文路径。当前不增加替代解析开关、第二轮写作、通用结束对象或新框架依赖。
 
@@ -576,7 +576,7 @@ JSON 是参数或数据编码，Markdown 是正文表达，两者不作为结果
 
 #### 采用依据
 
-- DeepSeek Harness 普通主循环执行工具后继续，无工具调用的正常回复可结束 Turn。网页工具返回来源 URL，并提示模型在 Markdown 正文中使用链接。子 Agent 根据调用方的 `outputSchema` 按需注册 `structured_output`，其 Schema 由调用方定义。已核对的普通交付、网页工具和结构化结果路径没有专用的行坐标终答约定。本候选采用正文链接，撤回前一版的带行引用终答。Gemini CLI 和 OpenHands 的独立源码对照见[交互参考 §4](../../agentRef/model-interaction-protocols.md#4-终答入口与框架职责的组织)。[主循环](https://github.com/deepseek-ai/deepseek-harness/blob/ca33fd6843b205e279c7ccb6cb73a472c78f5760/packages/core/agent-loop/src/agent.ts#L572-L609) · [网页来源](https://github.com/deepseek-ai/deepseek-harness/blob/ca33fd6843b205e279c7ccb6cb73a472c78f5760/packages/web/tool-web/src/search.ts#L85-L106) · [结构化终答](https://github.com/deepseek-ai/deepseek-harness/blob/ca33fd6843b205e279c7ccb6cb73a472c78f5760/packages/subagent/subagent/src/structured.ts#L76-L137)
+- DeepSeek Harness 普通主循环执行工具后继续，无工具调用的正常回复可结束 Turn。网页工具返回来源 URL，并提示模型在 Markdown 正文中使用链接。子 Agent 根据调用方的 `outputSchema` 按需注册 `structured_output`，其 Schema 由调用方定义。已核对的普通交付、网页工具和结构化结果路径没有专用的行坐标终答约定。本候选采用正文链接，撤回前一版的带行引用终答。Gemini CLI 和 OpenHands 的独立源码对照见[交互参考 §4](https://github.com/SkyLiberation/personalAgent/blob/4aab7722c20c1bad60632bc56e48177ae040b62c/docs/agentRef/model-interaction-protocols.md#4-%E7%BB%88%E7%AD%94%E5%85%A5%E5%8F%A3%E4%B8%8E%E6%A1%86%E6%9E%B6%E8%81%8C%E8%B4%A3%E7%9A%84%E7%BB%84%E7%BB%87)。[主循环](https://github.com/deepseek-ai/deepseek-harness/blob/ca33fd6843b205e279c7ccb6cb73a472c78f5760/packages/core/agent-loop/src/agent.ts#L572-L609) · [网页来源](https://github.com/deepseek-ai/deepseek-harness/blob/ca33fd6843b205e279c7ccb6cb73a472c78f5760/packages/web/tool-web/src/search.ts#L85-L106) · [结构化终答](https://github.com/deepseek-ai/deepseek-harness/blob/ca33fd6843b205e279c7ccb6cb73a472c78f5760/packages/subagent/subagent/src/structured.ts#L76-L137)
 - LongDS 对照走 `llm-pi-ai` 的 `openai-completions`。Harness 传入工具声明，流式选项未设置 `toolChoice`。锁定的 Pi AI `1.3.0` 在提供该选项时才写出 `tool_choice`。用已安装的 SDK 在发包前截获三个参数投影，三组均有工具声明，未设置时省略字段，显式 `auto` 和 `required` 原样写出，新增 HTTP 请求为零。该检查证明 SDK 序列化，候选对 MiniMax 实发的效果以连续验证为准。[评测装配](../../../.tmp/nyc-longds-20261118/harness-aligned/cordis.json) · [Harness 适配](https://github.com/deepseek-ai/deepseek-harness/blob/ca33fd6843b205e279c7ccb6cb73a472c78f5760/packages/llm/llm-pi-ai/src/adapter.ts#L468-L483) · [依赖锁](https://github.com/deepseek-ai/deepseek-harness/blob/ca33fd6843b205e279c7ccb6cb73a472c78f5760/pnpm-lock.yaml)
 
 #### 正式契约

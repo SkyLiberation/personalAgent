@@ -14,6 +14,7 @@ from personal_agent.kernel.contracts.derivation import canonical_digest
 from personal_agent.kernel.contracts.policy import PolicyEvaluator
 from personal_agent.kernel.contracts.scope import ExecutionScope
 from personal_agent.kernel.contracts.tool import ToolBindingIdentity, ToolDefinition
+from personal_agent.kernel.contracts.tool_origin import ModelToolOrigin
 from personal_agent.kernel.contracts.tool_runtime import ToolGatewayContext
 from personal_agent.kernel.mcp_names import mcp_tool_name
 from personal_agent.kernel.observability import PolicyDecisionRecorder
@@ -49,14 +50,18 @@ class _WorkspaceToolPort:
             definition, principal=scope.principal, source_platform="web",
         ).effect in {"allow", "require_confirmation"}
 
-    def dispatch(self, change: WorkspaceChange, scope: ExecutionScope) -> Outcome:
+    def binding_for(self, kind: str) -> ToolBindingIdentity:
+        return self._bindings[kind].stable_contract()
+
+    def dispatch(self, change: WorkspaceChange, scope: ExecutionScope, *,
+                 origin: ModelToolOrigin, tool_call_id: str) -> Outcome:
         definition = self._resolve(change.kind)
         if definition is None:
             return "blocked"
         result = self._gateway.invoke_confirmed(
             definition, change.model_dump(exclude={"kind"}),
             ToolGatewayContext(execution_scope=scope, execution_mode="direct", source_platform="web",
-                               tool_call_id=scope.task_id),
+                               tool_call_id=tool_call_id, origin=origin),
         )
         if result["ok"]:
             return "applied"

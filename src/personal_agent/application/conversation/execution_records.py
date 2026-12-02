@@ -7,18 +7,17 @@ from personal_agent.application.bash_execution.models import (
     BashExecutionCommand, BashExecutionFact, BashExecutionReceipt, BashJournalView, BashTaskWorkspaceAccess,
     BashWorkspaceFile,
 )
+from personal_agent.application.bash_execution.ports import BashBackgroundJobPort
 from personal_agent.application.retrieval_experiment.models import (
     ExperimentActionReceipt, ExperimentCommand, ExperimentExecutionFact, ExperimentJournalView, ExperimentRecord,
 )
-from personal_agent.kernel.contracts.goal import ConversationGoalMode
 from personal_agent.kernel.contracts.scope import ExecutionScope
 
 from .analysis_tasks import task_traces
 from .artifact_sources import trace_resource_refs
 from .budget import execution_budget
 from .errors import ConversationOperationConflict
-from .goal_maintenance import current_analysis_goal
-from .model_history import prior_analysis_turns, selected_analysis_turns
+from .model_history import prior_analysis_turns
 from .models import (
     AcceptedArtifactToolRequest, AcceptedBashToolRequest, AcceptedExperimentToolRequest, ActionObservation,
     InteractionTrace, MCPWriteDispatch,
@@ -28,8 +27,9 @@ from .tool_admission import accepted_tool_request, check_tool_binding
 
 
 class BashExecutionRecords:
-    def __init__(self, journal: ConversationRevisionStore) -> None:
+    def __init__(self, journal: ConversationRevisionStore, *, jobs: BashBackgroundJobPort | None = None) -> None:
         self._journal = journal
+        self._jobs = jobs
 
     def load_bash_execution(
         self, *, execution_scope: ExecutionScope, action_id: str, request_digest: str,
@@ -44,8 +44,8 @@ class BashExecutionRecords:
                 or trace.bash_profile_digest is None or trace.run_deadline_at is None
                 or trace.max_execution_seconds is None):
             raise PermissionError("Bash execution is not authorized for this run")
-        if accepted.execution is None:
-            check_tool_binding(trace, accepted, self._journal)
+        if accepted.execution is None and (accepted.command is None or accepted.command.background_parent is None):
+            check_tool_binding(trace, accepted)
         workspace = accepted.command.task_workspace if accepted.command is not None else (
             self._bash_task_workspace(trace) if retain_task_workspace else None
         )
@@ -54,7 +54,7 @@ class BashExecutionRecords:
             arguments=accepted.arguments, request_digest=request_digest,
             deployment_digest=trace.bash_profile_digest, workspace_files=accepted.workspace_files,
             run_deadline_at=trace.run_deadline_at,
-            remaining_execution_seconds=execution_budget(trace, self._journal).remaining_seconds,
+            remaining_execution_seconds=execution_budget(trace, self._journal, bash_jobs=self._jobs).remaining_seconds,
             command=accepted.command, execution=accepted.execution, receipt=accepted.receipt,
             task_workspace=workspace,
         )
@@ -62,22 +62,9 @@ class BashExecutionRecords:
     def _bash_task_workspace(self, trace: InteractionTrace) -> BashTaskWorkspaceAccess:
         candidates = task_traces(trace, self._journal)
         predecessors = tuple(item.turn_id for item in prior_analysis_turns(trace, candidates))
-        if trace.goal_mode is ConversationGoalMode.DISABLED:
-            if trace.bash_authorization_digest is None:
-                raise PermissionError("The session has no Bash workspace authorization")
-            return BashTaskWorkspaceAccess(task_id=f"session:{trace.session_id}",
-                                          predecessor_turn_ids=predecessors)
-        selected = selected_analysis_turns(trace, candidates)
-        goal = current_analysis_goal(trace, selected)
-        first = trace.first_goal_operation
-        selection = first.patch.task if first is not None and first.patch is not None else None
-        if (goal is None or goal.goal.goal_id is None
-                or (selection is not None and selection.action == "side_question")):
-            raise PermissionError("Bash task workspace requires an accepted analysis task")
-        return BashTaskWorkspaceAccess(
-            task_id=goal.goal.goal_id,
-            predecessor_turn_ids=predecessors,
-        )
+        if trace.bash_authorization_digest is None:
+            raise PermissionError("The session has no Bash workspace authorization")
+        return BashTaskWorkspaceAccess(task_id=f"session:{trace.session_id}", predecessor_turn_ids=predecessors)
 
     def _update_bash(
         self, scope: ExecutionScope, action_id: str,
@@ -108,7 +95,7 @@ class BashExecutionRecords:
                 if accepted.command != command:
                     raise ConversationOperationConflict("Bash command already differs")
                 return accepted
-            check_tool_binding(trace, accepted, self._journal)
+            check_tool_binding(trace, accepted)
             if (command.execution_scope != execution_scope or command.action_id != action_id
                     or command.request_digest != accepted.request_digest
                     or command.deployment_digest != trace.bash_profile_digest
@@ -116,7 +103,8 @@ class BashExecutionRecords:
                 raise PermissionError("Bash command binding mismatch")
             workspace_files = tuple(BashWorkspaceFile(name=item.name, resource_ref=item.resource_ref) for item in command.inputs)
             if (workspace_files != accepted.workspace_files or command.workdir != accepted.arguments.workdir
-                    or command.workspace_file != accepted.arguments.workspace_file):
+                    or command.workspace_file != accepted.arguments.workspace_file
+                    or (command.background_parent is not None) != accepted.arguments.run_in_background):
                 raise PermissionError("Bash command changed the authorized workspace")
             if command.task_workspace is not None and command.task_workspace != self._bash_task_workspace(trace):
                 raise PermissionError("Bash task workspace binding changed")
@@ -124,7 +112,7 @@ class BashExecutionRecords:
             if (command.program.content_digest != sha256(code).hexdigest()
                     or command.program.size_bytes != len(code)):
                 raise PermissionError("Bash command changed accepted program")
-            budget = execution_budget(trace, self._journal)
+            budget = execution_budget(trace, self._journal, bash_jobs=self._jobs)
             if any(item != action_id for item in budget.unsettled_action_ids):
                 raise PermissionError("reconcile the pending execution before starting another")
             if command.reserved_seconds > budget.remaining_seconds:
@@ -139,6 +127,8 @@ class BashExecutionRecords:
         def record(trace, accepted):
             if accepted.command is None:
                 raise PermissionError("Bash execution requires its frozen command")
+            if accepted.command.background_parent is not None:
+                raise PermissionError("Background Bash execution facts belong to the durable job")
             if (accepted.execution is not None
                     and accepted.execution.status not in {"dispatching", "unknown"}):
                 if accepted.execution != fact:
@@ -153,7 +143,7 @@ class BashExecutionRecords:
     ) -> None:
         def record(trace, accepted):
             command, fact = accepted.command, accepted.execution
-            if (command is None or fact is None or receipt.action_id != action_id
+            if (command is None or command.background_parent is not None or fact is None or receipt.action_id != action_id
                     or receipt.command_digest != command.command_digest
                     or receipt.program_ref != command.program.resource_ref
                     or receipt.process_exit_code != fact.process_exit_code
@@ -263,6 +253,7 @@ class ExperimentExecutionRecords:
                         "experiment command already differs"
                     )
                 return previous
+            check_tool_binding(trace, accepted)
             if (
                 command.execution_scope != execution_scope
                 or command.action_id != action_id
@@ -358,12 +349,15 @@ def begin_mcp_write_dispatch(
 
     def record(latest: InteractionTrace) -> InteractionTrace:
         nonlocal registered
+        latest.require_tool_decision(dispatch.origin, dispatch.action_id)
         previous = latest.mcp_write_dispatches
         existing = next((item for item in previous if item.action_id == dispatch.action_id), None)
         if existing is not None:
             if existing != dispatch:
                 raise ConversationOperationConflict("MCP write dispatch already has a different binding")
             return latest
+        if latest.execution_restrictions:
+            raise PermissionError("当前轮次禁止外部写入")
         registered = True
         return latest.model_copy(update={
             "revision": latest.revision + 1,

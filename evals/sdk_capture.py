@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from contextvars import ContextVar
+from dataclasses import dataclass, field
 from functools import wraps
 from hashlib import sha256
 import json
@@ -9,6 +11,7 @@ from pathlib import Path
 from threading import Lock
 from time import monotonic
 from uuid import uuid4
+
 
 def redact_payload(value):
     if isinstance(value, dict):
@@ -24,35 +27,77 @@ def _json_bytes(value: object) -> bytes:
     return json.dumps(value, ensure_ascii=False, allow_nan=False, indent=2).encode("utf-8")
 
 
-def install_acceptance_observer(directory: Path) -> None:
-    """Only Client.send records are physical requests; capacity refusals stay candidates.
+@dataclass
+class _Candidate:
+    directory: Path
+    operation: str
+    kwargs_id: int
+    candidate_id: str = field(default_factory=lambda: uuid4().hex)
+    started: float = field(default_factory=monotonic)
+    request_digest: str | None = None
+    observation_error: str | None = None
 
-    The provider deadline creates another thread, so a ContextVar would lose the
-    association. Keep all candidate IDs per actual SDK HTTP client instead. An
-    association can be plural after retries; the raw HTTP count stays exact.
-    """
+    def save_request(self, kwargs) -> None:
+        try:
+            body = _json_bytes(redact_payload(kwargs))
+            self.request_digest = sha256(body).hexdigest()
+            (self.directory / f"{self.candidate_id}.candidate.request.json").write_bytes(body)
+        except (ValueError, TypeError) as exc:
+            self.observation_error = type(exc).__name__
+
+    def finish(self, *, attempt_id: str | None = None, completion=None, error: BaseException | None = None) -> None:
+        record = {
+            "candidate_id": self.candidate_id, "observation": "before_capacity_admission",
+            "operation": self.operation, "completed": completion is not None,
+            "candidate_body_sha256": self.request_digest, "body_observation_error": self.observation_error,
+            "wall_seconds": monotonic() - self.started,
+        }
+        if attempt_id is not None:
+            record["attempt_id"] = attempt_id
+        if completion is not None:
+            record["response"] = completion.payload.model_dump(mode="json", exclude_unset=True)
+        if error is not None:
+            record["exception_type"] = type(error).__name__
+            if (diagnostics := getattr(error, "diagnostics", None)) is not None:
+                record["provider_diagnostics"] = diagnostics.model_dump(exclude_none=True)
+            if hasattr(error, "reason_code"):
+                record["reason_code"] = error.reason_code
+        path = self.directory / f"{self.candidate_id}.candidate.response.json"
+        temporary = path.with_suffix(".pending")
+        temporary.write_bytes(_json_bytes(record))
+        temporary.replace(path)
+
+
+def install_acceptance_observer(directory: Path) -> None:
+    """Archive candidate kwargs, actual HTTP sends and the worker's final SDK response."""
     import httpx
 
-    from personal_agent.infra.structured_model import OpenAIModelClient
+    from personal_agent.infra.structured_model import ModelCallDeadlineExceeded, OpenAIModelClient
     from personal_agent.infra.model_transport import model_transport_snapshot, provider_exception_chain
 
     directory.mkdir(parents=True, exist_ok=False)
-    original_create = OpenAIModelClient._create_chat_completion
+    original_receive = OpenAIModelClient._receive_response
+    original_capacity = OpenAIModelClient._check_send_capacity
+    original_completion = OpenAIModelClient._sdk_completion
     original_send = httpx.Client.send
+
+    # The provider worker receives the same kwargs object that passed admission.
+    # Hand the candidate to that worker once, including when the caller times out.
+    pending: dict[int, _Candidate] = {}
+    caller_candidate: ContextVar[_Candidate | None] = ContextVar("eval_candidate", default=None)
+    http_scope: ContextVar[tuple[httpx.Client, str] | None] = ContextVar("eval_provider_send", default=None)
     lock = Lock()
-    candidate_ids: dict[httpx.Client, list[str]] = {}
 
     @wraps(original_send)
     def observed_send(http_client, request, *args, **kwargs):
-        with lock:
-            related = tuple(candidate_ids.get(http_client, ()))
-        if not related:
+        bound = http_scope.get()
+        if bound is None or bound[0] is not http_client:
             return original_send(http_client, request, *args, **kwargs)
         send_id = uuid4().hex
         record: dict[str, object] = {
             "send_id": send_id,
             "observation": "httpx_client_send_invoked",
-            "candidate_ids_on_client": related,
+            "candidate_ids_on_client": (bound[1],),
             "provider_host": request.url.host,
             "method": request.method,
             "path": request.url.path,
@@ -87,40 +132,53 @@ def install_acceptance_observer(directory: Path) -> None:
             record["wall_seconds"] = monotonic() - started
             (directory / f"{send_id}.http.response.json").write_bytes(_json_bytes(record))
 
-    @wraps(original_create)
-    def observed_create(self, client, operation, kwargs, *, before_send=None):
-        candidate_id = uuid4().hex
-        http_client = client._client
-        with lock:
-            candidate_ids.setdefault(http_client, []).append(candidate_id)
-        record: dict[str, object] = {
-            "candidate_id": candidate_id,
-            "observation": "before_capacity_admission",
-            "operation": operation,
-            "completed": False,
-        }
-        started = monotonic()
+    @wraps(original_receive)
+    def observed_receive(self, *args, **kwargs):
+        token = caller_candidate.set(None)
         try:
-            body = _json_bytes(redact_payload(kwargs))
-            record["candidate_body_sha256"] = sha256(body).hexdigest()
-            (directory / f"{candidate_id}.candidate.request.json").write_bytes(body)
-        except (ValueError, TypeError) as error:
-            record["body_observation_error"] = type(error).__name__
-        try:
-            completion = original_create(self, client, operation, kwargs, before_send=before_send)
-            record.update(completed=True, response=completion.payload.model_dump(mode="json"))
-            return completion
+            return original_receive(self, *args, **kwargs)
+        except ModelCallDeadlineExceeded:
+            # The SDK worker owns its eventual settlement, even after a retry begins.
+            raise
         except BaseException as error:
-            record["exception_type"] = type(error).__name__
-            diagnostics = getattr(error, "diagnostics", None)
-            if diagnostics is not None:
-                record["provider_diagnostics"] = diagnostics.model_dump(exclude_none=True)
-            if hasattr(error, "reason_code"):
-                record["reason_code"] = error.reason_code
+            candidate = caller_candidate.get()
+            if candidate is not None:
+                with lock:
+                    before_dispatch = pending.get(candidate.kwargs_id) is candidate
+                    if before_dispatch:
+                        del pending[candidate.kwargs_id]
+                if before_dispatch:
+                    candidate.finish(error=error)
             raise
         finally:
-            record["wall_seconds"] = monotonic() - started
-            (directory / f"{candidate_id}.candidate.response.json").write_bytes(_json_bytes(record))
+            caller_candidate.reset(token)
+
+    @wraps(original_capacity)
+    def observed_capacity(self, operation, kwargs):
+        candidate = _Candidate(directory, operation, id(kwargs))
+        candidate.save_request(kwargs)
+        caller_candidate.set(candidate)
+        with lock:
+            pending[candidate.kwargs_id] = candidate
+        return original_capacity(self, operation, kwargs)
+
+    @wraps(original_completion)
+    def observed_completion(self, client, operation, kwargs, attempt):
+        with lock:
+            candidate = pending.pop(id(kwargs))
+        token = http_scope.set((client._client, candidate.candidate_id))
+        try:
+            completion = original_completion(self, client, operation, kwargs, attempt)
+        except BaseException as error:
+            candidate.finish(attempt_id=attempt.attempt_id, error=error)
+            raise
+        else:
+            candidate.finish(attempt_id=attempt.attempt_id, completion=completion)
+            return completion
+        finally:
+            http_scope.reset(token)
 
     httpx.Client.send = observed_send
-    OpenAIModelClient._create_chat_completion = observed_create
+    OpenAIModelClient._receive_response = observed_receive
+    OpenAIModelClient._check_send_capacity = observed_capacity
+    OpenAIModelClient._sdk_completion = observed_completion

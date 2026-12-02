@@ -34,6 +34,32 @@
 
 验收对照改动前后的查询投影，使用 2026-11-17 `canvas-arrange-exam` 归档工具审计日志第 303 行的非空证据记录，以及 §1.1 入库回放的 `call-10.json` 和 `call-11.json` 两条空证据记录。默认查询和显式显示原文时，完整载荷须与改动前一致，原载荷保持原值。三条记录的六项对照均通过，源码只保留一处证据计数和格式化。
 
+### 1.3 按模型步骤查看工具调用
+
+工具审计的 `origin` 为 `runtime` 或 `model`，后者携带原模型 `invocation_id`。管理员列表与结构化日志使用同一格式。跨进程确需派发时沿用原来源。现行数据库关联使用完整主体、会话、Turn、模型调用和工具调用 ID。[ADR 0063](../adr/0063-conversation-step-tool-observability.md)
+
+步骤诊断固定一份已授权的 Turn 修订。`calls` 按原助手消息的次序返回原调用 ID。工具分类和绑定来自该步的原声明，`conversation` 使用原步骤的回执归属，`next_request` 只说明下一主模型请求原件是否含有配对内容。`gateway` 是管理员可见的独立审计摘要。其状态区分无权限、无记录、审计不可用、本地处理、已记录和不能唯一核对。匹配多条审计但归属不能逐项确定时，尝试总数为空。接口只读且返回固定字段。[Web 入口](../api.md#turn-查询与恢复) · [应用投影](../../src/personal_agent/application/conversation/step_tool_view.py)
+
+整轮查询中的工具详情位于 `snapshot.tool_steps`。已匹配的 `gateway.audit_ids` 对应本次批读封存的 `audit_rows`，每行含各次执行的进入、退出、时长与调用方超时。缺失的退出时间表示执行结果仍未知。模型调用在 `snapshot.model_calls` 中按逻辑调用保留用途与步骤归属，压缩、核验等轮次级调用的 `step_no` 为空。每次模型派发使用独立身份，并按引用摘要检查原件。HTTP 首字节、首个有效模型增量和完整响应分别计时。[运行快照](../../src/personal_agent/application/conversation/runtime_metrics.py) · [模型原件读写](../../src/personal_agent/application/conversation/model_invocations.py)
+
+运行指标返回数值、单位、已观测样本数和适用样本数。工具执行总时长还标出有多少逻辑调用的执行次数未知。按工具名统计的超时按网关调用计数，包含排队期间到期且执行次数为零的调用。输入缓存命中率使用同批有效样本的缓存读取总量除以输入总量。提供方缺失字段时分别显示已知小计和完整总量。生产组合根装配纯函数，Web、CLI、LongDS 共用同一套计算。[指标定义](../../src/personal_agent/application/conversation/metric_definitions.py) · [运行指标协议决定](../adr/0065-conversation-runtime-metrics.md)
+
+用 `python scripts/read_conversation_metrics.py --snapshot <metrics.json>` 可从封存的 Web 响应离线重算。只有本地 Journal 与原件时可用 `--trace <turn.json> --originals <conversation_journal>`，传入 `--step` 选择主步骤。[离线读取](../../scripts/read_conversation_metrics.py)
+
+### 1.4 会话、步骤与尝试的统计口径
+
+在对话页展开「运行指标」，范围可选整段会话、整轮或主步骤。会话查询按主体读取完整 Journal 时间线，返回参与统计的轮次、修订号及各轮网关审计状态。离线用 `python scripts/read_conversation_metrics.py --session turn-1.json turn-2.json` 重算同一会话从第一轮起连续提供的整轮快照。跨轮先汇总适用样本，再求比率。历史轨迹中的核验、压缩及付费重试进入模型总用量，原生主步骤另有独立口径。[API](../api.md#turn-查询与恢复) · [组合查询](../../src/personal_agent/application/conversation/runtime_metrics.py)
+
+| 开发者要查什么 | DeepSeek Harness 与本工程的对应关系 |
+| --- | --- |
+| 一共跑了几轮、几步 | `sessionStats.turns/steps` 分别计有已关闭主步骤的轮数及关闭的步骤数。上游以 `step/end` 为准，包含失败或取消后结束的步骤。本工程以 Journal 中主步骤被消费为关闭点。可恢复且尚未关闭的步骤留在快照中，步骤内重试归同一步。 |
+| 模型等待与生成各用了多久 | `llmMs` 对应主步骤开始至助手消息组装完成的累计时间。`ttftMs/ttftSteps` 给出首个有效增量的累计等待和样本数。平均等待除以有观测值的步数。吞吐率用同一组步骤的 `decodeTokens / (decodeMs / 1000)`。物理尝试另按发送至首增量、首末增量计时。 |
+| 工具并行时怎样算时间 | `toolMs` 对应原生工具调用至结果交回的逐项耗时之和。`tool.wall_ms` 在同一步内合并相交区间，`tool.executor_elapsed_ms` 累加实际进入执行器的尝试。按工具名可查调用次数、调用方超时，另有错误数、未配对调用及工具结果实际进入下一请求的 UTF-16 长度。 |
+| 步骤之间的时间花在哪里 | `step.wall_ms` 累加已关闭步骤的起止间隔，`step.inter_step_idle_ms` 表示轮内相邻步骤间的空档，`turn.main_span_ms` 从第一主步开始到末步关闭。整轮受理至终答另见 `turn.elapsed_ms`。并行工具的累计时间可超过单步经过时间。 |
+| 缓存、上下文和压缩如何比较 | 计费输入含缓存。命中率只对同时报出缓存读取和完整输入的样本加权。另列含缓存写入的未命中输入，以及读写均可核对时的净输入。上下文区分末主步实测输入、发送前估算和含输出及协议预留的容量预算。系统、工具和消息的组成按字符计量。按请求路由可查已知 token 和样本覆盖。缺少可核验的价格时不推算金额。 |
+
+固定版本的默认会话统计与可选检查器各有自己的范围。本工程报告已组装请求，DeepSeek 的 `projectedTokens` 还能估计距上次实测后经过表层增删的下一请求。其压缩器可按替换区块估算被移除的 token，本工程的摘要检查点和发送前容量采用自身的估算器。上游可选工具页按结果事件的文本计字符，展示列表最多取前 12 条，还可纳入 Code Mode 的内层错误。本工程按模型发起的原生调用计错，并按实际进入下一请求的所有配对结果计字符。[默认会话投影](../../evals/agents/deepseek-harness/packages/session/session-stats/src/types.ts) · [上下文投影](../../evals/agents/deepseek-harness/packages/llm/token-meter/src/usage-projection.ts) · [可选统计页](../../evals/agents/deepseek-harness/packages/experimental/client-ui-stats/src/client/stats-aggregate.ts)
+
 ## 2. LLM Trace 脱敏策略
 
 **LangSmith 默认关闭；启用后也只接收观测投影。** `PERSONAL_AGENT_TRACE_UPLOAD_INPUTS=false` 时，模型调用只上传用途、模型参数、消息数量、字符数、延迟和 token 等摘要，不上传用户消息、模型正文、工具参数或工具结果正文。

@@ -13,8 +13,8 @@
       "expected": "docs/AGENTS.md"
     },
     {
-      "id": "docs_agent_ref_overlay",
-      "path": "docs/agentRef/README.md",
+      "id": "docs_external_reference_overlay",
+      "path": "docs/devSpec/external-reference.md",
       "expected": "docs/AGENTS.md"
     },
     {

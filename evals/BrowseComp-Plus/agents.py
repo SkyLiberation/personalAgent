@@ -19,7 +19,6 @@ from evals.longDS.run_longds_harness import write_record
 from evals.run_deepseek_harness import CHECKOUT, SDK_SOURCE
 from evals.Toolathlon.runner import container, postgres_url, product_environment
 from personal_agent.adapters.web.routes.conversation import ConversationTurnRequest, ConversationTurnResponse
-from personal_agent.kernel.contracts.goal import ConversationGoalMode
 from personal_agent.kernel.mcp_names import mcp_tool_name
 
 from .data import Question
@@ -105,7 +104,6 @@ def personal(question: Question, output: Path, port: int, model_env: Path, model
         env = product_environment(output, postgres_url(database), [product_mcp(port, tools)], model_env)
         auth = env["PERSONAL_AGENT_WEB_OWNER_KEY"]
         env.update(
-            PERSONAL_AGENT_CONVERSATION_GOAL_MODE=ConversationGoalMode.DISABLED.value,
             PERSONAL_AGENT_PROMPT_LANGUAGE="en",
             PERSONAL_AGENT_WORKSPACE_CHANGES="",
             PERSONAL_AGENT_POLICY_DENY_SCOPES="network:read",
@@ -122,8 +120,6 @@ def personal(question: Question, output: Path, port: int, model_env: Path, model
             if not wait_for_product(base, process, 60):
                 raise RuntimeError("PersonalAgent Web exited before readiness")
             settings = WebSettingsSnapshot.model_validate_json((output / "web-settings.json").read_bytes())
-            if settings.conversation_goal_mode != ConversationGoalMode.DISABLED:
-                raise ValueError("The Web process did not disable Conversation Goal")
             if settings.budget.max_tool_calls is not None:
                 raise ValueError("The Web process has an independent tool call limit")
             if (settings.budget.max_model_turns, settings.budget.max_total_tokens) != (

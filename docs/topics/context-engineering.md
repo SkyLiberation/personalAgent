@@ -73,9 +73,8 @@ ArtifactRef 或 source span 读取必要片段，不复制进 runtime state。�
 
 ## Conversation 上下文
 
-独立 Python 分析从同一授权分支的 Journal 恢复生效 Goal、执行控制及待澄清事项。模型用 `submit_goal_patch` 提出条目增量，Runtime 按版本和本轮原话校验，配置启用时经目标定义核验后提交。主决策直接收到当前快照，也可按需调用 `read_current_goal`。执行事实沿原生历史接续。压缩后重新投影快照和待澄清事项，已覆盖的原件可按引用读回。[主循环上下文](../context/agent-loop.md#goal-快照与待澄清事项)
+主模型读取本轮输入、同一认证会话冻结前驱及原生工具回执。自动轮带服务器登记的目标身份和系统续跑指令。[上下文](../context/agent-loop.md)
 
-目标定义核验读取生效快照、候选增量及其来源。目标遵循核验读取适用 Goal、待验动作或答复和相关执行事实。各阶段的实发内容及历史范围见[目标定义核验](../context/goal-verifier.md)和[目标遵循核验](../context/goal-compliance-verifier.md)。
 
 Conversation 的短期事实由 Interaction journal 持有：
 
@@ -92,7 +91,7 @@ typed status、artifact/receipt ref 和错误分类；不能只压成一段无�
 
 2026-10-30 当前独立 Python 的 direct 分析合并理解与作答，不调用前置 Intent，也不向主循环传入上轮 criteria 或辅助条件区。完整原问答、执行事实、实际模型／工具交换与适用摘要继续滚动累积，由 Journal 与 Artifact 恢复，主模型在正常决策中解释当前目标。跨轮工具观察按同一分析授权、实际接纳请求及原生 call ID 归属恢复，包括读取和失败状态，不再只继承成功 Python／写入；旧观察不产生再次执行权限。已有提取消费者继续使用当前／历史 user 的 Markdown 标识及上轮真实条件匹配；助手解释与旧条件均不升级为用户要求。两种实际入口的范围及新六轮由 [SEM §7.5](../optimization/to_verify/longtask-semantic-consistency.md#75-独立分析由主模型直接理解并作答)拥有，旧六轮原件保持。
 
-独立分析的主决策另从同一 Journal 恢复用户原话，本轮单列。原话用于理解当前请求和核对变更依据。原话、当前生效 Goal 和原生工具历史分别投影。[每轮接续顺序](../context/agent-loop.md#2-每轮接续顺序)
+用户输入与自动轮使用不同消息来源。历史和压缩保留已执行的工具与配对结果。[会话 Goal](../adr/0066-session-goal.md)
 
 原生工具历史由 [model_history.py](../../src/personal_agent/application/conversation/model_history.py)从 Journal 决策及已物化、可见的事实派生。完整 assistant／思考字段和 ID 配对的结果共同进入同一 Model Port，工具产物路径随原回执提供。后续轮次匹配同一任务的原用户前缀和实际终答，将历史交换插入对应最终答复之前。当前轮继续在末尾续接。布局只由请求中的 `before_message_index` 表达，Adapter 校验范围、顺序及 host／model。工具引用按 `evidence_id|原文` 单份展示，完整 typed 记录和引用绑定保持，文件 owner 由 Runtime 恢复。控制接纳有独立 canonical 事实，反馈按决策轮归属，后轮复用 ID 不改写旧成功。压缩可见集控制结果重放，原件由 Journal／Artifact 保存。契约见 [ADR 0042](../adr/0042-native-model-tool-continuation.md)，当前布局见[主循环上下文](../context/agent-loop.md#33-移除主请求的前置执行输入)。
 
@@ -139,7 +138,7 @@ Intent 与主循环均在实际发送前使用同一容量门禁；因上下文�
 
 ### 可见证据的随文引用编号
 
-Conversation 的普通 Markdown 答复可链接工具实际取得的 URL。读搜工具继续返回授权范围内的原文、文件位置和续读参数，语义核验从成功回执和工作区执行事实获得证据。答复契约由 [ADR 0055](../adr/0055-unified-conversation-answer.md)维护，旧行坐标机制见 [ADR 0030](../adr/0030-document-line-citation-identity.md)。
+Conversation 的普通 Markdown 答复可链接工具实际取得的 URL。读搜工具继续返回授权范围内的原文、文件位置和续读参数，主模型从成功回执和工作区执行事实获得证据。答复契约由 [ADR 0055](../adr/0055-unified-conversation-answer.md)维护，旧行坐标机制见 [ADR 0030](../adr/0030-document-line-citation-identity.md)。
 
 ### 查询执行事实与来源证据
 

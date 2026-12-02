@@ -1,10 +1,12 @@
 # ADR 0055 统一 Conversation 答复提交
 
+2026-12-02 更新。每轮目标维护、通用语义核验及其实验开关已由[会话 Goal 决定](0066-session-goal.md)取代。下文保留本决定作出时的契约。
+
 状态为采用，2026-11-15。2026-11-18 更新主循环的普通答复、状态报告和工具选择契约。
 
 ## 问题与依据
 
-`canvas-list-test` 的真实复跑在成功读网页后开放 claim 选证工具，并从普通提交的枚举移除 `answer`。用户要求交付两份 CSV，网页工具的回执把答复变成了需要先选证和建立论断的流程。`find-alita-paper` 已下载评分接受的 PDF，随后两次选证参数被拒，未交付答复。LongDS Netflix Task 2 前两轮直接输出正文，引用列表为空，两次都通过独立的回答核验。用户决定移除 Conversation claim 模块并重跑 Toolathlon。[Canvas 实发请求](../../.tmp/ta-py2-1115/canvas-list-test/personal/product-data/interaction_runs/irun_f8bec9ac90cd44a1/7c10d7a574f2485f9f10a7d0244ef7ef/request.json) · [PDF 轨迹说明](../problems/toolathlon/research-loop-problems.md#goal计划和证据动作) · [LongDS 运行配置](../../.tmp/one-loop-ld/configuration.json)
+`canvas-list-test` 的真实复跑在成功读网页后开放 claim 选证工具，并从普通提交的枚举移除 `answer`。用户要求交付两份 CSV，网页工具的回执把答复变成了需要先选证和建立论断的流程。`find-alita-paper` 下载 PDF 后，两次选证参数被拒，未交付答复。LongDS Netflix Task 2 前两轮直接输出正文，引用列表为空，两次都通过独立的回答核验。用户决定移除 Conversation claim 模块并重跑 Toolathlon。[Canvas 实发请求](../../.tmp/ta-py2-1115/canvas-list-test/personal/product-data/interaction_runs/irun_f8bec9ac90cd44a1/7c10d7a574f2485f9f10a7d0244ef7ef/request.json) · [LongDS 运行配置](../../.tmp/one-loop-ld/configuration.json)
 
 ## 需求和实现规格
 
@@ -59,4 +61,4 @@ Toolathlon 启动配置关闭 `answer_citations`。该配置沿现有 Settings�
 
 LongDS 定向验证两轮均返回正式答复，实际发送 7 次模型请求，记录 142,063 token。两类语义核验均关闭，未运行独立评分。共享启动器按记录确认真实 Web 进程已经退出。[LongDS 采集报告](../../.tmp/td1115/ld-pilot/report.json)
 
-Toolathlon 定稿批次已封存 96 题。`find-alita-paper` 验证网页读取后仍能直接交付。最新的评分、正式答复和阻塞项见[运行结果](../problems/toolathlon/agent-comparison.md#运行结果)。定向调试报告保留原运行版本，可作为启动和路由检查，批次分子只取定稿源码指纹的运行。
+Toolathlon 最新评分、正式答复和阻塞项见[运行结果](../problems/toolathlon/agent-comparison.md#运行结果)。评测报告以实际生效的源码与配置身份限定结论。

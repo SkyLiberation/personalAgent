@@ -7,28 +7,24 @@ import json
 from typing import Any
 
 from personal_agent.capabilities.contracts.model import (
-    ModelActionDefinition, ModelAssistantMessage, ModelHistoryEntry, ModelRuntimeFeedback, ModelToolExchange, ModelToolResult,
+    ModelActionDefinition, ModelAssistantMessage, ModelHistoryEntry, ModelToolExchange, ModelToolResult,
     ModelUserHistoryMessage, StructuredModelResponse,
 )
 from personal_agent.kernel.prompt_registry import PromptCatalog
-from personal_agent.kernel.contracts.goal import ConversationGoalMode
 from personal_agent.kernel.contracts.resource import ResourceRef
 from personal_agent.kernel.contracts.scope import ExecutionScope
 from personal_agent.kernel.prompts import DEFAULT_PROMPTS
 
 from .artifact_sources import tool_result_artifact_refs
 from .interaction_projection import ProjectedInteractionInput, render_interaction_input, render_decision_feedback
-from .analysis_tasks import AnalysisTaskHistory, task_message_indices, task_switch_turn
+from .analysis_tasks import task_message_indices
 from .errors import ConversationOperationConflict
 from .history_models import HistoryCompactionCheckpoint, HistoryItemKey
 from .history_tool_pruning import active_tool_pruning, prune_history_tool_result
-from .goal_maintenance import goal_tool_result
-from .goal_models import GOAL_PENDING_ACTION_REJECTED
-from .verification_admission import INTERACTION_VERIFICATION_CAPABILITY
 from .working_plan import render_working_plan
 from .models import (
     ActionObservation, ArtifactSourceInput, ConversationWorkingPlan, DecisionFeedback, InteractionTrace, ModelCallDisposition,
-    ModelDecisionRecord, SubmittedFinal,
+    ModelDecisionRecord, SubmittedFinal, ToolCallInterval,
 )
 
 
@@ -105,29 +101,10 @@ def input_identity(item) -> HistoryItemKey | None:
     return None
 
 
-def task_switch_input_indices(trace: InteractionTrace) -> frozenset[int]:
-    switch_turn = task_switch_turn(trace)
-    if not switch_turn:
-        return frozenset()
-    return frozenset(index for record in trace.model_decisions
-        if record.step_no is not None and record.step_no <= switch_turn
-        for index in decision_input_indices(trace, record))
-
-
-def goal_pending_rejection(trace: InteractionTrace, record: ModelDecisionRecord) -> DecisionFeedback | None:
-    if record.blocked_by is None:
-        return None
-    return next((item for item in trace.inputs
-                 if isinstance(item, DecisionFeedback) and item.reason_code == GOAL_PENDING_ACTION_REJECTED
-                 and input_identity(item) == record.blocked_by), None)
-
-
 def decision_input_indices(trace: InteractionTrace, record: ModelDecisionRecord) -> tuple[int, ...]:
     if record.step_no is None or record.assistant is None:
         return ()
     ids = set(record.assistant.call_ids)
-    end = next((other.input_start for other in trace.responded_steps
-                if other.step_no is not None and other.step_no > record.step_no), len(trace.inputs))
     indices = []
     for index, item in enumerate(trace.inputs):
         if record.blocked_by is not None and input_identity(item) == record.blocked_by:
@@ -135,11 +112,6 @@ def decision_input_indices(trace: InteractionTrace, record: ModelDecisionRecord)
         elif isinstance(item, DecisionFeedback):
             if item.decision_turn == record.step_no:
                 indices.append(index)
-        elif (isinstance(item, ActionObservation)
-              and item.capability_id == INTERACTION_VERIFICATION_CAPABILITY
-              and record.input_start <= index < end):
-            # Automatic verification has its own action ID, not a model tool ID.
-            indices.append(index)
         elif isinstance(item, ActionObservation) and item.action_id in ids:
             # A rejected ID may be reused in a later corrected proposal. A
             # completed ID may also be proposed again and explicitly rejected.
@@ -166,12 +138,13 @@ def update_decisions(
     trace: InteractionTrace | None, *, inputs, step_no: int,
     response: StructuredModelResponse | None = None,
     dispositions: tuple[ModelCallDisposition, ...] = (),
+    tool_intervals: tuple[ToolCallInterval, ...] = (),
 ) -> tuple[ModelDecisionRecord, ...]:
     records = list(trace.model_decisions if trace is not None else ())
     index = next((i for i in range(len(records) - 1, -1, -1)
                   if records[i].step_no == step_no), None)
     if index is None:
-        if dispositions:
+        if dispositions or tool_intervals:
             raise ConversationOperationConflict("控制处置缺少同轮原生模型响应")
         return tuple(records)
     record = records[index]
@@ -187,7 +160,9 @@ def update_decisions(
         feedback = next((item for item in inputs if isinstance(item, DecisionFeedback)
                          and item.decision_turn == step_no), None)
         blocked_by = input_identity(feedback) if feedback is not None else None
-    records[index] = record.model_copy(update={"dispositions": tuple(current.values()), "blocked_by": blocked_by})
+    records[index] = record.with_tool_intervals(tool_intervals).model_copy(update={
+        "dispositions": tuple(current.values()), "blocked_by": blocked_by,
+    })
     return tuple(records)
 
 
@@ -195,30 +170,39 @@ def validate_decision_extension(previous: InteractionTrace, current: Interaction
     if len(current.model_decisions) < len(previous.model_decisions):
         raise ConversationOperationConflict("原生模型历史不可删除")
     for old, new in zip(previous.model_decisions, current.model_decisions):
+        if old == new:
+            continue
+        if len(new.attempts) < len(old.attempts) or (old.consumed and len(new.attempts) != len(old.attempts)):
+            raise ConversationOperationConflict("模型尝试不可删除，已消费调用不可增加尝试")
+        for prior, observed in zip(old.attempts, new.attempts):
+            if prior == observed:
+                continue
+            try:
+                if prior.observe(observed) != observed:
+                    raise ValueError("observed attempt lost a settled fact")
+            except ValueError as error:
+                raise ConversationOperationConflict("已结算的模型尝试不可改写") from error
+        intervals = {item.call_id: item for item in new.tool_intervals}
+        if any(item.call_id not in intervals or not intervals[item.call_id].extends(item) for item in old.tool_intervals):
+            raise ConversationOperationConflict("已记录的工具计时不可删除或改写")
         if (old.invocation_id != new.invocation_id or old.operation != new.operation or old.request != new.request
                 or old.step_no != new.step_no or old.input_start != new.input_start
+                or old.step_started_at != new.step_started_at
+                or (old.assistant_assembled_at is not None and old.assistant_assembled_at != new.assistant_assembled_at)
+                or (old.consumed and old.step_closed_at != new.step_closed_at)
                 or new.response_refs[:len(old.response_refs)] != old.response_refs
                 or new.protocol_exchanges[:len(old.protocol_exchanges)] != old.protocol_exchanges
                 or new.dispositions[:len(old.dispositions)] != old.dispositions
                 or (old.blocked_by is not None and old.blocked_by != new.blocked_by)
-                or (old.consumed and (not new.consumed or old.response_refs != new.response_refs
+                or (old.consumed and (not new.consumed or old.active_response_refs != new.active_response_refs
                     or old.assistant != new.assistant or old.status != new.status
                     or old.protocol_exchanges != new.protocol_exchanges or old.diagnostics != new.diagnostics))):
             raise ConversationOperationConflict("模型调用、响应及已提交处置不可改写")
 
 
-def _disposition_content(disposition: ModelCallDisposition, prompts: PromptCatalog,
-                         trace: InteractionTrace, decision_turn: int) -> str:
-    if disposition.operation in ("maintain_goal", "read_current_goal"):
-        record = next((item for item in trace.goal_operations
-                       if item.call_id == disposition.call_id and item.decision_turn == decision_turn), None)
-        if record is None:
-            raise ConversationOperationConflict("accepted goal call has no committed operation")
-        return goal_tool_result(record, prompts=prompts)
-    return render_control_disposition(disposition, prompts=prompts)
-
-
 def render_control_disposition(disposition: ModelCallDisposition, *, prompts: PromptCatalog) -> str:
+    if disposition.restriction is not None:
+        return prompts.render("conversation.execution_restriction.active", mode=disposition.restriction)
     message = prompts.get("conversation.native_control." + disposition.status).template
     if disposition.plan_id is not None:
         message += "\n" + prompts.render("conversation.context.control.plan",
@@ -282,9 +266,10 @@ def project_model_history(
     published = tool_result_artifact_refs(trace)
     consumed: set[HistoryItemKey] = set()
     exchanges: list[ModelHistoryEntry] = []
+    if trace.direct_goal_command is not None:
+        exchanges.append(ModelUserHistoryMessage(user_text=trace.direct_goal_command))
     emitted_turns: set[int] = set()
     current_plan_visible = False
-    switch_turn = task_switch_turn(trace)
     steering = iter(trace.steering)
     supplement = next(steering, None)
     last_skill_name: str | None = None
@@ -299,10 +284,6 @@ def project_model_history(
             consecutive_skill_loads = 0
         if not record.consumed:
             continue
-        if record.step_no <= switch_turn:
-            consumed.update(input_identity(trace.inputs[index])
-                            for index in decision_input_indices(trace, record))
-            continue
         if record.step_no <= covered_through:
             continue
         if record.assistant is None:
@@ -316,15 +297,6 @@ def project_model_history(
             last_skill_name = None
             consecutive_skill_loads = 0
             continue
-        if goal_pending_rejection(trace, record) is not None:
-            rejected_key = record.blocked_by
-            if rejected_key is not None and rejected_key in keyed:
-                exchanges.append(ModelRuntimeFeedback(
-                    feedback=render_interaction_input(keyed[rejected_key], prompts=prompts)))
-                consumed.add(rejected_key)
-                last_skill_name = None
-                consecutive_skill_loads = 0
-                continue
         dispositions = {item.call_id: item for item in record.dispositions}
         prune_results = record.step_no <= prune_through
         results = []
@@ -357,7 +329,7 @@ def project_model_history(
                 consumed.add(input_identity(item.observation))
             elif call_id in dispositions:
                 disposition = dispositions[call_id]
-                content = _disposition_content(disposition, prompts, trace, record.step_no)
+                content = render_control_disposition(disposition, prompts=prompts)
                 shows_current_plan = working_plan is not None and disposition.working_plan_snapshot == working_plan
                 if prune_results and disposition.status == "accepted" and not shows_current_plan:
                     content = prune_history_tool_result(content, prompts=prompts)
@@ -406,15 +378,6 @@ def prior_analysis_turns(
     return tuple(source for source in candidates if source.turn_id != trace.turn_id)
 
 
-def selected_analysis_turns(
-    trace: InteractionTrace, candidates: Sequence[InteractionTrace],
-) -> tuple[InteractionTrace, ...]:
-    previous = prior_analysis_turns(trace, candidates)
-    if trace.goal_mode is ConversationGoalMode.DISABLED:
-        return previous
-    return AnalysisTaskHistory.from_turns(previous).selected_turns(trace)
-
-
 def _observation_lookup_key(item: ProjectedInteractionInput) -> tuple[str, str]:
     observation = item.observation
     if isinstance(observation, ArtifactSourceInput):
@@ -441,11 +404,9 @@ def project_conversation_history(
         # Keep them on their original exchange, never in current pending feedback.
         original_visible = remaining
         feedback = tuple(ProjectedInteractionInput(observation=item) for item in source.inputs
-                         if isinstance(item, DecisionFeedback)
-                         or (isinstance(item, ActionObservation)
-                             and item.capability_id == INTERACTION_VERIFICATION_CAPABILITY))
+                         if isinstance(item, DecisionFeedback))
         source_visible = tuple(item for item in remaining
-                               if not is_runtime_feedback(item.observation))
+                               if not isinstance(item.observation, DecisionFeedback))
         history, projected, plan_visible = project_model_history(
             source, (*source_visible, *feedback), prompts=prompts,
             covered_through=coverage.get(source.turn_id, 0), working_plan=working_plan,
@@ -457,7 +418,7 @@ def project_conversation_history(
             by_observation[_observation_lookup_key(item)].append(item)
         # Identity narrows the search. Equal IDs can still carry different results.
         remaining = tuple(item for item in original_visible
-                          if is_runtime_feedback(item.observation)
+                          if isinstance(item.observation, DecisionFeedback)
                           or item in by_observation.get(_observation_lookup_key(item), ()))
         # The request's stable system prefix occupies position zero.
         position = indices.index(len(source.messages)) + 1
@@ -533,11 +494,6 @@ def _with_prefix_summary(history, run_ref, checkpoint, prompts):
     return (first, *history[1:])
 
 
-def is_runtime_feedback(item) -> bool:
-    return isinstance(item, DecisionFeedback) or (
-        isinstance(item, ActionObservation) and item.capability_id == INTERACTION_VERIFICATION_CAPABILITY)
-
-
 def active_history_checkpoint(
     trace: InteractionTrace, previous: Sequence[InteractionTrace],
 ) -> HistoryCompactionCheckpoint | None:
@@ -546,11 +502,5 @@ def active_history_checkpoint(
     return next((checkpoint for source in (trace, *reversed(previous))
                  if (checkpoint := source.history_compaction) is not None
                  and checkpoint.run_ref in by_run
-                 and all(item.run_ref in by_run and item.through_turn >= task_switch_turn(by_run[item.run_ref])
+                 and all(item.run_ref in by_run
                          for item in checkpoint.sources)), None)
-
-
-def deferred_controls(decision) -> tuple[ModelCallDisposition, ...]:
-    return ((ModelCallDisposition(call_id=decision.working_plan_call_id,
-                operation="working_plan", status="deferred"),)
-            if decision.working_plan_call_id is not None else ())

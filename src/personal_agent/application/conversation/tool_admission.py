@@ -4,16 +4,13 @@ from personal_agent.application.bash_execution.models import BashArgs, BashInput
 from personal_agent.application.retrieval_experiment.models import ExperimentToolArgs
 from personal_agent.kernel.contracts.scope import ExecutionScope
 from personal_agent.kernel.contracts.tool import ToolBindingIdentity
+from personal_agent.kernel.contracts.tool_origin import ModelToolOrigin
 from personal_agent.kernel.contracts.tool_runtime import accepted_tool_request_digest
 
-from .analysis_tasks import TaskHistorySource, task_traces
 from .errors import ConversationOperationConflict
-from .goal_maintenance import current_analysis_goal
-from .goal_models import AnalysisGoalRef
-from .model_history import selected_analysis_turns
 from .models import (
     AcceptedArtifactToolRequest, AcceptedBashToolRequest, AcceptedExperimentToolRequest, AcceptedToolRequest,
-    ActionGoalBinding, ActionGoalReview, InteractionTrace,
+    InteractionTrace,
 )
 from .ports import ConversationRevisionStore
 from .resource_projection import bash_workspace_files
@@ -24,27 +21,15 @@ class ConversationToolAdmission:
     def __init__(self, journal: ConversationRevisionStore) -> None:
         self._journal = journal
 
-    def record_action_goal_reviews(self, scope: ExecutionScope, reviews: tuple[ActionGoalReview, ...]) -> None:
-        def record(latest):
-            known = {item.binding.action_id for item in latest.action_goal_reviews}
-            if known.intersection(item.binding.action_id for item in reviews):
-                raise ConversationOperationConflict("action goal review already exists")
-            return latest.model_copy(update={
-                "revision": latest.revision + 1,
-                "action_goal_reviews": (*latest.action_goal_reviews, *reviews),
-            })
-        self._journal.update(scope, record)
-
     def accept_tool_request(
         self,
         *,
         execution_scope: ExecutionScope,
         action_id: str,
+        origin: ModelToolOrigin,
         binding: ToolBindingIdentity,
         arguments: WriteArtifactArgs | ExperimentToolArgs | BashArgs,
         plan_step_id: str | None,
-        action_goal_binding: ActionGoalBinding | None = None,
-        goal_ref: AnalysisGoalRef | None = None,
         bash_input_scope: BashInputScope = "history",
     ) -> AcceptedToolRequest:
         if isinstance(arguments, WriteArtifactArgs):
@@ -57,6 +42,7 @@ class ConversationToolAdmission:
             raise TypeError("unsupported accepted tool request")
         request = request_type(
             action_id=action_id,
+            origin=origin,
             binding=binding,
             execution_scope=execution_scope,
             arguments=arguments,
@@ -67,19 +53,13 @@ class ConversationToolAdmission:
                 arguments=arguments,
             ),
             plan_step_id=plan_step_id,
-            goal_ref=goal_ref,
         )
         if execution_scope.task_id != action_id or binding.operation_id != tool_name:
             raise PermissionError("accepted action identity does not match its scope")
 
         def accept(latest):
-            check_tool_binding(latest, request, self._journal)
-            review = next((item for item in latest.action_goal_reviews if item.binding.action_id == action_id), None)
-            if review is not None or action_goal_binding is not None:
-                if (review is None or review.binding != action_goal_binding
-                        or review.binding.request_digest != request.request_digest
-                        or review.judgment.verdict == "conflict"):
-                    raise ConversationOperationConflict("tool acceptance differs from its action goal review")
+            latest.require_tool_decision(origin, action_id)
+            check_tool_binding(latest, request)
             previous = next(
                 (
                     item
@@ -91,12 +71,12 @@ class ConversationToolAdmission:
             if previous is not None:
                 if (
                     previous.execution_scope != request.execution_scope
+                    or previous.origin != request.origin
                     or previous.tool_name != request.tool_name
                     or previous.arguments != request.arguments
                     or previous.request_digest != request.request_digest
                     or previous.binding != request.binding
                     or previous.plan_step_id != request.plan_step_id
-                    or previous.goal_ref != request.goal_ref
                 ):
                     raise ConversationOperationConflict(
                         "action_id is already bound to a different accepted request"
@@ -114,8 +94,6 @@ class ConversationToolAdmission:
             accepted = request
             if isinstance(request, AcceptedBashToolRequest):
                 workspace_files = bash_workspace_files(latest, self._journal, input_scope=bash_input_scope)
-                if review is not None and tuple(file.resource_ref for file in workspace_files) != review.binding.input_refs:
-                    raise ConversationOperationConflict("Bash workspace changed after action goal review")
                 accepted = request.model_copy(update={"workspace_files": workspace_files})
             return latest.model_copy(
                 update={
@@ -133,15 +111,10 @@ class ConversationToolAdmission:
 
 
 def check_tool_binding(
-    trace: InteractionTrace, request: AcceptedToolRequest, history_source: TaskHistorySource,
+    trace: InteractionTrace, request: AcceptedToolRequest,
 ) -> None:
-    if request.goal_ref is not None:
-        history = selected_analysis_turns(trace, task_traces(trace, history_source))
-        current = current_analysis_goal(trace, history)
-        if current is None or current.reference != request.goal_ref:
-            raise ConversationOperationConflict("tool request is bound to an obsolete goal")
-        if current.execution_control is not None and current.execution_control.mode != "running":
-            raise ConversationOperationConflict("current execution control disallows tool writes")
+    if trace.execution_restrictions:
+        raise PermissionError("当前轮次的执行限制禁止此操作")
     if request.plan_step_id is not None and not any(
         step.step_id == request.plan_step_id and step.status == "in_progress"
         for step in (trace.working_plan.steps if trace.working_plan is not None else ())
@@ -178,6 +151,8 @@ def accepted_tool_request(
     )
     if expected != accepted.request_digest:
         raise PermissionError("accepted tool request digest is inconsistent")
+    if trace.dispatch_cancelled(action_id, accepted.request_digest):
+        raise PermissionError("该工具调用已在首次派发前取消")
     return accepted
 
 
@@ -193,12 +168,12 @@ def validate_accepted_tool_requests(previous: InteractionTrace, trace: Interacti
         )
         if current is None or (
             current.execution_scope != accepted.execution_scope
+            or current.origin != accepted.origin
             or current.tool_name != accepted.tool_name
             or current.arguments != accepted.arguments
             or current.request_digest != accepted.request_digest
             or current.binding != accepted.binding
             or current.plan_step_id != accepted.plan_step_id
-            or current.goal_ref != accepted.goal_ref
         ):
             raise ConversationOperationConflict(
                 "accepted tool request is immutable"

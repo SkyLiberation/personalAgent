@@ -27,6 +27,7 @@ class WebAppContext:
         app.state.service = self.service
 
     def startup(self) -> None:
+        self.service.startup()
         self.feishu_service.start_event_listener()
 
     def shutdown(self) -> None:
@@ -43,7 +44,7 @@ def build_web_app_context(
     if workspace is not None and workspace.principal != owner:
         raise ValueError("工作区授权主体须为 personal-agent:owner。")
     catalog = load_skill_catalog(settings.skill_root, owner=owner, user_home=skill_home, scopes=settings.skill_scopes)
-    service = AgentService(settings, skill_catalog=catalog)
+    service = AgentService(settings, skill_catalog=catalog, host_web_goals=True)
     try:
         return WebAppContext(
             settings=settings,

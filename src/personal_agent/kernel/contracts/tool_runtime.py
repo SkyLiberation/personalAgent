@@ -15,7 +15,8 @@ from typing import Protocol
 
 from pydantic import BaseModel
 
-from personal_agent.kernel.contracts.tool import ToolInvocationEvent
+from personal_agent.kernel.contracts.tool import ToolAuditCall, ToolExecutionAttempt, ToolInvocationEvent
+from personal_agent.kernel.contracts.tool_origin import ModelToolOrigin, ToolInvocationOrigin
 from personal_agent.kernel.contracts.scope import ExecutionScope
 from personal_agent.kernel.contracts.resource import ResourceRef
 
@@ -44,8 +45,13 @@ def accepted_tool_request_digest(
 
 
 class ToolAuditSink(Protocol):
-    def record(self, event: ToolInvocationEvent) -> None:
-        """Persist or forward a normalized tool invocation event."""
+    def begin_call(self, call: ToolAuditCall) -> int: ...
+
+    def enter_attempt(self, audit_id: int, attempt: ToolExecutionAttempt) -> None: ...
+
+    def exit_attempt(self, audit_id: int, attempt: ToolExecutionAttempt) -> None: ...
+
+    def finish_call(self, audit_id: int, event: ToolInvocationEvent) -> None: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -53,12 +59,18 @@ class ToolGatewayContext:
     execution_scope: ExecutionScope
     execution_mode: str
     tool_call_id: str
+    origin: ToolInvocationOrigin
     source_platform: str | None = None
     react_allowed_tools: frozenset[str] = frozenset()
     allowed_resource_refs: tuple[ResourceRef, ...] = ()
     accepted_request_digest: str | None = None
     # Process-local perf_counter deadline, never a persistence field.
     deadline: float | None = None
+    attempt_id: str | None = None
+
+    def __post_init__(self) -> None:
+        if isinstance(self.origin, ModelToolOrigin) and self.execution_scope.turn_id is None:
+            raise ValueError("model tool invocation requires a turn-bound execution scope")
 
 
 __all__ = [

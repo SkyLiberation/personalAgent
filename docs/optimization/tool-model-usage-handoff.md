@@ -1,6 +1,6 @@
 # 工具内部模型用量未进入 Conversation 总账
 
-`TOOL-MODEL-USAGE-HANDOFF-001` 拥有工具内模型调用进入 Conversation 总账的边界。2026-10-23 普通 Verifier 已按下述逐调用方式接入；真实语义拒绝、未知停止及整条已知用量等式成立，历史合法接受及契约失败的当前版本回放尚未执行。原历史轨迹保持，不把当前结果外推到其他工具或 Agent。准入状态见[Future 队列](../future/design-optimization-backlog.md)。
+`TOOL-MODEL-USAGE-HANDOFF-001` 拥有工具内模型调用进入 Conversation 总账的边界。2026-10-23 普通 Verifier 已按下述逐调用方式接入；真实语义拒绝、未知停止及整条已知用量等式成立，历史合法接受及契约失败的当前版本回放尚未执行。原历史轨迹保持，不把当前结果外推到其他工具或 Agent。
 
 ## 当前普通核验的机制与范围
 

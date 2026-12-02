@@ -11,10 +11,12 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime
 from typing import TYPE_CHECKING, Any, Generic, Literal, TypeVar
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue, field_validator
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, field_validator, model_validator
 
+from personal_agent.kernel.contracts.tool_origin import ModelToolOrigin, ToolInvocationOrigin
 from personal_agent.kernel.contracts.tool_result import JSON_TOOL_RESULT, ToolResultContract
 
 if TYPE_CHECKING:
@@ -191,7 +193,11 @@ class ToolArtifact(BaseModel):
     dispatch_settled: bool = True
 
 
-class ToolInvocationEvent(BaseModel):
+class ToolAuditCall(BaseModel):
+    """Scope and executable binding known before the executor can be entered."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
     session_id: str | None = None
     turn_id: str | None = None
     run_id: str | None = None
@@ -199,8 +205,26 @@ class ToolInvocationEvent(BaseModel):
     tool_name: str
     binding: ToolBindingIdentity
     tool_call_id: str
-    step_id: str | None = None
+    origin: ToolInvocationOrigin
     execution_mode: str
+
+    @model_validator(mode="after")
+    def require_model_origin_scope(self) -> ToolAuditCall:
+        if isinstance(self.origin, ModelToolOrigin) and not (
+            self.user_id and self.session_id and self.turn_id
+        ):
+            raise ValueError("model tool audit requires principal, session, and turn identities")
+        return self
+
+
+class ToolCallerTimeout(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    stopped_at: datetime
+    attempt_id: str | None
+
+
+class ToolInvocationEvent(ToolAuditCall):
     input: dict[str, Any]
     output: ToolArtifact
     artifact_ok: bool | None = None
@@ -210,8 +234,8 @@ class ToolInvocationEvent(BaseModel):
     confirmed: bool = False
     latency_ms: float | None = None
     langsmith_run_id: str | None = None
-    attempts: int = 1
     timed_out: bool = False
+    caller_timeout: ToolCallerTimeout | None = None
     rate_limited: bool = False
     result_validation_error: str | None = None
     risk_level: RiskLevel
@@ -231,6 +255,76 @@ class ToolInvocationEvent(BaseModel):
     rate_limit_per_minute: int | None = None
 
 
+class ToolExecutionAttempt(BaseModel):
+    """One worker entry. The caller may stop waiting independently of its exit."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    attempt_id: str = Field(min_length=1)
+    entered_at: datetime
+    exited_at: datetime | None = None
+    duration_ms: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+    outcome: Literal["succeeded", "failed"] | None = None
+    error_kind: ToolErrorKind | None = None
+    caller_timed_out_at: datetime | None = None
+
+    @model_validator(mode="after")
+    def require_complete_exit(self) -> ToolExecutionAttempt:
+        if (self.exited_at is None) != (self.duration_ms is None) or (self.exited_at is None) != (self.outcome is None):
+            raise ValueError("tool attempt exit requires an outcome and measured duration")
+        if self.error_kind is not None and self.outcome != "failed":
+            raise ValueError("tool attempt error requires a failed exit")
+        return self
+
+
+class ToolAuditSummary(BaseModel):
+    """Allowlisted execution facts safe to read for an authorized model step."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    audit_id: int
+    origin: ToolInvocationOrigin
+    tool_call_id: str
+    tool_name: str
+    binding: ToolBindingIdentity
+    physical_attempts: tuple[ToolExecutionAttempt, ...]
+    latency_ms: float | None
+    timed_out: bool
+    caller_timeout: ToolCallerTimeout | None
+    rate_limited: bool
+    artifact_ok: bool | None
+    error_kind: ToolErrorKind | None
+    result_validation_failed: bool
+
+    @property
+    def invocation_id(self) -> str | None:
+        return self.origin.invocation_id if isinstance(self.origin, ModelToolOrigin) else None
+
+    @property
+    def attempts(self) -> int:
+        return len(self.physical_attempts)
+
+    @property
+    def caller_timed_out(self) -> bool | None:
+        if self.caller_timeout is not None:
+            return True
+        return False if self.artifact_ok is not None else None
+
+    @property
+    def observed_attempt_count(self) -> int | None:
+        if not self.physical_attempts and self.artifact_ok is None:
+            return None
+        if self.caller_timeout and self.caller_timeout.attempt_id is not None and not any(
+            a.attempt_id == self.caller_timeout.attempt_id for a in self.physical_attempts
+        ):
+            return None
+        return self.attempts
+
+
+class ToolAuditUnavailable(RuntimeError):
+    """The audit source could not supply a trustworthy step summary."""
+
+
 __all__ = [
     "RiskLevel",
     "ToolExposure",
@@ -245,4 +339,9 @@ __all__ = [
     "ToolDefinition",
     "ToolArtifact",
     "ToolInvocationEvent",
+    "ToolAuditCall",
+    "ToolExecutionAttempt",
+    "ToolCallerTimeout",
+    "ToolAuditSummary",
+    "ToolAuditUnavailable",
 ]

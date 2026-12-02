@@ -1,6 +1,6 @@
 # Runtime 策略审计隔离规格
 
-问题编号：`RUNTIME-POLICY-AUDIT-ISOLATION-001`。2026-10-16 最小修复已接入，完整真实读取阶段回放 `1/1`；原定 Product E2E target 因未交付用户答案仍为 `0/1`，完整验收未完成，保留 `A2`。准入由[队列](../../future/design-optimization-backlog.md)拥有。本文唯一拥有方案、预声明和推进记录，当前实现见[横切机制](../../architecture/cross-cutting.md#4-横切实现的强制边界)。
+问题编号：`RUNTIME-POLICY-AUDIT-ISOLATION-001`。2026-10-16 最小修复已接入，完整真实读取阶段回放 `1/1`；原定 Product E2E target 因未交付用户答案仍为 `0/1`，完整验收未完成，保留 `A2`。本文唯一拥有方案、预声明和推进记录，当前实现见[横切机制](../../architecture/cross-cutting.md#4-横切实现的强制边界)。
 
 ## 问题、范围与责任
 

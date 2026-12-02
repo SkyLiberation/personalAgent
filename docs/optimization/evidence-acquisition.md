@@ -1,6 +1,6 @@
 # 相关证据可取得却未自主补到
 
-**旧研究链能返回网页正文和续读位置，但曾在取得足够依据前提交无据结论。** 第 120 节保留完整来源支持输入及七条越界意见。整体 Context 候选曾取得补证收益，也曾将研究任务误转保存确认，随后撤回。现行网页发现与读取见[工具专题](../topics/tools.md)，活动准入见[网页工具剩余验收](../future/conversation-web-research-tools.md)。
+**旧研究链能返回网页正文和续读位置，但曾在取得足够依据前提交无据结论。** 第 120 节保留完整来源支持输入及七条越界意见。整体 Context 候选曾取得补证收益，也曾将研究任务误转保存确认，随后撤回。现行网页发现与读取见[工具专题](../topics/tools.md)，发现与读取分离的历史结果及验收边界见[评测记录](../evals/02-current-case-inventory.md#网页发现与指定来源读取分离候选)。
 
 ## 问题范围与责任
 
@@ -12,7 +12,7 @@
 
 读取次数增加、读满、引用合法和原文交接无损都不能单独证明证据目标达成。补入实际材料的离线收益也不能当成自主搜索能力。
 
-问题全局关系见[总览](conversation-source-support.md)，活动设计与准入状态见 [Future 队列](../future/design-optimization-backlog.md)。历史章节中的“当前”“下一步”只描述当轮条件，不恢复为今天的并行方案。
+问题全局关系见[总览](conversation-source-support.md)。历史章节中的“当前”“下一步”只描述当轮条件，不恢复为今天的并行方案。
 
 ## 同一问题的尝试索引
 
@@ -384,7 +384,7 @@ Conversation 拥有搜索目标、取舍和最终答案。Artifact 拥有资源�
 
 先执行真实 rg Contract 和原服务 Integration，覆盖中文、0/1/多匹配、跨片段、元数据排除、正则错误、输出受限、权限拒绝、搜索后读取、覆盖保真和旧参数拒绝；临时新增测试仅保存在根 .tmp。适用检查通过后，以原自然中文入口的单例验证工具真实可用与完整用户结果，分别计证，不扩展昂贵 cohort。保持 MiMo thinking 与现有来源验证，先 collect-only 和成本复核；服务故障或同一阻塞一次有界修正后复现即停止追加候选，并保存与撤回被否定部分。原长任务的引用和语义独立阻塞不能覆盖已到达的搜索检查点，也不能因此声明整个任务通过。
 
-本轮代码身份、脚本、测试与结果统一在[归档目录](../../.tmp/artifact-grep-20260916)，不写 C:/pae。后续结果在本节补齐，活动取舍与[Future](../future/conversation-verification-false-positive.md#2-下一准入边界)及[面试复盘](../interview/10-development-pitfalls.md#3-引用协议要求模型重复维护正文)相互引用。
+本轮代码身份、脚本、测试与结果统一在[归档目录](../../.tmp/artifact-grep-20260916)，不写 C:/pae。后续结果在本节补齐，活动取舍与[核验复现条件](claim-revision-nonconvergence.md#统一答复核验的复现条件)及[面试复盘](../interview/10-development-pitfalls.md#3-引用协议要求模型重复维护正文)相互引用。
 
 
 ### §102 首轮边界结果与方案收敛
@@ -399,7 +399,7 @@ Conversation 拥有搜索目标、取舍和最终答案。Artifact 拥有资源�
 
 归档及完整预声明：[本轮记录](../../.tmp/plain-source-tools-20260916/predeclaration.md)。原 §95 中文正式任务只执行一个原子 target，沿用 MiMo thinking、64 轮、48 次工具、4,000,000 Conversation token 上限；独立 Verifier 用量另记，不改 grader。不以静态工具调用次数断言用户结果；工具坐标、权限、引用还原与原用户交付分别判断。新增临时测试均在根 `.tmp`；原失败、脚手架异常与后续修正不删除。
 
-跨模块责任与旧实现保留例外见 [ADR 0024](../adr/0024-plain-source-tools-and-inline-citations.md)。活动边界联动 [Future](../future/conversation-verification-false-positive.md#2-下一准入边界)，引用子问题及历史失败继续归 [对象与来源支持记录](answer-object-mismatch.md)，经验回链 [面试复盘](../interview/10-development-pitfalls.md#3-引用协议要求模型重复维护正文)。运行结果在此节补齐，不以此前 220 项替代新表示的验证。
+跨模块责任与旧实现保留例外见 [ADR 0024](../adr/0024-plain-source-tools-and-inline-citations.md)。活动边界联动 [核验复现条件](claim-revision-nonconvergence.md#统一答复核验的复现条件)，引用子问题及历史失败继续归 [对象与来源支持记录](answer-object-mismatch.md)，经验回链 [面试复盘](../interview/10-development-pitfalls.md#3-引用协议要求模型重复维护正文)。运行结果在此节补齐，不以此前 220 项替代新表示的验证。
 
 
 ### 确定性验证与启动环境
@@ -454,7 +454,7 @@ Conversation 拥有搜索目标、取舍和最终答案。Artifact 拥有资源�
 
 随后复用候选的同一次真实决策继续执行原 Conversation 服务，不重抽首步，不把模型自述理解当成动作执行。最多追加 12 次模型请求、1,000,000 已知 tokens、2,400 秒，包含 Verifier 与结构修复；服务错误、自然终态或边界到达均保留。重点检查实际扩源、发现后的正文读取、被拒结论修订和完整交付，不能仅凭调用 `web_search` 宣布成功。新增脚本与产物统一位于根 `.tmp/query-result-reuse-20260917`；运行结果在本节补齐。
 
-活动条件回链 [Future](../future/conversation-verification-false-positive.md#2-下一准入边界)，已有机制保留及产品结果分离的经验回链[面试复盘](../interview/10-development-pitfalls.md#5-把减少文本当成保留有效正文)。本轮没有新增生产改动，离线状态回放不能冒充正式接入。
+活动条件回链 [核验复现条件](claim-revision-nonconvergence.md#统一答复核验的复现条件)，已有机制保留及产品结果分离的经验回链[面试复盘](../interview/10-development-pitfalls.md#5-把减少文本当成保留有效正文)。本轮没有新增生产改动，离线状态回放不能冒充正式接入。
 
 查询与来源证据的交接边界现由[完成文档](completed/query-execution-handoff.md)拥有；本节只保留孤立提示没有改善完整修订的历史结论。
 
@@ -515,7 +515,7 @@ Conversation 拥有搜索目标、取舍和最终答案。Artifact 拥有资源�
 
 按 EVD 撤回本轮消息角色重组、原稿移动、指引裁剪、能力条件 Prompt、查询使用和扩源行为指导，删除新增容器与组装函数；从本轮开始前工作树恢复，保留用户已有优化。候选及两次正式试跑分别密封，不保留生产双轨。最终保留边界见[查询完成文档](completed/query-execution-handoff.md)，撤回范围见[withdrawal.json](../../.tmp/query-context-integration-20260917/withdrawal.json)。
 
-撤回后的相关检查为 230 项通过；原候选 244 项和研究补查 26 项属于各自已执行范围，不相加为独立样本。最终组合没有追加 Product E2E，完整产品与发布门禁仍未通过。下一优先边界是证据不足时能否正常交付有据部分与明确未知，先固定第四稿实际输入核对断言与分类对象；不能以必须找到新证据为前提。保存误路由的当前 baseline 另行验证；分别回链[活动语义设计](../future/conversation-verification-false-positive.md)与[误路由准入审计](../future/conversation-research-save-misroute.md)。不追加第二轮局部提示，不否定历史整体候选已成立的有限收益。
+撤回后的相关检查为 230 项通过；原候选 244 项和研究补查 26 项属于各自已执行范围，不相加为独立样本。最终组合没有追加 Product E2E，完整产品与发布门禁仍未通过。下一优先边界是证据不足时能否正常交付有据部分与明确未知，先固定第四稿实际输入核对断言与分类对象；不能以必须找到新证据为前提。当时保留了误路由的复现判据（比较是否交付、是否出现未请求的保存确认、是否发生写入），现有证据无法确认 Context 重组促成误选。应用内知识保存已退役，原失败保留在本节。[知识管理退役决定](../adr/0061-remove-local-knowledge-management.md)不追加第二轮局部提示，不否定历史整体候选已成立的有限收益。
 
 
 ## 116. 由模型决定结束取证的契约验证
@@ -524,7 +524,7 @@ Conversation 拥有搜索目标、取舍和最终答案。Artifact 拥有资源�
 
 当前代码正式 baseline 已执行：原中文请求、MiMo v2.5、真实工具和入口不变；一次覆盖拒绝后继续取证，随后 Final 引用格式两次不合法而以 HTTP 503 结束，未交付答案。原始结果及脚手架标签问题见[评测登记](../evals/02-current-case-inventory.md#取证充分性契约的正式验证)。后一个问题在新契约之前存在，不将其归因为取证不足，也不在本轮改引用协议。
 
-候选在原 Final 中携带本稿充分性判断；覆盖反馈明确给出继续检索、修订和维持本稿的出口。声明由原服务投影至验证参数，存在时让稿件进入原局部支持与整稿核验，理由不作为来源证据。没有新工具、循环、缓存或持久状态。接口与责任归 [ADR 0027](../adr/0027-model-owned-evidence-sufficiency.md)，活动剩余门禁归 [Future](../future/conversation-verification-false-positive.md#2-下一准入边界)。
+候选在原 Final 中携带本稿充分性判断；覆盖反馈明确给出继续检索、修订和维持本稿的出口。声明由原服务投影至验证参数，存在时让稿件进入原局部支持与整稿核验，理由不作为来源证据。没有新工具、循环、缓存或持久状态。接口与责任归 [ADR 0027](../adr/0027-model-owned-evidence-sufficiency.md)，活动剩余门禁归 [核验复现条件](claim-revision-nonconvergence.md#统一答复核验的复现条件)。
 
 固定同稿、同来源、同缺项分类的反事实已执行：去掉声明恢复覆盖拒绝；加上声明保持原文进入后续核验；无据保证、用户目标缺失和非法引用仍拒绝；后一稿不自动继承声明。相关测试 183 项通过。这些是 Contract / Runtime Conformance，不是模型自主行为或完整 E2E 通过。
 

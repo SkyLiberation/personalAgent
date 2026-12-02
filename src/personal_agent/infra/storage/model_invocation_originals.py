@@ -6,7 +6,6 @@ from uuid import uuid4
 
 from personal_agent.application.conversation.errors import ConversationOperationConflict
 from personal_agent.application.conversation.journal import validate_turn_ref
-from personal_agent.capabilities.contracts.model import ModelResponseRecord
 
 
 class FileModelInvocationOriginals:
@@ -33,7 +32,17 @@ class FileModelInvocationOriginals:
                 stream.write(raw)
                 stream.flush()
                 os.fsync(stream.fileno())
-            os.replace(temporary, target)
+            try:
+                os.link(temporary, target)
+            except FileExistsError:
+                if target.read_bytes() != raw:
+                    raise ConversationOperationConflict("模型原件已存在且内容冲突")
+            if os.name != "nt":
+                directory_fd = os.open(target.parent, os.O_RDONLY)
+                try:
+                    os.fsync(directory_fd)
+                finally:
+                    os.close(directory_fd)
         finally:
             temporary.unlink(missing_ok=True)
 
@@ -43,22 +52,16 @@ class FileModelInvocationOriginals:
     def read_request(self, run_ref: str, invocation_id: str) -> str:
         return (self._original_directory(run_ref, invocation_id) / "request.json").read_text(encoding="utf-8")
 
-    def write_response(self, run_ref: str, invocation_id: str, sequence: int, text: str) -> None:
-        directory = self._original_directory(run_ref, invocation_id)
-        self._write_immutable_original(directory / f"{sequence}.json", text)
+    def _response_path(self, run_ref: str, invocation_id: str, attempt_id: str) -> Path:
+        if not re.fullmatch(r"[0-9a-f]{32}", attempt_id):
+            raise ConversationOperationConflict("模型尝试原件身份不合法")
+        return self._original_directory(run_ref, invocation_id) / f"{attempt_id}.json"
 
-    def read_responses(self, run_ref: str, invocation_id: str) -> tuple[ModelResponseRecord, ...]:
-        directory = self._original_directory(run_ref, invocation_id)
-        response_names = {path.name for path in directory.glob("*.json")} - {"request.json"}
-        result = []
-        attempts = set()
-        for sequence in range(len(response_names)):
-            name = f"{sequence}.json"
-            if name not in response_names:
-                raise ConversationOperationConflict("模型响应原件序号不连续")
-            record = ModelResponseRecord.model_validate_json((directory / name).read_bytes())
-            if record.invocation_id != invocation_id or record.attempt_id in attempts:
-                raise ConversationOperationConflict("模型响应原件调用身份不匹配或尝试身份重复")
-            attempts.add(record.attempt_id)
-            result.append(record)
-        return tuple(result)
+    def write_response(self, run_ref: str, invocation_id: str, attempt_id: str, text: str) -> None:
+        self._write_immutable_original(self._response_path(run_ref, invocation_id, attempt_id), text)
+
+    def read_response(self, run_ref: str, invocation_id: str, attempt_id: str) -> str | None:
+        try:
+            return self._response_path(run_ref, invocation_id, attempt_id).read_text(encoding="utf-8")
+        except FileNotFoundError:
+            return None

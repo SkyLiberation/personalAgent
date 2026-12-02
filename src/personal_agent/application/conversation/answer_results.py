@@ -4,25 +4,19 @@ from dataclasses import dataclass, field
 
 from personal_agent.capabilities.contracts.model import ModelActionDefinition, ModelAssistantMessage
 from personal_agent.kernel.llm_schemas import model_tool_wire_name
-from personal_agent.kernel.contracts.answer_result import AnswerResultConfig
-from personal_agent.kernel.feature_flags import FeatureFlags
+from personal_agent.kernel.contracts.answer_result import AnswerResultConfig, ConversationAnswerSegment
 from personal_agent.kernel.prompt_registry import PromptCatalog
 from personal_agent.kernel.prompts import DEFAULT_PROMPTS
 
 from .models import (
-    AnswerResultInvocation, ConversationAnswerSegment, FinalMessage, ReportTurnStatusArguments,
+    AnswerResultInvocation, FinalMessage, ReportTurnStatusArguments,
 )
 
 
 @dataclass(frozen=True)
 class DirectAnswerResult:
     config: AnswerResultConfig
-    feature_flags: FeatureFlags = field(default_factory=FeatureFlags, kw_only=True)
     prompts: PromptCatalog = field(default=DEFAULT_PROMPTS, kw_only=True)
-
-    @property
-    def verification_enabled(self) -> bool:
-        return self.feature_flags.answer_verification
 
     def action_definitions(self) -> tuple[ModelActionDefinition, ...]:
         return (ModelActionDefinition(

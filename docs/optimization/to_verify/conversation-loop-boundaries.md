@@ -1,6 +1,6 @@
 # Conversation 主循环与能力边界 Spec
 
-问题编号为 `CONVERSATION-LOOP-BOUNDARIES-001`。本页记录主循环、容量治理与生命周期的设计和验证边界。现行实现见[对话主链](../../architecture/core-architecture-current-state.md#3-正式入口与对话主链)，剩余验收见 [Future 队列](../../future/design-optimization-backlog.md)。
+问题编号为 `CONVERSATION-LOOP-BOUNDARIES-001`。本页记录主循环、容量治理与生命周期的设计和验证边界。现行实现见[对话主链](../../architecture/core-architecture-current-state.md#3-正式入口与对话主链)。
 
 2026-10-24 的 Schema 统一重设见[交互协议及实跑记录](conversation-loop-schema.md#16-完整运行结果与实际边界)。两步提交、旧研究阶段和对应模型类型只解释迁移前的失败。现行交付见 [ADR 0055](../../adr/0055-unified-conversation-answer.md)和 [Runtime](../../topics/runtime.md)。
 
@@ -24,7 +24,7 @@ rg -n 'in_research_mode|_research_selection_request|validate_research_selection|
 
 旧普通答复先发送空的 `prepare_final`，再请求 typed `FinalSubmission`。这两次调用构成原协议问题，缺少可用于量化收益的简单请求基线。§3.10 记录当时的替换取舍。
 
-单条结果外置无法控制历史、当前稿与来源合并后的请求体积。§3.11 记录整体容量防护与真实压缩证据。原 C6 剩余验收见 [Future 队列](../../future/design-optimization-backlog.md)。
+单条结果外置无法控制历史、当前稿与来源合并后的请求体积。§3.11 记录整体容量防护与真实压缩证据。剩余验收涵盖 C6 的非空未决项保护、压缩后跨进程复用及 E3 的原任务交付。
 
 ## 2. 需求与行为规格
 
@@ -91,7 +91,7 @@ Conversation Application 拥有对话协调和提交；执行者各自产生工�
 
 统筹中的 Context 分工是：主 Agent 保留整体目标、必要进展与模块交接结果，子 Agent 获取完成子任务所需的可见材料。长期个人知识继续由 Knowledge owner 保存，经检索进入当前输入；不把全部会话、全部工具返回或长期库直接复制给每个子级，也不另建统一可写任务记忆镜像。
 
-当前代码已经具备上述部分入口：[动作定义](../../../src/personal_agent/application/conversation/model_actions.py)同时曝光工具与外部 Agent，[`_decide()`](../../../src/personal_agent/application/conversation/service.py)构造能力、工作清单及执行输入。但内置研究仍由现行相位条件进入，完整研究子 Agent、受限实验及产物交付尚未据此实现；构造链存在不能证明实际模型正确统筹。框架源码核对见[比较记录](../../agentRef/multi-agent-and-delegation.md)，研究扩展的接入示例由[实验交付场景](knowledge-decision-delivery.md#4-能力怎样接入)拥有。
+当前代码已经具备上述部分入口：[动作定义](../../../src/personal_agent/application/conversation/model_actions.py)同时曝光工具与外部 Agent，[`_decide()`](../../../src/personal_agent/application/conversation/service.py)构造能力、工作清单及执行输入。但内置研究仍由现行相位条件进入，完整研究子 Agent、受限实验及产物交付尚未据此实现；构造链存在不能证明实际模型正确统筹。框架源码核对见[比较记录](https://github.com/SkyLiberation/personalAgent/blob/4aab7722c20c1bad60632bc56e48177ae040b62c/docs/agentRef/multi-agent-and-delegation.md)，研究扩展的接入示例由[实验交付场景](knowledge-decision-delivery.md#4-能力怎样接入)拥有。
 
 首轮职责抽取保持模型实际输入与协议。若 C5 审计发现需要改变能力说明、统筹 Prompt、任务输入或模型可选操作，按语义变更单独取得依据和验收，不借结构整理直接加入。
 
@@ -159,7 +159,7 @@ LongDS 首轮正式基线发现，局部 Artifact 正文会被旧自动研究条
 
 候选复用已有下一步决策和 `FinalMessage(disposition="clarification_required")` 返回当前问题，Application／Journal 保留已有事实，等待只结束当前响应。后续真实答复连同原请求和问句进入正式下一轮，再由模型消费；不把答复改写进原 run 的不可变 messages。同 run 原样恢复与追加用户答复是不同契约，跨 run 预算或长任务状态不能因会话相同就假定已继承。
 
-当前类型和等待出口存在，不证明上述触发、Context 及答复接续已经正确。首轮保持行为的职责抽取不改变其语义；若正式轨迹证明存在过早询问、必要缺口未问或答复未消费，再按 C7 单独准入最小修正。开源入口节点与动态工具的实际装配差异见[澄清机制比较](../../agentRef/planning-and-task-management.md#4-澄清的入口上下文与答复消费)。
+当前类型和等待出口存在，不证明上述触发、Context 及答复接续已经正确。首轮保持行为的职责抽取不改变其语义；若正式轨迹证明存在过早询问、必要缺口未问或答复未消费，再按 C7 单独准入最小修正。开源入口节点与动态工具的实际装配差异见[澄清机制比较](https://github.com/SkyLiberation/personalAgent/blob/4aab7722c20c1bad60632bc56e48177ae040b62c/docs/agentRef/planning-and-task-management.md#4-%E6%BE%84%E6%B8%85%E7%9A%84%E5%85%A5%E5%8F%A3%E4%B8%8A%E4%B8%8B%E6%96%87%E4%B8%8E%E7%AD%94%E5%A4%8D%E6%B6%88%E8%B4%B9)。
 
 #### 共享推进步骤
 
@@ -232,7 +232,7 @@ LongDS 首轮正式基线发现，局部 Artifact 正文会被旧自动研究条
 
 统一结构不代表统一批准规则。`FinalMessage` 的存在或其 `disposition="answer"` 只表示提交了回答，不能自行证明研究通过；交付入口仍读取原 owner 的判断。研究投影必须保持已批准正文及引用，不成为另一份可独立修改的研究稿，也不把 claims、资料、核验报告或 `verified=True` 塞进最终消息作为自证。
 
-首版沿用现有位置：共用最终消息由 [Conversation models](../../../src/personal_agent/application/conversation/models.py)拥有，正文与引用类型由 [verification contracts](../../../src/personal_agent/capabilities/contracts/verification.py)拥有，研究事实及报告由 research contracts（旧版 `research.py`）拥有，研究协作由原 `research.py` 内聚。不为展示结构新增消息继承体系或搬动契约；后续职责整理把研究 Prompt、编辑及报告适用性集中到研究协作者，公共交付代码不展开研究字段。
+首版沿用现有位置：共用最终消息由 [Conversation models](../../../src/personal_agent/application/conversation/models.py)拥有，正文与引用类型由 verification contracts（旧版 `src/personal_agent/capabilities/contracts/verification.py`）拥有，研究事实及报告由 research contracts（旧版 `research.py`）拥有，研究协作由原 `research.py` 内聚。不为展示结构新增消息继承体系或搬动契约；后续职责整理把研究 Prompt、编辑及报告适用性集中到研究协作者，公共交付代码不展开研究字段。
 
 #### 研究何时可以成功结束
 
@@ -319,7 +319,9 @@ Composition Root：构造原业务服务、能力模块、Port 包装器和观�
 
 本节拥有主循环选择操作的边界。工具定义、步骤绑定、调度与 MCP 曝光见[工具专题](../../topics/tools.md)和[实现决定](../../adr/0060-tool-binding-and-mcp-source.md)。工具专属规则迁回能力模块的切片与验收见[工具扩展与主循环解耦](conversation-tool-contributions.md)。
 
-**通用性由可复用的操作语义和真实消费者决定，不能通过减少工具名、增加一个万能 `operation` 或改名为 `execute` 证明。** 工具总量、当前模型可见数量、Schema 体积和职责重叠分别审查；当前曝光链与已有过滤由[工具专题](../../topics/tools.md#注册与曝光)拥有，外部实际装配见[源码比较](../../agentRef/tool-execution-and-safety.md#4-工具粒度通用性与按需暴露)。
+计划送审与业务调用同批时的逐项处理，以及澄清、计划和执行限制如何复用步骤绑定，见[会话控制工具与轮次交接设计](conversation-control-tools.md)。
+
+**通用性由可复用的操作语义和真实消费者决定，不能通过减少工具名、增加一个万能 `operation` 或改名为 `execute` 证明。** 工具总量、当前模型可见数量、Schema 体积和职责重叠分别审查；当前曝光链与已有过滤由[工具专题](../../topics/tools.md#注册与曝光)拥有，外部实际装配见[源码比较](https://github.com/SkyLiberation/personalAgent/blob/4aab7722c20c1bad60632bc56e48177ae040b62c/docs/agentRef/tool-execution-and-safety.md#4-%E5%B7%A5%E5%85%B7%E7%B2%92%E5%BA%A6%E9%80%9A%E7%94%A8%E6%80%A7%E4%B8%8E%E6%8C%89%E9%9C%80%E6%9A%B4%E9%9C%B2)。
 
 | 设计问题 | 当前候选取舍 |
 | --- | --- |
@@ -337,7 +339,7 @@ Composition Root：构造原业务服务、能力模块、Port 包装器和观�
 
 以下装配候选随 Conversation claim 撤回，仅供历史对照。
 
-**研究模块是代码职责边界；Research Sub-agent 是这个模块可以采用的执行方式。** 父 Agent 委派有界研究任务，研究执行者在本次任务上下文中拥有模型决策循环，自主选择取证、写作或修订并返回结果，这种完整委托就是研究子 Agent 模式。子 Agent 可以与父级同进程、使用同一模型和受治理依赖；独立进程、单独数据库、持久子会话或后台执行均不是定义条件。Tool 是可供模型选择的调用入口，也能包装固定流程，单凭工具封装或内部存在多次模型调用不能判为子 Agent。实际开源调用与上下文组织见[源码比较](../../agentRef/multi-agent-and-delegation.md)。
+**研究模块是代码职责边界；Research Sub-agent 是这个模块可以采用的执行方式。** 父 Agent 委派有界研究任务，研究执行者在本次任务上下文中拥有模型决策循环，自主选择取证、写作或修订并返回结果，这种完整委托就是研究子 Agent 模式。子 Agent 可以与父级同进程、使用同一模型和受治理依赖；独立进程、单独数据库、持久子会话或后台执行均不是定义条件。Tool 是可供模型选择的调用入口，也能包装固定流程，单凭工具封装或内部存在多次模型调用不能判为子 Agent。实际开源调用与上下文组织见[源码比较](https://github.com/SkyLiberation/personalAgent/blob/4aab7722c20c1bad60632bc56e48177ae040b62c/docs/agentRef/multi-agent-and-delegation.md)。
 
 本候选首轮仅把原 Conversation 内的研究步骤收拢到进程内协作者，保持当前上下文与调用协议，不新增可独立委派的研究执行实例；这是模块化重构，不能写成已实现研究子 Agent。模块对外接收原目标、有效材料及稿件引用和现行约束，返回候选、等待或限制／失败，具体签名在 C2 对照中落实。如果只是给研究操作增加 Tool 前缀，而选证、补证、写作、核验和修订仍由 `ConversationService` 逐项编排，就尚未达到 L-02。
 
@@ -362,7 +364,7 @@ Conversation → 研究能力入口（目标、有效引用、约束）
 
 外层一次进入研究，可以发生多次模型调用和工具调用；一次模块调用不等于一次 LLM 请求。`web_search`、`web_read` 可以继续服务其他能力，它们的共享不会抹掉研究边界。研究模块拥有的是如何使用实际资料形成并收敛报告的规则。增加一种研究编辑时，应修改研究 Schema、准入和相应内部处理；公共循环不增加新的研究动作分支。
 
-完整研究也可以通过一个模型可选工具或委托入口调用。此时工具只是模块外部入口，内部仍可以运行多轮研究；它与把全部研究步骤平铺给主 Agent 是不同组织。开源代码对这两层的实际实现见[源码比较](../../agentRef/multi-agent-and-delegation.md)。模型选择子能力时的同步调用关系可示意为：
+完整研究也可以通过一个模型可选工具或委托入口调用。此时工具只是模块外部入口，内部仍可以运行多轮研究；它与把全部研究步骤平铺给主 Agent 是不同组织。开源代码对这两层的实际实现见[源码比较](https://github.com/SkyLiberation/personalAgent/blob/4aab7722c20c1bad60632bc56e48177ae040b62c/docs/agentRef/multi-agent-and-delegation.md)。模型选择子能力时的同步调用关系可示意为：
 
 ```text
 主 Agent 输出工具名及任务参数 → Runtime 解码、准入
@@ -373,6 +375,8 @@ Conversation → 研究能力入口（目标、有效引用、约束）
 工具执行器负责确定性分派，不再调用一个模型来猜该选哪个内部流程。返回值也不直接证明父级目标完成：完整已批准回答且满足原目标时可交共享出口；只有局部发现时，父级仍需完成其余工作。异步入口则先返回句柄，后续按明确协议接收结果，不能沿用同步调用的完成解释。
 
 首轮保持 §3.3 的进入条件和模型实际请求。若后续采用整项研究委托和任务内自主决策循环，应明确称为研究子 Agent 方案，核对任务输入、上下文、权限、预算和结束协议的实际差异后单独准入，优先复用现有 `AgentGateway`。`research(task)` 仍仅为接口示意，不能借重构改变模型选择。跨调用继续、持久子会话和后台执行是额外生命周期需求，分别取证，不作为采用子 Agent 的前置条件。
+
+对普通 Conversation 的独立扩展见[可继续的子 Agent 与后台结果回到父会话](continuable-agents-and-background-results.md)。该候选拥有子级多次激活和父级接收异步结果的协议。
 
 启动时由 `AgentRuntime` 显式构造研究协作者，注入共享模型与执行依赖以及原事实读取协作。模块有内部循环不意味着再构造一套顶层 Runtime，也不要求引入 LangGraph。迭代器交回请求、协作者直接调用受治理依赖等实现方式，以 C2 证明实际调用和失败行为保持为准；无论采用哪种，外层都只驱动运行职责，不展开研究内部协议。
 
@@ -450,7 +454,7 @@ DeepSeek Harness 在消息进入 Session 日志后，通过 `session/event` 通�
 
 2026-10-21 用户已明确授权[ADR 0038 实施例外](../../adr/0038-history-compaction-before-natural-pressure.md)：先接入历史压缩，保留自然压力 baseline、C6／E3 及多次自然触发未覆盖。下文“实现须先取得自然压力”的限制仅在该例外期限和范围外适用，其余防护保持。实施顺序为：typed 检查点与原件投影 → 容量拒绝后的有界摘要及费用提交 → 决策／Final／选证投影与读取授权 → 真实阶段 Offline、恢复及静态检查；没有自然压力不记产品通过。
 
-**Context 管理是每次模型调用前的运行职责，历史压缩是其中一个有损手段。** 本节拥有通用容量边界；2026-11-03主循环跨轮卸载、完整交互覆盖、80%前置压力、16%近期尾部和严格请求缩减的现行修订由[目标维护 Spec §9.20](analysis-goal-maintenance.md#920-结果卸载与完整交互压缩)拥有，并替换下文2026-10-21实施中工具观察级覆盖和仅容量拒绝后触发的旧策略。原 Journal、Artifact、预算及 Provider guard 仍拥有原职责。实现事实见[当前专题](../../topics/context-engineering.md#整体窗口与历史增长的当前边界)，开源实际装配见[压缩参考](../../agentRef/context-engineering.md#5-压缩的实际装配消费与恢复)。代码接入不代表语义及最终交付验收通过。
+**Context 管理是每次模型调用前的运行职责，历史压缩是其中一个有损手段。** 本节拥有通用容量边界；2026-11-03主循环跨轮卸载、完整交互覆盖、80%前置压力、16%近期尾部和严格请求缩减的现行修订由[目标维护 Spec §9.20](analysis-goal-maintenance.md#920-结果卸载与完整交互压缩)拥有，并替换下文2026-10-21实施中工具观察级覆盖和仅容量拒绝后触发的旧策略。原 Journal、Artifact、预算及 Provider guard 仍拥有原职责。实现事实见[当前专题](../../topics/context-engineering.md#整体窗口与历史增长的当前边界)，开源实际装配见[压缩参考](https://github.com/SkyLiberation/personalAgent/blob/4aab7722c20c1bad60632bc56e48177ae040b62c/docs/agentRef/context-engineering.md#5-%E5%8E%8B%E7%BC%A9%E7%9A%84%E5%AE%9E%E9%99%85%E8%A3%85%E9%85%8D%E6%B6%88%E8%B4%B9%E4%B8%8E%E6%81%A2%E5%A4%8D)。代码接入不代表语义及最终交付验收通过。
 
 先分清两种额度：任务总 tokens 控制累计耗用，单次窗口约束本轮可处理容量。累计用量超过窗口不说明任一请求超窗；单条工具结果不大，也不说明许多读取窗口合并后仍能装下。按 Provider 的实际协议核对：
 
@@ -546,7 +550,7 @@ Model Port 的 `ModelCapacityCheck` 唯一定义上述记录，区分 `requested
 
 MiniMax／low 的完整真实摘要 SDK 阶段已在相同消息和原 8,192 输出上限下返回合法、未截断正文，实际 HTTP 参数为 `adaptive + low`；它关闭本次参数冲突，不重新证明摘要激活、后继消费或自然压力。当前参数来源已从摘要局部覆盖统一为部署配置；实际结果与成本见[评测登记](../../evals/02-current-case-inventory.md#2026-10-23-minimax-统一思考与-low-验证)。
 
-原真实阶段摘要请求在 105,081 输入、8,192 输出 tokens 后以 `length` 停止，输出全部用于 reasoning，未生成可激活正文。本次按用户要求先采用非思考摘要，目标只恢复该真实输入的完整摘要输出及后续消费，不修复研究报告的语义判断，不宣称自然压力或摘要语义稳定性通过。参考[已核对的独立压缩实现](../../agentRef/context-engineering.md#5-压缩的实际装配消费与恢复)中摘要调用独立配置、保留原件和后续消费的责任划分；DeepSeek 的[官方协议](https://api-docs.deepseek.com/guides/thinking_mode/)明确支持 `thinking.type=disabled`。外部实现的默认 8,192 可先作为初值；关闭 thinking 是本次用户选定的调用政策，不推断两个参考实现均默认关闭。
+原真实阶段摘要请求在 105,081 输入、8,192 输出 tokens 后以 `length` 停止，输出全部用于 reasoning，未生成可激活正文。本次按用户要求先采用非思考摘要，目标只恢复该真实输入的完整摘要输出及后续消费，不修复研究报告的语义判断，不宣称自然压力或摘要语义稳定性通过。参考[已核对的独立压缩实现](https://github.com/SkyLiberation/personalAgent/blob/4aab7722c20c1bad60632bc56e48177ae040b62c/docs/agentRef/context-engineering.md#5-%E5%8E%8B%E7%BC%A9%E7%9A%84%E5%AE%9E%E9%99%85%E8%A3%85%E9%85%8D%E6%B6%88%E8%B4%B9%E4%B8%8E%E6%81%A2%E5%A4%8D)中摘要调用独立配置、保留原件和后续消费的责任划分；DeepSeek 的[官方协议](https://api-docs.deepseek.com/guides/thinking_mode/)明确支持 `thinking.type=disabled`。外部实现的默认 8,192 可先作为初值；关闭 thinking 是本次用户选定的调用政策，不推断两个参考实现均默认关闭。
 
 架构保持 `ConversationService → HistoryCompactor → StructuredModelRequest → 原 Model Port／Provider Adapter`。摘要用途和调用政策由 `HistoryCompactor` 拥有，沿现有请求级 `extra_body` 传 `thinking=disabled`；适配器按既有规则合并请求级和部署级配置，结构化转换及一次既有格式修复均保留该覆盖。摘要仍使用同一模型、原 Prompt、Schema、输入和 8,192 输出上限；主决策／Final 继续使用原配置。原 Journal、Artifact、检查点、权限、费用与容量拒绝触发保持，不增加模型路由、全局开关、服务、Port 或持久字段。其他供应商能否消费该参数按其真实协议核对，本次证据只覆盖源 DeepSeek profile。
 
@@ -602,7 +606,7 @@ C6 先从同一真实压缩前状态比较完整请求构造和可恢复原件�
 
 架构分析先于落点：`model_actions` 是原生 Schema 解码与确定性诊断 owner；从 `required` 和被校验对象推导缺失属性路径，不解析第三方英文报错，不推断参数值。`ConversationService._provider_action_feedback` 把该异常与同次完整调用投影到唯一 Journal；Prompt 注册表拥有中文修订说明。现有 Context 物化器仍运输该事实，正式 Web Composition Root 的既有链路可达。没有新增能力、Port、存储、状态或执行入口，`execute_python` 的 Schema、授权及重复失败停止线保持。
 
-工具 Context 的取舍依据[固定源码与官方契约比较](../../agentRef/context-engineering.md#6-参数错误回传与工具历史配对)：先采用精确且可行动的错误、保留原调用及错误身份。原生调用／结果配对值得单独设计，但本轮不把孤立的 `role=tool` 插到原三条消息中；那会改变跨供应商 Port、Journal 重建及推理记录运输，超出本次最小修复。历史体量与角色布局作为待证问题，不与本轮效果混称。
+工具 Context 的取舍依据[固定源码与官方契约比较](https://github.com/SkyLiberation/personalAgent/blob/4aab7722c20c1bad60632bc56e48177ae040b62c/docs/agentRef/context-engineering.md#6-%E5%8F%82%E6%95%B0%E9%94%99%E8%AF%AF%E5%9B%9E%E4%BC%A0%E4%B8%8E%E5%B7%A5%E5%85%B7%E5%8E%86%E5%8F%B2%E9%85%8D%E5%AF%B9)：先采用精确且可行动的错误、保留原调用及错误身份。原生调用／结果配对值得单独设计，但本轮不把孤立的 `role=tool` 插到原三条消息中；那会改变跨供应商 Port、Journal 重建及推理记录运输，超出本次最小修复。历史体量与角色布局作为待证问题，不与本轮效果混称。
 
 候选只有一个反馈表达组合变量：必填错误从父对象路径细化到确切缺失属性；当前反馈的只读范围用 `context.messages/context.inputs` 指明；版本化修订说明区分历史事实与本轮调用参数，要求依据当前 Schema 补齐必填字段。其余错误类别保持，重复缺失诊断去重；保留字段披露配置、整批拒绝和原调用内容。删除原笼统的“已有输入不可修改”表述，不自动填 `inputs`、猜文件、放宽必填或强制业务工具路线。组合通过也不能分别宣称三个改动的因果贡献。
 
@@ -824,7 +828,7 @@ BG-01：只有最新用户原话明确要求本轮响应返回后仍继续实际
 
 完整实际请求及同次 think 显示一个确定的事实缺项：`build_interaction_system_prompt` 只投影剩余轮次／工具／委派／tokens，没有从现存 `InteractionTrace.run_deadline_at` 投影剩余墙钟。在 `bf56547e9aaa4281bfd82f10e1b59df2` 请求前，模型按两项实验约 233 秒推算“还剩约 650 秒”；该决策请求实际已距正式 POST 开始约 546 秒，原运行截止只余约 354 秒。同笔模型调用本身耗时 257.203 秒，之后 RRF 成功时已接近截止。缺少事实不等于已证明失败的唯一原因：Provider 延迟、反复读取单行逐查询 JSON 和模型自行扩大分析仍需分别归因，不能声称一个投影必然解决交付。
 
-候选只补事实传递：Conversation 在每次构造决策输入时，从同一 Trace 的既有 UTC 截止与当时 UTC 取非负剩余秒数，经 typed `RemainingInteractionBudget` 只读投影，随原 `remaining` 进入 action／ordinary final Prompt。原四项额度保持；无绑定运行截止时不增加时间字段。投影不持久化、不新增 deadline owner、状态、分档、提前 Final 或实验顺序；实际 Admission、模型／工具／执行硬截止、未知消费和原预算不变。研究 writer 原有独立输入不在本次改动中；不能声称已投影到全部模型阶段。[外部预算装配复核](../../agentRef/runtime-recovery.md#3-预算可见与硬停止必须分层)支持保留硬限与模型提示分层，不证明本候选有质量收益；不采用超限宽限或按比例强制收尾。
+候选只补事实传递：Conversation 在每次构造决策输入时，从同一 Trace 的既有 UTC 截止与当时 UTC 取非负剩余秒数，经 typed `RemainingInteractionBudget` 只读投影，随原 `remaining` 进入 action／ordinary final Prompt。原四项额度保持；无绑定运行截止时不增加时间字段。投影不持久化、不新增 deadline owner、状态、分档、提前 Final 或实验顺序；实际 Admission、模型／工具／执行硬截止、未知消费和原预算不变。研究 writer 原有独立输入不在本次改动中；不能声称已投影到全部模型阶段。[外部预算装配复核](https://github.com/SkyLiberation/personalAgent/blob/4aab7722c20c1bad60632bc56e48177ae040b62c/docs/agentRef/runtime-recovery.md#3-%E9%A2%84%E7%AE%97%E5%8F%AF%E8%A7%81%E4%B8%8E%E7%A1%AC%E5%81%9C%E6%AD%A2%E5%BF%85%E9%A1%BB%E5%88%86%E5%B1%82)支持保留硬限与模型提示分层，不证明本候选有质量收益；不采用超限宽限或按比例强制收尾。
 
 由现行输入物化函数拥有投影结构和 JSON，ConversationService 只提供当前已计算的剩余秒数；字段 `wall_seconds_at_input` 必须有限且非负，明确是本次输入物化时的快照、单位秒，后续模型生成、工具与交付仍持续计时，不是保证可用的动作时长。该事实说明由同一注册 Prompt 组件供 action／ordinary final 条件使用；普通无截止时组件为空。升级受影响 Prompt 版本，搜索全部构造器调用方；普通未绑定调用的实际正文必须保持。候选不加入“赶紧结束”、固定耗时预估、倒计时分类或特定实验指令，模型仍决定工作取舍。
 
@@ -850,7 +854,7 @@ E1 v5 已结束并[封存](../../../.tmp/research-capability-20261020/t5/e1-v5-f
 
 目标是集中 Conversation 的额度计算与准入判定，降低修改同一规则时需要查阅的执行分支数。当前轮次与 token 停止、并发批次分配、工作区与核验工具额度分别散落在 `ConversationService`，模型输入又单独计算余额。现有规则可从 [Runtime 专题](../../topics/runtime.md#conversation-loop)和[执行预算验证记录](../../evals/02-current-case-inventory.md#loop-修复与验证执行预算的定向检查)核对。PDF `detect-revised-terms` 的 [.tmp/pu-103645](../../../.tmp/pu-103645/report.json) 归档还记录了真实低余额请求和后续预算停止。
 
-采用 Conversation 内的具名预算组件，由 `AgentRuntime` 组合现有策略、Journal 和 Python 授权。组件根据已提交用量派生余额，决定新模型实发是否拒绝、哪些动作占用本批工具或委派额度，以及本次模型可见余额。Conversation 继续控制停止、反馈和恢复的时点及结果。Journal 保留用量提交和执行预留的唯一写入责任，预留校验仍与命令绑定原子执行。支付过的响应先走现行恢复路径。模型实发、派发、核验复用与授权绑定的相对顺序按原链路保留。参考[预算与硬停止的开源源码核对](../../agentRef/runtime-recovery.md#3-预算可见与硬停止必须分层)。通用轮末 hook 只能在动作之后运行，无法承担这些准入条件。
+采用 Conversation 内的具名预算组件，由 `AgentRuntime` 组合现有策略、Journal 和 Python 授权。组件根据已提交用量派生余额，决定新模型实发是否拒绝、哪些动作占用本批工具或委派额度，以及本次模型可见余额。Conversation 继续控制停止、反馈和恢复的时点及结果。Journal 保留用量提交和执行预留的唯一写入责任，预留校验仍与命令绑定原子执行。支付过的响应先走现行恢复路径。模型实发、派发、核验复用与授权绑定的相对顺序按原链路保留。参考[预算与硬停止的开源源码核对](https://github.com/SkyLiberation/personalAgent/blob/4aab7722c20c1bad60632bc56e48177ae040b62c/docs/agentRef/runtime-recovery.md#3-%E9%A2%84%E7%AE%97%E5%8F%AF%E8%A7%81%E4%B8%8E%E7%A1%AC%E5%81%9C%E6%AD%A2%E5%BF%85%E9%A1%BB%E5%88%86%E5%B1%82)。通用轮末 hook 只能在动作之后运行，无法承担这些准入条件。
 
 先用真实归档阶段输入对照重构前后的余额、准入与预算正文。校验普通及耗尽路径、真实动作批次在额度不足时的分配、已提交响应优先恢复及 Python 执行预留边界。默认模型提示的正文、工具、消息顺序和请求版本保持一致。回放范围内存在无法解释的差异时停止对应接入。记录原比较命令、样本及未覆盖项。验收不运行单元测试。
 
@@ -1088,7 +1092,7 @@ J-3 和 J-4 已确认实施。先封存迁移前源码。`tool_admission.py` 接
 
 第二阶段删除 Journal 的工具及模型调用专用方法，两个执行用例对完整 Journal 的直接注入从 2 处减为 0，`journal.py` 从 1,138 行缩至 204 行。迁移前后 8 个离线检查点结果一致。Big Data Derby 保持 9 项 Bash 准入输入、拒绝同一动作改绑、保留命令与回执并结清预留，Artifact 二次登记返回原结果。MCP 的旧格式与已登记检查点均阻止重复派发。模型恢复从修订 2 补记原响应，重复恢复修订 3 与 7 保持原记录和用量。离线回放新增模型请求为 0。 [对照汇总](../../../.tmp/conversation-journal-records-20261129/comparison.json)
 
-检索实验的五段记录规则在去除接线差异后结构一致，正式装配已使用原有专用 Port。工作区和挂载工作树缺少 E1 revision 75 的原始检查点，保留该项真实阶段回放。后续回放若发现执行行为、权限或恢复差异，按实际影响撤回对应切片并重新分类。 [准入状态](../../future/design-optimization-backlog.md#1-当前队列) · [变更证据](../../devSpec/change-evidence.md#12-按实际影响选择证据)
+检索实验的五段记录规则在去除接线差异后结构一致，正式装配已使用原有专用 Port。工作区和挂载工作树缺少 E1 revision 75 的原始检查点，保留该项真实阶段回放。后续回放若发现执行行为、权限或恢复差异，按实际影响撤回对应切片并重新分类。 [变更证据](../../devSpec/change-evidence.md#12-按实际影响选择证据)
 
 ## 4. 是否所有流程都需要答案核验
 
@@ -1118,7 +1122,7 @@ Completion 满足 → 提交交付事实 → 交付确切正文
 
 **Completion 消费已有责任主体提供的判断，不能自行把开放目标编译成一组充分条件。** 固定业务能力由原 Application 声明必要输出、权限、确认及可机械检查的结果关系；当前任务的对象与参数来自合法输入及批准。用户提出的内容、范围和质量要求属于开放语义，模型可协助提取，但原用户消息及有效调整仍是目标依据，不能只检查模型自行改写的 Plan 或标准子集。
 
-旧 Intent 准入曾检查 `source_span` 是否逐字存在于用户消息。现行 [Goal 补丁准入](../../../src/personal_agent/application/conversation/goal_changes.py)检查本轮证据是否存在。该检查证明引用来源存在，不能证明 criterion 与原话语义等价，也不能证明全部要求已经提取。语义核验需要沿适用契约消费原请求、当前完整产物和实际依据；既有研究输入保留会话与 requirements，不能把 requirements 误当成代码已证明完整的目标集合。
+旧 Intent 准入曾检查 `source_span` 是否逐字存在于用户消息。现行 Goal 补丁准入（旧版 `src/personal_agent/application/conversation/goal_changes.py`）检查本轮证据是否存在。该检查证明引用来源存在，不能证明 criterion 与原话语义等价，也不能证明全部要求已经提取。语义核验需要沿适用契约消费原请求、当前完整产物和实际依据；既有研究输入保留会话与 requirements，不能把 requirements 误当成代码已证明完整的目标集合。
 
 每个必需条件应能定位判断依据与 owner，先在原业务或核验契约内声明，不新建通用完成评分表：
 
@@ -1184,7 +1188,7 @@ Completion 满足 → 提交交付事实 → 交付确切正文
 
 ## 6. 外部实践与本地取舍
 
-以下官方文档于 2026-10-16 复核，子图／子 Agent 文档与四项开源实现于 2026-10-17 补充复核。A 级源码与官方文档提供机制，B 级官方文章解释经验；源码固定提交及审计范围由[源码比较](../../agentRef/multi-agent-and-delegation.md)拥有，动态来源不绑定本项目版本，外部机制不替代本地失败依据。
+以下官方文档于 2026-10-16 复核，子图／子 Agent 文档与四项开源实现于 2026-10-17 补充复核。A 级源码与官方文档提供机制，B 级官方文章解释经验；源码固定提交及审计范围由[源码比较](https://github.com/SkyLiberation/personalAgent/blob/4aab7722c20c1bad60632bc56e48177ae040b62c/docs/agentRef/multi-agent-and-delegation.md)拥有，动态来源不绑定本项目版本，外部机制不替代本地失败依据。
 
 | 来源 | 可确认实践 | 采用与差异 |
 | --- | --- | --- |
@@ -1195,7 +1199,7 @@ Completion 满足 → 提交交付事实 → 交付确切正文
 | A：[LangChain Middleware](https://docs.langchain.com/oss/python/langchain/middleware/overview) | 在模型、工具及循环边界提供前后与调用包装扩展，可在同一运行图内组合 | 借鉴明确切入点和组合顺序；本工程保留原 Port、准入与结果契约，不新增独立中间件 Runtime |
 | A：[Claude Code Hooks](https://code.claude.com/docs/en/hooks) | 在生命周期事件执行扩展，部分执行前事件可返回阻断决定 | 证明 hook 也能有控制权；本地首版只取旁路通知，控制型扩展归显式 Policy，避免隐含顺序和权限入口 |
 | A：[Semantic Kernel Plugins](https://learn.microsoft.com/en-us/semantic-kernel/concepts/plugins/) | 以功能集合封装现有 API，可配合依赖注入，支持原生代码及外部协议接入 | 借鉴能力打包与显式装配；完整研究协议仍需本地协作者，不把工具集合当作完整研究运行系统 |
-| A：[LangGraph 子图](https://docs.langchain.com/oss/python/langgraph/use-subgraphs)、[LangChain 子 Agent](https://docs.langchain.com/oss/python/langchain/multi-agent/subagents)；Deep Agents、OpenHands SDK、Gemini CLI、DeepSeek Harness 的[固定提交源码比较](../../agentRef/multi-agent-and-delegation.md) | 子图可封装多步过程，工具也可调用完整子 Agent；各实现的同步结果、停止原因和后台激活句柄具有不同契约 | 采用粗粒度模块交接和内部闭环，不再用“唯一主循环”排除内部循环；先在现有 Application 内组织研究，不照搬子会话、异步激活、权限策略或持久化平台 |
+| A：[LangGraph 子图](https://docs.langchain.com/oss/python/langgraph/use-subgraphs)、[LangChain 子 Agent](https://docs.langchain.com/oss/python/langchain/multi-agent/subagents)；Deep Agents、OpenHands SDK、Gemini CLI、DeepSeek Harness 的[固定提交源码比较](https://github.com/SkyLiberation/personalAgent/blob/4aab7722c20c1bad60632bc56e48177ae040b62c/docs/agentRef/multi-agent-and-delegation.md) | 子图可封装多步过程，工具也可调用完整子 Agent；各实现的同步结果、停止原因和后台激活句柄具有不同契约 | 采用粗粒度模块交接和内部闭环，不再用“唯一主循环”排除内部循环；先在现有 Application 内组织研究，不照搬子会话、异步激活、权限策略或持久化平台 |
 
 本地更严格的权限、引用和结果绑定继续保留。“按需核验”是根据这些实践和本工程错误作出的设计判断，不是证明所有优秀智能体都采用相同方案。
 

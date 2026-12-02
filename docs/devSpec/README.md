@@ -22,9 +22,9 @@
 | [DOC：文档模块规范](../AGENTS.md) | 文档事实治理、生命周期与检查 |
 | [EVM：评测模块规范](evaluation.md) | 公开数据集适配、选样、评分、比较归档与运行成本控制 |
 | [生产 Prompt 模块规范](../../src/personal_agent/kernel/prompt_templates/AGENTS.md) | `PromptSpec` 注册、序列化、版本与消费检查 |
-| [REF：优秀智能体能力组件参考](../agentRef/README.md) | 外部机制检索坐标、重复阻塞的同类方法检索与证据范围，不拥有工程规则或采用结论 |
+| [REF：外部机制参考](external-reference.md) | 外部机制的检索范围、源码核对和引用方式 |
 
-文档目录由[文档索引](../README.md)拥有，中文表达及设计 Spec 结构由[写作规范](../chinese-writing-spec.md#62-spec-结构与需求追溯)拥有，Future 与优化记录的生命周期分别由 [Future 索引](../future/README.md)和[优化索引](../optimization/README.md)拥有。项目 skill 的触发与分工统一见[根规范任务路由](../../AGENTS.md#3-任务路由按识别信号读取细则)，本索引不重复维护技能清单或输出模板。验证计划、比较条件、重复次数、计分与额度安排由[方案推进验证规则](../../.agents/skills/analyze-proposal-progress/SKILL.md#3-方案验证与重复次数)拥有。
+文档目录由[文档索引](../README.md)拥有，中文表达及设计 Spec 结构由[写作规范](../chinese-writing-spec.md#62-spec-结构与需求追溯)拥有，优化方案、候选与过程记录的生命周期由[优化规则](../optimization/README.md)维护。项目 skill 的触发与分工统一见[根规范任务路由](../../AGENTS.md#3-任务路由按识别信号读取细则)，本索引不重复维护技能清单或输出模板。验证计划、重复次数、局部判定的首响应与恢复计分、组级验收和额度安排由[方案推进验证规则](../../.agents/skills/analyze-proposal-progress/SKILL.md#3-方案验证与重复次数)拥有。
 
 当前框架从[工程架构入口](../architecture/README.md)读取；该目录说明实现与代码位置，本目录拥有设计和开发约束，架构持续维护按 ARC 执行。
 
@@ -47,7 +47,7 @@
 
 ## 5. 识别评测边界
 
-[`recognition-cases.json`](recognition-cases.json)拥有固定导航样本；[`scripts/check_dev_spec.py`](../../scripts/check_dev_spec.py)检查主入口字节同步、仓库指令链尺寸、9 个任务域与标题、首选细则、目录入口、本地链接及 Markdown 标题锚点、代码围栏配对。来源范围为根入口、模块入口、文档索引、开发细则、`architecture/` 的 Markdown 正文、引用的治理索引与参考目录；CI 在 [architecture.yml](../../.github/workflows/architecture.yml)复用本入口。
+[`recognition-cases.json`](recognition-cases.json)拥有固定导航样本；[`scripts/check_dev_spec.py`](../../scripts/check_dev_spec.py)检查主入口字节同步、仓库指令链尺寸、9 个任务域与标题、首选细则、目录入口、本地链接及 Markdown 标题锚点、代码围栏配对。来源范围为根入口、模块入口、文档索引、开发细则、`architecture/` 的 Markdown 正文、引用的治理索引；CI 在 [architecture.yml](../../.github/workflows/architecture.yml)复用本入口。
 
 ```powershell
 .\.venv\Scripts\python.exe scripts/check_dev_spec.py

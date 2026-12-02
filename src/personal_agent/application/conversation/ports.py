@@ -4,19 +4,14 @@ from collections.abc import Callable
 from contextlib import AbstractContextManager
 from typing import Any, Protocol
 
-from personal_agent.capabilities.contracts.grants import DelegationGrant
 from personal_agent.capabilities.contracts.interaction import (
     InteractionToolCallValidation,
     InteractionToolDefinition,
 )
-from personal_agent.kernel.contracts.agent import (
-    AgentGatewayContext,
-    AgentTask,
-    ChildAgentRunRecord,
-    SubagentProfile,
-)
+from personal_agent.kernel.contracts.background import CompletionNotice, ParentTaskBinding
 from personal_agent.kernel.contracts.resource import ResourceRef
 from personal_agent.kernel.contracts.tool import ToolBindingIdentity
+from personal_agent.kernel.contracts.tool_origin import ModelToolOrigin
 from personal_agent.kernel.contracts.tool_result import ToolResultContract
 from personal_agent.kernel.contracts.scope import (
     ExecutionScope,
@@ -24,6 +19,7 @@ from personal_agent.kernel.contracts.scope import (
 )
 
 from .analysis_tasks import TaskHistorySource
+from .deferred_results import DeferredWait
 from .models import InteractionTrace
 from personal_agent.application.artifacts.models import (
     ArtifactTextSnapshot,
@@ -41,6 +37,18 @@ class ConversationRevisionStore(TaskHistorySource, Protocol):
     ) -> InteractionTrace: ...
 
     def exclusive_run(self, run_ref: str) -> AbstractContextManager[None]: ...
+
+    def reportable_deliveries(self, parent: ParentTaskBinding) -> tuple[CompletionNotice, ...]: ...
+
+    def claim_for_step(
+        self, scope: ExecutionScope, parent: ParentTaskBinding, notices: tuple[CompletionNotice, ...],
+        change: Callable[[InteractionTrace], InteractionTrace],
+    ) -> InteractionTrace: ...
+
+    def register_wait(
+        self, scope: ExecutionScope, parent: ParentTaskBinding, wait: DeferredWait,
+        change: Callable[[InteractionTrace, bool], InteractionTrace],
+    ) -> InteractionTrace: ...
 
 
 class InteractionToolPort(Protocol):
@@ -73,6 +81,7 @@ class InteractionToolPort(Protocol):
         *,
         execution_scope: ExecutionScope,
         tool_call_id: str,
+        origin: ModelToolOrigin,
         source_platform: str,
         allowed_resource_refs: tuple[ResourceRef, ...] = (),
         accepted_request_digest: str | None = None,
@@ -88,42 +97,6 @@ class InteractionToolPort(Protocol):
         tool_call_id: str,
         source_platform: str,
     ) -> dict[str, object]: ...
-
-
-class InteractionAgentPort(Protocol):
-    def interaction_profiles(
-        self, *, principal: AuthenticatedPrincipal, source_platform: str
-    ) -> tuple[SubagentProfile, ...]: ...
-
-    def profile(self, agent_id: str) -> SubagentProfile | None: ...
-
-    def submit(
-        self,
-        agent_id: str,
-        task: AgentTask,
-        context: AgentGatewayContext,
-        grant: DelegationGrant,
-        *,
-        submission_key: str,
-    ) -> ChildAgentRunRecord: ...
-
-    def poll(
-        self,
-        agent_run_id: str,
-        context: AgentGatewayContext,
-    ) -> ChildAgentRunRecord: ...
-
-    def cancel(
-        self,
-        agent_run_id: str,
-        context: AgentGatewayContext,
-    ) -> ChildAgentRunRecord: ...
-
-    def timeout(
-        self,
-        agent_run_id: str,
-        context: AgentGatewayContext,
-    ) -> ChildAgentRunRecord: ...
 
 
 class InteractionArtifactPort(Protocol):
@@ -186,7 +159,6 @@ class InteractionArtifactPort(Protocol):
 
 
 __all__ = [
-    "InteractionAgentPort",
     "InteractionArtifactPort",
     "InteractionToolPort",
 ]

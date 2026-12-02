@@ -113,10 +113,10 @@ def _record_model(output: Path, turn_id: str | None) -> dict:
     final = runner.read_turn_trace(output, turn_id) if turn_id is not None else None
     if final is None:
         return {"requests": requests}
-    facts = final.model_dump(mode="json", include={"usage", "answer_result_binding", "feature_flags_binding"})
+    facts = final.model_dump(mode="json", include={"usage", "answer_result_binding"})
     return {
         "requests": requests, "usage": facts["usage"],
-        "answer_result": facts["answer_result_binding"], "feature_flags": facts["feature_flags_binding"],
+        "answer_result": facts["answer_result_binding"],
     }
 
 

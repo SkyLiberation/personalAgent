@@ -2,7 +2,12 @@
 
 from enum import StrEnum
 
-from pydantic import BaseModel, ConfigDict, SerializerFunctionWrapHandler, StrictBool, model_serializer
+from pydantic import BaseModel, ConfigDict, Field, SerializerFunctionWrapHandler, StrictBool, model_serializer
+
+
+class ConversationAnswerSegment(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    text: str = Field(min_length=1, description="本段直接交付给用户的正文。")
 
 
 class AnswerProtocolVersion(StrEnum):

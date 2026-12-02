@@ -230,7 +230,7 @@
 
 若准确反馈反复到达，却不能促成正确修订和预算内交付，研究与反馈的组合设计仍有问题，不能用职责分离解释为已充分。反过来，整体尚未通过不撤销已经达到原判据的交接或局部修订成果；应按最早责任定位剩余失败。
 
-现有方案与准入继续由[设计优化队列](../future/design-optimization-backlog.md)、[选证候选](../optimization/to_verify/claim-evidence-selection.md)、[研究目标覆盖](../optimization/to_verify/research-goal-coverage.md)及[上下文取得与反馈消费](../optimization/completed/source-proof-boundary-isolation.md#生产接入与真实消费)拥有。面试材料不另存待实施方案或新验收门槛。
+相关设计及证据见[选证候选](../optimization/to_verify/claim-evidence-selection.md)、[研究目标覆盖](../optimization/to_verify/research-goal-coverage.md)及[上下文取得与反馈消费](../optimization/completed/source-proof-boundary-isolation.md#生产接入与真实消费)拥有。面试材料不另存待实施方案或新验收门槛。
 
 原研究目标已在 2026-10-16 正式续验中交付并通过独立评分，该用例关闭，详见[正式结果](../evals/02-current-case-inventory.md#2026-10-16-统一研究与最终回答的正式验证)。本节区分初稿、真实修订与完整交付的贡献，其他既定边界及成本收益仍按各自证据判断。
 

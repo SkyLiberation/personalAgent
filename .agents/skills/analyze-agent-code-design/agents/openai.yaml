@@ -1,0 +1,3 @@
+interface:
+  display_name: "Agent 代码设计分析"
+  short_description: "沿源码分析 Agent 的分层、职责、内聚与耦合，核对设计、目录与实现"

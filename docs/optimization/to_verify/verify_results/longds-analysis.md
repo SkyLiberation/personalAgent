@@ -17,7 +17,7 @@
 
 本次 L1 沿用已运行的 DeepSeek `deepseek-flash`、`api.deepseek.com`、主决策 thinking enabled 和显式百万窗口：最大输出 393,216，协议预留 8,192，structured 单请求 480 秒／技术重试 0；其他模型路径 30 秒／技术重试 2。每用户轮最多 40 次主模型决策、256 次工具、4 次委派；40 是本工程决策次数上限，不能与论文的 reasoning/action 步数等同。两轮总额度 20M、每 run 10M，按累计已知消费达到阈值后停止新增请求；单个已准入调用可能越过剩余量，实际消费完整保留。额度反事实只验停止及不重置，不计作严格费用上限通过。每用户轮 3,600 秒，最多两轮共 7,200 秒；未知消费即不发送下一轮。L2 初值仍为 20M／36 小时，启动前须结合两轮真实开销复审可容纳性；L3 继承来源任务剩余量。原始 L1 未调用 Judge，只定位可执行性；后续同协议资格已通过，实际 target 在封存后独立评分，不以未评分回答宣称答对。
 
-预算口径按[已核源码比较](../../../agentRef/runtime-recovery.md#31-窗口消费与工作量预算的不同口径)定稿为响应／步骤边界的确定性停止。2026-10-23 再读固定 OpenHands SDK 的 `_budget_exceeded_detail` 及循环消费位置，源 SHA-256 与归档一致：它聚合已发生模型成本，达到阈值后结束循环，没有逐调用费用预留。当前目标沿用此成熟机制；先前“合计不能超过”的表述强于实现与参考机制，现清理为实际停止语义，不改已执行额度或成绩，也不把严格费用预留新增为本次准入门槛。窗口容量、主决策次数、未知消费停止及任务总用量仍分别核对；未来明确需要严格账单上限时另立需求，不能由当前结果宣称已具备。
+预算口径按[已核源码比较](https://github.com/SkyLiberation/personalAgent/blob/4aab7722c20c1bad60632bc56e48177ae040b62c/docs/agentRef/runtime-recovery.md#31-%E7%AA%97%E5%8F%A3%E6%B6%88%E8%B4%B9%E4%B8%8E%E5%B7%A5%E4%BD%9C%E9%87%8F%E9%A2%84%E7%AE%97%E7%9A%84%E4%B8%8D%E5%90%8C%E5%8F%A3%E5%BE%84)定稿为响应／步骤边界的确定性停止。2026-10-23 再读固定 OpenHands SDK 的 `_budget_exceeded_detail` 及循环消费位置，源 SHA-256 与归档一致：它聚合已发生模型成本，达到阈值后结束循环，没有逐调用费用预留。当前目标沿用此成熟机制；先前“合计不能超过”的表述强于实现与参考机制，现清理为实际停止语义，不改已执行额度或成绩，也不把严格费用预留新增为本次准入门槛。窗口容量、主决策次数、未知消费停止及任务总用量仍分别核对；未来明确需要严格账单上限时另立需求，不能由当前结果宣称已具备。
 
 准备器和采集器只有材料、请求、记录及评分职责；不生成清洗程序或分析表，不为模型选择工具。正式能力尚未提供 Python 时记录实际限制。L0 环境清单须区分当前装配与后续候选镜像的库，不把未装配的分析库写成模型已可使用。T1／T2 完成后运行文档、lint、依赖检查；按根规范不新增或运行单元套件，原始正式失败承担 T3 的先失败依据。
 
@@ -77,7 +77,7 @@ L0 的分析镜像先复用现有 Python 3.11 基础镜像的确切仓库摘要 
 
 直接模块同样在核验前保存完整 SubmittedFinal，并由原 citation binder 校验；非法引用返回真实反馈，不能靠关闭 Verifier 放行。历史 Context 仅保护可绑定的真实坐标，非法提议及其反馈仍保留在输入；不得在下一轮保护被拒引用时再次抛错，阻断模型修复。此处恢复规则用原实际 final-25 的单一非法坐标反事实核对，不改写其原合法稿或历史分数。
 
-采用现有 typed 协作者注入和显式组合，不增加通用插件 Registry、Hook、第二套模型循环或业务状态。优秀实践的依据复用[验证与可观测参考](../../../agentRef/verification-and-observability.md)：生成结果与输出核验分别承担责任；本次从已归档 DeepSeek Harness 的 session 驱动循环和 Gemini CLI 的输出契约消费位置复核职责分离，只借鉴装配边界，不移植其完成协议或宣称已执行外部框架。用户明确要求可替换和后续消融，构成保留两个实际 writer 的依据；[ADR 0041](../../../adr/0041-replaceable-answer-result-modules.md)记录临时无核验装配及规则例外。
+采用现有 typed 协作者注入和显式组合，不增加通用插件 Registry、Hook、第二套模型循环或业务状态。优秀实践的依据复用[验证与可观测参考](https://github.com/SkyLiberation/personalAgent/blob/4aab7722c20c1bad60632bc56e48177ae040b62c/docs/agentRef/verification-and-observability.md)：生成结果与输出核验分别承担责任；本次从已归档 DeepSeek Harness 的 session 驱动循环和 Gemini CLI 的输出契约消费位置复核职责分离，只借鉴装配边界，不移植其完成协议或宣称已执行外部框架。用户明确要求可替换和后续消融，构成保留两个实际 writer 的依据；[ADR 0041](../../../adr/0041-replaceable-answer-result-modules.md)记录临时无核验装配及规则例外。
 
 两份独立 A 级源码均已按原清单复核字节，见[四文件身份](../../../../.tmp/answer-result-modules-20261023/reference-proof.json)：DeepSeek Harness `b150a551` 的 `standard/agent.cordis.yml -> ReactLoopAgent` 按 agent scope 装配，循环从 session 构造请求并分别处理工具、max-tokens 和无工具结束；Gemini CLI `9656cff4` 的 `LocalAgentDefinition.outputConfig -> LocalAgentExecutor` 将输出契约用于 Prompt／完成动作，与工具调度及错误反馈分开。采纳显式装配和输出契约随装配一致的机制；本工程仍以原模型 Final、Journal 和适用 Completion 为准，不照搬“无工具即完成”或 `complete_task` 协议，也不声称两者实现了本工程的 claim 消融或语义核验。
 
@@ -191,7 +191,7 @@ L2／L3 只启动一条新的空对话 36 轮轨迹：前段在第 17 轮成功�
 ## 8. 最初接入时的状态
 
 
-状态：2026-10-23 已准备 36 轮完整中文题面和 16 份真实数据，并经正式上传执行一次 L1：首轮返回限制，第二轮未发送，尚未完成 L0 的分析环境及 L2／L3。自动成文已修正，独立 Python 许可和接续已接入代码、待新两轮验收；本节拥有该用例的需求、候选接入和验收，[外部资料](../../../agentRef/task-benchmarks.md#10-longds-长程数据分析评测)拥有来源、原评分及公开比较。
+状态：2026-10-23 已准备 36 轮完整中文题面和 16 份真实数据，并经正式上传执行一次 L1：首轮返回限制，第二轮未发送，尚未完成 L0 的分析环境及 L2／L3。自动成文已修正，独立 Python 许可和接续已接入代码、待新两轮验收；本节拥有该用例的需求、候选接入和验收，[外部资料](https://github.com/SkyLiberation/personalAgent/blob/4aab7722c20c1bad60632bc56e48177ae040b62c/docs/agentRef/task-benchmarks.md#10-longds-%E9%95%BF%E7%A8%8B%E6%95%B0%E6%8D%AE%E5%88%86%E6%9E%90%E8%AF%84%E6%B5%8B)拥有来源、原评分及公开比较。
 
 ## 9. task2 的标准提取与实际 Context
 

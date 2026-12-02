@@ -20,7 +20,7 @@ import httpx
 from pydantic import BaseModel, ConfigDict, Field
 
 from evals.conversation_http import (
-    ROOT, UNVERIFIED_FLOW, WebSettingsSnapshot, benchmark_feature_flags, local_attachments, product, submit_turn, turn_path,
+    ROOT, UNVERIFIED_FLOW, WebSettingsSnapshot, local_attachments, product, submit_turn, turn_path,
     upload_attachments, wait_for_product,
 )
 from evals.sdk_capture import redact_payload
@@ -34,14 +34,15 @@ from personal_agent.application.bash_execution.models import BashExecutionAuthor
 from personal_agent.infra.skill_files import BUNDLED_SKILL_ROOT
 from .skill_session import SKILL_NAME, SKILL_REVISION, first_question
 from personal_agent.application.conversation.budget import execution_budget
+from personal_agent.application.conversation.metric_definitions import MetricValue
+from personal_agent.application.conversation.runtime_metric_facts import TurnMetricsSnapshot
+from personal_agent.application.conversation.runtime_metrics import TurnMetricsView, project_dataset_metrics
 from personal_agent.infra.storage.sqlite_conversation_journal import SqliteInteractionJournal
 from personal_agent.infra.bash_execution.deployment import BashExecutionDeploymentConfig
 from personal_agent.kernel.config import Settings
-from personal_agent.kernel.feature_flags import write_feature_flags
 from personal_agent.kernel.contracts.answer_result import AnswerResultConfig
 from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal
 from personal_agent.kernel.contracts.resource import ResourceRef
-from personal_agent.kernel.contracts.goal import ConversationGoalMode
 from personal_agent.kernel.contracts.tool import ConversationToolProfile
 
 from .longds_materials import json_bytes, prepare, seal, verify_preparation, verify_seal
@@ -100,6 +101,8 @@ class LongDSCapture(BaseModel):
     known_tokens: int = Field(ge=0)
     unknown_usage_attempts: int = Field(ge=0)
     token_breakdown: GenerationTokenBreakdown | None = None
+    runtime_metrics_turns: int = Field(default=0, ge=0)
+    runtime_metrics: tuple[MetricValue, ...] = ()
     actual_process_stopped: bool
     wall_seconds: float = Field(ge=0)
     semantic_score: Literal["not_scored"] = "not_scored"
@@ -115,6 +118,26 @@ class LongDSRecoveryInput(BaseModel):
     source_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
     configuration_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     known_tokens: int = Field(ge=0)
+
+
+def _capture_turn_metrics(
+    client: httpx.Client, prefix: Path, turn: ConversationTurnResponse | PendingConversationTurn,
+) -> TurnMetricsSnapshot | None:
+    try:
+        response = client.get(turn_path(turn.turn_id) + "/metrics")
+        response.raise_for_status()
+        view = TurnMetricsView.model_validate_json(response.content)
+        snapshot = view.snapshot
+        if (snapshot.turn_id != turn.turn_id or snapshot.session_id != turn.session_id
+                or snapshot.principal_id != WEB_OWNER_PRINCIPAL.principal_id or snapshot.step_no is not None):
+            raise ValueError("指标响应与本次授权的完整轮次不匹配")
+    except (httpx.HTTPError, ValueError) as error:
+        _write(prefix.with_suffix(".runtime-metrics-error.json"), {
+            "turn_id": turn.turn_id, "exception_type": type(error).__name__,
+        })
+        return None
+    prefix.with_suffix(".runtime-metrics.json").write_bytes(response.content)
+    return snapshot
 
 
 def _checkpoint(directory: Path, *, result: ConversationTurnResponse,
@@ -174,10 +197,9 @@ def _configuration(settings: Settings) -> dict[str, object]:
     })
     return {**result, "answer_result": settings.answer_result.model_dump(mode="json"),
             "conversation_tools": settings.conversation_tools.model_dump(mode="json"),
-            "conversation_goal_mode": settings.conversation_goal_mode.value,
             "bundled_skills": [path.parent.name for path in sorted(settings.skill_root.glob("*/SKILL.md"))]
             if settings.skill_root is not None else [],
-            "feature_flags": settings.feature_flags.model_dump(mode="json"),
+            "deny_scopes": list(settings.policy.deny_scopes),
             "prompt_language": settings.prompt_language,
             "web_search_available": settings.web_search_available}
 
@@ -232,22 +254,17 @@ def _environment(
         "PERSONAL_AGENT_INTERACTION_MAX_TOTAL_TOKENS": str(settings.interaction_loop.max_total_tokens),
         "PERSONAL_AGENT_ANSWER_RESULT": settings.answer_result.model_dump_json(),
         "PERSONAL_AGENT_CONVERSATION_TOOLS": settings.conversation_tools.model_dump_json(),
-        "PERSONAL_AGENT_CONVERSATION_GOAL_MODE": settings.conversation_goal_mode.value,
         "PERSONAL_AGENT_SKILL_ROOT": str(settings.skill_root) if settings.skill_root is not None else "",
         "PERSONAL_AGENT_SKILL_SCOPES": "",
-        "PERSONAL_AGENT_FEATURE_FLAGS_CONFIG": str((directory / "feature_flags.toml").resolve()),
     })
-    if settings.conversation_goal_mode is ConversationGoalMode.DISABLED:
-        denied = tuple(dict.fromkeys((*settings.policy.deny_scopes, "network:read")))
-        env["PERSONAL_AGENT_POLICY_DENY_SCOPES"] = ",".join(denied)
-        env["PERSONAL_AGENT_WEB_SEARCH_API_KEY"] = ""
+    env["PERSONAL_AGENT_POLICY_DENY_SCOPES"] = ",".join(settings.policy.deny_scopes)
+    env["PERSONAL_AGENT_WEB_SEARCH_API_KEY"] = settings.web_search.api_key or ""
     for name in ("PERSONAL_AGENT_RETRIEVAL_EXPERIMENT_CONFIG", "PERSONAL_AGENT_BASH_EXECUTION_CONFIG", "PERSONAL_AGENT_WEB_ADMIN_KEY",
                  "RETRIEVAL_E2E_WRITE_AUDIT_CONFIGURATION", "RETRIEVAL_E2E_FAULT_CONFIGURATION",
                  "FEISHU_APP_ID", "FEISHU_APP_SECRET"):
         env.pop(name, None)
     if authorization_file is not None:
         env["PERSONAL_AGENT_BASH_EXECUTION_CONFIG"] = str(authorization_file)
-    write_feature_flags(directory / "feature_flags.toml", settings.feature_flags)
     return env
 
 
@@ -258,18 +275,15 @@ def baseline(materials: Path, directory: Path, *, purpose: Literal["baseline", "
              retain_task_workspace: bool = False,
              persistent_bash: bool = False,
              session_event_hooks: tuple[Path, ...] = (),
-             goal_mode: ConversationGoalMode = ConversationGoalMode.ENABLED,
+             no_network: bool = False,
              model_turn_limit: int = 40, turn_timeout_seconds: int = 3600,
              bash_timeout_seconds: int = 60) -> LongDSCapture:
     prepared = verify_preparation(materials)
     total_turns = len(prepared.turns)
     if not 2 <= user_turns <= total_turns or (purpose == "baseline" and user_turns != 2):
         raise ValueError("baseline固定两轮；target须显式选择2至原题总轮数的连续前缀")
-    goal_mode = ConversationGoalMode(goal_mode)
     if min(model_turn_limit, turn_timeout_seconds, bash_timeout_seconds) <= 0:
         raise ValueError("LongDS 轮次和执行时限须为正数")
-    if goal_mode is ConversationGoalMode.DISABLED and not (retain_task_workspace or recovery_checkpoint is not None):
-        raise ValueError("关闭 Goal 须启用 LongDS 任务工作区")
     if retain_task_workspace and (not enable_bash or stop_after_checkpoint):
         raise ValueError("任务工作区须启用 Linux 原生 Bash 并连续执行")
     if persistent_bash and (not retain_task_workspace or recovery_checkpoint is not None):
@@ -310,12 +324,16 @@ def baseline(materials: Path, directory: Path, *, purpose: Literal["baseline", "
     settings = Settings.from_env()
     settings = settings.model_copy(update={
         "interaction_loop": settings.interaction_loop.model_copy(update={"max_total_tokens": effective_task_limit}),
-        "feature_flags": benchmark_feature_flags(settings.feature_flags),
         "answer_result": LONGDS_ANSWER_RESULT,
         "conversation_tools": LONGDS_CONVERSATION_TOOLS,
-        "conversation_goal_mode": goal_mode,
         "skill_root": BUNDLED_SKILL_ROOT if retain_task_workspace else None,
     })
+    if no_network:
+        denied = tuple(dict.fromkeys((*settings.policy.deny_scopes, "network:read")))
+        settings = settings.model_copy(update={
+            "policy": settings.policy.model_copy(update={"deny_scopes": denied}),
+            "web_search": settings.web_search.model_copy(update={"api_key": None}),
+        })
     if recovery is not None and recovery.configuration_sha256 != sha256(json_bytes(_configuration(settings))).hexdigest():
         raise ValueError("恢复必须保持原模型、容量、预算和调用配置")
     for model in (settings.structured, settings.openai):
@@ -337,7 +355,6 @@ def baseline(materials: Path, directory: Path, *, purpose: Literal["baseline", "
         **asdict(LONGDS_OUTCOME),
         "evidence_class": UNVERIFIED_FLOW, "release_eligible": False,
         "answer_result": settings.answer_result.model_dump(mode="json"),
-        "feature_flags": settings.feature_flags.model_dump(mode="json"),
         "planned_user_turns": user_turns, "semantic_score": "separate_official_judge",
     })
     _write(directory / "configuration.json", _configuration(settings))
@@ -376,6 +393,7 @@ def baseline(materials: Path, directory: Path, *, purpose: Literal["baseline", "
     api_key = secrets.token_urlsafe(32)
     env = _environment(settings, directory, api_key=api_key, authorization_file=authorization_file)
     requested = answered = 0
+    metric_snapshots: list[TurnMetricsSnapshot] = []
     stop_reason = "not_started"
     failure = None
     process = None
@@ -388,8 +406,6 @@ def baseline(materials: Path, directory: Path, *, purpose: Literal["baseline", "
             web_settings = WebSettingsSnapshot.model_validate_json((directory / "web-settings.json").read_bytes())
             if web_settings.conversation_tools != settings.conversation_tools:
                 raise ValueError("正式 Web 进程的 Conversation 工具组与 LongDS 配置不一致")
-            if web_settings.conversation_goal_mode != settings.conversation_goal_mode:
-                raise ValueError("正式 Web 进程的 Goal 模式与 LongDS 配置不一致")
             if web_settings.budget != settings.interaction_loop:
                 raise ValueError("正式 Web 进程的 Conversation 预算与 LongDS 配置不一致")
             with httpx.Client(base_url=base,
@@ -438,6 +454,9 @@ def baseline(materials: Path, directory: Path, *, purpose: Literal["baseline", "
                     if (result.session_id != session_id or trace_identity["session_id"] != session_id
                             or trace_identity["turn_id"] != result.turn_id):
                         raise ValueError("正式响应和查询返回的会话或轮次身份不匹配")
+                    snapshot = _capture_turn_metrics(client, prefix, result)
+                    if snapshot is not None:
+                        metric_snapshots.append(snapshot)
                     usage = read_generation_usage(sdk_directory)
                     _write(prefix.with_suffix(".generation-usage.json"), usage.model_dump(mode="json"))
                     if isinstance(result, PendingConversationTurn):
@@ -466,6 +485,8 @@ def baseline(materials: Path, directory: Path, *, purpose: Literal["baseline", "
         preceding_source_turns=17 if recovery is not None else 0,
         requested_turns=requested, answered_turns=answered, unexecuted_turns=total_turns - requested - (17 if recovery is not None else 0),
         stop_reason=stop_reason, exception_type=failure, **usage.model_dump(mode="python"),
+        runtime_metrics_turns=len(metric_snapshots),
+        runtime_metrics=project_dataset_metrics(metric_snapshots) if metric_snapshots else (),
         actual_process_stopped=process is not None and process.stopped,
         wall_seconds=monotonic() - started)
     _write(directory / "report.json", result.model_dump(mode="json"))
@@ -491,8 +512,7 @@ def main() -> None:
     run.add_argument("--task-workspace", action="store_true")
     run.add_argument("--persistent-bash", action="store_true")
     run.add_argument("--session-event-hook", type=Path, action="append", default=[])
-    run.add_argument("--goal-mode", type=ConversationGoalMode, choices=tuple(ConversationGoalMode),
-                     default=ConversationGoalMode.ENABLED)
+    run.add_argument("--no-network", action="store_true", help="禁止任务访问网络")
     args = parser.parse_args()
     if args.command == "prepare":
         result = prepare(args.output, source_directory=args.source_directory)
@@ -505,7 +525,7 @@ def main() -> None:
                           task_token_limit=args.task_token_limit, stop_after_checkpoint=args.stop_after_checkpoint,
                           retain_task_workspace=args.task_workspace, persistent_bash=args.persistent_bash,
                           session_event_hooks=tuple(args.session_event_hook),
-                          goal_mode=args.goal_mode)
+                          no_network=args.no_network)
         print(result.model_dump_json())
 
 

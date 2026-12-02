@@ -1,8 +1,13 @@
 import { FormEvent, type Dispatch, type SetStateAction, useCallback, useEffect, useRef, useState } from "react";
 import {
-  askKnowledge,
   ConversationTurnError,
   confirmPendingAction,
+  downloadConversationResource,
+  fetchConversationHistory,
+  fetchConversationSessions,
+  type ConversationSessionSummary,
+  sessionGoal,
+  type SessionGoalView,
   fetchDigest,
   fetchInvestigationProject,
   fetchGraphTopology,
@@ -18,11 +23,13 @@ import {
   steerConversationTurn,
   streamConversationTurn,
   submitReviewFeedback,
-  uploadEntryFile,
+  uploadConversationAttachment,
+  isConversationArtifactRef,
   type AskHistoryItem,
   type Citation,
   type ConversationTurnEvent,
   type ConversationTurnRequest,
+  type ConversationHistoryTurn,
   type DigestResponse,
   type GraphTopology,
   type Note,
@@ -33,6 +40,7 @@ import {
 import ForceGraph2D from "react-force-graph-2d";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { ConversationMetricsPanel } from "./ConversationMetricsPanel";
 
 function loadUserId(): string {
   try {
@@ -82,8 +90,14 @@ type TimelineEvent = {
 };
 
 type AskHistoryView = AskHistoryItem & {
+  inputArtifacts?: ConversationHistoryTurn["input_artifacts"];
+  turnNumber?: number;
+  goalRound?: ConversationHistoryTurn["goal_round"];
   supplements?: { client_request_id: string; text: string }[];
-  status: "streaming" | "pending" | "done" | "error";
+  status: "streaming" | "pending" | "waiting" | "done" | "error";
+  turnId?: string;
+  progress?: string[];
+  resources?: ConversationHistoryTurn["resources"];
   error?: string;
   steps?: ExecutionStep[];
   execution_trace?: string[];
@@ -96,8 +110,10 @@ type AskHistoryView = AskHistoryItem & {
   project_status_reason?: string;
 };
 
+type LocalTurnRequest = ConversationTurnRequest & {user_id: string};
+
 type ConversationAttempt = {
-  request: ConversationTurnRequest;
+  request: LocalTurnRequest;
   item: AskHistoryView;
   turnId?: string;
   pendingSupplement?: { client_request_id: string; text: string };
@@ -143,13 +159,17 @@ export default function App() {
   const [expandedPlans, setExpandedPlans] = useState<Set<string>>(new Set());
   const [, setPendingActions] = useState<PendingActionItem[]>([]);
   const [historySearchQuery, setHistorySearchQuery] = useState("");
+  const [sessionGoalView, setSessionGoalView] = useState<SessionGoalView>({goal: null});
+  const [serverSessions, setServerSessions] = useState<ConversationSessionSummary[]>([]);
   const [isSearchingHistory, setIsSearchingHistory] = useState(false);
   const [activeCitationKey, setActiveCitationKey] = useState<string | null>(null);
   const conversationStreamRef = useRef<AbortController | null>(null);
+  const attachmentUploadRef = useRef<AbortController | null>(null);
   const conversationAttemptsRef = useRef(new Map<string, ConversationAttempt>());
   const conversationKey = conversationSessionKey(userId, sessionId);
   const currentAttempt = conversationAttemptsRef.current.get(conversationKey);
-  const canSteer = Boolean(currentAttempt?.turnId && currentAttempt.item.status === "streaming");
+  const canSteer = Boolean(currentAttempt?.turnId
+    && (currentAttempt.item.status === "streaming" || currentAttempt.item.status === "waiting"));
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   // Tracks the session the user is actually viewing, so a refresh that started
   // before a session switch can't clobber the newly-opened session's thread.
@@ -170,6 +190,79 @@ export default function App() {
     conversationAttemptsRef.current.set(conversationKey, attempt);
     setAskHistory((current) => [attempt.item, ...current].slice(0, 20));
     setSelectedAskId(attempt.item.id);
+  }, [conversationKey, sessionId, userId]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setSessionGoalView({goal: null});
+    let reading = false;
+    let lastSessionListAt = 0;
+    async function refreshConversationTurns() {
+      if (reading || conversationStreamRef.current) return;
+      reading = true;
+      try {
+        const [turns, goalView, sessions] = await Promise.all([
+          fetchConversationHistory(sessionId, controller.signal), sessionGoal(sessionId, {signal: controller.signal}),
+          Date.now() - lastSessionListAt >= 30_000 ? fetchConversationSessions(controller.signal) : null,
+        ]);
+        if (controller.signal.aborted || conversationStreamRef.current) return;
+        setSessionGoalView(goalView);
+        if (sessions) {
+          setServerSessions(sessions);
+          lastSessionListAt = Date.now();
+        }
+        for (const [index, turn] of turns.entries()) {
+          const settledAnswer = turn.disposition === "answer" && !turn.progress_messages.length && !turn.resources.length;
+          if (!turn.goal_round && !settledAnswer && !turn.progress_messages.length && !turn.resources.length && turn.disposition !== "waiting_results") continue;
+          const waiting = turn.disposition === "waiting_results" || turn.disposition === "pending";
+          const pending = conversationAttemptsRef.current.get(conversationKey);
+          const attempt = pending?.turnId === turn.turn_id ? pending : undefined;
+          const userMessages = turn.messages.filter((message) => message.role === "user");
+          const request = attempt?.request ?? {
+            client_request_id: turn.turn_id, session_id: sessionId, user_id: userId,
+            text: turn.goal_round?.objective ?? userMessages[0]?.content ?? "", create_session: false,
+          };
+          const item: AskHistoryView = {
+            ...(attempt?.item ?? conversationHistoryItem(request, "pending")),
+            turnId: turn.turn_id,
+            turnNumber: index + 1,
+            goalRound: turn.goal_round,
+            inputArtifacts: turn.input_artifacts,
+            answer: turn.messages.filter((message) => message.role === "assistant").at(-1)?.content ?? "",
+            supplements: userMessages.slice(turn.goal_round ? 0 : 1).map((message, index) => ({
+              client_request_id: `${turn.turn_id}:${index}`, text: message.content,
+            })),
+            progress: turn.progress_messages.map((message) => message.content),
+            resources: turn.resources,
+            status: waiting ? "waiting" : "done",
+          };
+          rememberConversationSession(conversationKey);
+          if (waiting && !turn.goal_round && (!pending || attempt)) {
+            conversationAttemptsRef.current.set(conversationKey, { ...attempt, request, item, turnId: turn.turn_id });
+          } else if (attempt) {
+            conversationAttemptsRef.current.delete(conversationKey);
+            rememberPendingTurn(conversationKey);
+          }
+          setAskHistory((current) => {
+            const existing = current.find((row) => row.turnId === turn.turn_id || row.id === item.id);
+            if (settledAnswer && existing?.status === "done" && existing.turnId === turn.turn_id
+                && existing.turnNumber === item.turnNumber) return current;
+            return existing ? current.map((row) => row.id === existing.id
+              ? { ...item, id: existing.id, created_at: existing.created_at } : row) : [item, ...current].slice(0, 20);
+          });
+        }
+      } catch (error) {
+        if (!controller.signal.aborted) console.error(error);
+      } finally {
+        reading = false;
+      }
+    }
+    void refreshConversationTurns();
+    const timer = window.setInterval(() => { void refreshConversationTurns(); }, 8000);
+    return () => {
+      controller.abort();
+      window.clearInterval(timer);
+    };
   }, [conversationKey, sessionId, userId]);
 
   useEffect(() => {
@@ -354,33 +447,56 @@ export default function App() {
   }
 
   function closeConversationStream() {
+    attachmentUploadRef.current?.abort();
+    attachmentUploadRef.current = null;
+    setIsUploading(false);
     conversationStreamRef.current?.abort();
     conversationStreamRef.current = null;
   }
 
-  function onEntry(event: FormEvent) {
+  async function onEntry(event: FormEvent) {
     event.preventDefault();
     const text = question.trim();
-    if (canSteer && currentAttempt?.turnId && conversationStreamRef.current) {
+    if (/^\/goal(?:\s|$)/i.test(text)) {
+      if (pendingFile) setStatus("请先用普通消息发送附件，再单独提交 /goal 命令。");
+      else void submitGoalCommand(text);
+      return;
+    }
+    if (canSteer && currentAttempt?.turnId) {
       if (text && !isSteering && !pendingFile) void sendSteering(currentAttempt, currentAttempt.turnId, text);
       return;
     }
-    if (isUploading || conversationStreamRef.current || conversationAttemptsRef.current.has(conversationKey)) return;
-
-    if (pendingFile) {
-      void submitFileWithText(pendingFile, text || undefined);
-      return;
-    }
+    if (attachmentUploadRef.current || conversationStreamRef.current || conversationAttemptsRef.current.has(conversationKey)) return;
     if (!text) return;
 
-    const request: ConversationTurnRequest = {
+    let attachment: ConversationHistoryTurn["input_artifacts"][number] | undefined;
+    if (pendingFile) {
+      const controller = new AbortController();
+      attachmentUploadRef.current = controller;
+      setIsUploading(true);
+      try {
+        attachment = await uploadConversationAttachment(pendingFile, controller.signal);
+        if (controller.signal.aborted) return;
+        setPendingFile(null);
+      } catch (error) {
+        if (!controller.signal.aborted) setStatus(error instanceof Error ? error.message : "附件上传失败，请重试。");
+        return;
+      } finally {
+        if (attachmentUploadRef.current === controller) {
+          attachmentUploadRef.current = null;
+          setIsUploading(false);
+        }
+      }
+    }
+    const request: LocalTurnRequest = {
       session_id: sessionId,
       client_request_id: crypto.randomUUID(),
       text,
       create_session: !conversationSessionExists(conversationKey),
       user_id: userId,
+      ...(attachment && {input_artifact_refs: [attachment.resource.resource_ref]}),
     };
-    const item = conversationHistoryItem(request, "streaming");
+    const item = {...conversationHistoryItem(request, "streaming"), inputArtifacts: attachment ? [attachment] : []};
     const attempt = { request, item };
     conversationAttemptsRef.current.set(conversationKey, attempt);
     rememberPendingTurn(conversationKey, request);
@@ -391,6 +507,34 @@ export default function App() {
     void runConversation(attempt);
   }
 
+  async function submitGoalCommand(command: string) {
+    try {
+      const result = await sessionGoal(sessionId, {command});
+      if (activeSessionRef.current !== sessionId) return;
+      setSessionGoalView(result);
+      if (result.goal) rememberConversationSession(conversationKey);
+      setQuestion((draft) => draft.trim() === command ? "" : draft);
+      setStatus(result.goal ? "已读取当前会话目标。" : "当前会话没有目标。");
+    } catch (error) {
+      if (activeSessionRef.current === sessionId) setStatus(error instanceof Error ? error.message : "目标命令执行失败。");
+    }
+  }
+
+  async function resumeGoalReport(turnId: string) {
+    try {
+      const reply = await resumeConversationTurn(turnId);
+      if (activeSessionRef.current !== reply.session_id) return;
+      if (reply.disposition === "waiting_results") {
+        setStatus(reply.answer);
+        return;
+      }
+      setAskHistory((items) => items.map((item) => item.turnId === turnId
+        ? {...item, status: "done", answer: reply.answer, resources: reply.resources} : item));
+    } catch (error) {
+      if (activeSessionRef.current === sessionId) setStatus(error instanceof Error ? error.message : "暂时无法恢复本轮。");
+    }
+  }
+
   async function sendSteering(attempt: ConversationAttempt, turnId: string, text: string) {
     const supplement = attempt.pendingSupplement?.text === text
       ? attempt.pendingSupplement
@@ -398,9 +542,7 @@ export default function App() {
     attempt.pendingSupplement = supplement;
     setIsSteering(true);
     try {
-      await steerConversationTurn(turnId, attempt.request.session_id, {
-        ...supplement, user_id: attempt.request.user_id,
-      });
+      await steerConversationTurn(turnId, attempt.request.session_id, supplement);
       attempt.pendingSupplement = undefined;
       attempt.item = { ...attempt.item, supplements: [...(attempt.item.supplements ?? []), supplement] };
       const replace = (items: AskHistoryView[]) => items.map((item) => item.id === attempt.item.id ? attempt.item : item);
@@ -457,8 +599,13 @@ export default function App() {
         updateTurn({ status: "pending", error: message });
         setStatus(message);
       } else if (event.type === "done") {
+        if (event.disposition === "waiting_results") {
+          updateTurn({ status: "waiting", turnId: event.turn_id, progress: [event.answer], answer: "" });
+          setStatus(event.answer);
+          return;
+        }
         clearAttempt();
-        updateTurn({ status: "done", answer: event.answer });
+        updateTurn({ status: "done", turnId: event.turn_id, answer: event.answer, resources: event.resources });
         setAllAskHistory((current) => [attempt.item, ...current].slice(0, 20));
         setStatus(event.answer);
         void refreshPendingActions();
@@ -466,9 +613,10 @@ export default function App() {
     };
     try {
       if (resumeTurnId) {
-        receive(await resumeConversationTurn(resumeTurnId, attempt.request.user_id, controller.signal));
+        receive(await resumeConversationTurn(resumeTurnId, controller.signal));
       } else {
-        await streamConversationTurn(attempt.request, controller.signal, receive);
+        const {user_id: _localOwner, ...turnInput} = attempt.request;
+        await streamConversationTurn(turnInput, controller.signal, receive);
       }
     } catch (error) {
       if (controller.signal.aborted) return;
@@ -485,6 +633,7 @@ export default function App() {
 
   function startNewDialog() {
     closeConversationStream();
+    setPendingFile(null);
     const nextSessionId = crypto.randomUUID();
     setAskHistory([]);
     setSelectedAskId(null);
@@ -503,6 +652,7 @@ export default function App() {
       return;
     }
     closeConversationStream();
+    setPendingFile(null);
     const attempt = conversationAttemptsRef.current.get(conversationSessionKey(userId, targetSessionId));
     const history = allAskHistory.filter((item) => item.session_id === targetSessionId && item.user_id === userId);
     if (attempt) {
@@ -526,6 +676,7 @@ export default function App() {
       return;
     }
     const file = fileInput.files[0];
+    setQuestion((draft) => !draft.trim() || draft === `请概述附件 ${pendingFile?.name}。` ? `请概述附件 ${file.name}。` : draft);
     setPendingFile(file);
     if (fileInput) {
       fileInput.value = "";
@@ -534,56 +685,8 @@ export default function App() {
   }
 
   function dismissPendingFile() {
+    setQuestion((draft) => draft === `请概述附件 ${pendingFile?.name}。` ? "" : draft);
     setPendingFile(null);
-  }
-
-  async function submitFileWithText(file: File, text?: string) {
-    setIsUploading(true);
-    setPendingFile(null);
-    setQuestion("");
-    const historyItem: AskHistoryView = {
-      id: crypto.randomUUID(),
-      user_id: userId,
-      session_id: sessionId,
-      question: text || `处理附件：${file.name}`,
-      answer: "",
-      citations: [],
-      graph_enabled: false,
-      created_at: new Date().toISOString(),
-      status: "streaming",
-    };
-    setAskHistory((current) => [historyItem, ...current].slice(0, 20));
-    setSelectedAskId(historyItem.id);
-    setStatus(`正在上传 ${file.name} 并交给 Agent 处理...`);
-    try {
-      const captured = await uploadEntryFile(file, userId);
-      const artifactId = captured.ingest_result.artifact.artifact_id;
-      const questionForArtifact = text?.trim() || `请概述刚上传的文件 ${file.name}`;
-      const grounded = await askKnowledge(questionForArtifact, userId);
-      const reply = grounded.answer || `附件已入库（${artifactId}）。`;
-      setAskHistory((current) =>
-        current.map((item) =>
-          item.id === historyItem.id
-            ? { ...item, answer: reply, status: "done" as const }
-            : item
-        )
-      );
-      setStatus(reply);
-      await refreshAll();
-    } catch (error) {
-      console.error(error);
-      const message = error instanceof Error ? error.message : "上传失败，请检查后端日志。";
-      setAskHistory((current) =>
-        current.map((item) =>
-          item.id === historyItem.id
-            ? { ...item, status: "error" as const, error: message }
-            : item
-        )
-      );
-      setStatus(message);
-    } finally {
-      setIsUploading(false);
-    }
   }
 
   async function onRetryGraphSync(note: Note) {
@@ -648,8 +751,17 @@ export default function App() {
   const relationViews = deriveRelationViews(filterNotes(notes, selectedEntity, null));
   const timelineEvents = deriveTimelineEvents(filteredNotes);
   const hasGraphFilter = Boolean(selectedEntity || selectedRelationFact);
-  const orderedAskHistory = [...askHistory].sort((left, right) => left.created_at.localeCompare(right.created_at));
-  const sessionSummaries = deriveSessionSummaries(allAskHistory, askHistory, sessionId);
+  const orderedAskHistory = [...askHistory].sort((left, right) => left.turnNumber && right.turnNumber
+    ? left.turnNumber - right.turnNumber : left.created_at.localeCompare(right.created_at));
+  const cachedSessions = deriveSessionSummaries(allAskHistory, askHistory, sessionId);
+  const sessionSummaries = serverSessions.map((session) => ({
+    sessionId: session.session_id, title: session.title,
+    details: cachedSessions.find((item) => item.sessionId === session.session_id),
+  }));
+  const currentSession = cachedSessions.find((item) => item.sessionId === sessionId);
+  if (currentSession && !sessionSummaries.some((item) => item.sessionId === sessionId)) {
+    sessionSummaries.unshift({sessionId, title: currentSession.title, details: currentSession});
+  }
 
   return (
     <div className="app-shell">
@@ -782,8 +894,8 @@ export default function App() {
                           onClick={() => void openSession(session.sessionId)}
                         >
                           <strong>{session.title}</strong>
-                          <span>{session.lastQuestion}</span>
-                          <em>{formatDateTime(session.updatedAt)} · {session.turnCount} 轮</em>
+                          {session.details && <><span>{session.details.lastQuestion}</span>
+                            <em>{formatDateTime(session.details.updatedAt)} · {session.details.turnCount} 轮</em></>}
                         </button>
                       ))
                     ) : (
@@ -793,34 +905,57 @@ export default function App() {
                 </aside>
 
                 <div className="ask-chat-main">
+                  {sessionGoalView.goal && <div className="step-output-card">
+                    <strong>{sessionGoalView.goal.objective}</strong>
+                    <p>会话目标 · {({active: "进行中", paused: "已暂停", blocked: "已阻塞", complete: "已完成"})[sessionGoalView.goal.phase]}
+                      {" · "}{sessionGoalView.goal.roundsStarted} / {sessionGoalView.goal.maxGoalRounds} 轮
+                      {sessionGoalView.goal.phase === "active" && sessionGoalView.activation === "disarmed" && " · 等待 /goal resume"}</p>
+                    {sessionGoalView.goal.blockedReason && <p>{sessionGoalView.goal.blockedReason.message}</p>}
+                  </div>}
                   <div className="ask-chat-thread">
                   {orderedAskHistory.length ? (
                     orderedAskHistory.map((item) => {
                       return (
                       <div key={item.id} className="chat-turn">
-                        <article className="chat-bubble chat-bubble-user">
+                        {(!item.goalRound || item.supplements?.length) && <article className="chat-bubble chat-bubble-user">
                           <div className="chat-meta">
                             <span>你</span>
                             <time>{formatDateTime(item.created_at)}</time>
                           </div>
-                          <p>{item.question}</p>
+                          {!item.goalRound && <p>{item.question}</p>}
+                          {item.inputArtifacts?.map((file) => <button type="button" key={file.download_url}
+                            onClick={() => void downloadConversationResource(file).catch((error: Error) => setStatus(error.message))}>
+                            {file.resource.filename}
+                          </button>)}
                           {item.supplements?.map((supplement) => (
                             <p key={supplement.client_request_id}><strong>补充指令</strong> {supplement.text}</p>
                           ))}
-                        </article>
+                        </article>}
 
                         <article className="chat-bubble chat-bubble-agent">
                           <div className="chat-meta">
-                            <span>Agent</span>
+                            <span>{item.goalRound ? `Goal 第 ${item.goalRound.round_number} 轮 · ${item.goalRound.objective}` : "Agent"}</span>
                             <em className={`history-state history-state-${item.status}`}>{translateAskStatus(item.status)}</em>
                           </div>
+                          {item.progress?.map((message, index) => <p key={index}>{message}</p>)}
+                          {item.goalRound && item.turnId && item.status === "waiting"
+                            && sessionGoalView.goal?.id === item.goalRound.goal_id
+                            && ["complete", "blocked"].includes(sessionGoalView.goal.phase)
+                            && <button type="button" onClick={() => void resumeGoalReport(item.turnId!)}>恢复本轮报告</button>}
                           <div className={item.status === "streaming" ? "streaming-text" : ""}>
                             {renderHighlightedAnswer(
-                              item.answer || (item.intent_reason ? "正在生成最终结果..." : "正在思考..."),
+                              item.answer || (item.status === "waiting" ? "" : item.intent_reason ? "正在生成最终结果..." : "正在思考..."),
                               activeCitationKey,
                               item.citations,
                             )}
                           </div>
+                          {item.turnId && <ConversationMetricsPanel key={item.turnId} turn={item.turnId} session={item.session_id} />}
+                          {item.resources?.map((resource) => (
+                            <button key={resource.download_url} type="button"
+                              onClick={() => { void downloadConversationResource(resource).catch((error: Error) => setStatus(error.message)); }}>
+                              {resource.resource.filename}
+                            </button>
+                          ))}
                           {item.intent_reason ? (
                             <div className="route-progress">
                               <span>路由判断</span>
@@ -1010,12 +1145,13 @@ export default function App() {
                 <form onSubmit={onEntry} className="ask-composer">
                   <textarea
                     value={question}
+                    disabled={isUploading}
                     onChange={(event) => setQuestion(event.target.value)}
                     placeholder={canSteer ? "给当前轮补充指令..." : "提问、记录想法、粘贴链接，或直接上传文件..."}
                     rows={3}
                   />
                   <div className="ask-composer-actions">
-                    <span className="composer-hint">输入问题会检索知识库回答，记录/链接/文件会自动采集。</span>
+                    <span className="composer-hint">可附上文件，交给 Agent 在当前会话中读取。</span>
                     <button
                       type="button"
                       className="secondary-button"
@@ -1034,7 +1170,7 @@ export default function App() {
                         ) : null}
                       </>
                     ) : null}
-                    <button type="submit" disabled={isUploading || isSteering || (currentAttempt
+                    <button type="submit" disabled={isUploading || isSteering || (currentAttempt && !/^\/goal(?:\s|$)/i.test(question.trim())
                       ? !canSteer || !question.trim() || Boolean(pendingFile) : false)}>
                       {canSteer ? "补充指令" : "发送"}
                     </button>
@@ -1425,7 +1561,7 @@ function translateAskStatus(status: AskHistoryView["status"]): string {
   if (status === "done") {
     return "已完成";
   }
-  if (status === "pending") {
+  if (status === "pending" || status === "waiting") {
     return "等待结果";
   }
   return "出错";
@@ -1467,7 +1603,7 @@ function conversationSessionKey(userId: string, sessionId: string): string {
 const pendingTurnPrefix = "personal-agent-pending-turn:";
 
 function conversationHistoryItem(
-  request: ConversationTurnRequest,
+  request: LocalTurnRequest,
   status: "streaming" | "pending",
 ): AskHistoryView {
   return {
@@ -1493,9 +1629,12 @@ function restoreConversationAttempt(userId: string, sessionId: string): Conversa
         && "text" in value && typeof value.text === "string"
         && "client_request_id" in value && typeof value.client_request_id === "string"
         && "create_session" in value && typeof value.create_session === "boolean") {
+      const refs = "input_artifact_refs" in value ? value.input_artifact_refs : undefined;
+      if (refs !== undefined && (!Array.isArray(refs) || !refs.every(isConversationArtifactRef))) return;
       const request = {
         user_id: userId, session_id: sessionId, text: value.text,
         client_request_id: value.client_request_id, create_session: value.create_session,
+        ...(refs !== undefined && {input_artifact_refs: refs}),
       };
       const turnId = "turnId" in value && typeof value.turnId === "string" ? value.turnId : undefined;
       return { request, item: conversationHistoryItem(request, "pending"), turnId };
@@ -1505,7 +1644,7 @@ function restoreConversationAttempt(userId: string, sessionId: string): Conversa
   }
 }
 
-function rememberPendingTurn(key: string, request?: ConversationTurnRequest, turnId?: string): void {
+function rememberPendingTurn(key: string, request?: LocalTurnRequest, turnId?: string): void {
   try {
     if (request) sessionStorage.setItem(pendingTurnPrefix + key, JSON.stringify({ ...request, turnId }));
     else sessionStorage.removeItem(pendingTurnPrefix + key);

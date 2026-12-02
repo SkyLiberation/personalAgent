@@ -50,6 +50,13 @@ class _Catalog:
     tools: tuple[BaseTool, ...]
 
 
+def _declared_names(config: MCPServerConfig) -> tuple[str, ...]:
+    return (
+        mcp_loader_name(config.server_id),
+        *(mcp_tool_name(config.server_id, mapping.remote_name) for mapping in config.tools),
+    )
+
+
 class MCPToolSource:
     """Publish only complete catalogs and dispatch only against the current lease."""
 
@@ -59,10 +66,7 @@ class MCPToolSource:
         self.server_id = config.server_id
         self.tool_loading = config.tool_loading
         self._source_instance = uuid4().hex
-        self.reserved_names = frozenset({
-            mcp_loader_name(self.server_id),
-            *(mcp_tool_name(self.server_id, mapping.remote_name) for mapping in config.tools),
-        })
+        self.reserved_names = frozenset(_declared_names(config))
         self.reserved_operations = frozenset(f"mcp:{self.server_id}:{mapping.remote_name}" for mapping in config.tools)
         self._condition = threading.Condition()
         self._generation: _Generation | None = None
@@ -343,9 +347,7 @@ def bind_mcp_tools(config: MCPConfig, resources: ExitStack) -> tuple[MCPToolSour
         if server.server_id in server_ids:
             raise MCPError(f"Duplicate MCP server ID {server.server_id!r}.", kind="configuration")
         server_ids.add(server.server_id)
-        declared = [mcp_loader_name(server.server_id)]
-        declared.extend(mcp_tool_name(server.server_id, item.remote_name) for item in server.tools)
-        for name in declared:
+        for name in _declared_names(server):
             if name in names:
                 raise MCPError(f"MCP tool or loader name {name!r} collides with another mapping.", kind="configuration")
             names.add(name)

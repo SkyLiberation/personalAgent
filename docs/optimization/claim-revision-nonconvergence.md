@@ -1,6 +1,14 @@
 # 研究论断反馈修订无法收敛
 
-**本文保存旧 Conversation 研究链的失败和试验结论。** 具体来源归属、列举范围扩大、选证截断和用量漏计分别按其真实输入归因。旧 claim 链已退役，现行答复的剩余准入见 [Future](../future/conversation-verification-false-positive.md)。
+**本文保存旧 Conversation 研究链的失败和试验结论。** 具体来源归属、列举范围扩大、选证截断和用量漏计分别按其真实输入归因。旧 claim 链已退役。后续验证见[统一答复核验的复现条件](#统一答复核验的复现条件)。
+
+## 统一答复核验的复现条件
+
+`CONVERSATION-VERIFICATION-FALSE-POSITIVE-001` 记录旧链在来源归属、列举范围和目标条件上的误判，例如将“提交前自行核对”误判为正文必须展示核对清单。旧 v3 原目标续验按当时条件通过。统一答复移除旧 claim 链后，以现行提交稿的实际失败为依据。[原正式验证](../evals/02-current-case-inventory.md#2026-10-16-统一研究与最终回答的正式验证) · [统一答复 ADR](../adr/0055-unified-conversation-answer.md)
+
+先在现行正式轨迹核对同类失败是否复现。复现后检查提交时的生效目标、原文、引用及反馈，区分未读、误读和正文扩大范围。业务结论与“根据本次所读资料无法确认”承担不同举证责任。原报告与后续改稿各自保留为真实阶段输入，同输入的不同判决一并保留。
+
+取得现行反例后按[变更证据流程](../devSpec/change-evidence.md#7-强制开发与设计流程)更新设计，并按[核验输入规则](../devSpec/quality-security.md#21-核验漏放先验证最小充分上下文)审计实际请求。目前没有新的生产候选。
 
 下文记录 [ADR 0032](../adr/0032-conversation-research-claims.md) 与 [ADR 0033](../adr/0033-claim-deletion-and-document-absence-pause.md) 的历史轨迹、已验边界和原失败。[ADR 0055](../adr/0055-unified-conversation-answer.md)已替换旧链路。当前答复核验见[核验专题](../topics/verification-and-completion.md)，正式结果见[评测盘点](../evals/02-current-case-inventory.md)。
 
@@ -102,7 +110,7 @@ SDK 使用现有 Adapter 前置 Schema 指令，原业务消息角色、顺序�
 
 `ANSWER-ENUMERATION-SCOPE-001` 是本问题下新观察到的条件局部失败。[来源归属候选](to_verify/answer-source-attribution.md)连续消费真实拒绝反馈后，实际汇总把旧稿“步骤包括”改为“流程所列步骤为”，仍列四项；前文声明五个高层步骤，自检又新增“四个步骤已逐处核对”。原文第五项中的应用侧执行没有进入该段当前引用；原正式轨迹的最终可引用目录没有 `d3:39`。汇总及最终 Verifier 均已取得五步声明与实际四项列举，仍形成 passed；独立 v8 评分按实际完整枚举与官方原文矛盾拒绝。实发请求、当前 basis、逐段证据及实际报告见[连续审查](../../.tmp/source-attribution-repair-20261002/continuation-review.json)。
 
-本问题涉及列举范围的交接及核验：部分列举与完整清单具有不同语义，遗漏原文步骤也不能由汇总者凭 URL 补写。答案别处说明开发者执行，不修复此处错误的完整清单。评分没有将完整五步列表新增为用户必答项；它核对的是答案主动生成的具体声明。原证据是同轨迹 Offline 反例，尚无新正式枚举范围 E2E 失败 baseline；准入由[设计队列](../future/design-optimization-backlog.md)拥有。
+本问题涉及列举范围的交接及核验：部分列举与完整清单具有不同语义，遗漏原文步骤也不能由汇总者凭 URL 补写。答案别处说明开发者执行，不修复此处错误的完整清单。评分没有将完整五步列表新增为用户必答项；它核对的是答案主动生成的具体声明。原证据是同轨迹 Offline 反例，尚无新正式枚举范围 E2E 失败 baseline。
 
 同日用户要求先实现、相关问题处理后统一测试。[最终修订比较候选](to_verify/final-revision-comparison.md)已接入最近适用拒稿与反馈的 Runtime 恢复，并同时调整汇总范围保真和最终实际声明核对。实发输入审计确认评分器额外持有第五步原文，Verifier 已有五步数量依据却仍漏判；输入差异与判据差异分别处理。本轮未调用模型或执行回放/E2E，保持来源归属、独立评分及 thinking，真实语义收益与正式入口结果待验证。
 
@@ -160,7 +168,7 @@ target 中研究模型在第 5 版已有 11 条 claim 且收到文档缺项反�
 
 随后按[先选证据再写论断候选](to_verify/claim-evidence-selection.md)在同一正式中文入口接入一次产品候选并执行两次 target。首轮 `0/1`，模型在 c2 可用已读来源修订时仍因误以为官方 URL 必须出现在正文行而重复取证；一次有界 Prompt 修正后的复验仍为 `0/1`，在 1,951.49 秒、788,367 tokens 后因预算限制交付 `limitation`。复验中选证确实把 c3、c9、c12、c13、c5 的局部拒稿导向已读证据修订，第 6 版 15 条论断的来源支持通过；随后事实覆盖把最终答复的官方 URL 呈现要求算作 claim 缺项，并指出尚未取得的授权资料，用户答案仍未到达。局部改进和完整失败分别计分，候选生产代码已从封存 baseline 撤回；[完整归因及归档](to_verify/claim-evidence-selection.md#2026-09-28-正式失败与一次有界修正)由候选页拥有。
 
-`CONVERSATION-VERIFICATION-FALSE-POSITIVE-001` 下的研究论断链路尚未取得完整 Verifier 通过。本页是反馈修订无法收敛的整体问题入口，说明失败怎样沿着反馈、编辑和复验传播，并区分各责任主体。历史动作和原始结果仍由[连续修订记录第 151 节](revision-feedback-loop.md#151-移除参数错误次数上限后的连续续接)及各子问题文档拥有，产品准入状态由 [Future 队列](../future/design-optimization-backlog.md)拥有。
+`CONVERSATION-VERIFICATION-FALSE-POSITIVE-001` 下的研究论断链路尚未取得完整 Verifier 通过。本页是反馈修订无法收敛的整体问题入口，说明失败怎样沿着反馈、编辑和复验传播，并区分各责任主体。历史动作和原始结果仍由[连续修订记录第 151 节](revision-feedback-loop.md#151-移除参数错误次数上限后的连续续接)及各子问题文档拥有。
 
 2026-09-24 的一条连续 Offline 轨迹中，第 40 版提交后，第 20 次核验拒绝 c7 的三处来源支持范围。研究模型随后把集合改到第 59 版，期间修改 c7 正文和引用，却没有再次提交核验。累计 179 次已完成模型调用、6,736,697 已知 tokens，完整集合通过仍为 `0/1`；第 180 次请求无响应，不计作语义失败。[第 20 次核验](../../.tmp/claim-v40-no-parameter-cap-20260924/verifier-result-r20-v40.json)和[中断记录](../../.tmp/claim-v53-no-parameter-cap-recovery2-20260924/result.json)限定了这一结论。该运行未经过正式产品入口、独立汇总和最终交付，不能称为 E2E。
 

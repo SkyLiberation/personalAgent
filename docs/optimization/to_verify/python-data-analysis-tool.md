@@ -39,7 +39,7 @@
 
 LongDS 的附件检查经共用 HTTP 入口上传 Netflix 原始 CSV。授权会话两次 Bash 执行成功，最终答复给出正确 SHA-256。未授权会话的两次模型请求均缺少 Bash 声明，没有执行记录。该检查覆盖附件及授权边界。[LongDS 检查](../../../.tmp/bash-execution-20261117/longds-final/report.json)
 
-GDP 最新正式复跑用 Bash 读取原件，完成表格写入并返回正式答复，达到整例验收判据。[最新同题对比](../../problems/toolathlon/agent-comparison.md#正式配置与原件预载定向复验)
+Google Workspace 重新授权后，`gdp-cr5-analysis` 使用各自的独立测试表。personalAgent 和 DeepSeek Harness 均通过官方评分。[逐题结果](../../problems/toolathlon/agent-comparison.md#逐题结果)
 
 ## 在同一 Turn 内复用 Bash 容器
 
@@ -168,7 +168,7 @@ LongDS 正式入口实跑验证了模型对 `/work` 的轮内和跨轮复用，�
 
 采用一个独立 `execute_python` 工具，复用现有 Artifact 读写和受控沙箱。对比：自动统计并注入 Context 已撤回；在 `retrieval_experiment` 增加 `analyze_results` 会把可编程计算绑定到检索业务，本轮不采用；通用 Shell 或长期 Notebook 会扩大状态、权限和恢复面，首期不引入。独立工具只承载一次有界 Python 执行，不建立插件平台或新的任务编排。
 
-外部依据与实际调用链见[按需计算比较](../../agentRef/tool-execution-and-safety.md#9-模型按需计算数据与结果反馈)。采纳模型生成代码、执行侧处理数据和实际反馈消费；不复制外部默认权限，不据外部实现宣称本工程收益。
+外部依据与实际调用链见[按需计算比较](https://github.com/SkyLiberation/personalAgent/blob/4aab7722c20c1bad60632bc56e48177ae040b62c/docs/agentRef/tool-execution-and-safety.md#9-%E6%A8%A1%E5%9E%8B%E6%8C%89%E9%9C%80%E8%AE%A1%E7%AE%97%E6%95%B0%E6%8D%AE%E4%B8%8E%E7%BB%93%E6%9E%9C%E5%8F%8D%E9%A6%88)。采纳模型生成代码、执行侧处理数据和实际反馈消费；不复制外部默认权限，不据外部实现宣称本工程收益。
 
 ## 2. 需求与责任
 
@@ -199,7 +199,7 @@ LongDS 正式入口实跑验证了模型对 `/work` 的轮内和跨轮复用，�
 | 原检索实验工具 | 数据集与候选协议、受信评分、冻结、正式评测事实 | Python 可分析获准结果；自行打印分数不能写入正式评分、冻结或实验回执 |
 | 原知识写入及外部服务工具 | 各自授权、业务写入口及副作用事实 | 仍由模型另外提出原工具调用；代码输出不触发写入或授予权限 |
 
-首期采用[外部比较中的工具并列方式](../../agentRef/tool-execution-and-safety.md#91-代码执行与其他工具的架构关系)。模型可先取得数据引用，再计算、补读或提出下一工具调用，顺序由模型决定。沙箱不注入 `ToolExecutor`、ArtifactService、凭证或宿主API；stdout 中即使含工具名、命令JSON或“已完成”文字，也只作为原件内容进入观察，不能被解析为新的 Proposal、Receipt 或权限。
+首期采用[外部比较中的工具并列方式](https://github.com/SkyLiberation/personalAgent/blob/4aab7722c20c1bad60632bc56e48177ae040b62c/docs/agentRef/tool-execution-and-safety.md#91-%E4%BB%A3%E7%A0%81%E6%89%A7%E8%A1%8C%E4%B8%8E%E5%85%B6%E4%BB%96%E5%B7%A5%E5%85%B7%E7%9A%84%E6%9E%B6%E6%9E%84%E5%85%B3%E7%B3%BB)。模型可先取得数据引用，再计算、补读或提出下一工具调用，顺序由模型决定。沙箱不注入 `ToolExecutor`、ArtifactService、凭证或宿主API；stdout 中即使含工具名、命令JSON或“已完成”文字，也只作为原件内容进入观察，不能被解析为新的 Proposal、Receipt 或权限。
 
 让Python调用其他工具属于程序化工具编排，与数据计算是不同的执行契约。本轮不实现该桥接；当前没有封存证据表明新工具必须绕过模型轮次才能完成目标。若后续真实用例需要，须另行证明收益，并在每个嵌套调用上复用原 Schema、权限、预算、业务写入口、审计及恢复绑定；不能只向沙箱暴露服务对象，也不预建通用工具代理平台。固定流程或分析技能可以指导模型，不能取得执行权限或代替用户结果验收。
 
@@ -226,7 +226,7 @@ stdout 为任意 UTF-8 文本，可用 `print` 输出数字、JSON或CSV，不�
 
 ### 3.1 Schema与描述的外部对照复审（2026-10-22）
 
-本节拥有工具接口的依据与机制。首轮已实施、固定回放并撤回的历史见§3.2；用户随后明确模型有自主工具选择权，本轮重新接入由§3.3拥有，不重开旧组。用户要求先参考优秀实践，故先核对[两份独立实现的正式声明和模型消费链](../../agentRef/tool-execution-and-safety.md#10-python工具的参数结构与字段说明)，再决定本项目的适配。
+本节拥有工具接口的依据与机制。首轮已实施、固定回放并撤回的历史见§3.2；用户随后明确模型有自主工具选择权，本轮重新接入由§3.3拥有，不重开旧组。用户要求先参考优秀实践，故先核对[两份独立实现的正式声明和模型消费链](https://github.com/SkyLiberation/personalAgent/blob/4aab7722c20c1bad60632bc56e48177ae040b62c/docs/agentRef/tool-execution-and-safety.md#10-python%E5%B7%A5%E5%85%B7%E7%9A%84%E5%8F%82%E6%95%B0%E7%BB%93%E6%9E%84%E4%B8%8E%E5%AD%97%E6%AE%B5%E8%AF%B4%E6%98%8E)，再决定本项目的适配。
 
 **当前证据。** [实发声明审计](../../../.tmp/python-schema-reference-review-20261022/schema-audit.json)确认原工具总说明790字符，Schema序列化1845字符；包含引用身份在内的15个属性节点均无字段description，program、inputs、文件name和resource_ref也没有局部说明。缺口来自typed字段定义，strictify保留description，没有在运输途中丢失。原Args的inputs默认空元组，但native strictify把program和inputs都列为必填，工具说明没有明确解释无文件时也须传空数组。Schema含一处oneOf、discriminator、maxItems及四处minLength，是否被Provider强制是独立问题，不能以参数体量或字段数量推断失败原因。
 
@@ -374,7 +374,7 @@ L1 确认无法独立执行后，Runtime 已接入显式独立许可并映射既
 
 **目标与准入。** 用户要求直接参考 Code Agent 相关工具设计，不再独立发明工具协议。设计核对完成后，用户授权接入生产接口并验证；本节进入实施阶段，完成情况按实际证据更新，决定见 [ADR 0043](../../adr/0043-direct-code-agent-tool-parameters.md)。本次原始源码、dirty patch、Journal 全量清单及执行账本保存在 [.tmp/code-agent-tool-production-20261024](../../../.tmp/code-agent-tool-production-20261024/progress.md)。新候选的真实依据是原生历史已接入的 LongDS 第 3 轮：第一次有 code／input_files=[] 却漏 program_ref，收到完整配对拒绝后，第二次有 code／program_ref=null 却漏 input_files，两次源码均为 1,147 字符、无执行。两个失败物理请求分别为 ab3f94abe6ca4526b00617aa6cf7305c、9d96e7fb646a42f4a329b6064bfefd69；首响应有可见思考，修复响应没有返回思考正文，未知部分不猜测。旧三键、字段文案和原生续接已实际到达，不能再以补一句“必须填”作为本轮方案。
 
-**选定来源与修正判断。** [Code Agent 固定源码对照](../../agentRef/tool-execution-and-safety.md#11-code-agent-执行工具的最小输入与默认值)拥有来源清单。以 OpenHands CodeAct 的直接 code 参数作为 Python 动作形式，以 Codex exec_command 的单必填执行内容、可选执行项及 strict=false 作为参数声明和默认值处理基准。OpenHands 0.59.0 还要求 security_risk，不能宣称它只有一个字段；本工程权限由现有确定性治理拥有，不要求模型再提交风险等级。此前只是借用 code 字段，却继续让模型搬运三键互斥／空值契约，采纳不充分；新设计不保留该程序来源二选一。
+**选定来源与修正判断。** [Code Agent 固定源码对照](https://github.com/SkyLiberation/personalAgent/blob/4aab7722c20c1bad60632bc56e48177ae040b62c/docs/agentRef/tool-execution-and-safety.md#11-code-agent-%E6%89%A7%E8%A1%8C%E5%B7%A5%E5%85%B7%E7%9A%84%E6%9C%80%E5%B0%8F%E8%BE%93%E5%85%A5%E4%B8%8E%E9%BB%98%E8%AE%A4%E5%80%BC)拥有来源清单。以 OpenHands CodeAct 的直接 code 参数作为 Python 动作形式，以 Codex exec_command 的单必填执行内容、可选执行项及 strict=false 作为参数声明和默认值处理基准。OpenHands 0.59.0 还要求 security_risk，不能宣称它只有一个字段；本工程权限由现有确定性治理拥有，不要求模型再提交风险等级。此前只是借用 code 字段，却继续让模型搬运三键互斥／空值契约，采纳不充分；新设计不保留该程序来源二选一。
 
 **架构分析。** 原链为 Conversation → model_actions 原生声明／解码 → Tool Port → PythonExecutionService → 原 Docker Port；Artifact 与 Journal 仍分别拥有字节和执行事实。模型负责代码、文件选择和后续动作；运行系统负责身份、授权、额度、固定镜像及实际终态。新方案继续采用原独立执行工具，不新建 CodeAgent、Notebook、工具目录、代理桥或文件系统 owner。Code Agent 的长期 workspace／IPython 与本工程每次有界执行不同，不能因为照参考接口就扩大宿主 Shell、网络或可恢复解释器状态。唯一必要的参数适配是保留当前获准 Artifact 的可选文件绑定；省略表示不挂载文件，绝不自动从代码、任务或旧记录发现文件。
 
@@ -414,7 +414,7 @@ execute_python
 
 **问题与重新准入。** §3.7 的新两轮轨迹有4次文件引用拒绝，第二轮曾收到反馈后再次把 revision 写成字符串；原生历史及直接参数已经成立，继续提醒整数不能消除不必要的填写责任。用户授权继续简化，并要求每项设计优先基于优秀实践。本节是模型可见工具协议变更，依据为同一真实轨迹，语义答案问题继续暂缓，不改变 direct／claim 可替换结果模块。实施与原始身份保存在 [.tmp/resource-id-tool-production-20261024](../../../.tmp/resource-id-tool-production-20261024/progress.md)。
 
-**逐项采用依据。** [固定源码比较](../../agentRef/tool-execution-and-safety.md#12-文件选择与运行环境分责)核对了声明、模型消费及实际运行链；成熟机制是起点，效果仍由本地验证决定。
+**逐项采用依据。** [固定源码比较](https://github.com/SkyLiberation/personalAgent/blob/4aab7722c20c1bad60632bc56e48177ae040b62c/docs/agentRef/tool-execution-and-safety.md#12-%E6%96%87%E4%BB%B6%E9%80%89%E6%8B%A9%E4%B8%8E%E8%BF%90%E8%A1%8C%E7%8E%AF%E5%A2%83%E5%88%86%E8%B4%A3)核对了声明、模型消费及实际运行链；成熟机制是起点，效果仍由本地验证决定。
 
 | 决定 | 优秀实践与本工程必要适配 |
 | --- | --- |

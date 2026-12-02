@@ -251,14 +251,68 @@ export type ConversationTurnRequest = {
   client_request_id: string;
   text: string;
   create_session: boolean;
-  user_id: string;
+  input_artifact_refs?: ConversationArtifactRef[];
 };
 
 type ConversationTurnIdentity = { turn_id: string; session_id: string };
+export type ConversationArtifactRef = {
+  resource_type: "artifact";
+  resource_id: string;
+  revision: number;
+  owner: { tenant_id: string; user_id: string };
+};
+
+export function isConversationArtifactRef(value: unknown): value is ConversationArtifactRef {
+  if (!value || typeof value !== "object") return false;
+  return "resource_type" in value && value.resource_type === "artifact"
+    && "resource_id" in value && typeof value.resource_id === "string" && value.resource_id.length > 0
+    && "revision" in value && typeof value.revision === "number" && Number.isSafeInteger(value.revision) && value.revision > 0
+    && "owner" in value && !!value.owner && typeof value.owner === "object"
+    && "tenant_id" in value.owner && typeof value.owner.tenant_id === "string"
+    && "user_id" in value.owner && typeof value.owner.user_id === "string";
+}
+
+type ConversationResource = {
+  resource: { filename: string; resource_ref: ConversationArtifactRef };
+  download_url: string;
+};
+
+export function uploadConversationAttachment(file: File, signal: AbortSignal): Promise<ConversationResource> {
+  const body = new FormData();
+  body.append("file", file);
+  return requestFormData<ConversationResource>("/api/artifacts/upload", {method: "POST", body, signal});
+}
+type ConversationHistoryMessage = { role: "user" | "assistant"; content: string };
+export type ConversationHistoryTurn = {
+  turn_id: string;
+  goal_round: { goal_id: string; revision: number; round_number: number; objective: string; max_goal_rounds: number } | null;
+  disposition: string;
+  messages: ConversationHistoryMessage[];
+  progress_messages: ConversationHistoryMessage[];
+  input_artifacts: ConversationResource[];
+  resources: ConversationResource[];
+};
+
+export type SessionGoalView = {
+  goal: { id: string; revision: number; objective: string; phase: "active" | "paused" | "blocked" | "complete";
+    roundsStarted: number; maxGoalRounds: number; blockedReason?: { message: string } } | null;
+  activation?: "armed" | "disarmed";
+};
+
+export async function sessionGoal(sessionId: string, options: {command?: string; signal?: AbortSignal}): Promise<SessionGoalView> {
+  const response = await fetch(`/api/conversation/sessions/${encodeURIComponent(sessionId)}/goal`, {
+    headers: { ...authHeaders(), "Content-Type": "application/json" }, signal: options.signal,
+    method: options.command === undefined ? "GET" : "POST",
+    body: options.command === undefined ? undefined : JSON.stringify({text: options.command}),
+  });
+  const result = await response.json();
+  if (!response.ok) throw new ConversationTurnError(response.status, result.detail);
+  return result;
+}
 
 export type ConversationTurnEvent =
   | ({ type: "status" | "pending" } & ConversationTurnIdentity)
-  | ({ type: "done"; answer: string } & ConversationTurnIdentity)
+  | ({ type: "done"; answer: string; disposition: string; resources: ConversationResource[] } & ConversationTurnIdentity)
   | { type: "answer_delta"; answer: string };
 
 export class ConversationTurnError extends Error {
@@ -292,7 +346,10 @@ function decodeConversationEvent(frame: string): ConversationTurnEvent | undefin
         && "session_id" in value && typeof value.session_id === "string") {
       const identity = { turn_id: value.turn_id, session_id: value.session_id };
       if (type === "status" || type === "pending") return { type, ...identity };
-      if (type === "done" && answer !== undefined) return { type, ...identity, answer };
+      if (type === "done" && answer !== undefined && "disposition" in value && typeof value.disposition === "string") {
+        const resources = "resources" in value && Array.isArray(value.resources) ? value.resources as ConversationResource[] : [];
+        return { type, ...identity, answer, disposition: value.disposition, resources };
+      }
     }
   }
   throw new Error("对话服务返回了无效的流事件。");
@@ -344,7 +401,7 @@ export async function streamConversationTurn(
 export async function steerConversationTurn(
   turnId: string,
   sessionId: string,
-  request: { text: string; user_id: string; client_request_id: string },
+  request: { text: string; client_request_id: string },
 ): Promise<void> {
   const response = await fetch(`/api/conversation/turns/${encodeURIComponent(turnId)}/steer`, {
     method: "POST",
@@ -363,13 +420,12 @@ export async function steerConversationTurn(
 
 export async function resumeConversationTurn(
   turnId: string,
-  userId: string,
-  signal: AbortSignal,
+  signal?: AbortSignal,
 ): Promise<Extract<ConversationTurnEvent, { type: "done" }>> {
   const response = await fetch(`/api/conversation/turns/${encodeURIComponent(turnId)}/resume`, {
     method: "POST",
     headers: { "Content-Type": "application/json", ...authHeaders() },
-    body: JSON.stringify({ user_id: userId }),
+    body: JSON.stringify({}),
     signal,
   });
   const value = await response.json().catch(() => null) as {
@@ -377,10 +433,12 @@ export async function resumeConversationTurn(
     turn_id?: unknown;
     session_id?: unknown;
     message?: { content?: unknown };
+    disposition?: unknown;
+    resources?: ConversationResource[];
   } | null;
   if (!response.ok) throw new ConversationTurnError(response.status, value?.detail);
-  if (typeof value?.turn_id !== "string" || typeof value.session_id !== "string"
-      || typeof value.message?.content !== "string") {
+  if (value?.turn_id !== turnId || typeof value.session_id !== "string"
+      || typeof value.message?.content !== "string" || typeof value.disposition !== "string") {
     throw new Error("对话服务返回了无效的恢复结果。");
   }
   return {
@@ -388,7 +446,72 @@ export async function resumeConversationTurn(
     turn_id: value.turn_id,
     session_id: value.session_id,
     answer: value.message.content,
+    disposition: value.disposition,
+    resources: value.resources ?? [],
   };
+}
+
+export async function fetchConversationHistory(sessionId: string, signal: AbortSignal): Promise<ConversationHistoryTurn[]> {
+  const response = await fetch(`/api/conversation/sessions/${encodeURIComponent(sessionId)}/turns`, {
+    headers: authHeaders(), signal,
+  });
+  if (response.status === 404) return [];
+  if (!response.ok) throw new ConversationTurnError(response.status, undefined);
+  return response.json();
+}
+
+export type ConversationSessionSummary = { session_id: string; title: string; latest_turn_id: string };
+
+export function fetchConversationSessions(signal: AbortSignal): Promise<ConversationSessionSummary[]> {
+  return requestJson("/api/conversation/sessions", {signal});
+}
+
+export type ConversationMetrics = {
+  snapshot: {
+    trace_revision: number;
+    audit_status: "available" | "unauthorized" | "unavailable";
+    model_calls: {
+      invocation_id: string; step_no: number | null; operation: string;
+      attempts: { lifecycle: { attempt_id: string; dispatched: boolean; caller_timed_out: boolean;
+        decode_status: string | null; transport_error: string | null; elapsed_ms: number | null };
+        original_status: "available" | "missing" | "corrupt" | "unavailable" | "not_received";
+        usage: { total_tokens: number | null } }[];
+    }[];
+    tool_steps: {step_no: number; calls: {call_id: string; model_tool_name: string | null;
+      gateway: {status: string; attempts: number | null; audit_ids: number[]};
+      next_request: {status: string}}[]}[];
+    audit_rows: {audit_id: number; tool_name: string; physical_attempts: {
+      attempt_id: string; duration_ms: number | null; caller_timed_out_at: string | null}[]}[];
+  };
+  metrics: {key: string; label: string; value: number | null; unit: string;
+    observed: number; eligible: number; uncovered_calls: number; uncovered_sources: number;
+    dimension: string | null; status: string}[];
+};
+
+export function fetchConversationMetrics(turn: string, step: number | null, signal: AbortSignal) {
+  const path = `/api/conversation/turns/${encodeURIComponent(turn)}/metrics`;
+  return requestJson<ConversationMetrics>(step === null ? path : `${path}?step=${step}`, { signal });
+}
+
+export type SessionMetrics = {
+  session_id: string;
+  turns: {turn_id: string; trace_revision: number; audit_status: ConversationMetrics["snapshot"]["audit_status"]}[];
+  metrics: ConversationMetrics["metrics"];
+};
+
+export function fetchSessionMetrics(session: string, signal: AbortSignal) {
+  return requestJson<SessionMetrics>(`/api/conversation/sessions/${encodeURIComponent(session)}/metrics`, { signal });
+}
+
+export async function downloadConversationResource(item: ConversationResource): Promise<void> {
+  const response = await fetch(item.download_url, { headers: authHeaders() });
+  if (!response.ok) throw new ConversationTurnError(response.status, undefined);
+  const url = URL.createObjectURL(await response.blob());
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = item.resource.filename;
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
 export function uploadEntryFile(

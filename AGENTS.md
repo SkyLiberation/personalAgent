@@ -23,7 +23,7 @@
 - Product E2E 必须由目标用户的自然表达进入正式入口，经过生产 Composition Root、真实模型和 canonical 决策、执行、Verification、Completion 链路。脚本替代模型决策、直调组件或注入中间结果只能证明其实际边界，不能作为产品 E2E、baseline 或发布证据。
 - E2E 自动断言用户结果与必要反事实；对象、调用、Trace、状态或局部通过不能替代用户结果。原始用户结果与局部检查点分别计分，按最早责任与因果关系归因；内部路径只有属于公开契约时才能作为产品通过条件，独立后续失败不否定已成立机制。
 - 默认产品语言为中文。生产 Prompt 的任务逻辑及仓库编写的评测 Prompt、说明和结果报告以中文为主。公开数据集的题面、材料和标签沿用上游版本。明确的多语言产品契约按同一语义分别验证和报告，结论以实际验证的语言为限。代码、协议、命令与 URL 保留原文。
-- 模型语义设计或异常定位按 [CTX 输入审计](docs/devSpec/context-memory-retrieval.md#12-system-prompt-与-context-的设计及问题分析)核对实际请求、构造链及同轨迹 think；依据不清时中立追问或反问。模型依赖链按 [EVD 连续验证](docs/devSpec/change-evidence.md#11-模型依赖链必须连续验证)消费实际输出。
+- 模型语义设计或异常定位按 [CTX 输入审计](docs/devSpec/context-memory-retrieval.md#12-system-prompt-与-context-的设计及问题分析)核对实际请求、构造链和输出。可用且获准读取的同次诊断记录用于辅助定位，仍有关键歧义时按 CTX 开展有界的中立追问。模型依赖链按 [EVD 连续验证](docs/devSpec/change-evidence.md#11-模型依赖链必须连续验证)消费实际输出。
 - 局部语义判断类修复的重复次数、组级验收与停止规则，按[方案推进验证规则](.agents/skills/analyze-proposal-progress/SKILL.md#3-方案验证与重复次数)执行。
 - 核验漏放按 [QLT](docs/devSpec/quality-security.md#21-核验漏放先验证最小充分上下文)检查最小充分输入；按预声明判据仍不满足核验契约时，停止对应生产准入并重审任务设计。核验点通用，每次未识别归类到明确判据与真实轨迹用例。
 
@@ -84,7 +84,7 @@
 | 规范 | 适用任务与识别信号 | 必读细则 |
 | --- | --- | --- |
 | `EVD` | 新增功能、能力优化、缺陷修复、工程重构；制定设计项、优化项、docs-first、验收计划、baseline、消融、target E2E；处理独立阻塞、重复阻塞、方案复审、方案 critic、方案一致性；审查模型依赖链、奥卡姆剃刀与复杂度准入 | [变更证据与设计准入](docs/devSpec/change-evidence.md) |
-| `REF` | 调研优秀智能体、外部智能体或 Agent Harness 比较；同类机制、重复阻塞复审中的外部方法检索；参考 Claude Code、GPT/Codex、OpenHands、DeepSeek Harness、Gemini CLI、Hermes Agent、Letta、LangGraph 的外部能力机制 | [优秀智能体能力组件参考](docs/agentRef/README.md) |
+| `REF` | 调研优秀智能体、外部智能体或 Agent Harness 比较；同类机制、重复阻塞复审中的外部方法检索；参考 Claude Code、GPT/Codex、OpenHands、DeepSeek Harness、Gemini CLI、Hermes Agent、Letta、LangGraph 的外部能力机制 | [外部机制参考细则](docs/devSpec/external-reference.md) |
 | `ARC` | 架构定义与设计、业务适配、架构分析、调整架构分层、维护架构基线、业务事实与状态归属；设计 Schema、Model、Repository、Port、Adapter；核对 Application Capability、Product Aggregate、派生数据、缓存、物化投影和生产可达性 | [架构边界与事实归属](docs/devSpec/architecture-ownership.md) |
 | `EXE` | 修改 Proposal、Admission、ToolCall 协议；调整 Plan 审阅与 planning-safe 工具可达性；调整 Command、Approval、digest、Receipt 的执行绑定；设计 Execution、Verification、Completion、replay 与 durable execution | [智能体决策与受治理执行](docs/devSpec/agentic-execution.md) |
 | `CTX` | 审计 Context、System Prompt、模型输入、模型推理记录、中立追问和反馈执行异常；调整 Memory、RAG、Artifact、检索、权限过滤、预算物化；核对 Capability Projection 与服务提供方等价绑定 | [上下文、记忆与检索](docs/devSpec/context-memory-retrieval.md) |
@@ -93,18 +93,23 @@
 | `QLT` | 公开数据集的 Real E2E、Offline Eval 与真实环境 smoke 的验证设计；局部语义判断类修复、重复验证；解释停用范围与历史证据：单元测试、tests/、Contract、Integration；定位 E2E 阻塞、核验漏放、最小充分上下文；核对 Trace、安全、权限、审计与评测职责 | [测试、评估、观测与安全](docs/devSpec/quality-security.md) |
 | `REL` | 实施 Schema 迁移、协议迁移与兼容窗口；记录 ADR；执行发布评审、合并验收与完成门禁 | [迁移、ADR 与完成门禁](docs/devSpec/migration-release.md) |
 
-数据集对照运行与失败归因用 `compare-dataset-agents`，已有结果汇总用 `compare-agent-benchmark-performance`。上下文模式修改必须用[上下文管理](.agents/skills/manage-model-context/SKILL.md)并维护对应文档。方法归 skill，门禁归细则。
+按本次要交付的结果选择工程 skill。上下文模式修改必须使用上下文管理 skill 并同步对应文档。细则给出工程门禁，方案验证的重复次数与组级判据见第 2.1 节。
 
-| 任务 | 使用的 skill | 方法与输出职责 |
+| 任务 | 使用的 skill | 交付重点与对应文档 |
 | --- | --- | --- |
-| LLM 决策设计或排障 | [设计](.agents/skills/design-llm-decisions/SKILL.md)、[排障](.agents/skills/troubleshoot-llm-decisions/SKILL.md) | 从目标设计契约，从失败定位责任 |
-| 参考开源方案 | [参考开源方案](.agents/skills/reference-open-source-solutions/SKILL.md) | 源码追踪、实现对照与采用落点 |
-| 架构定义与设计、业务适配检查或架构维护 | [架构设计与维护](.agents/skills/design-project-architecture/SKILL.md) | 业务适配、职责契约、依赖装配与实现一致性 |
-| 编写、修改、重构代码或检查局部结构质量 | [编码质量](.agents/skills/write-quality-code/SKILL.md) | 业务聚焦、内聚耦合、变化隔离、切面与结构质量 |
-| 切换或维护 feature flag | [开关管理](.agents/skills/manage-feature-flags/SKILL.md) | 生效配置与实验组 |
-| 描述方案落地阻塞 | [问题描述](.agents/skills/describe-project-problems/SKILL.md) | 前因后果、链路传导、历史复现与关键责任 |
-| 审计必要性、优化前后差异或逐点 E2E 覆盖 | [方案审计](.agents/skills/audit-project-proposals/SKILL.md) | 问题聚焦、设计清晰与解耦、参考对比及证据 |
-| 制定具体方案验证计划，或分析已有方案的迭代受阻、去留与新问题关联 | [方案推进分析](.agents/skills/analyze-proposal-progress/SKILL.md) | 实践核对、验证与因果分析，保留局部收益并决定去留 |
+| 只读分析本 Agent 或外部 Agent 的现有代码设计 | [Agent 代码设计分析](.agents/skills/analyze-agent-code-design/SKILL.md) | 核对职责和依赖，本仓库从[代码地图](docs/architecture/code-map.md)定位 |
+| 制定、调整本仓库架构或维护架构基线 | [架构设计与维护](.agents/skills/design-project-architecture/SKILL.md) | 从[现行架构](docs/architecture/README.md)确定契约与装配 |
+| 编写、重构代码或评审具体改动的局部质量 | [编码质量](.agents/skills/write-quality-code/SKILL.md) | 依据 [COD](docs/devSpec/code-structure.md)检查改动与直接调用方 |
+| 判断外部开源机制如何用于本工程 | [参考开源方案](.agents/skills/reference-open-source-solutions/SKILL.md) | 核对固定版本源码、实际调用链和适用前提 |
+| 设计模型要做的决定及其输出 | [LLM 决策设计](.agents/skills/design-llm-decisions/SKILL.md) | 定义合法选择、输出和消费者 |
+| 定位一次已有模型调用的异常 | [LLM 决策排障](.agents/skills/troubleshoot-llm-decisions/SKILL.md) | 从轨迹定位最早偏差，复用[工程排查记录](docs/interviewExercise/cases/README.md#工程排查记录) |
+| 核对实发模型输入，或修改上下文模式 | [模型上下文管理](.agents/skills/manage-model-context/SKILL.md) | 按[上下文索引](docs/context/README.md)定位实发输入及模式正文 |
+| 审计方案各项改动的必要性和覆盖 | [方案审计](.agents/skills/audit-project-proposals/SKILL.md) | 按 [EVD](docs/devSpec/change-evidence.md)逐项核对作用、净成本与覆盖 |
+| 制定具体验证计划或决定候选方案去留 | [方案推进分析](.agents/skills/analyze-proposal-progress/SKILL.md) | 依据 [QLT](docs/devSpec/quality-security.md)核对用例资格，制定计划或判断去留 |
+| 汇报方案落地阻塞 | [问题描述](.agents/skills/describe-project-problems/SKILL.md) | 说明偏差、影响和历史，重复阻塞按 [EVD 复审](docs/devSpec/change-evidence.md#72-重复阻塞先复审方案再继续) |
+| 切换功能或维护消融实验组 | [开关管理](.agents/skills/manage-feature-flags/SKILL.md) | 核对生效配置，维护[实验组记录](docs/evals/feature-flag-experiments.md) |
+| 在同一数据集运行双方对照或定位盲测差异 | [数据集 Agent 对照评测](.agents/skills/compare-dataset-agents/SKILL.md) | 隔离答案并定位逐题分歧，使用[正式评测入口](docs/evals/04-running-and-release.md) |
+| 只读比较已有测试集结果 | [Agent 测试集性能比对](.agents/skills/compare-agent-benchmark-performance/SKILL.md) | 按[运行归档](docs/evals/04-running-and-release.md#新运行的归档位置)配对，报告得分与耗时等指标 |
 
 | 目标目录 | 修改前追加读取 |
 | --- | --- |

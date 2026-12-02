@@ -11,11 +11,11 @@ git clone --filter=blob:none --no-checkout --depth 1 https://github.com/JinyiHan
 git -C .tmp/skill-use-bench-upstream fetch --depth 1 origin 1a80e93479e1a9f5ce4be2e27550edaf7f9d6ffc
 docker build -t personal-agent-skill-use:local -f evals/Skill-Use-Bench/Dockerfile evals/Skill-Use-Bench
 docker build -f evals/deepseek-runtime.Dockerfile --build-arg BASE_IMAGE=personal-agent-skill-use:local -t personal-agent-dsh-skill-use:local evals
-python -m evals.Skill-Use-Bench.run --upstream .tmp/skill-use-bench-upstream --personal-skill --product-flags --output .tmp/skill-use-run
+python -m evals.Skill-Use-Bench.run --upstream .tmp/skill-use-bench-upstream --personal-skill --output .tmp/skill-use-run
 .\.venv\Scripts\python.exe -m evals.Skill-Use-Bench.grade .tmp/skill-use-run --output .tmp/skill-use-grade
 ```
 
-基线对照省略 `--personal-skill`，并使用新的输出目录。`--product-flags` 使用项目配置的核验开关，省略时继承共享评测脚手架的覆盖。评分读取 `.env` 中的 `LONGDS_JUDGE_*`。官方 rubric 接收由双方原生调用和回执投影的轨迹。独立 PDF 检查同时调用上游验证函数并比较原文件与交付件的逐页文本、尺寸和旋转。原始轨迹、评分和实际交付件保存在各自的归档目录。
+基线对照省略 `--personal-skill`，并使用新的输出目录。评分读取 `.env` 中的 `LONGDS_JUDGE_*`。官方 rubric 接收由双方原生调用和回执投影的轨迹。独立 PDF 检查同时调用上游验证函数并比较原文件与交付件的逐页文本、尺寸和旋转。原始轨迹、评分和实际交付件保存在各自的归档目录。
 
 单独验证本 Agent 的作用域时，追加 `--agent personal-agent --personal-skill-scope project` 或 `--agent personal-agent --personal-skill-scope user`。`project` 同时安装同名的工程级和用户级技能，`user` 只安装用户级技能。评分会校验实际模型请求里的目录以及完整正文回执的来源。
 

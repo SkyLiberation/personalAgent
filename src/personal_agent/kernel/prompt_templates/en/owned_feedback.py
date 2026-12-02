@@ -50,10 +50,6 @@ TRANSLATIONS = {
         source_version='2026-10-27.v1', version='2026-10-27.v1',
         template='The save request has no accepted record bound to this execution identity.',
     ),
-    'tools.verification.criteria_coverage': PromptTranslation(
-        source_version='2026-10-27.v1', version='2026-10-27.v1',
-        template='The final verification output did not cover each current criterion_id exactly once; a verification receipt cannot be formed.',
-    ),
     'artifacts.ref_unavailable': PromptTranslation(
         source_version='2026-10-27.v1', version='2026-10-27.v1',
         template='The file ID is outside the currently readable set or resolves to multiple distinct exact references.',
@@ -717,9 +713,5 @@ TRANSLATIONS = {
     'web_source.response_limit': PromptTranslation(
         source_version='2026-10-27.v1', version='2026-10-27.v1',
         template='The web response exceeds the 4 MiB capacity; the body was not delivered.',
-    ),
-    'verification.cited_support_rejection.explanation': PromptTranslation(
-        source_version='2026-10-27.v1', version='2026-10-27.v1',
-        template='The submitted evidence does not sufficiently support the listed draft claims, so they are not delivered yet. This does not prove that the source lacks support or that the claims are necessarily false. Add existing citations, obtain further evidence, or revise the conclusions and submit again. When adding citations, you may retain supported draft text; do not change facts merely to rewrite the draft.',
     ),
 }

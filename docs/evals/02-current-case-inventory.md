@@ -1003,8 +1003,7 @@ OpenAI 提取正文为 119,079 字符，哈希仍为
 该样本超过预声明 60 秒，停止新增 live。独立旧代码副本在
 `C:/pae/web-tools-split-20260904/minus/`，**正式 target-minus-mechanism E2E 尚未执行**；旧副本上的低成本
 检查不冒充正式消融。搜索数量下降不构成效率提升证明，尤其本次总 token 高于历史 target。由于随机轨迹及网页
-返回可能不同，不把这两个数字当成确定性成本回归结论。候选保持独立准入，剩余验证由
-[详细设计](../future/conversation-web-research-tools.md)限定；没有扩大修改或运行发布矩阵，不声明可发布。
+返回可能不同，不把这两个数字当成确定性成本回归结论。按原判据，正式对照需固定用户输入、初始事实、模型、配置及独立评分器，仅移除发现与读取的分离机制，并核对中文比较正文、官方引用及保证范围。该样本的证据目前限于指定 URL 读取和原文消费。
 
 最终低成本回归为 `265 passed`、17.26 秒，3 条第三方弃用警告；Ruff、package DAG、devSpec 与
 `git diff --check` 通过。七份变更文档核对了 45 个本地链接、19 个标题锚点、21 张表和代码块配对。
@@ -1154,7 +1153,7 @@ Prompt、Schema、模型、预算或 Verifier，也没有运行真实 E2E。固�
 
 原始报告有两项诊断限制，保留而不追溯改写：独立 grader 对 MCP 限定措辞的另一条批评尚不足以作为失败依据，本次以明确的 OpenAI 结果保证错误立证；通用 `earliest_failure` 根据 `delivered=false` 与来源域名输出 `required_sources_observed_but_not_delivered`，但它没有分析已发送正文，不能用该标签推断 Completion 根因。预算 Finalization 已触发但仍交付了答案，本次失败不以 token 数量作为 gate。
 
-历史隔离候选 `C:/pae/interaction-verification-separated-candidate-v6-20260903/report.json` 的 checksum 仍为 `36d1bef480f0e3833c4d6d0baf8bf5edf0ca78b60776aad49444c5261c186b5f`，历史 `12/12` 结果不改写；其配置是 `mimo-v2.5 + json_schema`，且标题控制输入含 Unicode replacement character。它不能充当当前 `json_object` 与本次实质错误答案的同输入资格证据；修复损坏字符的控制必须使用新输入身份，不能静默替换历史样本。本轮未再次调用候选模型，也未修改生产 Verifier；后续边界资格审查由[条件设计](../future/conversation-verification-false-positive.md)拥有。
+历史隔离候选 `C:/pae/interaction-verification-separated-candidate-v6-20260903/report.json` 的 checksum 仍为 `36d1bef480f0e3833c4d6d0baf8bf5edf0ca78b60776aad49444c5261c186b5f`，历史 `12/12` 结果不改写；其配置是 `mimo-v2.5 + json_schema`，且标题控制输入含 Unicode replacement character。它不能充当当前 `json_object` 与本次实质错误答案的同输入资格证据；修复损坏字符的控制必须使用新输入身份，不能静默替换历史样本。本轮未再次调用候选模型，也未修改生产 Verifier；后续验证按[统一答复核验的复现条件](../optimization/claim-revision-nonconvergence.md#统一答复核验的复现条件)判断。
 
 事前登记位于 `C:/pae/verifier-review-preregister-20260904/20260904T065144.421118Z-15320-029cfa2e/`，原命令、原始 pytest 输出和生产源码不变核对位于 `C:/pae/verifier-review-execution-20260904/20260904T065451.540300Z-15320-9d8d2d4a/`。本轮只执行上述一个 live 样本；超过 60 秒后没有追加 E2E，不估计误判概率，也不声明整个隔离候选被否定、缺陷已修复或当前 revision 可发布。
 
@@ -1258,7 +1257,7 @@ HTTP 耗时 454.100 秒，pytest 522.50 秒；14 个 Conversation 决策回合�
 `C:/pae/research-stop-final-audit-20260904/20260904T100827.951872Z-9128-00c9afa9/`，来源 checksum 均有效。
 本轮生产代码新增 38 行、删除 130 行，净减 92 行，无新模型调用、配置、持久化状态或双轨。
 局部来源保持通过不证明模型已取得充分证据、研究更省或及时交付；不得把后续未交付归因为“已有证据足够”。
-尚存取证选择问题回到[优化队列](../future/design-optimization-backlog.md)，不再保留已落地 Future 步骤。
+尚存的取证选择问题见[选证候选](../optimization/to_verify/claim-evidence-selection.md)。
 未继续改 Prompt、预算或 Verifier，未执行完整发布矩阵，不声明整体修复或可发布。
 
 最终相关回归为 `241 passed`、14.13 秒，三条第三方弃用警告；归档
@@ -1279,6 +1278,8 @@ Ruff、package DAG、devSpec、`git diff --check` 通过，908 项默认测试�
 | `E01` | Conversation HTTP | 简单解释、模糊请求澄清、新问题回答、跨会话 secret 不泄漏 | **混合回归用例**；验证普通 Conversation 的回答、澄清、继续与隔离 |
 | `DUR-001` | Conversation 后读取 `/api/conversation/runs/{ref}`，重启 Web | owner 可读 trace、其他 principal 404 | **安全/运维 Runtime Conformance**；主要结果是 trace API scope，不是普通 Conversation 用户结果 |
 | `OBS-001` | 同一 trace scope failure + server log | log 中有同 run ref 的 typed deny | **Observability conformance**；不参与产品完成率 |
+
+`ASK-001B` 的原断言核对项目代号、官方 URL、作用域和零写入。当时尚无针对回答是否凭官方来源解释工具定义或选择、调用及结果使用的判据。该用例涉及退役前的应用内知识能力。[知识管理退役决定](../adr/0061-remove-local-knowledge-management.md)
 
 `ASK-001A` 的 `ask-001a-original-passages-v1` grader 使用固定 checksum 的六个离线控制：列表、表格和自然段三种正控制，以及摘要缺原文、只含一条原文和错误第二原文三种负控制。定向单元测试为 `6/6` 判定符合预期；这只证明 grader 能区分当前控制，不是一次 live Product E2E，也不增加产品通过证据。现有 Product E2E 已改为记录 typed verdict，并由该 verdict 替换只检查两个日期出现的弱断言。
 
@@ -2004,7 +2005,7 @@ Conversation 自然提出长调查
 
 2026-09-22，完成 1 个从空资料起步的 MiMo v2.5 样本：自主取证、生成 claims、真实 Verifier 反馈、单项替换及再次核验连续消费，没有预置前稿或人工反馈。研究动作 Schema 合法 10/10、取证执行成功 8/8、替换应用及未改项保留 1/1，但目标语义修复 0/1；原始轨迹未通过，第二次修订在预声明时间边界后未执行。14 次模型请求共 151,028 tokens，没有供应商超时或重试。
 
-协议与局部保留取得一次消费证据，不据此外推稳定率；完整研究集合仍未通过，最终写作、正式 E2E 和修好后接续新反馈保持均未覆盖。按临时隔离 Offline 记录，不增加正式 catalog 或产品通过数。方法、分母、实际输入审计与结果解释由[修订第 141 节](../optimization/revision-feedback-loop.md#141-单个完整-claim-替换与工具分层评估)拥有，外部方法由[工具可靠性参考](../agentRef/verification-and-observability.md#4-工具可靠性的分层评估)拥有。
+协议与局部保留取得一次消费证据，不据此外推稳定率；完整研究集合仍未通过，最终写作、正式 E2E 和修好后接续新反馈保持均未覆盖。按临时隔离 Offline 记录，不增加正式 catalog 或产品通过数。方法、分母、实际输入审计与结果解释由[修订第 141 节](../optimization/revision-feedback-loop.md#141-单个完整-claim-替换与工具分层评估)拥有，外部方法由[工具可靠性参考](https://github.com/SkyLiberation/personalAgent/blob/4aab7722c20c1bad60632bc56e48177ae040b62c/docs/agentRef/verification-and-observability.md#4-%E5%B7%A5%E5%85%B7%E5%8F%AF%E9%9D%A0%E6%80%A7%E7%9A%84%E5%88%86%E5%B1%82%E8%AF%84%E4%BC%B0)拥有。
 
 ## 正文与引用分开编辑的连续 Offline
 

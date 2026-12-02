@@ -1,6 +1,6 @@
 # 个人知识 Agent 的场景拓展 Spec
 
-原问题编号：`NON-RESEARCH-TASK-DIRECTION-001`，保留选型取舍与来源追溯。2026-10-17 起草，2026-10-18 澄清研究扩展可以参与长任务验证后，独立新业务不再单独排队。本文保留场景比较及未采纳会议规格；当前主线由[研究扩展 Spec](knowledge-decision-delivery.md)拥有，准入由 [Future 队列](../../future/design-optimization-backlog.md)拥有。外部任务事实由[数据参考](../../agentRef/task-benchmarks.md)拥有。
+原问题编号：`NON-RESEARCH-TASK-DIRECTION-001`，保留选型取舍与来源追溯。2026-10-17 起草，2026-10-18 澄清研究扩展可以参与长任务验证后，独立新业务不再单独排队。本文保留场景比较及未采纳会议规格；当前主线由[研究扩展 Spec](knowledge-decision-delivery.md)拥有。外部任务事实由[数据参考](https://github.com/SkyLiberation/personalAgent/blob/4aab7722c20c1bad60632bc56e48177ae040b62c/docs/agentRef/task-benchmarks.md)拥有。
 
 ## 1. 目标、范围与依据
 
@@ -20,7 +20,7 @@
 | 私人资料分散，跨来源理解与实际行动不能脱节 | [MyPCBench](https://github.com/ljang0/MyPCBench)把匿名请求改写到一致的合成人物与应用；已核对筹备及改期题。它是模拟环境，不能替代真实提供方接入 | 资料支持议题和范围，日历提供当前排期事实；变更后更新正确对象并核对结果 |
 | 环境在等待中变化，Agent 忙等、早停或重复执行 | [SentinelBench](https://www.microsoft.com/en-us/research/articles/sentinelbench-a-benchmark-for-long-running-monitoring-agents/)研究有独立事件时间轴的监测任务；时间轴和应用均为合成 | 若真实目标需要等待，区分未满足、满足、取消和到期；减少无变化时模型调用。当前先作为后续候选，不直接恢复任意后台循环 |
 
-上述来源的任务与评分核查见[新增材料](../../agentRef/task-benchmarks.md#7-个人上下文事项执行与时间变化任务)。网页来源快照及 SHA-256 见[报告清单](../../../.tmp/agent-pain-scenarios-20261018/reports/source-manifest.json)。公开材料的存在与目标用户是否愿意采用是两项判断，实际需求仍待固定。
+上述来源的任务与评分核查见[新增材料](https://github.com/SkyLiberation/personalAgent/blob/4aab7722c20c1bad60632bc56e48177ae040b62c/docs/agentRef/task-benchmarks.md#7-%E4%B8%AA%E4%BA%BA%E4%B8%8A%E4%B8%8B%E6%96%87%E4%BA%8B%E9%A1%B9%E6%89%A7%E8%A1%8C%E4%B8%8E%E6%97%B6%E9%97%B4%E5%8F%98%E5%8C%96%E4%BB%BB%E5%8A%A1)。网页来源快照及 SHA-256 见[报告清单](../../../.tmp/agent-pain-scenarios-20261018/reports/source-manifest.json)。公开材料的存在与目标用户是否愿意采用是两项判断，实际需求仍待固定。
 
 ### 1.2 当前可复用基础与缺口
 
@@ -66,7 +66,7 @@
 
 这些机制接在每轮模型输入和动态动作执行的共同边界。业务路径可以变化，各能力仍消费同一身份、授权、事实引用及预算契约；稳定的日历事务由业务代码封装。hook、middleware 和模块装配只是组织这些职责的方式，存在这些名称不构成收益。
 
-固定源码可支持这种职责划分：[Deep Agents 的装配](https://github.com/langchain-ai/deepagents/blob/fd3e64ab6b605450bed5a2c22ef2ec84cd40542e/libs/deepagents/deepagents/graph.py#L894)把文件工具、子能力、摘要、审批等 middleware 及 checkpointer 交给 `create_agent`；[OpenHands 的 Conversation 运行循环](https://github.com/OpenHands/software-agent-sdk/blob/6530325e9dd0ea1b6b4f1994d7dab52764cfc3f1/openhands-sdk/openhands/sdk/conversation/impl/local_conversation.py#L1933)管理运行、暂停及停止条件，再驱动 Agent 步骤。2026-10-18 复核既有快照并校验摘要，未运行外部项目；它们分别提供装配与生命周期参考，不证明本工程日历恢复有效，也不要求照搬其 hook 控制权。完整比较仍由[源码参考](../../agentRef/multi-agent-and-delegation.md#11-子能力调用与内部循环的源码核对)拥有。
+固定源码可支持这种职责划分：[Deep Agents 的装配](https://github.com/langchain-ai/deepagents/blob/fd3e64ab6b605450bed5a2c22ef2ec84cd40542e/libs/deepagents/deepagents/graph.py#L894)把文件工具、子能力、摘要、审批等 middleware 及 checkpointer 交给 `create_agent`；[OpenHands 的 Conversation 运行循环](https://github.com/OpenHands/software-agent-sdk/blob/6530325e9dd0ea1b6b4f1994d7dab52764cfc3f1/openhands-sdk/openhands/sdk/conversation/impl/local_conversation.py#L1933)管理运行、暂停及停止条件，再驱动 Agent 步骤。2026-10-18 复核既有快照并校验摘要，未运行外部项目；它们分别提供装配与生命周期参考，不证明本工程日历恢复有效，也不要求照搬其 hook 控制权。完整比较仍由[源码参考](https://github.com/SkyLiberation/personalAgent/blob/4aab7722c20c1bad60632bc56e48177ae040b62c/docs/agentRef/multi-agent-and-delegation.md#11-%E5%AD%90%E8%83%BD%E5%8A%9B%E8%B0%83%E7%94%A8%E4%B8%8E%E5%86%85%E9%83%A8%E5%BE%AA%E7%8E%AF%E7%9A%84%E6%BA%90%E7%A0%81%E6%A0%B8%E5%AF%B9)拥有。
 
 ### 2.3 如何让用例检验 Harness
 
@@ -142,7 +142,7 @@
 - `long_horizon-f055`：从项目记录、沟通、邮件等来源准备自评，安排与主管的一对一并发出通知。原题有七个应用及薪酬语境，不能缩成两种输入后沿用原分数。
 - `long_horizon-f025`：根据群聊和联系人筹备活动、拟邀约、安排日程并记录计划。其多应用目标可参考，不能照搬所有社交动作来增加复杂度。
 
-任务文件、固定身份及评分限制见[原题审计](../../../.tmp/agent-pain-scenarios-20261018/task-audit.json)和[参考正文](../../agentRef/task-benchmarks.md#7-个人上下文事项执行与时间变化任务)。公开题面来自匿名请求的改写，应用及人物是合成的。本轮未取得或启动完整 VM，源码仓库也不提供其应用构建源及初始数据库，不能声称已准备可运行世界。
+任务文件、固定身份及评分限制见[原题审计](../../../.tmp/agent-pain-scenarios-20261018/task-audit.json)和[参考正文](https://github.com/SkyLiberation/personalAgent/blob/4aab7722c20c1bad60632bc56e48177ae040b62c/docs/agentRef/task-benchmarks.md#7-%E4%B8%AA%E4%BA%BA%E4%B8%8A%E4%B8%8B%E6%96%87%E4%BA%8B%E9%A1%B9%E6%89%A7%E8%A1%8C%E4%B8%8E%E6%97%B6%E9%97%B4%E5%8F%98%E5%8C%96%E4%BB%BB%E5%8A%A1)。公开题面来自匿名请求的改写，应用及人物是合成的。本轮未取得或启动完整 VM，源码仓库也不提供其应用构建源及初始数据库，不能声称已准备可运行世界。
 
 `MEETING-PREP-001` 是本工程改编用例的候选标识。第 3.4 节已固定中文请求、材料快照、确认范围及飞书测试日历候选；实际导入引用、租户身份、权限及执行预算仍待准备。原 rubric、参考动作、隐藏条件及答案只给准备／评分端；模型从合法材料和实际服务获得所需事实，不读取评分文件。
 
@@ -219,7 +219,7 @@ S1 交付预览后是等待批准，循环可以返回但建会目标未完成�
 
 方案共创、审校及关联知识维护继续服务有用的材料维护需求。当前主要是研究、写作、范围控制及受控知识写入的组合，不自动作为新增业务或长任务收益。上一版的 `DOC-REVISE-001` 未登记或执行，本轮撤下其主方向实施清单，保留公开素材及需求边界；不改变任何历史产品结果。
 
-修订素材由 [ARIES 与 Open Canvas 核查](../../agentRef/task-benchmarks.md#5-知识材料修订的具体来源)拥有。ARIES 作者新版含新增实验，不能由只有旧稿的模型补造；Open Canvas 的实际编辑链证明可定位实现存在，不证明本工程改稿正确或自主推进。
+修订素材由 [ARIES 与 Open Canvas 核查](https://github.com/SkyLiberation/personalAgent/blob/4aab7722c20c1bad60632bc56e48177ae040b62c/docs/agentRef/task-benchmarks.md#5-%E7%9F%A5%E8%AF%86%E6%9D%90%E6%96%99%E4%BF%AE%E8%AE%A2%E7%9A%84%E5%85%B7%E4%BD%93%E6%9D%A5%E6%BA%90)拥有。ARIES 作者新版含新增实验，不能由只有旧稿的模型补造；Open Canvas 的实际编辑链证明可定位实现存在，不证明本工程改稿正确或自主推进。
 
 若用户另行要求改稿或维护知识，仍须以当前有效引用、实际选择和真实新版验收，未选内容保持，原始资料保留。稿件、Note 和 Claim 生命周期分别处理；只有明确保存要求才走原 Knowledge 写入口。已注册知识工具的 `scoped_agent`／`workflow_activity` 曝光不等于主模型可用，正式入口接通情况先核实。
 
@@ -229,9 +229,9 @@ S1 交付预览后是等待批准，循环可以返回但建会目标未完成�
 
 | 方向 | 本轮取舍 | 仍保留的资料价值 |
 | --- | --- | --- |
-| 采购需求协调 | 需要人员协商、预算及独立事务语义，超出本轮一个日历边界，不作为优先产品方案 | [任务与评分审计](../../agentRef/task-benchmarks.md#4-非代码业务场景的具体任务)保留 |
+| 采购需求协调 | 需要人员协商、预算及独立事务语义，超出本轮一个日历边界，不作为优先产品方案 | [任务与评分审计](https://github.com/SkyLiberation/personalAgent/blob/4aab7722c20c1bad60632bc56e48177ae040b62c/docs/agentRef/task-benchmarks.md#4-%E9%9D%9E%E4%BB%A3%E7%A0%81%E4%B8%9A%E5%8A%A1%E5%9C%BA%E6%99%AF%E7%9A%84%E5%85%B7%E4%BD%93%E4%BB%BB%E5%8A%A1)保留 |
 | 商家售后、航空订单、电信客服 | 需要新的角色、服务权限与领域状态，本轮不推进 | 政策、初始世界及工具事实不外推为个人知识能力 |
-| GitHub 事项跟进 | 已选三事项与本工程真实目标的联系不足，不创建远端工作台 | [DeepAgents 记录](../../agentRef/task-benchmarks.md#3-deepagents-上游事项的具体材料)保留组件和关闭原因的区分 |
+| GitHub 事项跟进 | 已选三事项与本工程真实目标的联系不足，不创建远端工作台 | [DeepAgents 记录](https://github.com/SkyLiberation/personalAgent/blob/4aab7722c20c1bad60632bc56e48177ae040b62c/docs/agentRef/task-benchmarks.md#3-deepagents-%E4%B8%8A%E6%B8%B8%E4%BA%8B%E9%A1%B9%E7%9A%84%E5%85%B7%E4%BD%93%E6%9D%90%E6%96%99)保留组件和关闭原因的区分 |
 | 通用编码与环境排障 | 可展示诊断交付，但工作区、进程及服务执行扩大产品边界 | 不为知识及评审场景附加 Shell 平台 |
 | 持续机会看护 | 与 SentinelBench 的时间变化痛点相关，但当前缺真实等待目标和后台准入依据 | 保留独立事件、未满足时不误报及成本测量方法；不恢复已撤回调查 Runtime |
 

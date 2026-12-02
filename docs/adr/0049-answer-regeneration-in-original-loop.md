@@ -1,5 +1,7 @@
 # ADR 0049：普通回答拒稿后沿原循环重新生成
 
+2026-12-02 更新。每轮目标维护、通用语义核验及其实验开关已由[会话 Goal 决定](0066-session-goal.md)取代。下文保留本决定作出时的契约。
+
 状态：最小实现及正常完整提交已验证，独立审查通过；前三轮3/3交付、原分[1,1,0]。回答拒稿后重生成未自然触发，第三轮用户结果失败，见[记录§36](../optimization/to_verify/verify_results/analysis-correctness.md#36-普通回答改为原循环完整重提的连续前三轮)。日期：2026-11-03。
 
 ## 背景与决定
@@ -10,7 +12,7 @@ task2全量尝试第三轮的真实回答核验反馈已经进入原Loop；主�
 
 ## 参考、差异与防护
 
-固定smolagents `96f33fa` 的配置式final_answer_checks失败写入真实记忆并进入下一步，模型重新提交完整结果；固定PydanticAI `922ee561` 的校验失败按原调用交回循环。源码装配与边界见[现有参考](../agentRef/model-interaction-protocols.md)，不将第三方可选检查或最大步数兜底当作本工程Completion契约。
+固定smolagents `96f33fa` 的配置式final_answer_checks失败写入真实记忆并进入下一步，模型重新提交完整结果；固定PydanticAI `922ee561` 的校验失败按原调用交回循环。源码装配与边界见[现有参考](https://github.com/SkyLiberation/personalAgent/blob/4aab7722c20c1bad60632bc56e48177ae040b62c/docs/agentRef/model-interaction-protocols.md)，不将第三方可选检查或最大步数兜底当作本工程Completion契约。
 
 本决定替代 [ADR 0031](0031-complete-final-revisions.md)的普通回答局部合并。原稿及引用进入当次历史，新稿按需重新选择引用，由现有绑定器和 Verifier 检查。旧运行按原版本追溯。后续统一答复及 claim 路径退出见 [ADR 0055](0055-unified-conversation-answer.md)。
 

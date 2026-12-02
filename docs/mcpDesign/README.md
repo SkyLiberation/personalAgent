@@ -197,7 +197,7 @@ LangChain MCP 适配器把发现结果的 `inputSchema` 直接交给工具，并
 
 本地文件任务预检复用上游预处理和聚合网关。每个任务独立创建容器，只挂载题面、任务配置、预处理、输入夹具和运行依赖。评分程序和参考工作区由另一个进程消费，工具容器无宿主 Docker 套接字。进入正式对话前核对已连接 Server 与任务声明一致，以及工具的实际输入和副作用。未通过预检的任务记录具体依赖并保持未执行。
 
-已通过评测转接验证列目录、检索、下载和移动文件。包含 Goal 的运行样本见[问题与证据](../problems/toolathlon/research-loop-problems.md)。
+评测转接覆盖列目录、检索、下载和移动文件。[Toolathlon 最新逐题结果](../problems/toolathlon/agent-comparison.md#逐题结果)
 
 #### 5.3.2 校园步行路线使用 SerpApi
 
@@ -266,7 +266,7 @@ Toolathlon 配对入口按任务网关发现结果和评测显式权限生成一
 
 首个用例固定 `apply-phd-email` 原题、隔离的本机测试邮件、原始 PDF、模型和上游评分器。用旧归档重放工具发现，确认原本地映射缺少合并能力。随后双方各执行一次，在实际模型请求中核对共同工具清单，并按原评分器检查发送的附件是否逐字节匹配。模型选择何种合法工具由真实运行决定，报告独立记录合并调用、邮件结果、正式答复和整题成绩。
 
-定向复验中，双方的 MCP 模型工具集合均匹配共用清单，`merge_pdfs` 成功执行，测试邮件的附件通过上游逐字节检查。运行方式和用例结果见[配对入口](../evals/04-running-and-release.md#toolathlon-共用-mcp-工具清单)与[对比记录](../problems/toolathlon/agent-comparison.md#apply-phd-email-的同工具复验)。
+`apply-phd-email` 的配对入口使用共用 MCP 工具清单，并由上游评分器检查附件。最新评测因邮件测试服务停止而暂停该题。[配对入口](../evals/04-running-and-release.md#toolathlon-共用-mcp-工具清单) · [逐题结果](../problems/toolathlon/agent-comparison.md#逐题结果)
 
 先实施独立环境、显式 MCP 映射和实际工具面记录。正式要求同工具条件对照时，由组合根注入一份通用部署能力限制，套件持有具体清单。普通用户请求没有选择该部署限制的权力。使用稳定能力身份，对 MCP 以 Server 与远端工具身份映射到 canonical 工具名，对本地工具和子智能体分别声明。
 
@@ -292,7 +292,7 @@ Runner 为本题预备一个 Docker 卷。MCP 网关在卷内初始化题目工�
 
 真实容器探测重现了旧配置无法访问任务网关回环服务。加入绑定后，受限 Bash 使用与网关相同的网络命名空间，回环和 Hugging Face HTTPS 检查均返回 200。独立 PID 命名空间、文件隔离和禁网控制均通过。[变更前探测](../../.tmp/hf-bash-network-1117/red.json) · [变更后探测](../../.tmp/hf-bash-network-1117/green.json)
 
-`huggingface-upload` 通过正式 HTTP 入口复跑。本 Agent 在 Bash 内访问 Hugging Face 并通过 SDK 上传，双方最终评分均确认远端文件全部匹配，并各自返回正式答复。[配对结果](../problems/toolathlon/agent-comparison.md#huggingface-upload-的同工具复验) · [运行代码身份](../../.tmp/hf-bash-network-1117/paired/identity.json)
+`huggingface-upload` 通过正式 HTTP 入口装配 Bash 和 Hugging Face SDK。最新评测待确认独立写入夹具。[逐题结果](../problems/toolathlon/agent-comparison.md#逐题结果)
 
 `yahoo-analysis` 的旧运行中，Bash 缺少 `yfinance` 且网络解析失败，Terminal 的独立 Python 环境也无法导入依赖。当前配对入口已复用官方任务镜像、项目依赖、共享工作区及网关网络。继续用该入口检查本题的实际环境，先在受限 Bash 内核对 `yfinance`、`pandas`、Python 版本、题目原件可读、工作区可写及与网关相同的网络命名空间，再通过原生 `yfinance` 读取评级历史。镜像和依赖由现有 `BashSandbox.from_fixture_image()` 绑定，缺项在该环境装配边界处理。[旧本 Agent 报告](../../.tmp/ta-rerun-1117/window-20261117-014857-963603/yahoo-analysis/personal/report.json)
 
@@ -300,7 +300,7 @@ Runner 为本题预备一个 Docker 卷。MCP 网关在卷内初始化题目工�
 
 2026-11-18 的真实容器预检通过。官方项目 Python 和非 root Bash 均为 Python 3.12.11、`yfinance 0.2.62`、`pandas 2.2.3`，读到的指南和模板摘要一致，工作目录及网络命名空间一致。Bash 直接读取 NVDA 的 987 行评级历史，包含 59 家机构，并成功写入由网关读回的文件。本次环境检查复用既有统一装配。[环境预检](../../.tmp/ya18-20261118/environment/report.json)
 
-随后通过统一入口完成双方各一次 `yahoo-analysis` 原题。两边使用相同的 22 项 MCP 工具清单，实际模型请求的工具集合全部匹配。本 Agent 用 Bash 中的 `yfinance` 读取逐条评级并写入结果文件，两边均通过原评分器并返回正式答复。[本轮身份](../../.tmp/ya18-20261118/paired/identity.json) · [最新对比](../problems/toolathlon/agent-comparison.md#yahoo-analysis-的同环境复验)
+`yahoo-analysis` 的命令容器仅允许访问题内行情域名。最新评测中，personalAgent 未通过，DeepSeek Harness 通过。[评分差异](../problems/toolathlon/agent-comparison.md#评分差异与失败发现)
 
 通过共用 HTTP 入口提交原题，沿用已有功能配置及评分器。选定 `canvas-arrange-exam`，先用封存的初始 Excel 检查非 root Python 能导入锁定版本、同一工作区能被 Bash 写入并由网关读回、卷外写入被拒绝。再执行一次原题，验收评分器读取 9 行并通过，记录是否有正式答复。LongDS 使用自身声明的环境，复用同一 HTTP 和 Bash 入口。上线范围随真实样本的验证结果确定。
 

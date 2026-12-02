@@ -8,14 +8,13 @@ from typing import Any
 from dotenv import load_dotenv
 from personal_agent.kernel.contracts.answer_result import AnswerResultConfig
 from personal_agent.kernel.contracts.tool import ConversationToolProfile
-from personal_agent.kernel.contracts.goal import ConversationGoalMode
-from personal_agent.kernel.feature_flags import load_feature_flags
 from personal_agent.kernel.mcp_names import mcp_tool_name
 from personal_agent.kernel.model_provider import ModelProvider, resolve_model_provider
 
 from personal_agent.kernel.config_models import (
     DEFAULT_GENERATIVE_MODEL,
     DEFAULT_WEB_ORIGINS,
+    DeferredWorkConfig,
     EnterpriseKnowledgeConfig,
     FeishuConfig,
     FirecrawlConfig,
@@ -97,16 +96,13 @@ def settings_from_env(settings_cls: type):
         "OPENAI_PROVIDER", "OPENAI_EXTRA_BODY", openai_base_url, openai_model)
     tool_call_limit = os.getenv("PERSONAL_AGENT_INTERACTION_MAX_TOOL_CALLS", "12").strip().lower()
     return settings_cls(
-        feature_flags=load_feature_flags(Path(os.getenv(
-            "PERSONAL_AGENT_FEATURE_FLAGS_CONFIG", "config/feature_flags.toml"))),
         answer_result=AnswerResultConfig.model_validate_json(
             os.getenv("PERSONAL_AGENT_ANSWER_RESULT", '{}')
         ),
         conversation_tools=ConversationToolProfile.model_validate_json(
             os.getenv("PERSONAL_AGENT_CONVERSATION_TOOLS", '{}')
         ),
-        conversation_goal_mode=ConversationGoalMode(os.getenv(
-            "PERSONAL_AGENT_CONVERSATION_GOAL_MODE", ConversationGoalMode.ENABLED)),
+        deferred_work=DeferredWorkConfig.model_validate_json(os.getenv("PERSONAL_AGENT_DEFERRED_WORK", '{}')),
         data_dir=Path(os.getenv("PERSONAL_AGENT_DATA_DIR", "./data")),
         log_level=os.getenv("PERSONAL_AGENT_LOG_LEVEL", "INFO"),
         default_user=os.getenv("PERSONAL_AGENT_DEFAULT_USER", "default"),

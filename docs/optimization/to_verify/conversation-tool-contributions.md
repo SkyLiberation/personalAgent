@@ -1,6 +1,6 @@
 # 工具扩展与主循环解耦
 
-问题编号 `CONVERSATION-TOOL-EXTENSION-001`。本方案面向给 personalAgent 接工具的开发者。业务服务负责完成操作，工具工厂把操作描述给模型并绑定到服务，主循环按本步已声明的操作调度。普通工具已有这条路径。本次优化把 Skill、文件和 MCP 加载器散落在主循环中的专属规则收回各自模块。首片用网页搜索核对普通路径，用 LongDS 的 Skill 加载验证迁移，第二片用邮件搜索与读信验证远端路径。本文是候选设计，准入见 [Future 队列](../../future/design-optimization-backlog.md)。现行步骤绑定、限流、回执和 MCP 连接由 [ADR 0060](../../adr/0060-tool-binding-and-mcp-source.md) 和[既有实施记录](../completed/tool-binding-and-mcp-runtime.md)拥有。
+问题编号 `CONVERSATION-TOOL-EXTENSION-001`。本方案面向给 personalAgent 接工具的开发者。业务服务负责完成操作，工具工厂把操作描述给模型并绑定到服务，主循环按本步已声明的操作调度。普通工具已有这条路径。本次优化把 Skill、文件和 MCP 加载器散落在主循环中的专属规则收回各自模块。首片用网页搜索核对普通路径，用 LongDS 的 Skill 加载验证迁移，第二片用邮件搜索与读信验证远端路径。本文记录设计和剩余验收。现行步骤绑定、限流、回执和 MCP 连接由 [ADR 0060](../../adr/0060-tool-binding-and-mcp-source.md) 和[既有实施记录](../completed/tool-binding-and-mcp-runtime.md)拥有。
 
 ## 1. 哪些变化需要动主循环
 
@@ -138,7 +138,7 @@ flowchart TD
 
 #### 文件来源的作者契约
 
-现版 `ModelToolBranch.variant` 在公共模型中枚举了 `direct` 和五个文件分支。文件声明在 `model_actions.py` 拼装路径，正常解码在 `bind_tool_call` 选择分支，局部解码另调 `wants_workspace_file` 排除工作区。历史 Goal 审阅优先使用已接受的 Bash 参数，没有已接受请求时会走 `decode_bash_call`。仅迁移正常解码，新增来源仍需维护公共枚举，混批和历史解释也可能与正常路径不同。[公共分支模型](../../../src/personal_agent/capabilities/contracts/model.py) · [声明与混批解码](../../../src/personal_agent/application/conversation/model_actions.py) · [分支编译](../../../src/personal_agent/application/conversation/tool_requests.py) · [历史消费者](../../../src/personal_agent/application/conversation/goal_compliance_history.py)
+现版 `ModelToolBranch.variant` 在公共模型中枚举了 `direct` 和五个文件分支。文件声明在 `model_actions.py` 拼装路径，正常解码在 `bind_tool_call` 选择分支，局部解码另调 `wants_workspace_file` 排除工作区。历史 Goal 审阅优先使用已接受的 Bash 参数，没有已接受请求时会走 `decode_bash_call`。仅迁移正常解码，新增来源仍需维护公共枚举，混批和历史解释也可能与正常路径不同。[公共分支模型](../../../src/personal_agent/capabilities/contracts/model.py) · [声明与混批解码](../../../src/personal_agent/application/conversation/model_actions.py) · [分支编译](../../../src/personal_agent/application/conversation/tool_requests.py) · 历史消费者（旧版 `src/personal_agent/application/conversation/goal_compliance_history.py`）
 
 **目标接口。** `FileReadSource` 是候选的文件模块内类型。文件模块在构建本步工具时，只从已开放的物理目标组装来源。下面用现有工作区分支说明作者实际填写的内容。省略了适配函数的具体类型标注。这个对象留在进程内。
 
@@ -167,6 +167,12 @@ workspace_source = FileReadSource(
 
 每个切片一次替换该职责的全部生产者和消费者。测试目标数据使用独立目录；原版轨迹以原版本解释，用真实阶段输入比较用户可见行为。内部协议可随切片更新，不设计旧数据转换、双写或新旧路由开关。Web、CLI、飞书沿同一组合根；普通直调和 workflow 入口继续遵守各自的曝光限制。
 
+本轮以 `4aab7722c20c` 为代码基线，使用本地同版本 DeepSeek Harness 中的步骤捕获、执行函数绑定和按需加载作实现对照。三个切片共用一份封存的步骤声明。文件来源版本与路径根随声明记录，运行中使用与该声明配对的能力；已接受的持久请求继续由 Journal 持有。启动实现前沿下表锁定用例和反事实，已有原始文件缺失时记录实际可回放范围。
+
+附件没有可用读取操作的例外使用同一 Web 附件任务、仅开启会话控制的配置。基线原请求 `05b9277315004c99b9926d5badfd1800` 没有文件读取或 Bash，却仍标出两个 `file_path`。在这条路径上改为沿用文件名与大小模板。验收要求可见附件保留两份元数据、请求没有无效读取地址、物理读取为零，用户答复不得声称已取得验证码。正常可读附件继续比较原请求形状和用户结果。
+
+`files_and_artifacts` 仍是文件门面的部署开关。开启门面后，Artifact 读取目标和任务 Bash 分别决定各自的分支。用现有工作区真实阶段输入移除 Artifact 目标，核对工作区读取仍可独立编译，并且不能读取附件路径。关闭文件组后仅存 Bash 的显式操作。
+
 | 切片 | 迁移与删除 | 通过判据 |
 | --- | --- | --- |
 | **一：普通路径和 Skill**（R1、R2） | 以 `web_search` 的现有装配为普通路径对照。迁移 Skill 的目录、去重例外、结果与脚本处理，从 `_build_decision_request`、`_effective_capabilities`、`_execute_actions`、`_execute_one` 删除具名判断。 | 上述 AST 计数对 Skill 为 4 → 0。两份 LongDS 加载前后输入重建出的 SDK 工具顺序、Schema、目录位置和内容、回执角色及 ID 与基线一致。复用脚本引用、内联、外置和脚本失败的原判据。相同封存决策序列新增模型请求数及确认数均为 0。[Skill 回放](../completed/skill-loading-refactor.md) · [结果边界](../../../.tmp/tool-contract-t5/result-boundaries.json) |
@@ -192,3 +198,20 @@ R5 随原切片验证。下表是候选实现的验收工单。已有证据各�
 每步增加的是进程内只读索引及少量专属实现；它替换现有重复筛选和具名分支。复用原装配、Gateway、Journal、预算、业务回执和确认服务。普通工具的业务代码只需工具定义，已授权的只读调用不额外生成持久命令。Cordis 动态插件市场、通用前后置钩子链、PTC 和改变 MCP 默认曝光方式均没有本问题的消费者。
 
 若第一片不能同时做到 Skill 四处判断退出主循环、既有 SDK 输入等价、公共路径零新增模型调用，就停止扩展接口，保留已证实的工具绑定机制。后续某一切片若出现越权读取、同名旧定义被派发或重复写入，撤回该切片，使用原代码、配置及其数据目录。邮件原题曾出现按需组 34 次模型请求、直接曝光组 20 次，每组一次；该对照改变的是曝光方式，本设计不据此承诺降低 token 或墙钟耗时。[曝光对照](../../../.tmp/mcp-tool-contract-20261130/mail-isolation/original-m2-summary.json)
+
+## 6. 本轮接入与验证
+
+三个切片已接入 Web、CLI 和飞书复用的组合根，现行步骤职责见 [ADR 0060](../../adr/0060-tool-binding-and-mcp-source.md)。按第 1 节统计，Skill、文件读取、MCP 加载和工作区变更分别从 4、3、2、4 降至 0，`bash`、`retrieval_experiment`、`write_artifact` 分别从 8、4、2 降至 0。公共模型的五个文件分支枚举已替换为受约束的版本键。普通工具继续只注册执行定义。
+
+| 边界 | 本轮证据 |
+| --- | --- |
+| 普通工具与 Skill | 隔离装配中 AnySearch 与 Tavily 的模型声明与治理属性一致，各派发一次并原 ID 配对。关闭搜索保留 `tool_web_read`，旧搜索按原 ID 拒绝，Provider 实收为零。两份 LongDS 原请求及其设置变体共 12 份，10 份 SDK 请求与 `4aab7722c20c` 一致。两个额度耗尽变体移除了附件的不可用路径，仍保留元数据、工具契约和 Skill 回执。另有脚本、外置及同批加载等五组执行边界与基线一致。 [搜索装配](../../../.tmp/conversation-tool-contributions-replays-20261201/web-switch-r3-target.json) · [LongDS 对照](../../../.tmp/conversation-tool-contributions-replays-20261201/skill-production-r3/target.json) · [Skill 执行](../../../.tmp/conversation-tool-contributions-replays-20261201/skill-boundaries-final-r3-target.json) |
+| 文件 | 真实 Web 附件任务逐项返回两份验收单的验证码及文件名。仅开启会话控制时，真实 Web 请求保留两份文件的名称和大小，省去读取地址，物理读取为零。六个工作区原调用与四个附件读取原调用按记录重建；两份可取得的混批保持原 ID 和结果。无合法分支的调用可以在所有候选均为独立读取时单独拒绝。存在工作区执行可能的错误批次维持整批拒绝。 [正常附件](../../../.tmp/conversation-tool-contributions-20261201/files/report.json) · [无读取入口](../../../.tmp/conversation-tool-contributions-20261201/attachment-without-reads-target/report.json) · [文件来源及权限反事实](../../../.tmp/conversation-tool-contributions-20261201/file-source-selection.json) |
+| MCP | 从真实邮件阶段输入回放八组共 28 份 SDK 请求，逐份与基线一致。直接与按需组均按原 ID 派发搜索、读信各一次。加载本身无远端业务调用。未曝光、撤权、跨主体和同名换 Schema 的旧调用远端实收均为零，撤销搜索后的获准读信仍成功。 [邮件回放](../../../.tmp/conversation-tool-contributions-replays-20261201/mail-comparison-final-r3.json) |
+| 工作区确认与持久执行 | 真实 Web 确认样本首次耗尽 Goal 提交预算，随后两次通过批准前零写入、批准后仅移动一次及重复批准。另执行五个故障窗口，已派发但丢失回执时返回 `unknown`，未重复移动。封存 Bash 请求的未派发过期、已结清、恢复丢回执三组与基线一致。Artifact 写入后模拟渲染失败并重开，复用同一回执，物理写入总数为 1。 [工作区确认](../../../.tmp/conversation-tool-contributions-20261201/workspace-approve-final/report.json) · [恢复窗口](../../../.tmp/conversation-tool-contributions-20261201/workspace-faults/report.json) · [断线前未确认](../../../.tmp/conversation-tool-contributions-20261201/workspace-offline-before-confirmation/report.json) · [Bash 回放](../../../.tmp/conversation-tool-contributions-replays-20261201/frozen-bash-recovery.json) · [Artifact 回放](../../../.tmp/conversation-tool-contributions-replays-20261201/durable-result-boundaries.json) |
+
+三份原混批输入缺失。检索实验的真实旧归档只有部署绑定，没有执行记录，冻结命令、逾期和重启回放仍缺证据。回放用本地服务及原阶段输出验证契约，用户结果以实际调用真实模型的用例为准。[实验归档盘点](../../../.tmp/conversation-tool-contributions-replays-20261201/experiment-archive-inventory.json)
+
+`apply-phd-email` 用原题、真实模型和新建隔离邮件服务各运行一轮。直接曝光和按需加载均通过原评分脚本，搜索与读信在两组都各成功一次。两次分别消耗 16 和 25 次模型请求，历史同配置样本为 20 和 34 次。每组仅一个样本。评测环境先后受 Windows 宿主端口映射和临时目录路径长度限制，改在邮件容器的网络环境检查连通，并缩短临时路径后跑通。服务无外网出口，外部收件人被拒绝。[原题对照](../../../.tmp/ctm-20261201/upstream-summary.json)
+
+工程检查通过 `ruff check --select F401,F811,F821 src scripts`、`scripts/check_layers.py`、`scripts/check_dev_spec.py`、`compileall -q src scripts` 和 `git diff --check`。真实工作区用例通过 `evals.Toolathlon.workspace_case --scenario approve` 运行，邮件原题通过 `run_isolated.py eager on-demand` 运行。运行脚本、原请求和原评分保存在各证据目录。

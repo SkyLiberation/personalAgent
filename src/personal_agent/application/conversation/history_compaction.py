@@ -25,14 +25,13 @@ from .context_materialization import FILE_READ_CAPABILITIES, READ_FILE_CAPABILIT
 from .errors import ConversationFailure, ConversationOperationConflict
 from .history_models import (
     HistoryCompactionCheckpoint, HistorySummary, HistoryToolPruningBoundary,
-    VerificationHistoryCheckpoint, VerificationTurnCompaction,
 )
 from .journal import InMemoryInteractionJournal
 from .models import ActionObservation, DecisionFeedback, InteractionTrace, ModelDecisionRecord
 from .ports import InteractionArtifactPort
 from .model_history import (
     HistoryPromptAddition, LoopHistoryInput, LoopHistoryView, active_history_checkpoint, decision_input_indices,
-    history_summary_context, is_runtime_feedback, read_loop_history, selected_analysis_turns, task_switch_input_indices,
+    history_summary_context, prior_analysis_turns, read_loop_history,
 )
 from .request_hooks import (
     ConversationContextHooks, DecisionCapacityMeter, GenerateContextModel, LoopDecisionBuilder,
@@ -44,12 +43,6 @@ from .history_compaction_source import (
 )
 from .history_tool_pruning import active_tool_pruning, propose_tool_pruning
 from .analysis_tasks import task_message_indices, task_traces
-from .goal_module import GoalModule
-from .verification_context import verification_checkpoint, verification_prefix
-from personal_agent.capabilities.contracts.verification import VerificationContext
-from personal_agent.capabilities.contracts.verification_prompt import (
-    task_verification_criteria, verification_input_size, verification_judgment_text,
-)
 
 
 # Keep source descriptions small even when a call includes a document body.
@@ -128,14 +121,13 @@ def _digest(value: object) -> str:
 
 def bind_history_context(
     *, journal: InMemoryInteractionJournal, artifacts: InteractionArtifactPort, generate: GenerateContextModel,
-    record_usage: RecordContextUsage, goal_module: GoalModule | None, prompts: PromptCatalog,
+    record_usage: RecordContextUsage, prompts: PromptCatalog,
 ) -> ConversationContextHooks:
     plugin = HistoryCompactor(journal=journal, artifacts=artifacts, generate=generate,
-        record_usage=record_usage, goal_module=goal_module, prompts=prompts)
+        record_usage=record_usage, prompts=prompts)
     return ConversationContextHooks(
         before_decision=plugin.prepare_decision,
         read_history=plugin.read_decision_history,
-        prepare_goal_context=plugin.prepare_goal_verification,
         validate_history_resource=plugin.validate_history_resource,
     )
 
@@ -147,11 +139,9 @@ class HistoryCompactor:
                  artifacts: InteractionArtifactPort,
                  generate: GenerateContextModel,
                  record_usage: RecordContextUsage,
-                 goal_module: GoalModule | None = GoalModule(),
                  prompts: PromptCatalog = DEFAULT_PROMPTS) -> None:
         self.journal, self.artifacts = journal, artifacts
         self.generate, self.record_usage = generate, record_usage
-        self._goals = goal_module
         self._prompts = prompts
 
     def prepare_decision(
@@ -164,8 +154,10 @@ class HistoryCompactor:
             if current.pending_replay:
                 return current
             capacity, refusal = self._measure_candidate(current, measure)
-            pressure = self._under_pressure(current, capacity)
-            if pressure and attempt == 0 and capacity is not None:
+            if capacity is None:
+                return current.with_capacity(None)
+            pressure = history_input_pressure(capacity, current.sources)
+            if pressure >= history_pressure_limit(capacity) and attempt == 0:
                 boundaries = propose_tool_pruning(current.sources)
                 if boundaries is not None:
                     pruned = build(history_reader=partial(self.read_decision_history, pruning_boundaries=boundaries))
@@ -174,8 +166,9 @@ class HistoryCompactor:
                         if reduced is not None and reduced.estimated_input_tokens < capacity.estimated_input_tokens:
                             self.activate_tool_pruning(pruned.sources[-1], boundaries)
                             current, capacity, refusal = pruned, reduced, reduced_refusal
-                            pressure = self._under_pressure(current, capacity)
-            if pressure and attempt < 2 and capacity is not None and self.has_safe_prefix(run_ref):
+                            pressure = history_input_pressure(capacity, current.sources)
+            if (pressure >= history_pressure_limit(capacity)
+                    and attempt < 2 and self.has_safe_prefix(run_ref)):
                 baseline = capacity.estimated_input_tokens
 
                 def verify_reduction(candidate: HistoryCompactionCheckpoint) -> None:
@@ -195,7 +188,7 @@ class HistoryCompactor:
                 continue
             if refusal is not None:
                 raise refusal
-            return current.with_capacity(capacity)
+            return current.with_capacity(capacity, history_input_pressure_tokens=pressure)
         raise ConversationOperationConflict("history compaction exhausted without a final request")
 
     @staticmethod
@@ -209,10 +202,6 @@ class HistoryCompactor:
             if error.reason_code != "context_capacity_exceeded" or error.check is None:
                 raise
             return error.check, error
-
-    @staticmethod
-    def _under_pressure(projection: LoopDecisionProjection, capacity: ModelCapacityCheck | None) -> bool:
-        return capacity is not None and history_input_pressure(capacity, projection.sources) >= history_pressure_limit(capacity)
 
     def read_decision_history(
         self, context: LoopHistoryInput, *, candidate: HistoryCompactionCheckpoint | None = None,
@@ -235,143 +224,8 @@ class HistoryCompactor:
         if checkpoint is not None and ref in (*checkpoint.prior_snapshot_refs, checkpoint.snapshot_ref):
             self.validate(trace)
 
-    def prepare_goal_verification(
-        self, trace: InteractionTrace, context: VerificationContext, *, previous_turns: tuple[InteractionTrace, ...],
-        task_id: str, input_budget: int | None,
-    ) -> VerificationContext:
-        summary_prompt = self._prompts.get("conversation.goal_verification_history_compaction")
-        checkpoint = verification_checkpoint(trace, previous_turns, kind="goal",
-            prompt_version=summary_prompt.version, task_id=task_id, context=context)
-        criteria = task_verification_criteria("goal", prompts=self._prompts)
-        while True:
-            projected = self.project_verification(trace.turn_id, context, checkpoint, previous_turns=previous_turns)
-            if input_budget is None or verification_input_size(projected, criteria, prompts=self._prompts) <= input_budget:
-                return projected
-            try:
-                checkpoint = self.compact_verification(trace.turn_id, context, checkpoint,
-                    previous_turns=previous_turns, task_id=task_id)
-            except (ValueError, OSError, ConversationOperationConflict) as error:
-                raise ConversationFailure(self._prompts.render('conversation.service.history_summary_inactive', failure=error),
-                    reason_code="context_capacity_exceeded", failure_stage="model_capacity") from error
-
-    def project_verification(
-        self, run_ref: str, context: VerificationContext, checkpoint: VerificationHistoryCheckpoint | None,
-        *, previous_turns: tuple[InteractionTrace, ...],
-    ) -> VerificationContext:
-        if checkpoint is None:
-            return context
-        if checkpoint.kind != context.kind:
-            raise ConversationOperationConflict("verification summary belongs to another responsibility")
-        trace = self.journal.get(run_ref)
-        allowed_runs = {source.turn_id for source in (*previous_turns, trace)}
-        turns = list(context.turns)
-        seen = set()
-        for item in checkpoint.turns:
-            if item.user_turn in seen or item.user_turn > len(turns) or item.summary_run_ref not in allowed_runs:
-                raise ConversationOperationConflict("verification summary belongs to another history")
-            seen.add(item.user_turn)
-            source = turns[item.user_turn - 1]
-            if item.covered_events > len(source.events):
-                raise ConversationOperationConflict("verification summary source range changed")
-            text = verification_prefix(source, item.covered_events, kind=context.kind)
-            if sha256(text.encode()).hexdigest() != item.source_digest:
-                raise ConversationOperationConflict("verification summary source changed")
-            snapshot = self.artifacts.read_snapshot(item.snapshot_ref, principal=trace.principal, owner=trace.principal)
-            if snapshot.content != text or snapshot.content_digest != item.source_digest:
-                raise ConversationOperationConflict("verification summary snapshot changed")
-            summary_trace = self.journal.get(item.summary_run_ref)
-            if not any(record.invocation_id == item.model_invocation_id and record.response_refs
-                       and record.status == "decoded" for record in summary_trace.model_decisions):
-                raise ConversationOperationConflict("verification summary has no completed model response")
-            turns[item.user_turn - 1] = source.model_copy(update={
-                "summary": item.working_summary, "events": source.events[item.covered_events:]})
-        return context.model_copy(update={"turns": tuple(turns)})
-
-    def compact_verification(
-        self, run_ref: str, context: VerificationContext, previous: VerificationHistoryCheckpoint | None,
-        *, previous_turns: tuple[InteractionTrace, ...], task_id: str | None,
-    ) -> VerificationHistoryCheckpoint:
-        trace = self.journal.get(run_ref)
-        if previous is not None and previous.kind != context.kind:
-            raise ConversationOperationConflict("verification summary belongs to another responsibility")
-        existing = {item.user_turn: item for item in previous.turns} if previous else {}
-        sources = (*previous_turns, trace)
-        target = None
-        for turn in context.turns:
-            # The whole current user turn, including unresolved feedback, stays verbatim.
-            source = sources[turn.user_turn - 1]
-            if source.final_message is None or source.final_message.disposition != "answer":
-                continue
-            if not turn.events or turn.events[-1].verdict is None or turn.events[-1].verdict.verdict != "passed":
-                continue
-            end = len(turn.events)
-            while end and turn.events[end - 1].verdict is None:
-                end -= 1
-            old = existing.get(turn.user_turn)
-            if end > (old.covered_events if old else 0):
-                target = turn, end, old
-                break
-        if target is None:
-            raise ConversationOperationConflict("verification history has no safe prefix to compact")
-        turn, end, old = target
-        text = verification_prefix(turn, end, kind=context.kind)
-        digest = sha256(text.encode()).hexdigest()
-        scope = ExecutionScope(principal=trace.principal, turn_id=run_ref,
-            session_id=trace.session_id, task_id=f"{context.kind}_verification_history")
-        reference = self.artifacts.write_generated(owner=trace.principal, execution_scope=scope,
-            producer_key=f"verification-history:{digest}", producer_ref=f"{run_ref}:{turn.user_turn}:{end}",
-            kind="conversation_history", content=text, content_digest=digest,
-            source_artifact_refs=(), evidence_refs=(),
-            limitations=(self._prompts.get("conversation.history.snapshot_limitation").template,))
-        prompt = self._prompts.get(f"conversation.{context.kind}_verification_history_compaction")
-        parts = []
-        if turn.question is not None:
-            parts.append(self._prompts.render("interaction_verification.history.user_turn",
-                number=turn.user_turn, question=turn.question))
-        if old is not None:
-            parts.append(self._prompts.render("conversation.context.history_previous_summary", summary=old.working_summary))
-        for item in turn.events[old.covered_events if old else 0:end]:
-            parts.append(self._prompts.render("conversation.context.history_verification_entry",
-                submission_id=item.submission_id, text=item.content))
-            if item.verdict is not None:
-                parts.append(self._prompts.render("interaction_verification.history.judgment",
-                    submission_id=item.submission_id, judgment=verification_judgment_text(item.verdict, prompts=self._prompts)))
-        system = prompt.template
-        if context.kind == "goal":
-            system += "\n\n" + self._prompts.get("conversation.goal.snapshot_fields").template
-        messages = [{"role": "system", "content": system},
-                    {"role": "user", "content": "\n\n".join(parts)}]
-        request = StructuredModelRequest(operation=f"conversation_{context.kind}_verification_history_compaction",
-            version=prompt.version, consumer_key=f"verification-summary:{run_ref}:{digest}",
-            messages=messages, output_type=HistorySummary, output_transport="native_tool", max_tokens=8192,
-            context_projection_ref=sealed_context_projection_ref(purpose="verification_history", messages=messages))
-        try:
-            response = self.generate(request, run_ref)
-        except (ModelInvocationUnavailable, StructuredOutputFailure) as error:
-            self.record_failure(run_ref, error)
-            raise
-        paid = self.record_response(run_ref, response)
-        summary = HistorySummary.model_validate(response.value).working_summary.strip()
-        if not summary or len(summary) >= len(text) or not response.response_records:
-            raise ConversationOperationConflict("verification summary is incomplete or did not reduce input")
-        if paid.messages != trace.messages or paid.goal_operations != trace.goal_operations:
-            raise ConversationOperationConflict("verification state changed during compaction")
-        item = VerificationTurnCompaction(user_turn=turn.user_turn, covered_events=end,
-            source_digest=digest, snapshot_ref=reference, working_summary=summary,
-            model_invocation_id=response.response_records[-1].invocation_id, summary_run_ref=run_ref)
-        existing[turn.user_turn] = item
-        checkpoint = VerificationHistoryCheckpoint(kind=context.kind, prompt_version=prompt.version, task_id=task_id,
-            turns=tuple(existing[key] for key in sorted(existing)))
-        self.journal.update(scope, lambda current: current.model_copy(update={
-            "revision": current.revision + 1,
-            "verification_history_compactions": (*(
-                item for item in current.verification_history_compactions if item.kind != context.kind), checkpoint),
-            "model_decisions": tuple(record.model_copy(update={"consumed": True})
-                if record.invocation_id == item.model_invocation_id else record for record in current.model_decisions)}))
-        return checkpoint
-
     def _sources(self, trace: InteractionTrace) -> tuple[InteractionTrace, ...]:
-        return (*selected_analysis_turns(trace, task_traces(trace, self.journal)), trace)
+        return (*prior_analysis_turns(trace, task_traces(trace, self.journal)), trace)
 
     def has_safe_prefix(self, run_ref: str) -> bool:
         trace = self.journal.get(run_ref)
@@ -487,11 +341,8 @@ class HistoryCompactor:
                     continue
                 for ordinal, index in enumerate(decision_input_indices(source, record)):
                     observation = source.inputs[index]
-                    if source.turn_id == trace.turn_id or not is_runtime_feedback(observation):
+                    if source.turn_id == trace.turn_id or not isinstance(observation, DecisionFeedback):
                         covered[covered_observation_key(observation)] = (source.turn_id, record, ordinal)
-        excluded = {covered_observation_key(trace.inputs[index])
-                    for index in task_switch_input_indices(trace)
-                    if isinstance(trace.inputs[index], (ActionObservation, DecisionFeedback))}
         result = []
         artifact_sources = []
         positions = snapshot_result_positions(validated.content, validated.exported) if snapshot_readers else {}
@@ -499,8 +350,6 @@ class HistoryCompactor:
         for item in visible:
             observation = item.observation
             key = covered_observation_key(observation) if isinstance(observation, (ActionObservation, DecisionFeedback)) else None
-            if key in excluded:
-                continue
             if key not in covered or key in protected:
                 result.append(item)
                 continue
@@ -599,23 +448,17 @@ class HistoryCompactor:
         snapshot = self.artifacts.read_snapshot(snapshot_ref, principal=trace.principal, owner=trace.principal)
         if snapshot.content != text or snapshot.content_digest != content_digest:
             raise ConversationOperationConflict(self._prompts.render("conversation.history.export_incomplete"))
-        prompt = self._prompts.get("conversation.history_compaction" if self._goals is not None
-                                   else "conversation.history_compaction.direct")
+        prompt = self._prompts.get("conversation.history_compaction.direct")
         delivery = self._prompts.get("conversation.context.history.delivered"
             if trace.final_message is not None else "conversation.context.history.partial").template
         contents = self._prompts.render("conversation.context.history_input",
-            question=trace.messages[-1].content,
-            goal=self._goals.summary_goal(trace, sources[:-1], prompts=self._prompts) if self._goals is not None else "",
+            question=trace.messages[-1].model_dump_json(),
             delivery=delivery, history=new_history, snapshot_id=artifact_file_path(snapshot_ref))
         if previous is not None:
             contents = self._prompts.render("conversation.context.history_previous_summary",
                 summary=previous.working_summary) + "\n\n" + contents
         system = prompt.template
         version = f"{prompt.version}+skill-receipt-projection-v1"
-        if self._goals is not None:
-            snapshot_prompt = self._prompts.get("conversation.goal.snapshot_fields")
-            system += "\n\n" + snapshot_prompt.template
-            version += "+" + snapshot_prompt.version
         messages = [{"role": "system", "content": system}, {"role": "user", "content": contents}]
         request = StructuredModelRequest(operation="conversation_history_compaction", version=version,
             consumer_key="conversation:history_compaction", messages=messages, output_type=HistorySummary,

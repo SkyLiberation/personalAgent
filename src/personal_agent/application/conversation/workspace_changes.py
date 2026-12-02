@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
+from functools import partial
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Annotated, Literal, Protocol
 
@@ -10,14 +12,18 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from personal_agent.kernel.contracts.derivation import canonical_digest
 from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal, ExecutionScope
 from personal_agent.kernel.contracts.tool import ToolBindingIdentity
+from personal_agent.kernel.contracts.tool_origin import ModelToolOrigin
+from personal_agent.kernel.prompt_registry import PromptCatalog
 
 from .errors import ConversationOperationConflict, ConversationOperationNotFound
 
 if TYPE_CHECKING:
     from .journal import InMemoryInteractionJournal
-    from .models import InteractionTrace
+    from .models import EffectiveToolCapability, InteractionTrace
+    from .tool_step import ToolStepCall, ToolStepHandler
 
 WORKSPACE_CHANGES = "prepare_workspace_changes"
+WORKSPACE_CHANGE_HANDLER = "workspace_change.v1"
 Decision = Literal["approve", "reject"]
 Outcome = Literal["applied", "blocked", "unknown"]
 ReceiptStatus = Literal["applied", "blocked", "unknown", "rejected"]
@@ -73,13 +79,22 @@ class WorkspaceChangeReceipt(_Record):
 
 class WorkspaceChangeOperation(_Record):
     command: WorkspaceChangeCommand
+    origin: ModelToolOrigin
+    physical_bindings: tuple[ToolBindingIdentity, ...]
     outcomes: tuple[Outcome, ...] = ()
     dispatching: bool = False
     receipt: WorkspaceChangeReceipt | None = None
 
     @model_validator(mode="after")
     def require_consistent_progress(self):
-        count = len(self.command.arguments.changes)
+        changes = self.command.arguments.changes
+        count = len(changes)
+        if len(self.physical_bindings) != count or any(
+            binding.remote_name != change.kind or binding.server_id is None
+            or binding != binding.stable_contract()
+            for binding, change in zip(self.physical_bindings, changes)
+        ):
+            raise ValueError("工作区清单缺少逐项匹配的稳定物理工具绑定")
         if len(self.outcomes) > count or (self.dispatching and len(self.outcomes) >= count):
             raise ValueError("工作区执行进度超出批准清单")
         if self.receipt is not None and (
@@ -111,7 +126,10 @@ class WorkspaceChangeBinding(_Record):
 class WorkspaceChangePort(Protocol):
     def permitted(self, kind: Literal["create_directory", "move_file"], scope: ExecutionScope) -> bool: ...
 
-    def dispatch(self, change: WorkspaceChange, scope: ExecutionScope) -> Outcome: ...
+    def binding_for(self, kind: Literal["create_directory", "move_file"]) -> ToolBindingIdentity: ...
+
+    def dispatch(self, change: WorkspaceChange, scope: ExecutionScope, *,
+                 origin: ModelToolOrigin, tool_call_id: str) -> Outcome: ...
 
 
 def _canonical_path(value: str) -> str:
@@ -138,12 +156,50 @@ def validate_workspace_progress(
     if len(current) < len(previous):
         raise ConversationOperationConflict("工作区确认记录不可删除")
     for old, new in zip(previous, current):
-        if (new.command != old.command or new.outcomes[:len(old.outcomes)] != old.outcomes
+        if (new.command != old.command or new.origin != old.origin or new.physical_bindings != old.physical_bindings
+                or new.outcomes[:len(old.outcomes)] != old.outcomes
                 or (old.receipt is not None and old != new)):
             raise ConversationOperationConflict("工作区命令、既有执行进度和终态不可改写")
 
 
 class WorkspaceChangeService:
+    def tool_handler(self, prompts: PromptCatalog) -> ToolStepHandler:
+        from .tool_step import ToolStepHandler
+
+        return ToolStepHandler(WORKSPACE_CHANGE_HANDLER,
+                               prepare_confirmation=partial(self.prepare_tool_call, prompts=prompts), local=True)
+
+    def tool_capability(self, trace: InteractionTrace, source_platform: str) -> EffectiveToolCapability | None:
+        from .models import EffectiveToolCapability
+
+        if not self.visible(trace, source_platform):
+            return None
+        return EffectiveToolCapability(
+            name=WORKSPACE_CHANGES,
+            description=("提交一份有序的工作区变更清单供用户一次确认。"
+                         "使用完整绝对路径，先列出必要的建目录，再列出移动。"
+                         "确认后按序执行，回执会交回本次对话。请单独调用此动作。"),
+            input_schema=WorkspaceChangeArguments.model_json_schema(),
+            strict=False, read_only=False, planning_safe=False, safely_retryable=False,
+            binding=self.tool_binding, handler_key=WORKSPACE_CHANGE_HANDLER,
+        )
+
+    def prepare_tool_call(self, call: ToolStepCall, trace: InteractionTrace,
+                          batch_size: int, duplicate: bool, plan_step_id: str | None, *,
+                          prompts: PromptCatalog) -> WorkspaceChangeOperation:
+        if batch_size != 1:
+            raise ValueError("请单独提交完整的工作区变更清单")
+        if duplicate:
+            raise ValueError("工作区调用标识已经使用")
+        if call.action.binding != self.tool_binding:
+            raise PermissionError(prompts.get("mcp.workspace.changed_binding").template)
+        operation = self.prepare(
+            trace, source_platform=call.source_platform, action_id=call.action.action_id, origin=call.origin,
+            arguments=WorkspaceChangeArguments.model_validate(call.action.arguments), plan_step_id=plan_step_id,
+        )
+        self.store(operation)
+        return operation
+
     def __init__(
         self, binding: WorkspaceChangeBinding, port: WorkspaceChangePort,
         journal: InMemoryInteractionJournal,
@@ -173,10 +229,11 @@ class WorkspaceChangeService:
 
     def prepare(
         self, trace: InteractionTrace, *, source_platform: str, action_id: str,
-        arguments: WorkspaceChangeArguments, plan_step_id: str | None,
+        origin: ModelToolOrigin, arguments: WorkspaceChangeArguments, plan_step_id: str | None,
     ) -> WorkspaceChangeOperation:
         if not self.visible(trace, source_platform):
             raise PermissionError("此会话没有工作区变更权限")
+        decision = trace.require_tool_decision(origin, action_id)
         root = PurePosixPath(self.binding.root)
         changed: set[WorkspaceChange] = set()
         for change in arguments.changes:
@@ -203,17 +260,34 @@ class WorkspaceChangeService:
                                  session_id=trace.session_id, task_id=action_id),
             binding_digest=self.binding.digest,
             arguments=arguments,
-            decision_turn=trace.current_step_no,
+            decision_turn=decision.step_no,
             plan_step_id=plan_step_id,
         )
-        return WorkspaceChangeOperation(command=command)
+        return WorkspaceChangeOperation(command=command, origin=origin,
+                                        physical_bindings=self._physical_bindings(arguments))
+
+    def _physical_bindings(self, arguments: WorkspaceChangeArguments) -> tuple[ToolBindingIdentity, ...]:
+        return tuple(self._port.binding_for(change.kind) for change in arguments.changes)
 
     def store(self, operation: WorkspaceChangeOperation) -> None:
-        self._journal.update(operation.command.scope, lambda trace: trace.model_copy(update={
-            "revision": trace.revision + 1,
-            "workspace_changes": (*trace.workspace_changes, operation),
-            "usage": trace.usage.model_copy(update={"tool_calls": trace.usage.tool_calls + 1}),
-        }))
+        from .models import ToolCallInterval
+
+        command = operation.command
+        interval = ToolCallInterval(call_id=command.scope.task_id, started_at=datetime.now(UTC))
+
+        def store(trace: InteractionTrace) -> InteractionTrace:
+            decision = trace.require_tool_decision(operation.origin, command.scope.task_id)
+            if decision.step_no != command.decision_turn:
+                raise ConversationOperationConflict("工作区命令与原主模型步骤不一致")
+            return trace.model_copy(update={
+                "revision": trace.revision + 1,
+                "workspace_changes": (*trace.workspace_changes, operation),
+                "model_decisions": tuple(record.with_tool_intervals((interval,)) if record == decision else record
+                                         for record in trace.model_decisions),
+                "usage": trace.usage.model_copy(update={"tool_calls": trace.usage.tool_calls + 1}),
+            })
+
+        self._journal.update(command.scope, store)
 
     def decide(
         self, trace: InteractionTrace, *, digest: str, decision: Decision,
@@ -231,7 +305,8 @@ class WorkspaceChangeService:
             return self._finish(operation, "rejected", ())
         if operation.dispatching:
             return self._finish(operation, "unknown", (*operation.outcomes, "unknown"))
-        if operation.command.binding_digest != self.binding.digest:
+        if (operation.command.binding_digest != self.binding.digest
+                or operation.physical_bindings != self._physical_bindings(operation.command.arguments)):
             raise ConversationOperationConflict("工作区部署已变化")
         changes = operation.command.arguments.changes
         start = len(operation.outcomes)
@@ -242,7 +317,8 @@ class WorkspaceChangeService:
                 return self._finish(operation, "blocked", (*operation.outcomes, "blocked"))
             operation = operation.model_copy(update={"dispatching": True})
             self._persist(operation)
-            outcome = self._port.dispatch(change, scope)
+            outcome = self._port.dispatch(change, scope, origin=operation.origin,
+                                          tool_call_id=operation.command.scope.task_id)
             operation = operation.model_copy(update={
                 "dispatching": False, "outcomes": (*operation.outcomes, outcome),
             })
@@ -283,7 +359,11 @@ class WorkspaceChangeService:
                     )),
                     execution_order=(*trace.execution_order, command.scope.task_id),
                     model_decisions=tuple(
-                        record.model_copy(update={"consumed": True}) if record.step_no == command.decision_turn
+                        record.consume().with_tool_intervals(
+                            interval.model_copy(update={"settled_at": datetime.now(UTC)})
+                            for interval in record.tool_intervals if interval.call_id == command.scope.task_id
+                            and interval.settled_at is None
+                        ) if record.step_no == command.decision_turn
                         else record for record in trace.model_decisions
                     ),
                 )

@@ -9,7 +9,7 @@
 
 问题编号：`KNOWLEDGE-DECISION-DELIVERY-001`。截至 2026-10-26，SciFact E1 已到 Final，下载与打包退出当前能力范围；自主 Python、摘要和恢复有各自实际证据。LongDS 中文 task3 完整交付 36 轮、官方评分 27/36，英文原稿 task2 完整交付 34 轮、评分 3/34。执行接续成立，长程分析的约束遵循、口径继承和结果成文仍有真实失败。整体复审后，具体候选由[约束接续与语义核验设计](../longtask-semantic-consistency.md#长程分析约束接续与语义核验候选)拥有，当前未实施；[可执行分析与结果成文候选](../analysis-result-correctness.md#可执行分析与结果成文候选) 计算／成文候选只拥有局部边界。实际结果由[评测盘点](../../../evals/02-current-case-inventory.md)拥有；不同题目与语言分别报告，多轮用户请求不等同一次委托后的自主研究。
 
-本文拥有整体架构、范围与推进关系；[Python工具Spec](../python-data-analysis-tool.md)拥有自主计算契约，[主循环§3.11](../conversation-loop-boundaries.md#311-context-压力与压缩)拥有历史压缩，[统一Loop Schema](../conversation-loop-schema.md)及[ADR 0045](../../../adr/0045-native-intent-loop-and-recorded-model-output.md)拥有当前模型交互。源码及流程验证已接入，下文历史 prepare／FinalSubmission 不再描述现行模型接口。准入队列由[Future](../../../future/design-optimization-backlog.md)拥有；历史失败、未知费用和原件保持。[长程分析约束接续与语义核验候选](../longtask-semantic-consistency.md#长程分析约束接续与语义核验候选) 拥有长程语义候选，[可执行分析与结果成文候选](../analysis-result-correctness.md#可执行分析与结果成文候选) 拥有精度及成文候选；本轮只更新设计，生产优化及 claim 消融尚未执行。
+本文拥有整体架构、范围与推进关系；[Python工具Spec](../python-data-analysis-tool.md)拥有自主计算契约，[主循环§3.11](../conversation-loop-boundaries.md#311-context-压力与压缩)拥有历史压缩，[统一Loop Schema](../conversation-loop-schema.md)及[ADR 0045](../../../adr/0045-native-intent-loop-and-recorded-model-output.md)拥有当前模型交互。源码及流程验证已接入，下文历史 prepare／FinalSubmission 不再描述现行模型接口。本页保留历史失败、未知费用及原件坐标。[长程分析约束接续与语义核验候选](../longtask-semantic-consistency.md#长程分析约束接续与语义核验候选) 拥有长程语义候选，[可执行分析与结果成文候选](../analysis-result-correctness.md#可执行分析与结果成文候选) 拥有精度及成文候选；本轮只更新设计，生产优化及 claim 消融尚未执行。
 
 ## 2. 真实失败与最早责任审计
 
@@ -108,7 +108,7 @@ task2 原身份是官方英文、MiniMax-M3.1-Flash／adaptive＋medium、正式
 
 引用、完整原文、程序原件及工作记录是这个回环的支撑，不独立执行纠错。保留已有 Python、Artifact、Context、压缩和恢复；引用协议简化只降低选择成本，收窄 assistant 历史另做原因对照；NUM 精度／原件提交及 claim 消融继续后置。共享 Schema 迁移仍须固定普通／claims 的真实回归输入及预算，不能用 task2 证明其他消费者语义保持。共同新增成本是核验、修订及重算的调用和延迟、输入容量及误拒；没有七套独立机制的成本或收益主张。
 
-采用依据复用[固定 smolagents／OpenHands 调用链](../../../agentRef/runtime-recovery.md#9-原始目标工作记录与最终复核的分工)：原任务与派生理解分开、真实历史与当前稿共同检查、反馈继续被原 Agent 消费。它支持上述回环结构，不证明模型能识别表中任何一项具体错误，也不保证阻止首次错误。NUM 的 Quarto／smolagents 采用关系仍由[成文候选](../analysis-result-correctness.md#2-参考机制与取舍)拥有。
+采用依据复用[固定 smolagents／OpenHands 调用链](https://github.com/SkyLiberation/personalAgent/blob/4aab7722c20c1bad60632bc56e48177ae040b62c/docs/agentRef/runtime-recovery.md#9-%E5%8E%9F%E5%A7%8B%E7%9B%AE%E6%A0%87%E5%B7%A5%E4%BD%9C%E8%AE%B0%E5%BD%95%E4%B8%8E%E6%9C%80%E7%BB%88%E5%A4%8D%E6%A0%B8%E7%9A%84%E5%88%86%E5%B7%A5)：原任务与派生理解分开、真实历史与当前稿共同检查、反馈继续被原 Agent 消费。它支持上述回环结构，不证明模型能识别表中任何一项具体错误，也不保证阻止首次错误。NUM 的 Quarto／smolagents 采用关系仍由[成文候选](../analysis-result-correctness.md#2-参考机制与取舍)拥有。
 
 ### 8.3 本轮修正及下一可执行边界
 
@@ -120,7 +120,7 @@ task2 原身份是官方英文、MiniMax-M3.1-Flash／adaptive＋medium、正式
 
 本次审计完成的是方案边界及验证计划修订，未完成的是运行器、具体预算、模型效果和产品验收。生产修复不能用文档检查、模型复述或检查字符串代替；已验证执行基础继续保留。
 
-随后按用户提出的更小改动方向复核了[当前要求区位置](longds-analysis.md#10-要求区在实际请求中的位置)及[固定实践源码](../../../agentRef/context-engineering.md#7-原始任务动态要求与历史的位置)。criterion 已在首条 system 前部；先行候选只将同一要求区靠近动态输入末段，未改生产或调用模型。其假设、范围及独立验证由[SEM §2](../longtask-semantic-consistency.md#2-参考替代方案与选择)拥有，不把较短字符距离当成注意力或语义效果，也不混入本节核验机制的 140 次计划与额度。
+随后按用户提出的更小改动方向复核了[当前要求区位置](longds-analysis.md#10-要求区在实际请求中的位置)及[固定实践源码](https://github.com/SkyLiberation/personalAgent/blob/4aab7722c20c1bad60632bc56e48177ae040b62c/docs/agentRef/context-engineering.md#7-%E5%8E%9F%E5%A7%8B%E4%BB%BB%E5%8A%A1%E5%8A%A8%E6%80%81%E8%A6%81%E6%B1%82%E4%B8%8E%E5%8E%86%E5%8F%B2%E7%9A%84%E4%BD%8D%E7%BD%AE)。criterion 已在首条 system 前部；先行候选只将同一要求区靠近动态输入末段，未改生产或调用模型。其假设、范围及独立验证由[SEM §2](../longtask-semantic-consistency.md#2-参考替代方案与选择)拥有，不把较短字符距离当成注意力或语义效果，也不混入本节核验机制的 140 次计划与额度。
 
 ## 9. 目标核验接入与 Q0 资格结果
 
@@ -215,7 +215,7 @@ v3 四次各一次正常物理请求，分别为 62,328／60,196／59,849／58,0
 
 ### 12.3 收敛与未完成范围
 
-**本次强化候选没有达到准入判据。** 按 Prompt 模块的未准入候选规则，已从正式模板撤回本轮 v2／v3 改动，恢复本轮前 v1 及其已有英文镜像；原目标核验接入、claims 隔离及历史结果保持。保留可审阅的[中英候选补丁](../../../../.tmp/gf29/goal-priority-candidate.patch)、[中文候选](../../../../.tmp/gf29/candidate-v3/src/personal_agent/kernel/prompt_templates/interaction_verification.py)、[英文候选](../../../../.tmp/gf29/candidate-v3/src/personal_agent/kernel/prompt_templates/en/interaction_verification.py)和[完整审计](../../../../.tmp/gf29/final-audit.json)。因此本轮完成了候选修改、双语首次检查与失败收敛，未完成用户所需的可靠目标核验修复，不能称为已上线或已解决。
+**本次强化候选没有达到准入判据。** 按 Prompt 模块的未准入候选规则，已从正式模板撤回本轮 v2／v3 改动，恢复本轮前 v1 及其已有英文镜像；原目标核验接入、claims 隔离及历史结果保持。保留可审阅的[中英候选补丁](../../../../.tmp/gf29/goal-priority-candidate.patch)、中文候选（旧版 `src/personal_agent/kernel/prompt_templates/interaction_verification.py`）、英文候选（旧版 `src/personal_agent/kernel/prompt_templates/en/interaction_verification.py`）和[完整审计](../../../../.tmp/gf29/final-audit.json)。因此本轮完成了候选修改、双语首次检查与失败收敛，未完成用户所需的可靠目标核验修复，不能称为已上线或已解决。
 
 过程中曾发现工作区中文目标模板与最初 v1 字节相同、英文仍为 v2；先封存该状态，再从已冻结 v2 构造 v3。各付费调用均从对应冻结目录导入并核对版本，不混用工作区，现行最终恢复与 baseline 的349文件逐字节相等。同期两份用户方案推进规范仍有外部更新，原样保留，没有覆盖为初始版本。下一步先复审“从用户要求确定有效集合”这一语义判断任务及其最小充分输入，不继续同义 Prompt 补丁或扩量追求命中；无须为此接入 claims 或来源核验。
 

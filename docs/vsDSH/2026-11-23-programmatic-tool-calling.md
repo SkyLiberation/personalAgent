@@ -22,7 +22,7 @@ DeepSeek Harness 的 Web `ptc` 预设让模型提交一段 TypeScript，由程�
 
 ### 博士申请材料的历史证据
 
-Toolathlon `apply-phd-email` 要求在收件箱找到申请说明，按要求准备材料并发给测试邮箱。personalAgent 11 月 17 日的归档使用 `345c62679a6c1f6a4c70980c868f55b5dee95fef`、Toolathlon `9be8d8fe07a497b18ee61e3f2ae694e9797f39eb`、MiniMax-M3.1-Flash 和正式 Web 入口。该轮最终交付答复，独立 grader 退出码为 0。归档的证据类别是 `unverified_flow_capture`。以下位置取自应用侧逻辑模型请求和同轨迹助手响应。该试次的服务商 HTTP 原文未取得。 [版本身份](../../.tmp/mcp-parity-1117/paired/identity.json) · [运行报告](../../.tmp/mcp-parity-1117/paired/apply-phd-email/personal/report.json) · [调用轨迹](../../.tmp/mcp-parity-1117/paired/apply-phd-email/personal/product-data/interaction_runs/irun_7c800228d1244a8a/0072.json) · [配对运行记录](../problems/toolathlon/agent-comparison.md#apply-phd-email-的同工具复验)
+Toolathlon `apply-phd-email` 要求在收件箱找到申请说明，按要求准备材料并发给测试邮箱。personalAgent 11 月 17 日的归档使用 `345c62679a6c1f6a4c70980c868f55b5dee95fef`、Toolathlon `9be8d8fe07a497b18ee61e3f2ae694e9797f39eb`、MiniMax-M3.1-Flash 和正式 Web 入口。该轮最终交付答复，独立 grader 退出码为 0。归档的证据类别是 `unverified_flow_capture`。以下位置取自应用侧逻辑模型请求和同轨迹助手响应。该试次的服务商 HTTP 原文未取得。 [版本身份](../../.tmp/mcp-parity-1117/paired/identity.json) · [运行报告](../../.tmp/mcp-parity-1117/paired/apply-phd-email/personal/report.json) · [调用轨迹](../../.tmp/mcp-parity-1117/paired/apply-phd-email/personal/product-data/interaction_runs/irun_7c800228d1244a8a/0072.json)
 
 | 主决策步骤 | 模型收到的内容与后续动作 |
 | --- | --- |

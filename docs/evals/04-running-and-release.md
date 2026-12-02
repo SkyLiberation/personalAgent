@@ -8,7 +8,7 @@ LongDS、Toolathlon 及后续采集 Conversation 用户结果的评测复用 [co
 
 [Skill-Use-Bench 运行入口](../../evals/Skill-Use-Bench/README.md)并行执行 `SF03_t1_merge_unordered`，保留两边的原生调用、交付件、上游评分和逐页校验结果。
 
-LongDS 和 Toolathlon 的未核验流程采集关闭 `goal_verification` 和 `answer_verification`，保存实际生效配置。其独立评分用于对应数据集的结果报告，发布证据按[正式发布验证](#正式发布验证)取得。默认部署开启目标和回答核验。
+LongDS 和 Toolathlon 记录本次生效的模型、工具配置与独立评分。历史采集按原来的配置身份解释。[会话 Goal 契约](../adr/0066-session-goal.md)
 
 LongDS 和 Toolathlon 共用普通 Markdown 答复及来源链接契约。旧归档按实际生效配置解读。[答复与来源契约](../adr/0055-unified-conversation-answer.md)
 
@@ -217,7 +217,7 @@ $toolathlonRun = ".tmp/toolathlon-paired-$(Get-Date -Format yyyyMMdd-HHmmss)"
 
 已有双侧探测确认 `dietary-health` 的容器内评分资料已隔离，公网答案仍可达。本轮用 `dietary-health` 和 `travel-exchange` 验证同一配对入口上的出网隔离。每题每方使用独立工作区和 Docker 内部网络，网络桥使用 `isolated` 模式。HTTPS 代理只转发该用例批准的模型与原始数据服务域名。官方 Agent 的模型请求经此网络。本 Agent 的正式 HTTP 入口连接模型，本地网页读取权限按同一数据来源约束。两边的工具服务及 Bash 使用同一镜像依赖，评分器在独立网络和目录消费封存产物。[旧隔离探测](../../.tmp/ta-compare-1118/boundary-probe/report.json) · [Docker 内部网络](https://docs.docker.com/reference/cli/docker/network/create/#network-internal-mode---internal)
 
-预检验证原件摘要、评分资料隔离、合法数据源，以及直连和代理访问公网参考的拒绝结果。`dietary-health` 用预装 HowToCook MCP 提供菜谱，`travel-exchange` 允许 Yahoo Finance 和其客户端依赖的行情查询域名。每题双方各跑一次，固定上游提交、共用 MCP 清单、MiniMax-M3.1-Flash、64 轮及 1,200 秒等待。本 Agent 保留既有 128 次工具调用和 800 万 token 预算，官方内部额度按上游配置记录。预检失败时停在模型启动前。Google Drive 两题与 GitHub 一题先确认外部资源可隔离、可复位，再使用同一入口评测。[试跑启动器](../../.tmp/ta-blind-1118/run.py) · [对比结果](../problems/toolathlon/agent-comparison.md)
+预检验证原件摘要、评分资料隔离、合法数据源，以及直连和代理访问公网参考的拒绝结果。`dietary-health` 用预装 HowToCook MCP 提供菜谱，`travel-exchange` 允许 Yahoo Finance 和其客户端依赖的行情查询域名。每题双方各跑一次，固定上游提交、共用 MCP 清单、MiniMax-M3.1-Flash、64 轮及 1,200 秒等待。本 Agent 保留既有 128 次工具调用和 800 万 token 预算，官方内部额度按上游配置记录。预检失败时停在模型启动前。Google Drive 两题与 GitHub 一题先确认外部资源可隔离、可复位，再使用同一入口评测。[试跑启动器](../../.tmp/ta-blind-1118/run.py) · [最新评分汇总](../problems/toolathlon/agent-comparison.md)
 
 `sync-todo-to-readme` 从 `GITHUB_TEST_TOKEN` 授权的账号创建独立测试仓库，以 Toolathlon 发布的 `main`、`dev` 提交为起点。题面和评分器继续使用 `LUFFY`；测试网关在 Git 和 GitHub API 调用时把它绑定到本方夹具。网关保管测试令牌，执行容器只获得夹具访问凭据。启动前核对两方远端提交、读取和写入能力、仓库间隔离及评分材料隔离。评分使用各自远端 `dev` 的 README 和原判据。现有同名仓库不参与写入，两方各跑一次，沿用本节预算。[凭据预检](../../.tmp/ta-github-1118/credential-preflight.json) · [远端起点](../../.tmp/ta-github-1118/repository-preflight.json)
 
@@ -235,7 +235,7 @@ $toolathlonRun = ".tmp/toolathlon-paired-$(Get-Date -Format yyyyMMdd-HHmmss)"
 .\.venv\Scripts\python.exe -B -X utf8 -m evals.Toolathlon.compare.redis_helm --model-env .env --output .tmp/ta-redis-compare --mcp-session-timeout 90 --personal-run .tmp/ta27-1113-k8s/final-redis-helm-upgrade/k8s-redis-helm-upgrade
 ```
 
-本地入口启动上游 `scripts.decoupled.host_agent_loop`，任务与评分来自上游 `9be8d8fe07a497b18ee61e3f2ae694e9797f39eb`。`--check-only` 核对版本、模型与历史输入，不启动容器。旧版运行对照归档（`.tmp/mcp-model-dedup-1113/comparison-64.json`） · [含 Goal 的 Redis 验证](../problems/toolathlon/research-loop-problems.md#工具接入和执行结果)
+本地入口启动上游 `scripts.decoupled.host_agent_loop`，任务与评分来自上游 `9be8d8fe07a497b18ee61e3f2ae694e9797f39eb`。`--check-only` 核对版本、模型与历史输入，不启动容器。
 
 扩大预算的对照为两个 Agent 各执行一次 64 轮样本，沿用同一模型、原题、Kind 初始状态与官方评分器。personalAgent 使用 128 次工具调用和 800 万累计 token，让它有额度继续执行 64 轮。官方 Agent 继续使用 90 秒 SSE 等待设置，工具调用和累计 token 随其原生循环统计。两个新集群串行启动。评分分别核对升级版本、配置及运行状态，另记录停止原因和用量。此前 32 轮运行按原身份保留。
 
@@ -265,7 +265,7 @@ LongDS 的现行入口位于 `evals/longDS/`，使用公开题面和语料，采
 
 LongDS 单题与套件配置 Bash、文件与 Artifact、会话控制和技能加载四组工具。在任务容器保留 `/tmp` 时装载脚本执行前校验技能。采集配置与 Web 子进程设置分别记录工具组，复跑按本次配置归档。工具可用性继续由当前任务阶段、权限和预算判定。[Conversation 工具组](../context/local-tools.md#conversation-工具组配置) · [脚本校验验收](../optimization/to_verify/longds-analysis.md#脚本执行前的需求核对)
 
-单题 `baseline` 命令可加 `--goal-mode disabled --task-workspace` 关闭 Goal，仍须提供固定 Bash 镜像和 Docker 端点。默认 `--goal-mode enabled`，套件使用默认模式。采集在配置与 Web 设置核对模式后才提交原题。两种模式各从空会话采集并独立封存。[Goal 装配和验收](../optimization/to_verify/analysis-goal-maintenance.md#goal-模块的可选装配)
+LongDS 单题采集可用 `--no-network` 禁止任务访问网络。任务工作区由 `--bash --task-workspace` 选择，使用固定 Bash 镜像和 Docker 端点。
 
 LongDS 在提交下一条用户消息前，以已知模型总用量（输入含缓存加输出）检查 `--task-token-limit`。本 Agent 的正式采集把同一整题额度传给 Web 进程和 Bash 授权，绑定授权的运行按跨轮已知用量进行模型与动作准入。每轮最多 40 次主决策。`turn-XX.generation-usage.json` 记录采集段截至该轮的累计值，`report.json` 记录该段终态用量。两份记录都提供输入、输出、缓存读取、缓存写入、折算未缓存输入和缓存命中率。恢复从检查点带入已知消费参与预算判断，分项归档仍按采集段保留。用量分项、缺失语义及额度来源见[LongDS 用量与预算](../budge/README.md#评测中的独立预算)。
 
@@ -304,6 +304,10 @@ $run = ".tmp/dynarev-$case-$(Get-Date -Format yyyyMMdd-HHmmssfff)"
 ### BrowseComp-Plus 固定语料对照
 
 [BrowseComp-Plus 运行说明](../../evals/BrowseComp-Plus/README.md)固定五道公开题、8B 向量、共同 MCP 检索服务和独立评分契约。本 Agent 在该评测进程关闭 Conversation Goal。
+
+### MS-Eval 单题验证
+
+`arxiv-survey-presentation` 通过同一组题内 MCP 工具运行 DeepSeek Harness 和关闭 Goal、Goal Verifier、Answer Verifier 的 personalAgent。两侧独立初始化工作区，产物由上游评分器检查。[准备、预检和运行命令](../../evals/MS-Eval/README.md#运行)
 
 ## 正式发布验证
 
@@ -356,7 +360,7 @@ $env:PERSONAL_AGENT_PRODUCT_EVIDENCE_DIR = "$evaluationEvidenceRoot/product"
 
 DeepSeek Harness 的 LongDS 对照用其原生 `bash`、`read`、`write` 和 `edit`。由官方 Node.js 入口启动 Harness，两类工具共享该题的隔离工作区。运行入口和不调用真实模型的装配检查见 [DeepSeek Harness 部署](../../evals/deepseek-harness-deployment.md#longds-对照的文件工具)。
 
-LongDS 的 `--persistent-bash` 配对使用同一 Linux 环境、封存题目和独立工作区。对本 Agent 使用 `--bash --task-workspace --persistent-bash --goal-mode disabled`，对 DeepSeek Harness 使用 `--persistent-bash` 并提供相同的 `--harness-image`。双方装配唯一随包技能 `longds-bench`。同任务轮次共享一套 `bwrap` 进程环境，执行命令禁外网。比较按独立评分记录，定向探针只验证进程和隔离。[任务级 Bash](../adr/0056-bash-workspace.md#longds-任务级持久-bash)
+LongDS 的 `--persistent-bash` 配对使用同一 Linux 环境、封存题目和独立工作区。对本 Agent 使用 `--bash --task-workspace --persistent-bash --no-network`，对 DeepSeek Harness 使用 `--persistent-bash` 并提供相同的 `--harness-image`。双方装配唯一随包技能 `longds-bench`。同任务轮次共享一套 `bwrap` 进程环境，执行命令禁外网。比较按独立评分记录，定向探针只验证进程和隔离。[任务级 Bash](../adr/0056-bash-workspace.md#longds-任务级持久-bash)
 
 Netflix Task 2 的 1 GiB 配对中，本 Agent 交付 28 轮，第 29 轮触发 OOM。共同前 28 轮本 Agent 通过 3 轮，DeepSeek 通过 11 轮，DeepSeek 全 34 轮通过 12 轮。双方使用 2 GiB 从新会话复验，均交付并有效评分 34 轮，本 Agent 通过 6 轮，DeepSeek 通过 0 轮。两组独立归档。[1 GiB 配对](../../.tmp/longds-persistent-bash-pair-20261125/comparison.json) · [2 GiB 配对](../../.tmp/longds-persistent-bash-pair-2g-20261125/comparison.json)
 

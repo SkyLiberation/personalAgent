@@ -25,7 +25,7 @@ docker run -d --name retrieval-experiment-es --network retrieval-experiment-tool
 
 Elasticsearch 是本工具新建的独立服务，不映射宿主端口。等待服务就绪后执行 BM25；实验结束可用 `docker stop retrieval-experiment-es` 停止服务。正式知识库的 Elasticsearch、索引或凭据不属于本例环境。
 
-本仓库已审计原件位于 `.tmp/retrieval-experiment-scenario-20261018/sources/`；固定来源、许可限制及校验和见[材料审计](../../docs/agentRef/task-benchmarks.md#8-beirscifact-检索实验材料)。模型需要固定 `sentence-transformers/all-MiniLM-L6-v2` revision `1110a243fdf4706b3f48f1d95db1a4f5529b4d41` 的 Sentence Transformers 配置、tokenizer 和 safetensors，放到本地目录；无需下载其他格式权重。控制端不将 qrels 或模型目录交给候选程序。
+本仓库已审计原件位于 `.tmp/retrieval-experiment-scenario-20261018/sources/`；固定来源、许可限制及校验和见[材料审计](https://github.com/SkyLiberation/personalAgent/blob/4aab7722c20c1bad60632bc56e48177ae040b62c/docs/agentRef/task-benchmarks.md#8-beirscifact-%E6%A3%80%E7%B4%A2%E5%AE%9E%E9%AA%8C%E6%9D%90%E6%96%99)。模型需要固定 `sentence-transformers/all-MiniLM-L6-v2` revision `1110a243fdf4706b3f48f1d95db1a4f5529b4d41` 的 Sentence Transformers 配置、tokenizer 和 safetensors，放到本地目录；无需下载其他格式权重。控制端不将 qrels 或模型目录交给候选程序。
 
 ## 执行和复算
 

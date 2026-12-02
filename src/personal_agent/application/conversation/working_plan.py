@@ -3,18 +3,22 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
+from typing import cast
 from uuid import uuid4
+
+from pydantic import BaseModel
 
 from personal_agent.kernel.prompt_registry import PromptCatalog
 from personal_agent.kernel.prompts import DEFAULT_PROMPTS
 
+from .control_tools import ControlTool, ControlToolCall, ControlToolContext, ControlToolResult, control_definition
 from .models import (
     ActionObservation,
-    ContinueTurnProposal,
     ConversationWorkingPlan,
     ConversationWorkingPlanStep,
     DecisionFeedback,
     InteractionTrace,
+    ModelCallDisposition,
     WorkingPlanProposal,
     WorkingPlanStepProposal,
     WORKING_PLAN_MAX_STEPS,
@@ -83,11 +87,11 @@ def _same_plan_content(
         proposal.goal == current.goal
         and proposal.grounding == current.grounding
         and tuple(
-            (step.step_id, step.description, step.status, step.goal_item_ids)
+            (step.step_id, step.description, step.status)
             for step in proposal.steps
         )
         == tuple(
-            (step.step_id, step.description, step.status, step.goal_item_ids)
+            (step.step_id, step.description, step.status)
             for step in current.steps
         )
     )
@@ -102,32 +106,69 @@ def _starts_new_plan(
     return current is None or result_delivered
 
 
-def admit_plan_wait_boundary(
-    decision: ContinueTurnProposal,
-) -> DecisionFeedback | None:
-    if not decision.wait_for_user:
-        return None
-    if decision.working_plan is None or not decision.working_plan.steps:
-        return DecisionFeedback(
-            action_id="working_plan",
-            reason_code="working_plan_required_for_wait",
-            message="Waiting for user review requires a formal working plan.",
-            repairable_fields=("working_plan", "wait_for_user"),
-            required_repair=(
-                "Provide the plan to review, or set wait_for_user false if no plan "
-                "review is required."
-            ),
+class WorkingPlanArguments(WorkingPlanProposal):
+    wait_for_user: bool = False
+
+
+PlanTurnsReader = Callable[[InteractionTrace], Iterable[InteractionTrace]]
+
+
+def working_plan_tool(prompts: PromptCatalog, session_turns: PlanTurnsReader) -> ControlTool:
+    schema = WorkingPlanProposal.model_json_schema()
+    schema["properties"]["wait_for_user"] = {
+        "type": "boolean", "default": False,
+        "description": prompts.get("conversation.working_plan.wait_for_user").template,
+    }
+
+    def review_in_order(arguments: BaseModel) -> bool:
+        return cast(WorkingPlanArguments, arguments).wait_for_user
+
+    def settle(call: ControlToolCall, context: ControlToolContext) -> ControlToolResult:
+        proposal = cast(WorkingPlanArguments, call.arguments)
+        current = context.working_plan
+        if proposal.wait_for_user and not proposal.steps:
+            return ControlToolResult(feedback=DecisionFeedback(
+                action_id=call.call_id, reason_code="working_plan_required_for_wait",
+                message="Waiting for user review requires a formal working plan.",
+                repairable_fields=("working_plan", "wait_for_user"),
+                required_repair="Provide a nonempty plan to review, or set wait_for_user false.",
+            ))
+        delivered = current is not None and plan_result_delivered(current, session_turns(context.trace))
+        feedback = admit_plan_review(
+            proposal, current=current, review_required="plan_review" in context.trace.execution_restrictions,
+            unsafe_execution_started=_unsafe_execution_started(context), result_delivered=delivered,
         )
-    if decision.actions:
-        return DecisionFeedback(
-            action_id="working_plan",
-            reason_code="waiting_plan_has_actions",
-            message="A turn waiting for plan review cannot execute actions.",
-            repairable_fields=("actions",),
-            immutable_fields=("working_plan", "wait_for_user"),
-            required_repair="Return the same reviewable plan with an empty actions list.",
-        )
-    return None
+        plan = current
+        if feedback is None:
+            feedback, plan = admit_working_plan(
+                proposal, current=current, inputs=context.trace.inputs, wait_for_user=proposal.wait_for_user,
+                result_delivered=delivered, prompts=prompts,
+            )
+        if feedback is not None:
+            return ControlToolResult(feedback=feedback.model_copy(update={"action_id": call.call_id}))
+        reading = proposal.steps is None
+        if not reading and not proposal.wait_for_user and plan is current and not context.has_business_calls:
+            return ControlToolResult(feedback=_no_plan_progress(call.call_id, plan))
+        return ControlToolResult(disposition=ModelCallDisposition(
+            call_id=call.call_id, operation="read_working_plan" if reading else "working_plan", status="accepted",
+            plan_id=plan.plan_id if plan else None, plan_revision=plan.revision if plan else None,
+            working_plan_snapshot=plan, plan_waiting=proposal.wait_for_user,
+            plan_review_message=prompts.get("conversation.service.plan_review_ready").template
+            if proposal.wait_for_user else None,
+        ))
+
+    return ControlTool(control_definition(
+        "control_working_plan", "working_plan", prompts.get("conversation.working_plan.description").render(),
+        schema, failure="provider_action_working_plan_payload_invalid",
+    ), WorkingPlanArguments, settle, review_in_order)
+
+
+def _unsafe_execution_started(context: ControlToolContext) -> bool:
+    """Earlier work is safe for review only if its recorded capability was planning-safe."""
+    trace = context.trace
+    planning_safe = {item.action_id for item in trace.inputs
+                     if isinstance(item, ActionObservation) and item.planning_safe_at_dispatch}
+    return any(action_id not in planning_safe for action_id in trace.execution_order)
 
 
 def required_plan_review_feedback() -> DecisionFeedback:
@@ -143,21 +184,20 @@ def required_plan_review_feedback() -> DecisionFeedback:
         required_repair=(
             "If required evidence is not yet present, use only planning_safe actions. "
             "Then call the working-plan action with the grounded plan, "
-            "wait_for_user true, and no actions; do not place a prose plan in FinalMessage."
+            "wait_for_user true. The step settles before the user sees the plan. Do not place a prose plan in FinalMessage."
         ),
     )
 
 
 def admit_plan_review(
-    decision: ContinueTurnProposal,
+    proposal: WorkingPlanArguments,
     *,
     current: ConversationWorkingPlan | None,
     review_required: bool,
     unsafe_execution_started: bool = False,
     result_delivered: bool = False,
 ) -> DecisionFeedback | None:
-    proposal = decision.working_plan
-    if proposal is None or proposal.steps is None or not (review_required or decision.wait_for_user):
+    if proposal.steps is None or not (review_required or proposal.wait_for_user):
         return None
     starts_new_plan = _starts_new_plan(current, result_delivered=result_delivered)
     if starts_new_plan and unsafe_execution_started:
@@ -177,7 +217,7 @@ def admit_plan_review(
                 "before executing any non-planning-safe action."
             ),
         )
-    if decision.wait_for_user:
+    if proposal.wait_for_user:
         return None
     return DecisionFeedback(
         action_id="working_plan",
@@ -185,10 +225,10 @@ def admit_plan_review(
         message=(
             "The user requested to review the working plan before execution."
         ),
-        repairable_fields=("wait_for_user", "actions"),
+        repairable_fields=("wait_for_user",),
         immutable_fields=("working_plan",),
         required_repair=(
-            "Return the working plan with wait_for_user true and no business actions."
+            "Return the working plan with wait_for_user true. Only use actions allowed by the current planning restriction."
         ),
     )
 
@@ -201,7 +241,6 @@ def admit_working_plan(
     wait_for_user: bool = False,
     result_delivered: bool = False,
     prompts: PromptCatalog = DEFAULT_PROMPTS,
-    active_goal_item_ids: frozenset[str] | None = None,
 ) -> tuple[DecisionFeedback | None, ConversationWorkingPlan | None]:
     if proposal.steps is None:
         return None, current
@@ -231,8 +270,7 @@ def admit_working_plan(
     changed_bound = [
         step.step_id for step in steps if step.step_id in current_by_id
         and current_by_id[step.step_id].completion_action_ids
-        and (step.description != current_by_id[step.step_id].description
-             or (step.goal_item_ids is not None and step.goal_item_ids != current_by_id[step.step_id].goal_item_ids))
+        and step.description != current_by_id[step.step_id].description
     ]
     if unknown or changed_bound:
         return DecisionFeedback(
@@ -265,19 +303,6 @@ def admit_working_plan(
             repairable_fields=("steps", "merge"),
             required_repair=prompts.render("conversation.plan.step_limit_repair", limit=WORKING_PLAN_MAX_STEPS),
         ), None
-    steps = tuple(step.model_copy(update={
-        "goal_item_ids": step.goal_item_ids if step.goal_item_ids is not None else
-        current_by_id[step.step_id].goal_item_ids if step.step_id in current_by_id else (),
-    }) for step in steps)
-    if active_goal_item_ids is not None and any(
-        step.status in {"pending", "in_progress"}
-        and (not step.goal_item_ids or not set(step.goal_item_ids) <= active_goal_item_ids)
-        for step in steps
-    ):
-        return DecisionFeedback(action_id="working_plan", reason_code="working_plan_goal_binding_invalid",
-            message=prompts.get("conversation.plan.goal_binding_invalid").template,
-            repairable_fields=("steps",),
-            required_repair=prompts.get("conversation.plan.goal_binding_invalid").template), None
     active_count = sum(step.status == "in_progress" for step in steps)
     if wait_for_user and active_count:
         return DecisionFeedback(
@@ -309,7 +334,7 @@ def admit_working_plan(
                               and item.status == "succeeded" and item.plan_step_id == step_id)
         historical = existing.completion_action_ids if existing else ()
         return ConversationWorkingPlanStep(step_id=step_id, description=step.description, status=step.status,
-            completion_action_ids=tuple(dict.fromkeys((*historical, *execution_ids))), goal_item_ids=step.goal_item_ids)
+            completion_action_ids=tuple(dict.fromkeys((*historical, *execution_ids))))
     plan = ConversationWorkingPlan(
         plan_id=(
             current.plan_id
@@ -336,28 +361,9 @@ def active_working_plan_step_id(
     return active[0] if len(active) == 1 else None
 
 
-def admit_continue_turn_progress(
-    decision: ContinueTurnProposal,
-    *,
-    previous_plan: ConversationWorkingPlan | None,
-    admitted_plan: ConversationWorkingPlan | None,
-) -> DecisionFeedback | None:
-    """Reject only a ContinueTurn that cannot change any runtime-owned fact.
-
-    ``admit_working_plan`` returns the existing object for an identical Plan.
-    Concrete actions, a genuinely changed Plan, or an explicit user wait are
-    observable progress.  Everything else would consume another model turn
-    while presenting the next decision with the same execution state.
-    """
-    if decision.actions or decision.wait_for_user:
-        return None
-    if (decision.working_plan_call_id is not None and decision.working_plan is not None
-            and decision.working_plan.steps is None):
-        return None
-    if decision.working_plan is not None and admitted_plan is not previous_plan:
-        return None
+def _no_plan_progress(call_id: str, admitted_plan: ConversationWorkingPlan | None) -> DecisionFeedback:
     return DecisionFeedback(
-        action_id="continue_turn",
+        action_id=call_id,
         reason_code="continue_turn_no_progress",
         working_plan_revision=(
             admitted_plan.revision if admitted_plan is not None else None
@@ -384,7 +390,7 @@ def complete_working_plan(
     *,
     inputs: tuple,
 ) -> ConversationWorkingPlan:
-    """Materialize a result already accepted by semantic and completion gates."""
+    """Record the plan state associated with a delivered result."""
     unresolved_ids = tuple(
         step.step_id
         for step in working_plan.steps
@@ -417,9 +423,7 @@ def complete_working_plan(
     })
 __all__ = [
     "active_working_plan_step_id",
-    "admit_continue_turn_progress",
     "admit_plan_review",
-    "admit_plan_wait_boundary",
     "admit_working_plan",
     "complete_working_plan",
     "required_plan_review_feedback",

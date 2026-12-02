@@ -10,6 +10,7 @@ from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from personal_agent.kernel.contracts.background import CompletionNotice, DeferredWorkRef, ParentTaskBinding
 from personal_agent.kernel.contracts.resource import ResourceRef
 from personal_agent.kernel.contracts.scope import ExecutionScope
 from personal_agent.kernel.contracts.tool_runtime import accepted_tool_request_digest
@@ -24,10 +25,14 @@ from .models import (
     BashExecutionReceipt,
     BashInputIdentity,
     BashInputManifest,
+    BashJobAccepted,
+    BashJobSource,
+    BashJobStatus,
     BashJournalView,
     BashToolResult,
 )
-from .ports import BashArtifactPort, BashExecutionPort, BashJournalPort
+from .background import BashBackgroundJobs
+from .ports import BashArtifactPort, BashBackgroundExecutionPort, BashBackgroundJobPort, BashExecutionPort, BashJournalPort
 
 
 class BashExecutionService:
@@ -40,6 +45,13 @@ class BashExecutionService:
         profile: BashExecutionProfile,
         prompts: PromptCatalog = DEFAULT_PROMPTS,
         clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
+        parent_for: Callable[[ExecutionScope], ParentTaskBinding] | None = None,
+        enqueue: Callable[[CompletionNotice], object] | None = None,
+        reserve: Callable[[ParentTaskBinding, DeferredWorkRef], bool] | None = None,
+        settle: Callable[[ParentTaskBinding, DeferredWorkRef], None] | None = None,
+        deadline_for: Callable[[ParentTaskBinding], datetime] | None = None,
+        is_parent_closed: Callable[[ParentTaskBinding], bool] | None = None,
+        jobs: BashBackgroundJobPort | None = None,
     ) -> None:
         self._prompts = prompts
         self.artifacts = artifacts
@@ -47,6 +59,47 @@ class BashExecutionService:
         self.execution = execution
         self.profile = profile
         self.clock = clock
+        self._parent_for = parent_for
+        self._deadline_for = deadline_for
+        self._background = None
+        if profile.allow_background:
+            if (profile.persistent_bash or profile.workspace is not None or profile.task_workspace is not None
+                    or not isinstance(execution, BashBackgroundExecutionPort)
+                    or jobs is None or parent_for is None or enqueue is None or reserve is None or settle is None):
+                raise ValueError("Background Bash requires a controllable executor and durable delivery")
+            self._background = BashBackgroundJobs(
+                jobs=jobs, execution=execution, load=self._load_background_command,
+                publish=self._publish_outcome, locate_input=self._locate_input,
+                reserve=reserve, settle=settle, enqueue=enqueue, prompts=prompts, clock=clock,
+                is_parent_closed=is_parent_closed,
+            )
+
+    @property
+    def background_enabled(self) -> bool:
+        return self._background is not None
+
+    def start_background(self) -> None:
+        if self._background is not None:
+            self._background.start()
+
+    def stop_background(self) -> None:
+        if self._background is not None:
+            self._background.stop()
+
+    def parent_for(self, scope: ExecutionScope) -> ParentTaskBinding:
+        if self._parent_for is None or scope.principal != self.profile.authorized_principal:
+            raise PermissionError(self._prompts.render("bash_execution.background.forbidden"))
+        return self._parent_for(scope)
+
+    def job_status(self, job_ref: DeferredWorkRef, *, parent: ParentTaskBinding) -> BashJobStatus:
+        if self._background is None:
+            raise PermissionError(self._prompts.render("bash_execution.background.unavailable"))
+        return self._background.status(job_ref, parent)
+
+    def cancel_job(self, job_ref: DeferredWorkRef, *, parent: ParentTaskBinding) -> BashJobStatus:
+        if self._background is None:
+            raise PermissionError(self._prompts.render("bash_execution.background.unavailable"))
+        return self._background.cancel(job_ref, parent)
 
     def execute(
         self,
@@ -55,7 +108,7 @@ class BashExecutionService:
         execution_scope: ExecutionScope,
         action_id: str,
         request_digest: str,
-    ) -> BashToolResult:
+    ) -> BashToolResult | BashJobAccepted:
         if execution_scope.principal != self.profile.authorized_principal:
             raise PermissionError(self._prompts.render('bash_execution.authorization'))
         expected = accepted_tool_request_digest(
@@ -66,6 +119,8 @@ class BashExecutionService:
         )
         if request_digest != expected:
             raise PermissionError(self._prompts.render('bash_execution.request_digest'))
+        if arguments.run_in_background and (self._background is None or arguments.workspace_file is not None):
+            raise PermissionError(self._prompts.render("bash_execution.background.unavailable"))
         view = self.journal.load_bash_execution(
             execution_scope=execution_scope,
             action_id=action_id,
@@ -90,13 +145,16 @@ class BashExecutionService:
         if command is None:
             if view.execution is not None or view.receipt is not None:
                 raise ValueError(self._prompts.render('bash_execution.execution_command'))
-            command = self._command(view)
+            parent = self.parent_for(execution_scope) if arguments.run_in_background else None
+            command = self._command(view, background_parent=parent)
             self.journal.bind_bash_command(
                 execution_scope=execution_scope,
                 action_id=action_id,
                 command=command,
             )
-        elif view.execution is None:
+        if command.background_parent is not None and self._background is not None:
+            return self._background.register(command)
+        if view.command is not None and view.execution is None:
             self._validate_input_identities(command)
         if view.execution is not None:
             # Dispatching and terminal-without-receipt both resume the original
@@ -142,6 +200,18 @@ class BashExecutionService:
             receipt=receipt,
         )
         return self._response(receipt, execution_scope, stdout=outcome.stdout, stderr=outcome.stderr)
+
+    def _load_background_command(self, source: BashJobSource) -> BashExecutionCommand:
+        view = self.journal.load_bash_execution(
+            execution_scope=source.execution_scope, action_id=source.action_id,
+            request_digest=source.request_digest,
+        )
+        command = view.command
+        if (command is None or command.background_parent is None or BashJobSource.from_command(command) != source
+                or command.deployment_digest != self.profile.deployment_digest):
+            raise PermissionError(self._prompts.render('bash_execution.accepted_deployment'))
+        self._validate_command(command, view)
+        return command
 
     def _input_identity(
         self, name: str, ref: ResourceRef, scope: ExecutionScope, *, max_bytes: int | None = None
@@ -194,10 +264,15 @@ class BashExecutionService:
             limitations=limitations,
         )
 
-    def _command(self, view: BashJournalView) -> BashExecutionCommand:
+    def _command(
+        self, view: BashJournalView, *, background_parent: ParentTaskBinding | None = None,
+    ) -> BashExecutionCommand:
+        run_deadline = view.run_deadline_at
+        if background_parent is not None and self._deadline_for is not None:
+            run_deadline = min(run_deadline, self._deadline_for(background_parent))
         if (
             view.remaining_execution_seconds <= 0
-            or self.clock() >= view.run_deadline_at
+            or self.clock() >= run_deadline
         ):
             raise TimeoutError(self._prompts.render('bash_execution.budget_exhausted'))
         scope = view.execution_scope
@@ -217,12 +292,12 @@ class BashExecutionService:
         reserved = min(
             self.profile.limits.timeout_seconds,
             view.remaining_execution_seconds,
-            (view.run_deadline_at - now).total_seconds(),
+            (run_deadline - now).total_seconds(),
         )
         if reserved <= 0:
             raise TimeoutError(self._prompts.render('bash_execution.input_budget_exhausted'))
         deadline = min(
-            view.run_deadline_at,
+            run_deadline,
             now + timedelta(microseconds=int(reserved * 1_000_000)),
         )
         reserved = (deadline - now).total_seconds()
@@ -243,6 +318,7 @@ class BashExecutionService:
             reserved_seconds=reserved,
             task_workspace=view.task_workspace,
             workspace_file=view.arguments.workspace_file,
+            background_parent=background_parent,
         )
         # Reparse the full payload so the digest uses exactly the persisted JSON
         # representation (including aware datetime and float serialization).
@@ -268,6 +344,7 @@ class BashExecutionService:
             or command.workdir != view.arguments.workdir
             or command.task_workspace != view.task_workspace
             or command.workspace_file != view.arguments.workspace_file
+            or (command.background_parent is not None) != view.arguments.run_in_background
         ):
             raise PermissionError(self._prompts.render('bash_execution.command_request'))
         expected = view.arguments.command.encode("utf-8")
@@ -349,7 +426,7 @@ class BashExecutionService:
                     stdout_ref = ref
                 else:
                     stderr_ref = ref
-        else:
+        elif fact.elapsed_seconds != 0 or status not in {"cancelled", "timed_out"}:
             prompt = "bash_execution.task_workspace_unavailable" if error == "workspace_unavailable" else (
                 "bash_execution.output_unavailable"
             )

@@ -5,12 +5,14 @@ from __future__ import annotations
 import hashlib
 import json
 from dataclasses import dataclass, field
-from typing import Any, Callable, Generic, Literal, Protocol, TypedDict, TypeVar
+from typing import Annotated, Any, Callable, Generic, Literal, Protocol, TypedDict, TypeVar
 from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_serializer, model_validator
 
+from personal_agent.capabilities.contracts.model_usage import ModelUsageSample, summarize_model_usage
 from personal_agent.kernel.contracts.tool import ToolBindingIdentity
+from personal_agent.kernel.timing import ProcessInstant
 
 StructuredOutputT = TypeVar("StructuredOutputT", bound=BaseModel)
 ModelRequestKind = Literal[
@@ -20,8 +22,7 @@ ModelRequestKind = Literal[
 ]
 ModelReasoningEffort = Literal["minimal", "low", "medium", "high", "xhigh"]
 ModelOutputTransport = Literal["native_tool", "prompted_json"]
-ModelActionKind = Literal["tool", "agent", "working_plan", "answer_result", "maintain_goal", "read_current_goal",
-                          "request_clarification"]
+ModelActionKind = Literal["tool", "agent", "answer_result"]
 ModelInvocationFailureCategory = Literal[
     "provider_rejected",
     "provider_timeout",
@@ -33,6 +34,7 @@ StructuredOutputFailureCode = Literal[
     "provider_action_missing",
     "provider_action_type_unsupported",
     "provider_action_call_id_missing",
+    "provider_action_call_id_invalid",
     "provider_action_call_id_duplicate",
     "provider_action_unknown",
     "provider_action_arguments_invalid_json",
@@ -42,23 +44,40 @@ StructuredOutputFailureCode = Literal[
     "provider_action_agent_payload_invalid",
     "provider_action_answer_result_payload_invalid",
     "provider_action_clarification_payload_invalid",
-    "provider_action_goal_payload_invalid",
+    "provider_action_restriction_payload_invalid",
     "provider_action_multiple_working_plans",
     "provider_action_exclusive",
     "provider_action_definition_invalid",
 ]
 
+ToolBranchKey = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]*\.v[1-9][0-9]*$")]
+ToolStepHandlerKey = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]*\.v[1-9][0-9]*$")]
+ToolPathRoot = Annotated[str, Field(pattern=r"^/?(?:[a-z][a-z0-9_-]*/)+$")]
+
 
 class ModelToolBranch(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    variant: Literal["direct", "artifact_read", "artifact_create", "artifact_edit", "workspace_read", "workspace_edit"]
+    key: ToolBranchKey
     target_name: str
     binding: ToolBindingIdentity
     concurrency: Literal["parallel", "exclusive"]
     deduplicate: bool = False
     read_only: bool = False
+    safely_retryable: bool = False
     planning_safe: bool = False
+    path_roots: tuple[ToolPathRoot, ...] = ()
+    handler_key: ToolStepHandlerKey | None = None
+
+
+class ModelControlBinding(BaseModel):
+    """Versioned identity of a trusted, Conversation-local tool."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    handler_key: ToolStepHandlerKey
+    exclusive_submission: bool = False
+    payload_failure: StructuredOutputFailureCode
 
 
 class ModelActionDefinition(BaseModel):
@@ -81,6 +100,7 @@ class ModelActionDefinition(BaseModel):
     strict: bool = True
     model_integer_string_fields: tuple[str, ...] = ()
     tool_branches: tuple[ModelToolBranch, ...] = ()
+    control: ModelControlBinding | None = None
 
     @model_serializer(mode="wrap")
     def _serialize_reading_contract(self, handler):
@@ -90,12 +110,18 @@ class ModelActionDefinition(BaseModel):
             serialized.pop("model_integer_string_fields", None)
         if not self.tool_branches:
             serialized.pop("tool_branches", None)
+        if self.control is None:
+            serialized.pop("control", None)
         return serialized
 
     @model_validator(mode="after")
     def _requires_object_input(self) -> "ModelActionDefinition":
         if self.input_schema.get("type") != "object":
             raise ValueError("model action input_schema must have an object root")
+        if len({branch.key for branch in self.tool_branches}) != len(self.tool_branches):
+            raise ValueError("tool branch keys must be unique within the model action")
+        if self.control is not None and (self.kind != "tool" or self.tool_branches):
+            raise ValueError("local control cannot declare a business dispatch branch")
         if self.model_integer_string_fields and self.kind != "tool":
             raise ValueError("only business tools can declare integer string fields")
         return self
@@ -106,7 +132,7 @@ class ModelActionInvocation(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    call_id: str = Field(min_length=1)
+    call_id: str = Field(min_length=1, pattern=r"^[^\x00]+$")
     name: str = Field(pattern=r"^[A-Za-z0-9_-]{1,64}$")
     arguments: dict[str, Any]
 
@@ -279,6 +305,7 @@ class ModelInvocationUnavailable(RuntimeError):
         retryable: bool = False,
         diagnostics: ProviderFailureDiagnostics | None = None,
         provider_response_complete: bool = False,
+        attempt_id: str | None = None,
     ) -> None:
         self.operation = operation
         self.category = category
@@ -287,6 +314,7 @@ class ModelInvocationUnavailable(RuntimeError):
         self.status_code = status_code
         self.retryable = retryable
         self.diagnostics = diagnostics
+        self.attempt_id = attempt_id
         # A complete rejected ChatCompletion can carry actual usage. This does
         # not assert usage fields are present, nor that the request succeeded.
         self.provider_response_complete = provider_response_complete
@@ -368,6 +396,51 @@ class ModelCapacityRefused(ValueError):
         self.response: StructuredModelResponse[Any] | None = None
         self.prior_responses: tuple[StructuredModelResponse[Any], ...] = ()
         super().__init__(f"{operation} model capacity refused ({reason_code})")
+
+
+AttemptMilliseconds = Annotated[float, Field(ge=0, allow_inf_nan=False)]
+ModelDecodeStatus = Literal["pending", "decoded", "invalid", "error"]
+
+
+class ModelAttemptRecord(BaseModel):
+    """Facts observed for one local dispatch. A deadline only ends the caller's wait."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    attempt_id: str = Field(pattern=r"^[0-9a-f]{32}$")
+    dispatched: bool = False
+    dispatched_at: ProcessInstant | None = None
+    transport_retry: bool | None = None
+    caller_timed_out: bool = False
+    caller_deadline_ms: AttemptMilliseconds | None = None
+    transport_error: ModelInvocationFailureCategory | None = None
+    original_write_failed: bool = False
+    decode_status: ModelDecodeStatus | None = None
+    capacity: ModelCapacityCheck | None = None
+    first_byte_ms: AttemptMilliseconds | None = None
+    first_delta_ms: AttemptMilliseconds | None = None
+    last_delta_ms: AttemptMilliseconds | None = None
+    terminal_frame_ms: AttemptMilliseconds | None = None
+    elapsed_ms: AttemptMilliseconds | None = None
+
+    def observe(self, observation: "ModelAttemptRecord") -> "ModelAttemptRecord":
+        """Combine independent positive observations without replacing a settled fact."""
+        if observation.attempt_id != self.attempt_id:
+            raise ValueError("model attempt identity mismatch")
+        update = observation.model_dump(exclude_none=True)
+        for name, value in update.items():
+            previous = getattr(self, name)
+            if name in ("dispatched", "caller_timed_out", "original_write_failed"):
+                update[name] = previous or value
+            elif name == "decode_status" and (previous == "pending" or value == "pending"):
+                update[name] = value if previous in (None, "pending") else previous
+            elif previous is not None and getattr(observation, name) != previous:
+                raise ValueError(f"model attempt {name} settlement conflict")
+        merged = ModelAttemptRecord.model_validate({**self.model_dump(), **update})
+        if merged.transport_error is not None and merged.decode_status is not None:
+            raise ValueError("a failed transport cannot also have a complete response")
+        if merged.caller_timed_out and merged.decode_status in ("decoded", "invalid", "error"):
+            raise ValueError("a late response cannot be used by the decoder")
+        return merged
 
 
 @dataclass(frozen=True, slots=True)
@@ -482,9 +555,7 @@ class _ModelResponseProjection(TypedDict):
     model: str
     provider_response_id: str | None
     assistant_message: ModelAssistantMessage | None
-    input_tokens: int | None
-    output_tokens: int | None
-    total_tokens: int | None
+    usage: ModelUsageSample
 
 
 class ModelStreamProtocolFailure(BaseModel):
@@ -526,9 +597,11 @@ class ModelResponseRecord(BaseModel):
     provider_response_id: str | None = None
     payload_json: str = Field(min_length=1)
     latency_ms: float = Field(ge=0, allow_inf_nan=False)
-    input_tokens: int | None = Field(default=None, ge=0)
-    output_tokens: int | None = Field(default=None, ge=0)
-    total_tokens: int | None = Field(default=None, ge=0)
+    first_byte_ms: AttemptMilliseconds | None = None
+    first_delta_ms: AttemptMilliseconds | None = None
+    last_delta_ms: AttemptMilliseconds | None = None
+    terminal_frame_ms: AttemptMilliseconds | None = None
+    usage: ModelUsageSample
     stream_protocol_failures: tuple[ModelStreamProtocolFailure, ...] = ()
 
     @model_validator(mode="after")
@@ -549,30 +622,12 @@ class ModelResponseRecord(BaseModel):
     ) -> _ModelResponseProjection:
         payload = json.loads(payload_json)
         envelope = payload if isinstance(payload, dict) else {}
-        usage = envelope.get("usage")
-        usage = usage if isinstance(usage, dict) else {}
         projected: _ModelResponseProjection = {
             "model": envelope.get("model") if isinstance(envelope.get("model"), str) and envelope["model"] else requested_model,
             "provider_response_id": envelope.get("id") if isinstance(envelope.get("id"), str) else None,
             "assistant_message": None,
-            "input_tokens": None,
-            "output_tokens": None,
-            "total_tokens": None,
+            "usage": ModelUsageSample.from_provider(envelope.get("usage")),
         }
-        for key, aliases in (
-            ("input_tokens", ("input_tokens", "prompt_tokens")),
-            ("output_tokens", ("output_tokens", "completion_tokens")),
-            ("total_tokens", ("total_tokens",)),
-        ):
-            projected[key] = next(
-                (usage[name] for name in aliases
-                 if isinstance(usage.get(name), int) and not isinstance(usage[name], bool) and usage[name] >= 0),
-                None,
-            )
-        if projected["total_tokens"] is None and all(
-            projected[name] is not None for name in ("input_tokens", "output_tokens")
-        ):
-            projected["total_tokens"] = projected["input_tokens"] + projected["output_tokens"]
         choices = envelope.get("choices")
         if isinstance(choices, list) and choices and isinstance(choices[0], dict):
             message = choices[0].get("message")
@@ -600,6 +655,10 @@ class ModelResponseRecord(BaseModel):
         requested_model: str,
         payload_json: str,
         latency_ms: float,
+        first_byte_ms: float | None = None,
+        first_delta_ms: float | None = None,
+        last_delta_ms: float | None = None,
+        terminal_frame_ms: float | None = None,
         stream_protocol_failures: tuple[ModelStreamProtocolFailure, ...] = (),
     ) -> "ModelResponseRecord":
         projection = cls._payload_projection(payload_json, provider_host, requested_model)
@@ -613,11 +672,13 @@ class ModelResponseRecord(BaseModel):
             requested_model=requested_model,
             payload_json=payload_json,
             latency_ms=latency_ms,
+            first_byte_ms=first_byte_ms,
+            first_delta_ms=first_delta_ms,
+            last_delta_ms=last_delta_ms,
+            terminal_frame_ms=terminal_frame_ms,
             model=projection["model"],
             provider_response_id=projection["provider_response_id"],
-            input_tokens=projection["input_tokens"],
-            output_tokens=projection["output_tokens"],
-            total_tokens=projection["total_tokens"],
+            usage=projection["usage"],
             stream_protocol_failures=stream_protocol_failures,
         )
 
@@ -639,6 +700,18 @@ class ModelResponseSink(Protocol):
     def __call__(self, record: ModelResponseRecord) -> None: ...
 
 
+@dataclass(frozen=True, slots=True)
+class ModelInvocationRecorder:
+    """Invocation-bound persistence supplied by the Conversation owner."""
+
+    archive: Callable[[ModelResponseRecord], None]
+    receive: Callable[[ModelResponseRecord], None]
+    observe: Callable[[ModelAttemptRecord], None]
+
+    def __call__(self, record: ModelResponseRecord) -> None:
+        self.receive(record)
+
+
 class ModelInvocationContinuation(BaseModel):
     """An owner-persisted invocation identity and its ordered paid originals."""
 
@@ -649,6 +722,7 @@ class ModelInvocationContinuation(BaseModel):
     request_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
     context_projection_ref: str = Field(min_length=1)
     response_records: tuple[ModelResponseRecord, ...] = ()
+    next_dispatch_is_transport_retry: bool = False
 
     @model_validator(mode="after")
     def _record_binding(self) -> "ModelInvocationContinuation":
@@ -746,11 +820,10 @@ class StructuredModelResponse(Generic[StructuredOutputT]):
                 response_records=self.response_records,
             )
             object.__setattr__(self, "model", self.response_records[-1].model)
-            for key in ("input_tokens", "output_tokens", "total_tokens"):
-                values = [getattr(item, key) for item in self.response_records]
-                known = [value for value in values if value is not None]
-                total = sum(known) if known and (key == "total_tokens" or len(known) == len(values)) else None
-                object.__setattr__(self, key, total)
+            usage = summarize_model_usage(record.usage for record in self.response_records)
+            object.__setattr__(self, "input_tokens", usage.input_tokens.complete(usage.attempts))
+            object.__setattr__(self, "output_tokens", usage.output_tokens.complete(usage.attempts))
+            object.__setattr__(self, "total_tokens", usage.total_tokens.tokens)
             object.__setattr__(self, "latency_ms", round(sum(item.latency_ms for item in self.response_records), 2))
 
     @property
@@ -830,6 +903,7 @@ __all__ = [
     "ModelActionInvocation",
     "ModelActionKind",
     "ModelResponseRecord",
+    "ModelUsageSample",
     "ModelStreamProtocolFailure",
     "ModelResponseSink",
     "ModelInvocationContinuation",

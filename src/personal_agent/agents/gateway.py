@@ -13,6 +13,8 @@ from personal_agent.capabilities.contracts.grants import DelegationGrant
 from personal_agent.kernel.contracts.agent import (
     AgentAdapter,
     AgentArtifact,
+    AgentCapacityUnavailable,
+    AgentSubmissionOutcomeUnknown,
     CAPACITY_OCCUPYING_AGENT_RUN_STATUSES,
     ChildAgentArtifactIndex,
     ChildAgentRunRecord,
@@ -28,13 +30,7 @@ from personal_agent.kernel.contracts.agent import (
     new_agent_run_id,
 )
 
-
-class AgentSubmissionOutcomeUnknown(RuntimeError):
-    """A reserved provider submission cannot be safely retried or reconciled."""
-
-
-class AgentCapacityUnavailable(RuntimeError):
-    """The provider's durable in-flight run limit is currently exhausted."""
+_TERMINAL_STATUSES = {"cancelled", "completed", "completed_degraded", "failed", "timed_out"}
 
 
 class AgentRunStorePort(Protocol):
@@ -55,7 +51,9 @@ class AgentRunStorePort(Protocol):
         run: ChildAgentRunRecord,
     ) -> ChildAgentRunRecord: ...
 
-    def put(self, run: ChildAgentRunRecord) -> ChildAgentRunRecord: ...
+    def put(
+        self, run: ChildAgentRunRecord, *, expected: ChildAgentRunRecord,
+    ) -> ChildAgentRunRecord: ...
 
     def get(self, agent_run_id: str) -> ChildAgentRunRecord | None: ...
 
@@ -136,12 +134,22 @@ class InMemoryAgentRunStore:
             )
             if reservation is None:
                 raise RuntimeError("unbounded submission reservation was rejected")
+            if reservation.run.projection.status != "created":
+                if reservation.run.projection.external_task_id != run.projection.external_task_id:
+                    raise RuntimeError("provider returned conflicting task bindings")
+                return reservation.run
             canonical = replace(run, definition=reservation.run.definition)
-            return self.put(canonical)
+            return self.put(canonical, expected=reservation.run)
 
-    def put(self, run: ChildAgentRunRecord) -> ChildAgentRunRecord:
+    def put(
+        self, run: ChildAgentRunRecord, *, expected: ChildAgentRunRecord,
+    ) -> ChildAgentRunRecord:
         with self._lock:
-            self._runs[run.definition.agent_run_id] = run
+            agent_run_id = run.definition.agent_run_id
+            current = self._runs[agent_run_id]
+            if current != expected:
+                return current
+            self._runs[agent_run_id] = run
             return run
 
     def get(self, agent_run_id: str) -> ChildAgentRunRecord | None:
@@ -199,6 +207,14 @@ class AgentGateway:
     def profile(self, agent_id: str) -> SubagentProfile | None:
         adapter = self._adapters.get(agent_id)
         return adapter.profile if adapter is not None else None
+
+    def authorize_profile(
+        self, profile: SubagentProfile, context: AgentGatewayContext,
+    ) -> None:
+        self._authorize(profile, context, execution_mode="deterministic")
+
+    def find_submission(self, submission_key: str) -> ChildAgentRunRecord | None:
+        return self._store.get_by_submission_key(submission_key)
 
     def invoke(
         self,
@@ -291,6 +307,7 @@ class AgentGateway:
         grant: DelegationGrant,
         *,
         submission_key: str,
+        agent_run_id: str | None = None,
     ) -> ChildAgentRunRecord:
         adapter = self._adapter(agent_id)
         self._authorize_grant(adapter.profile, context, grant)
@@ -301,6 +318,7 @@ class AgentGateway:
             context=context,
             submission_key=submission_key,
             grant=grant,
+            agent_run_id=agent_run_id,
         )
         definition_digest = _definition_digest(definition)
         reservation = self._store.reserve_submission(
@@ -382,9 +400,10 @@ class AgentGateway:
         context: AgentGatewayContext,
         grant: DelegationGrant,
         submission_key: str,
+        agent_run_id: str | None = None,
     ) -> ChildAgentRunDefinition:
         return ChildAgentRunDefinition(
-            agent_run_id=new_agent_run_id(),
+            agent_run_id=agent_run_id or new_agent_run_id(),
             agent_id=agent_id,
             task=task,
             context=context,
@@ -398,27 +417,25 @@ class AgentGateway:
         self._authorize_context(stored, context)
         adapter = self._adapter(stored.definition.agent_id)
         self._authorize(adapter.profile, context, execution_mode="deterministic")
+        if stored.projection.status in _TERMINAL_STATUSES:
+            return stored
         run = adapter.poll(stored, context)
-        return self._store.put(_unverified_artifacts(_merge_events(stored, run)))
+        return self._store.put(_unverified_artifacts(_merge_events(stored, run)), expected=stored)
 
     def cancel(self, agent_run_id: str, context: AgentGatewayContext) -> ChildAgentRunRecord:
         stored = self._require_run(agent_run_id)
         self._authorize_context(stored, context)
-        if stored.projection.status in {
-            "cancelled",
-            "completed",
-            "completed_degraded",
-            "failed",
-            "timed_out",
-        }:
+        if stored.projection.status in _TERMINAL_STATUSES:
             return stored
         adapter = self._adapter(stored.definition.agent_id)
         self._authorize(adapter.profile, context, execution_mode="deterministic")
         run = adapter.cancel(stored, context)
         run = self._append_event(
-            _merge_events(stored, run), "cancelled", {"status": run.projection.status},
+            _merge_events(stored, run),
+            "cancelled" if run.projection.status == "cancelled" else "status_changed",
+            {"status": run.projection.status},
         )
-        return self._store.put(run)
+        return self._store.put(run, expected=stored)
 
     def timeout(
         self,
@@ -429,23 +446,13 @@ class AgentGateway:
 
         stored = self._require_run(agent_run_id)
         self._authorize_context(stored, context)
-        if stored.projection.status in {
-            "cancelled",
-            "completed",
-            "completed_degraded",
-            "failed",
-            "timed_out",
-        }:
+        if stored.projection.status in _TERMINAL_STATUSES:
             return stored
         adapter = self._adapter(stored.definition.agent_id)
         self._authorize(adapter.profile, context, execution_mode="deterministic")
         refreshed = _merge_events(stored, adapter.cancel(stored, context))
-        if refreshed.projection.status in {
-            "completed",
-            "completed_degraded",
-            "failed",
-        }:
-            return self._store.put(_unverified_artifacts(refreshed))
+        if refreshed.projection.status != "cancelled":
+            return self._store.put(_unverified_artifacts(refreshed), expected=stored)
         timed_out = replace(
             refreshed,
             projection=replace(
@@ -459,7 +466,7 @@ class AgentGateway:
             "timed_out",
             {"status": "timed_out", "provider_status": refreshed.projection.status},
         )
-        return self._store.put(_unverified_artifacts(timed_out))
+        return self._store.put(_unverified_artifacts(timed_out), expected=stored)
 
     def stream(self, agent_run_id: str, context: AgentGatewayContext) -> Iterator[ChildAgentRunEvent]:
         stored = self._require_run(agent_run_id)
@@ -468,7 +475,7 @@ class AgentGateway:
         self._authorize(adapter.profile, context, execution_mode="deterministic")
         for event in adapter.stream(stored, context):
             current = self._store.get(agent_run_id) or stored
-            self._store.put(replace(current, events=(*current.events, event)))
+            self._store.put(replace(current, events=(*current.events, event)), expected=current)
             yield event
 
     def get_run(self, agent_run_id: str) -> ChildAgentRunRecord | None:
@@ -637,6 +644,7 @@ def _definition_digest(definition: ChildAgentRunDefinition) -> str:
 
 
 __all__ = [
+    "AgentCapacityUnavailable",
     "AgentGateway",
     "AgentRunStorePort",
     "AgentSubmissionOutcomeUnknown",

@@ -9,7 +9,7 @@
 
 ## 2. 参考机制与取舍
 
-固定源码与独立机制比较由[工具参考§13](../../agentRef/tool-execution-and-safety.md#13-分析自检与计算成文的交接)拥有。采用smolagents的模型代码执行、原错误回到循环、计算对象直接形成最终输出及可配final_answer_checks；采用Quarto的代码执行结果进入文档渲染，减少展示值被重新手写。两个实现都不保证分析逻辑符合用户语义。借其机制，不安装新框架，不复制smolagents由Python直接终止整个Agent的权力。
+固定源码与独立机制比较由[工具参考§13](https://github.com/SkyLiberation/personalAgent/blob/4aab7722c20c1bad60632bc56e48177ae040b62c/docs/agentRef/tool-execution-and-safety.md#13-%E5%88%86%E6%9E%90%E8%87%AA%E6%A3%80%E4%B8%8E%E8%AE%A1%E7%AE%97%E6%88%90%E6%96%87%E7%9A%84%E4%BA%A4%E6%8E%A5)拥有。采用smolagents的模型代码执行、原错误回到循环、计算对象直接形成最终输出及可配final_answer_checks；采用Quarto的代码执行结果进入文档渲染，减少展示值被重新手写。两个实现都不保证分析逻辑符合用户语义。借其机制，不安装新框架，不复制smolagents由Python直接终止整个Agent的权力。
 
 保留现有execute_python(code,input_files)，由模型按当前任务编写统计公式、排序和检查代码。普通Python／pandas多键排序及统一数值格式足以执行约束。Runtime不持有Netflix公式、固定排名规则、参考答案或数字补丁。仅增加提示或提高思考强度不能保护结果的确定性传递；只加claim引用也无法修正已经写错的排序或计算口径。
 

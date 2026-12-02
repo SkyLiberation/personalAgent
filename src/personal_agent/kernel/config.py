@@ -5,13 +5,12 @@ from typing import Literal
 
 from pydantic import Field
 from personal_agent.kernel.contracts.answer_result import AnswerResultConfig
-from personal_agent.kernel.contracts.goal import ConversationGoalMode
 from personal_agent.kernel.contracts.scope import UnqualifiedUserId
 from personal_agent.kernel.contracts.tool import ConversationToolProfile
-from personal_agent.kernel.feature_flags import FeatureFlags, load_feature_flags
 
 from personal_agent.kernel.config_models import (
     _StrictBase,
+    DeferredWorkConfig,
     EnterpriseKnowledgeConfig,
     FeishuConfig,
     FirecrawlConfig,
@@ -43,8 +42,6 @@ class Settings(_StrictBase):
     skill_scopes: SkillScopesConfig = Field(default_factory=SkillScopesConfig)
     answer_result: AnswerResultConfig = Field(default_factory=AnswerResultConfig)
     conversation_tools: ConversationToolProfile = Field(default_factory=ConversationToolProfile)
-    conversation_goal_mode: ConversationGoalMode = ConversationGoalMode.ENABLED
-    feature_flags: FeatureFlags = Field(default_factory=load_feature_flags)
 
     openai: OpenAIConfig = Field(default_factory=OpenAIConfig)
     structured: StructuredConfig = Field(default_factory=StructuredConfig)
@@ -59,6 +56,7 @@ class Settings(_StrictBase):
     workspace_changes: WorkspaceChangesConfig | None = None
     enterprise_knowledge: EnterpriseKnowledgeConfig = Field(default_factory=EnterpriseKnowledgeConfig)
     policy: PolicyConfig = Field(default_factory=PolicyConfig)
+    deferred_work: DeferredWorkConfig = Field(default_factory=DeferredWorkConfig)
 
     @property
     def web_search_available(self) -> bool:

@@ -50,10 +50,6 @@ PROMPTS = {
         name='tools.artifact.acceptance_missing', version='2026-10-27.v1', owner='artifacts',
         template='保存请求没有与本次执行身份绑定的已接受记录。',
     ),
-    'tools.verification.criteria_coverage': PromptSpec(
-        name='tools.verification.criteria_coverage', version='2026-10-27.v1', owner='interaction_verifier',
-        template='最终核验模型输出未按当前 criterion_id 恰好覆盖每个验收项，不能形成核验回执。',
-    ),
     'artifacts.ref_unavailable': PromptSpec(
         name='artifacts.ref_unavailable', version='2026-10-27.v1', owner='artifacts',
         template='文件ID不在当前可读集合中，或对应多个不同的确切引用。',
@@ -717,9 +713,5 @@ PROMPTS = {
     'web_source.response_limit': PromptSpec(
         name='web_source.response_limit', version='2026-10-27.v1', owner='web_source',
         template='网页响应超过 4 MiB 容量，未交付正文。',
-    ),
-    'verification.cited_support_rejection.explanation': PromptSpec(
-        name='verification.cited_support_rejection.explanation', version='2026-10-27.v1', owner='interaction_verifier',
-        template='本次提交的证据不足以支持所列草稿声明，暂不交付。这不证明原文没有依据或声明必然为假。请补充已有引用、继续取证或修订结论后重新提交；补充引用时可以保留有据的原稿，不必为了改稿而改变事实。',
     ),
 }

@@ -1,6 +1,6 @@
 # 开发踩坑复盘：统一结构化 Proposal 阻塞工具调用
 
-> 本文保留统一 Proposal 与工具参数错位的历史复盘。现行动作、工作清单控制与最终提交已按 [ADR 0016](../adr/0016-separate-plan-control-from-action-execution.md)、[ADR 0017](../adr/0017-separate-action-selection-from-final-delivery.md)分开；统一答复见 [ADR 0055](../adr/0055-unified-conversation-answer.md)。下文 G2、`L01` 和旧准入状态只对应当轮，最新问题与证据分别由 [Future](../future/design-optimization-backlog.md)和[评测盘点](../evals/02-current-case-inventory.md)维护。
+> 本文保留统一 Proposal 与工具参数错位的历史复盘。现行动作、工作清单控制与最终提交已按 [ADR 0016](../adr/0016-separate-plan-control-from-action-execution.md)、[ADR 0017](../adr/0017-separate-action-selection-from-final-delivery.md)分开；统一答复见 [ADR 0055](../adr/0055-unified-conversation-answer.md)。下文 G2、`L01` 和旧准入状态只对应当轮，候选方案与运行结果分别见[候选索引](../optimization/to_verify/README.md)和[评测盘点](../evals/02-current-case-inventory.md)。
 
 ## 1. 面试时先给结论
 
@@ -59,7 +59,7 @@
 
 **历史参考支持把具体调用参数与执行治理分开，但采用依据仍是本地参数反例。** 模型选择具体动作，逐工具 Schema 约束参数，Admission 与策略决定是否获准，执行系统返回实际结果，再由模型继续。外部 API 或固定源码不能证明本工程的研究结果改善，也不能用于推断未公开实现。
 
-完整比较与来源等级由[工具执行与安全参考](../agentRef/tool-execution-and-safety.md)维护。本篇保留本地协议失败和取舍，现行职责由[工具专题](../topics/tools.md)与[Runtime](../topics/runtime.md)拥有。
+完整比较与来源等级由[工具执行与安全参考](https://github.com/SkyLiberation/personalAgent/blob/4aab7722c20c1bad60632bc56e48177ae040b62c/docs/agentRef/tool-execution-and-safety.md)维护。本篇保留本地协议失败和取舍，现行职责由[工具专题](../topics/tools.md)与[Runtime](../topics/runtime.md)拥有。
 
 ## 6. 最重要的处理不是继续打补丁，而是撤回失败候选
 
@@ -71,7 +71,7 @@
 - target 没有改善预声明用户结果时撤回候选；参数错误减少只能证明参数阶段变化，不能冒充研究报告已经交付。
 - 把长评测拆成逐样本正式用例，并由 promotion gate 在门槛不可达到时早停。当轮研究 v3 baseline 在 `0/2 delivered` 后停止余下 18 项，缩短失败反馈但不改变产品结论。
 
-旧协议候选的撤回与后来逐动作协议接入是不同变更，不能因今天使用原生动作就把旧候选写成成功。后续研究链已取得可定位的来源、取证和修订失败，活动准入由[设计优化队列](../future/design-optimization-backlog.md)拥有；本篇不再维护旧 G2 或研究用例的准入级别。新的研究失败仍需定位实际最早责任，不能默认重新打开已关闭的参数问题。
+旧协议候选的撤回与后来逐动作协议接入是不同变更，不能因今天使用原生动作就把旧候选写成成功。后续研究链已取得可定位的来源、取证和修订失败，相关证据见[旧研究链问题记录](../optimization/conversation-source-support.md)。新的研究失败仍需定位实际最早责任，不能默认重新打开已关闭的参数问题。
 
 ## 7. 如果面试官追问“最后怎样落地”
 
@@ -83,4 +83,4 @@
 
 **可靠智能体的关键不是让模型一次输出更多结构，而是缩小每次模型决定的语义范围。** 类型化 Proposal、确定性 Admission 和执行治理仍然必要；真正需要收敛的是模型可见协议的职责数量。外层 JSON 可解析不等于工具可执行，工具可执行不等于研究完成，服务提供方差异也不等于架构结论。
 
-稳定架构定义见[智能体运行外壳与关键能力 §1、§4](03-capability-axes.md)，最新结果数字和归档限制见[当前端到端用例盘点](../evals/02-current-case-inventory.md)，未解决问题与下一项允许动作见[设计优化队列](../future/design-optimization-backlog.md)，外部机制的完整分级入口见[工具执行与安全参考](../agentRef/tool-execution-and-safety.md)。
+稳定架构定义见[智能体运行外壳与关键能力 §1、§4](03-capability-axes.md)，最新结果数字和归档限制见[当前端到端用例盘点](../evals/02-current-case-inventory.md)，待验证方案及其验收见[候选索引](../optimization/to_verify/README.md)，外部证据分级见[变更证据](../devSpec/change-evidence.md#6-外部参考的证据分级)。

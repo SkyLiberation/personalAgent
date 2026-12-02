@@ -5,8 +5,9 @@ from __future__ import annotations
 import json
 from collections import defaultdict
 from typing import TYPE_CHECKING, Annotated, Iterable
+from collections.abc import Callable
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from personal_agent.kernel.contracts.derivation import canonical_digest
 from personal_agent.kernel.contracts.tool import ToolBindingIdentity
@@ -14,9 +15,12 @@ from personal_agent.kernel.mcp_names import mcp_loader_name
 from personal_agent.kernel.prompt_registry import PromptCatalog
 
 if TYPE_CHECKING:
-    from .models import ActionObservation, EffectiveToolCapability
+    from personal_agent.capabilities.contracts.model import ModelActionDefinition
+    from .models import ActionObservation, DecisionFeedback, EffectiveCapabilities, EffectiveToolCapability
+    from .tool_step import ToolStepCall, ToolStepHandler
 
 MCP_LOAD_BRANCH = "conversation_mcp_load"
+MCP_LOAD_HANDLER = "mcp_load.v1"
 MCP_DIRECTORY_DESCRIPTION_CHARS = 160
 
 
@@ -104,6 +108,7 @@ def project_on_demand_tools(
             name=name, description=prompts.get("mcp.load.description").template,
             input_schema=MCPLoadArguments.model_json_schema(), strict=False,
             read_only=True, planning_safe=True, safely_retryable=True,
+            handler_key=MCP_LOAD_HANDLER,
             binding=ToolBindingIdentity(
                 operation_id=name, branch_id=MCP_LOAD_BRANCH, server_id=server_id,
                 definition_digest=canonical_digest([
@@ -135,3 +140,63 @@ def select_mcp_tools(
     if not set(arguments.tools) <= entries.keys():
         return None
     return MCPLoadReceipt(tools=tuple(entries[name].stable_contract() for name in arguments.tools))
+
+
+class MCPToolLoading:
+    def __init__(self, prompts: PromptCatalog) -> None:
+        self._prompts = prompts
+
+    def handler(self, current: Callable[[ToolStepCall], EffectiveCapabilities]) -> ToolStepHandler:
+        from .models import ActionObservation
+        from .tool_step import ToolStepHandler
+
+        def admit(call: ToolStepCall) -> DecisionFeedback | None:
+            return self._unavailable(call) if self._receipt(call, current(call)) is None else None
+
+        def execute(call: ToolStepCall) -> ActionObservation | DecisionFeedback:
+            selection = self._receipt(call, current(call))
+            if selection is None:
+                return self._unavailable(call)
+            return ActionObservation(
+                kind="tool_result", action_id=call.action.action_id, capability_id=call.action.tool_name,
+                status="succeeded", evidence_eligible=False, mcp_load_receipt=selection,
+                payload={"loaded_tools": [item.remote_name for item in selection.tools]},
+            )
+
+        return ToolStepHandler(MCP_LOAD_HANDLER, admit=admit, execute=execute, local=True)
+
+    def project(self, tools: Iterable[EffectiveToolCapability], observations: Iterable[ActionObservation]):
+        return project_on_demand_tools(tools, observations, prompts=self._prompts)
+
+    def guidance(self, capabilities: EffectiveCapabilities, actions: tuple[ModelActionDefinition, ...]) -> tuple[str, tuple[str, ...]]:
+        visible_loaders = {action.target_name for action in actions
+                           if any(branch.handler_key == MCP_LOAD_HANDLER for branch in action.tool_branches)}
+        visible_directories = tuple(item for item in capabilities.mcp_directories if item.loader_name in visible_loaders)
+        if not visible_directories:
+            return "", ()
+        prompt = self._prompts.get("mcp.load.catalog")
+        return prompt.render(catalog=render_mcp_directories(visible_directories)), (prompt.version,)
+
+    @staticmethod
+    def _receipt(call: ToolStepCall, capabilities: EffectiveCapabilities) -> MCPLoadReceipt | None:
+        action = call.action
+        if not any(tool.name == action.tool_name and tool.binding is not None and tool.binding.accepts_recorded(action.binding)
+                   for tool in capabilities.tools):
+            return None
+        directory = next((item for item in capabilities.mcp_directories if item.loader_name == action.tool_name), None)
+        if directory is None:
+            return None
+        try:
+            arguments = MCPLoadArguments.model_validate(action.arguments)
+        except ValidationError:
+            return None
+        return select_mcp_tools(directory, arguments)
+
+    def _unavailable(self, call: ToolStepCall) -> DecisionFeedback:
+        from .models import DecisionFeedback
+
+        return DecisionFeedback(
+            action_id=call.action.action_id, action_name=call.action.tool_name,
+            reason_code="mcp_load_selection_unavailable", message=self._prompts.get("mcp.load.rejected").template,
+            repairable_fields=("arguments",), immutable_fields=("action_id", "tool_name"),
+        )

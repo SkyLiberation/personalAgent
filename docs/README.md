@@ -2,7 +2,7 @@
 
 personalAgent 是个人知识智能体 Runtime。用户表达目标，系统协调模型、知识、工具和执行，并按结果契约交付答案。
 
-理解现行系统从[工程架构](architecture/README.md)开始；开发规则从[根规范](../AGENTS.md)进入。查找未解决问题看 [Future 队列](future/design-optimization-backlog.md)，查找实际结果与证据限制看[评测盘点](evals/02-current-case-inventory.md)。
+理解现行系统从[工程架构](architecture/README.md)开始；开发规则从[根规范](../AGENTS.md)进入。查找待验证方案看[候选索引](optimization/to_verify/README.md)，查找实际结果与证据限制看[评测盘点](evals/02-current-case-inventory.md)。
 
 ## 目录分工
 
@@ -11,14 +11,12 @@ personalAgent 是个人知识智能体 Runtime。用户表达目标，系统协�
 | [`AGENTS.md`](AGENTS.md) | `docs/**` 的目录级文档治理入口；继承根主规范并链接中文写作与权威索引 |
 | [`chinese-writing-spec.md`](chinese-writing-spec.md) | 所有工程文档和对用户回答的表达规范；拥有设计 Spec 结构、需求追溯、证据措辞和存量迁移门禁 |
 | [`devSpec/`](devSpec/README.md) | 开发、设计、评测、文档和发布门禁；规范与项目 skill 统一从[根任务路由](../AGENTS.md#3-任务路由按识别信号读取细则)进入 |
-| [`agentRef/`](agentRef/README.md) | 按组件组织的外部机制检索与分级参考；不定义本工程现状、路线或采用结论 |
 | [`vsDSH/`](vsDSH/README.md) | 按日期归档 DeepSeek Harness 与本工程的模块源码对照、能力差距与验证线索 |
 | [`interviewExercise/cases/`](interviewExercise/cases/README.md) | 已复验解决的面试案例和按证据范围归档的工程排查记录 |
 | [`problems/longDS.md`](problems/longDS.md) | LongDS Task 2 的问题归因与原始证据入口 |
 | [`problems/longds/lite-24-summary.md`](problems/longds/lite-24-summary.md) | LongDS Lite 24 题整体对比、逐题评分与运行用量 |
 | [`problems/longds/nyc-restaurants.md`](problems/longds/nyc-restaurants.md) | LongDS 同题对照、最新复跑与逐轮证据 |
-| [`problems/toolathlon/research-loop-problems.md`](problems/toolathlon/research-loop-problems.md) | Toolathlon 在包含 Goal 的研究增强执行链上暴露的问题与证据 |
-| [`problems/toolathlon/agent-comparison.md`](problems/toolathlon/agent-comparison.md) | 最新 Toolathlon 运行结果及与官方 Agent 的同题对比 |
+| [`problems/toolathlon/agent-comparison.md`](problems/toolathlon/agent-comparison.md) | 最新 Toolathlon 无 Goal、无核验配对成绩、逐题状态与阻塞 |
 | [`context/`](context/README.md) | 按模型任务维护上下文模式、输入顺序、反馈修复与源码检索入口；预期要求、实现及验证状态分开记录 |
 | [`budge/`](budge/README.md) | 对话、模型请求与专项任务的预算速查，链接对应配置和执行契约 |
 | [`architecture/`](architecture/README.md) | 现行全局架构、代码地图与横切机制的权威正文；作为后续设计和开发的框架基线 |
@@ -27,7 +25,6 @@ personalAgent 是个人知识智能体 Runtime。用户表达目标，系统协�
 | [`workflow/`](workflow/README.md) | 具体业务用例的信息流与固定执行流程 |
 | [`interview/`](interview/INDEX.md) | 基于已有事实和证据的面试材料，见[材料维护规范](interview/00-material-maintenance.md) |
 | `mermaid/` | 工具与记忆的依赖图；正文契约由对应专题拥有 |
-| `future/` | 尚未闭环的准入项；状态收敛与退出见 [Future 规则](future/README.md) |
 | [`optimization/`](optimization/README.md) | 按问题维护过程与取舍；[待验证方案](optimization/to_verify/README.md)和[已解决问题](optimization/completed/README.md)各有索引 |
 | `adr/` | 已接受决策、迁移与退出条件，以及有保留价值的候选取舍记录 |
 | `evals/` | 执行结果、测量报告、评测证据与发布限制；入口见 [评测体系](evals/README.md) |
@@ -42,7 +39,7 @@ personalAgent 是个人知识智能体 Runtime。用户表达目标，系统协�
 | 主题 | 权威文档 |
 | --- | --- |
 | 当前核心架构、代码地图与横切机制 | [工程架构入口](architecture/README.md) |
-| 当前未解决问题与优化准入 | [future/design-optimization-backlog.md](future/design-optimization-backlog.md) |
+| 待验证方案及剩余验收 | [候选索引](optimization/to_verify/README.md) |
 | 优化推进过程与经验 | [优化索引](optimization/README.md) |
 | 公开数据集评测入口与发布要求 | [评测体系](evals/README.md) |
 | 模型 Provider 参数与结构化输出 | [参数配置](env.md#provider-选择与参数绑定)、[模型调用组合](architecture/cross-cutting.md#2-模型调用的实际组合) |
@@ -61,8 +58,12 @@ personalAgent 是个人知识智能体 Runtime。用户表达目标，系统协�
 
 | 阅读目标 | 文档 |
 | --- | --- |
+| 按业务场景理解工具可见性、批次执行、计划审阅与恢复 | [Agent 工具场景与处理](business/tool.md) |
 | 应用内知识管理退役 | [ADR 0061](adr/0061-remove-local-knowledge-management.md) |
 | 应用内 Research 退役 | [ADR 0062](adr/0062-remove-research-tools.md) |
+| 按模型步骤查看工具调用 | [ADR 0063](adr/0063-conversation-step-tool-observability.md) |
+| 可继续的子会话与后台结果 | [ADR 0064](adr/0064-continuable-agents-and-background-results.md) |
+| 模型尝试、工具重试与可回放运行指标 | [ADR 0065](adr/0065-conversation-runtime-metrics.md) |
 | Conversation 委派外部 GPT Researcher | [workflow/gpt-researcher-a2a-workflow.md](workflow/gpt-researcher-a2a-workflow.md) |
 
 ## 运维与参考
@@ -75,4 +76,4 @@ personalAgent 是个人知识智能体 Runtime。用户表达目标，系统协�
 | LLM 提示词职责与源码入口 | [llm-prompts.md](llm-prompts.md) |
 | 评测分层、E2E 与发布证据 | [evals/README.md](evals/README.md) |
 | 公开数据集适配、评分与归档 | [评测模块规范](devSpec/evaluation.md) |
-| 优秀智能体能力组件参考 | [agentRef/README.md](agentRef/README.md) |
+| 外部机制参考规则 | [外部机制参考细则](devSpec/external-reference.md) |

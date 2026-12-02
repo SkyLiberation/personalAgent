@@ -125,7 +125,7 @@ SQL 动作标记仅来自代码部分，普通单引号字面量及注释中的 
 
 [有界修正后的诊断 2](../../../../.tmp/research-capability-20261020/t5/knowledge-write-web-diagnostic-2-failure-seal.json)仍在 45 秒启动门槛停止，未取得健康／关闭回执及有效 SQL 记录，零模型；原采集、源码及失败身份保留。已停止 profile 方案的继续修补与重跑。独立静态审查覆盖现行 116 个 execute 调用点且未发现剩余代码阻断，仅证明其审查边界，不能覆盖运行失败；具体内部耗时原因尚未证明，不把代码对象哈希或导入成本写成已知根因。
 
-重新准入的候选只替换观察切入点，删除全进程 profile、frame／thread callback 注册及其撤换监测。依据为两次同正式启动前缀失败、现有同步仓储边界，以及 [OpenTelemetry 固定源码的局部观察](../../../agentRef/verification-and-observability.md#7-数据库执行入口的局部观察)。其实际装配为 cursor factory，本地采用专用评测进程中的原方法透明包装，差异明确；不引入第三方依赖、SQL commenter、参数收集、生产代理或通用审计平台。安装同时核对实际方法对象及其本体的源码归属，拒绝未知前置包装；copy 的现行标准 contextmanager 装饰保留原调用，只解包检查来源，不绕过装饰器执行。SQL 日志、未知判据、源码／驱动身份、认证关闭、前后快照及旧证据保持，研究模型的策略、原 E1、资格及预算不变。
+重新准入的候选只替换观察切入点，删除全进程 profile、frame／thread callback 注册及其撤换监测。依据为两次同正式启动前缀失败、现有同步仓储边界，以及 [OpenTelemetry 固定源码的局部观察](https://github.com/SkyLiberation/personalAgent/blob/4aab7722c20c1bad60632bc56e48177ae040b62c/docs/agentRef/verification-and-observability.md#7-%E6%95%B0%E6%8D%AE%E5%BA%93%E6%89%A7%E8%A1%8C%E5%85%A5%E5%8F%A3%E7%9A%84%E5%B1%80%E9%83%A8%E8%A7%82%E5%AF%9F)。其实际装配为 cursor factory，本地采用专用评测进程中的原方法透明包装，差异明确；不引入第三方依赖、SQL commenter、参数收集、生产代理或通用审计平台。安装同时核对实际方法对象及其本体的源码归属，拒绝未知前置包装；copy 的现行标准 contextmanager 装饰保留原调用，只解包检查来源，不绕过装饰器执行。SQL 日志、未知判据、源码／驱动身份、认证关闭、前后快照及旧证据保持，研究模型的策略、原 E1、资格及预算不变。
 
 [观察方案 critic](../../../../.tmp/research-capability-20261020/t5/knowledge-write-observer-plan-critic.md)已闭合该方向的设计阻断。实际 `knowledge-write-web-diagnostic-3` 采用实施前固定的验证规格：同一真实 Web／Composition Root 的 45 秒就绪前缀，健康后由同认证主体调用原正式 `GET /api/knowledge/claims`（最多 10 秒）取得真实 schema／SELECT，再检查未认证关闭 401、认证关闭 200（最多 5 秒）、真实进程停止、源文保持、非空 SQL 记录和可解释覆盖结果；零模型、零研究 turn，不创建模拟知识行或主动提交业务变更，失败即停止而不补同义样本。快照及实际 DML 如实报告，不预定必须零行；该诊断不替代 target、完整知识零写入或研究 E1。
 

@@ -16,13 +16,16 @@ from personal_agent.application.bash_execution.models import (
 from personal_agent.application.bash_execution.workspace_edit import WORKSPACE_VERSION_ENV
 
 
-def stop_process(process: Popen[bytes]) -> None:
+def stop_process(process: Popen[bytes]) -> bool:
+    signalled = False
     if process.poll() is None:
         try:
             os.killpg(process.pid, signal.SIGKILL)
+            signalled = True
         except ProcessLookupError:
             pass
     process.wait()
+    return signalled
 
 
 class _CommandStream:

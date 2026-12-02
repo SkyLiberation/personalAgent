@@ -27,6 +27,8 @@
 | 未声明动作拒绝丢失已知具体名称，且补齐名称须保持原停止额度 | [未知动作名称反馈保真](unknown-action-name-feedback.md) |
 | 单条参数错误连带阻断已声明且独立的只读工具 | [只读工具逐调用处置](readonly-tool-batch-decoding.md) |
 | 工具步骤与派发分离、网关超时重叠，以及 MCP 目录和写恢复 | [工具步骤绑定、调度和 MCP 恢复](tool-binding-and-mcp-runtime.md) |
+| 单步工具诊断需要跨记录关联调用、尝试、回执和下一请求 | [按模型步骤查看工具调用](conversation-step-tool-observability.md) |
+| 模型无法统一定位重试、迟到费用及工具的逐次执行时间，三个读取入口分别计算用量 | [模型与工具的运行指标](conversation-runtime-metrics.md) |
 | 被拒稿只有正文、缺少逐段引用关系 | [完整基稿交接](complete-rejected-draft-handoff.md) |
 | 搜索返回结果时丢失实际查询参数，查询与来源证据混用 | [搜索执行参数的保真交接](query-execution-handoff.md) |
 | 验收项重抄漏标点或同义改写导致最终回执被拒 | [最终验收项引用恢复](final-criterion-transcription.md) |
@@ -47,4 +49,4 @@
 
 本目录之外的 optimization 文档只保留完成文档的引用，不继续跟踪成功问题。
 
-待优化问题及准入状态见 [Future 队列](../../future/design-optimization-backlog.md)，当前推进入口见[问题总览](../conversation-source-support.md)。
+待验证的方案见[候选索引](../to_verify/README.md)，当前推进入口见[问题总览](../conversation-source-support.md)。

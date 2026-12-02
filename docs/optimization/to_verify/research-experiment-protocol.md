@@ -100,7 +100,7 @@ T3／T5 提交和采集迁移已在新 DeepSeek E1 中到达报告、下载、�
 
 首个切片使用固定依赖、离线数据和已有基线排名，不开放任意网络或私人知识库权限。开发标注按原协议供研究模型分析，test 标注仅归评分端；候选环境不挂载评分目录、生产凭据或容器管理 socket。导入名单或静态源码检查不能代替操作系统边界。程序、回执、结果、额度及交付沿原 Artifact／Journal／Gateway owner，不另建可写实验总账或持久解释器状态。
 
-正式接入为“研究模型 → 程序产物写入口 → 程序引用 → 工具治理 → Application／执行 Port → 隔离 runner → 候选输出 → 受信评分 → 原结果产物 → 下一轮模型”。开源装配及取舍见[可编程执行源码比较](../../agentRef/tool-execution-and-safety.md#7-模型生成程序的实际执行链)。候选读写契约及正式 typed Schema、输入角色和输出约束见下文；实现和验证状态由 [完整落地 Implementation Plan](verify_results/research-experiment.md#32-完整落地-implementation-plan) 拥有。
+正式接入为“研究模型 → 程序产物写入口 → 程序引用 → 工具治理 → Application／执行 Port → 隔离 runner → 候选输出 → 受信评分 → 原结果产物 → 下一轮模型”。开源装配及取舍见[可编程执行源码比较](https://github.com/SkyLiberation/personalAgent/blob/4aab7722c20c1bad60632bc56e48177ae040b62c/docs/agentRef/tool-execution-and-safety.md#7-%E6%A8%A1%E5%9E%8B%E7%94%9F%E6%88%90%E7%A8%8B%E5%BA%8F%E7%9A%84%E5%AE%9E%E9%99%85%E6%89%A7%E8%A1%8C%E9%93%BE)。候选读写契约及正式 typed Schema、输入角色和输出约束见下文；实现和验证状态由 [完整落地 Implementation Plan](verify_results/research-experiment.md#32-完整落地-implementation-plan) 拥有。
 
 执行授权同时绑定数据快照、split、用途及冻结事实。可读引用不等于可用于任意计算：通用 Python 输入同样拒绝把 test 资料改名为开发输入，冻结前不得启动 test 候选／评分，冻结后不得将新源码或配置代入。候选环境只能取得当前授权的实际文件，业务校验和文件／网络隔离共同落实此约束。
 
@@ -258,7 +258,7 @@ BEIR BM25 示例会删除并重建指定索引，适配器须绑定实验专用�
 
 ### 2.4 执行哪份程序及输入输出
 
-**独立工程入口已实现为 `python -m scripts.retrieval_experiment`，受信 worker 运行固定检索和评分，独立最小容器运行候选程序。** [工具说明](../../../scripts/retrieval_experiment/README.md)提供真实命令；生产调用已沿前述 Application／Port 及治理消费链装配，完整真实验收尚未完成。适配程序复用固定 BEIR 库、获准模型和预置环境，产生基线并在候选环境之外评分；候选程序处理获准排名，不能修改适配器、标注或评测口径。生产调用必须实际经过这些边界，不能只在 `evals/` 中提供替代调用。参考材料限制由[BEIR 源码核查](../../agentRef/task-benchmarks.md#8-beirscifact-检索实验材料)拥有。
+**独立工程入口已实现为 `python -m scripts.retrieval_experiment`，受信 worker 运行固定检索和评分，独立最小容器运行候选程序。** [工具说明](../../../scripts/retrieval_experiment/README.md)提供真实命令；生产调用已沿前述 Application／Port 及治理消费链装配，完整真实验收尚未完成。适配程序复用固定 BEIR 库、获准模型和预置环境，产生基线并在候选环境之外评分；候选程序处理获准排名，不能修改适配器、标注或评测口径。生产调用必须实际经过这些边界，不能只在 `evals/` 中提供替代调用。参考材料限制由[BEIR 源码核查](https://github.com/SkyLiberation/personalAgent/blob/4aab7722c20c1bad60632bc56e48177ae040b62c/docs/agentRef/task-benchmarks.md#8-beirscifact-%E6%A3%80%E7%B4%A2%E5%AE%9E%E9%AA%8C%E6%9D%90%E6%96%99)拥有。
 
 ```text
 模型：选择一次实验及有类型的配置
@@ -311,7 +311,7 @@ BEIR BM25 示例会删除并重建指定索引，适配器须绑定实验专用�
 
 排名记录是 `(query_id, document_id, score/rank)` 对应的结果，不含重复复制的文档正文或全部向量；零命中或候选不足可少于上界，不能据实际排名数推断执行覆盖。此处“完整排名”指声明检索深度内的完整结果，不要求保存整个 corpus 的全部打分。两个方法各执行一次 train 和 test 时，排名记录合计最多 221,800 条，不含额外验证或重试；有效结果仍按原身份复用，不要求重复执行。文件字节、模型 tokens 及峰值内存均尚未实测，不能从压缩数据文件大小或记录条数直接换算。
 
-固定 BEIR 的 `EvaluateRetrieval` 默认按 `max(k_values)` 取 top-1000，BM25 实现还会多取一个候选用于排除相同 query／doc ID，来源由[BEIR 核查](../../agentRef/task-benchmarks.md#8-beirscifact-检索实验材料)拥有。适配器须把合法 `retrieve_k` 绑定实际检索调用，明确排序、并列处理、排除及交付 top-K 的规则，并记录实际请求深度；评分 cutoff 单独声明。不能仅在报告里写 100、仍按默认取 1000，再裁剪以掩盖实际配置及耗用差异。阶段 0 同时固定检索深度、融合输入深度与指标所需深度。
+固定 BEIR 的 `EvaluateRetrieval` 默认按 `max(k_values)` 取 top-1000，BM25 实现还会多取一个候选用于排除相同 query／doc ID，来源由[BEIR 核查](https://github.com/SkyLiberation/personalAgent/blob/4aab7722c20c1bad60632bc56e48177ae040b62c/docs/agentRef/task-benchmarks.md#8-beirscifact-%E6%A3%80%E7%B4%A2%E5%AE%9E%E9%AA%8C%E6%9D%90%E6%96%99)拥有。适配器须把合法 `retrieve_k` 绑定实际检索调用，明确排序、并列处理、排除及交付 top-K 的规则，并记录实际请求深度；评分 cutoff 单独声明。不能仅在报告里写 100、仍按默认取 1000，再裁剪以掩盖实际配置及耗用差异。阶段 0 同时固定检索深度、融合输入深度与指标所需深度。
 
 输出分两种消费者组织：
 
@@ -346,9 +346,9 @@ BEIR BM25 示例会删除并重建指定索引，适配器须绑定实验专用�
 
 **首版推荐 Docker SDK for Python（pip 包 `docker`）配合已有 Docker Engine，实现固定基线及隔离候选程序的 runner，保持 A0 部署候选。** 仓库已有 Docker／Compose 部署，但尚未验证目标 Engine、权限或相应库；当前 `pyproject.toml` 未直接声明 `docker` 或 `psutil`。这一推荐基于本例确需的固定环境、挂载／网络、资源限制和终态查询，不能仅由非法参数推导。已有专用执行服务满足同一契约时直接复用，不为安装 SDK 再建沙箱平台；阶段 0 根据实际环境及成本选定唯一实现，不同时接入多个后端。
 
-已核对 Docker SDK `7.2.0` 与 psutil `v7.2.2` 的实际调用链，外部事实及固定坐标由[执行库比较](../../agentRef/tool-execution-and-safety.md#5-固定程序执行可复用的库)拥有。本例选择 Docker SDK 作为首选适配候选：它把创建、inspect、停止及限制配置交给 Engine，工程只保留业务必需生命周期。`subprocess`／`psutil` 可用于仅需本地可信进程管理的更轻方案，但文件／网络隔离及跨平台硬限制仍需其他执行环境，不能作为静默降级或同等沙箱。
+已核对 Docker SDK `7.2.0` 与 psutil `v7.2.2` 的实际调用链，外部事实及固定坐标由[执行库比较](https://github.com/SkyLiberation/personalAgent/blob/4aab7722c20c1bad60632bc56e48177ae040b62c/docs/agentRef/tool-execution-and-safety.md#5-%E5%9B%BA%E5%AE%9A%E7%A8%8B%E5%BA%8F%E6%89%A7%E8%A1%8C%E5%8F%AF%E5%A4%8D%E7%94%A8%E7%9A%84%E5%BA%93)拥有。本例选择 Docker SDK 作为首选适配候选：它把创建、inspect、停止及限制配置交给 Engine，工程只保留业务必需生命周期。`subprocess`／`psutil` 可用于仅需本地可信进程管理的更轻方案，但文件／网络隔离及跨平台硬限制仍需其他执行环境，不能作为静默降级或同等沙箱。
 
-进一步走读 OpenHands SDK、Gemini CLI 和 OpenSandbox 的固定源码，实际装配与限制由[开源 Agent 运行隔离比较](../../agentRef/tool-execution-and-safety.md#6-开源-agent-的运行隔离装配)拥有。**本例以一次获准程序执行为隔离单位：容器运行固定基线或一份确切模型程序，约束覆盖子进程；评分在模型程序不可写的环境执行。** 数据／模型缓存按授权只读复用，不将整个研究 Agent 或多次实验共用的交互 Shell 放入同一环境。沿原执行身份关联容器 ID，复用现有事实及事件出口，不另设独立可写作业总账。
+进一步走读 OpenHands SDK、Gemini CLI 和 OpenSandbox 的固定源码，实际装配与限制由[开源 Agent 运行隔离比较](https://github.com/SkyLiberation/personalAgent/blob/4aab7722c20c1bad60632bc56e48177ae040b62c/docs/agentRef/tool-execution-and-safety.md#6-%E5%BC%80%E6%BA%90-agent-%E7%9A%84%E8%BF%90%E8%A1%8C%E9%9A%94%E7%A6%BB%E8%A3%85%E9%85%8D)拥有。**本例以一次获准程序执行为隔离单位：容器运行固定基线或一份确切模型程序，约束覆盖子进程；评分在模型程序不可写的环境执行。** 数据／模型缓存按授权只读复用，不将整个研究 Agent 或多次实验共用的交互 Shell 放入同一环境。沿原执行身份关联容器 ID，复用现有事实及事件出口，不另设独立可写作业总账。
 
 这样可直接按实验停止、归属耗用及导入产物，但增加容器启动与环境准备成本，须在阶段 0 按实际环境确认。尚无多用户远端 workspace、池化或统一交互执行的真实消费者，不引入 OpenHands agent-server 或完整 OpenSandbox 平台。源码比较只支持机制选择，不证明本工程已有隔离效果或 Harness 收益。
 

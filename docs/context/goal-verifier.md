@@ -1,12 +1,10 @@
-# 目标核验器上下文模式
+# 旧版目标定义核验的历史上下文
 
-日期：2026-11-03。本文拥有目标核验器（goal verifier）的任务上下文模式。依据为本次用户明确要求及现有目标核验输入构造链；主循环如何执行修订由 [Agent loop 模式](agent-loop.md)拥有，通过后的 goal 如何交给回答核验见[回答核验器模式](goal-compliance-verifier.md)。
-
-**状态（2026-11-04）：逐条消息与通过短记录已实现，并通过固定真实阶段及两轮正式入口验收。** 当前已有按职责筛选的目标核验历史；真实运行中一次退回后修订通过，不代表目标失败后独占修改工具的门禁已完整落实。该门禁仍是实现差异，不能将本页全部要求写成已验证能力。表达修正见[固化方案](../optimization/completed/verification-context-goal-binding.md)。
+2026 年 12 月 2 日的会话 Goal 替换了逐轮目标补丁和定义核验。以下记录对应旧版模型调用、归档和验证边界。当前目标工具由会话服务校验来源和状态版本。[现行决定](../adr/0066-session-goal.md) · [现行主循环](agent-loop.md)
 
 ## 1. 目标与责任
 
-实验组 1 接入后，`features.goal_verification` 决定本职责是否执行，默认开启。关闭时模型仍须维护目标，Runtime 执行原确定性准入，Journal 将操作保存为无核验引用的接纳事实；不生成目标判决或核验修复反馈。主循环如实说明目标已保存但未核验。开关在运行和对话边界绑定，不能中途关闭来消除既有失败。接入规格与实际验证状态见[实验组 1](../evals/feature-flag-experiments.md#接入规格2026-11-05)。
+在旧实验组中，`features.goal_verification` 决定是否为当轮补丁调用独立模型。该开关随旧实现退役。
 
 目标核验器判断目标维护结果是否忠实、完整地表达当前及仍有效的用户要求。按[增量目标契约](../optimization/to_verify/analysis-goal-maintenance.md#当前改造版本化目标条目和增量提交)，Runtime 将原补丁施加到有效快照，提供本轮适用的候选条目、验收条件、执行控制、有效原目标及差异。核验器根据本轮用户原话核对变更，尤其是约束放宽、撤销和恢复执行。核验器只产生判决及问题反馈。
 
@@ -28,7 +26,7 @@
 
 待验提议若关闭一个已交付的澄清事项，核验请求另提供问题原文和当前用户的答复或撤回引文。核验按该材料判断问题是否已解决；Runtime 只在同一次补丁接纳时关闭。题目无待澄清事项或提议未请求关闭时，省略这一核验区块。[主循环待澄清投影](agent-loop.md#goal-快照与待澄清事项)
 
-实现与验证：LongDS 前两轮的 3 次目标核验实发均携带字段说明，第二轮判决消费首轮生效状态及新候选。关闭澄清的请求组装在中英文中已回放，该轨迹没有产生待关闭的问题。[实发审计](../../.tmp/goal-context-20261112/product-audit.json) · [澄清回放](../../.tmp/goal-context-20261112/context-replay-report.json)
+实现与验证：LongDS 前两轮的 3 次目标核验实发均携带字段说明，第二轮判决消费首轮生效状态及新候选。关闭澄清的请求组装在中英文中已回放，该轨迹没有产生待关闭的问题。实发审计（`.tmp/goal-context-20261112/product-audit.json`） · 澄清回放（`.tmp/goal-context-20261112/context-replay-report.json`）
 
 ## 2. 上下文顺序与修复循环
 
@@ -81,20 +79,12 @@ system prompt
 
 核验标准按条列出，退回时逐条显示判据、结论和原反馈。待验目标与原始用户要求逐字保留。判决、稿件和引用身份继续由 typed 回执绑定，模型按原输出 Schema 提交判决。
 
-## 4. 快速检索与维护位置
+## 4. 历史实现位置
 
-| 查找内容 | 现有入口与责任 |
-| --- | --- |
-| 候选目标、判决及修订的时间线 | [核验 Context 投影](../../src/personal_agent/application/conversation/verification_context.py)：查找 `verification_events`、`build_verification_context`，核对 `kind="goal"` 的事件筛选与当前候选追加 |
-| system prompt、逐轮用户原话与历史展示 | [核验请求物化](../../src/personal_agent/capabilities/contracts/verification_prompt.py)：查找 `verification_messages`，再追踪[目标核验模板](../../src/personal_agent/kernel/prompt_templates/interaction_verification.py) |
-| 核验模型调用与 typed 判决 | [核验工具实现](../../src/personal_agent/tools/interaction_verifier.py)：查找 `task_context`、`interaction_goal_verification` 与回执绑定 |
-| 反馈交回及强制 goal 修复 | [Conversation Service](../../src/personal_agent/application/conversation/service.py)：查找 `_verify_goal_maintenance`、`goal_required` 与工具暴露；[目标维护](../../src/personal_agent/application/conversation/goal_maintenance.py)拥有目标前置判断和实际提交 |
-| 目标定义核验的压缩预算与检查点 | [Conversation Service](../../src/personal_agent/application/conversation/service.py)的 `_goal_verification_context` 检查输入预算，[历史压缩](../../src/personal_agent/application/conversation/history_compaction.py)的 `compact_verification` 生成并保存摘要 |
-
-修改本模式前调用[模型上下文管理 skill](../../.agents/skills/manage-model-context/SKILL.md)，同步本页、[上下文索引](README.md)及受影响生产契约；与主循环的交接变化同时维护 [Agent loop 模式](agent-loop.md)，不在两页各自复制核验器的完整输入定义。
+旧版使用 `build_verification_context`、`verification_messages` 和 `interaction_goal_verification` 构造请求；`_verify_goal_maintenance` 消费判决后才接纳补丁。构造与恢复过程按旧版请求和已封存的结果核对。[归档的实施记录](../optimization/completed/verification-context-goal-binding.md)
 
 ## 5. 实现差异与验证边界
 
-当前核验 Context 按 `goal` 职责恢复目标提交及判决，保留各轮用户原话。每轮原话独立为 user 消息，候选快照作为待验数据。已发生判决按原顺序恢复。通过投影显示“目标核验无问题”、原判决编号及快照摘要。失败保留具体反馈。空补丁是本轮沿用提议，同样服从核验与写入规则。
+旧版核验 Context 按 `goal` 职责恢复目标提交及判决，保留各轮用户原话。每轮原话独立为 user 消息，候选快照作为待验数据。已发生判决按原顺序恢复。通过投影显示“目标核验无问题”、原判决编号及快照摘要。失败保留具体反馈。空补丁是本轮沿用提议，同样服从核验与写入规则。
 
-本次固定验收已覆盖直接通过、一次退回后的实际修订与复验、通过判决绑定和多用户轮接续。独占修改工具的门禁、连续多次修复及自然压缩未在本次验收；后续改动仍按 GOAL-CTX-1 至 GOAL-CTX-6 核对真实轨迹，不把未触发路径记通过。实际样本、费用与边界见[固化方案](../optimization/completed/verification-context-goal-binding.md#决定性证据与边界)，原 task2 成绩保持。
+当时的固定验收已覆盖直接通过、一次退回后的实际修订与复验、通过判决绑定和多用户轮接续。独占修改工具的门禁、连续多次修复及自然压缩未在本次验收；旧版按 GOAL-CTX-1 至 GOAL-CTX-6 核对真实轨迹，不把未触发路径记通过。实际样本、费用与边界见[固化方案](../optimization/completed/verification-context-goal-binding.md#决定性证据与边界)，原 task2 成绩保持。

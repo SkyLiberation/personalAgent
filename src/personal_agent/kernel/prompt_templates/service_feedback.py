@@ -10,12 +10,6 @@ PROMPTS = {
         template='实验完成校验不可用，无法恢复已完成回答。',
         owner="conversation",
     ),
-    'conversation.service.experiment_delivery_restore_unavailable': PromptSpec(
-        name='conversation.service.experiment_delivery_restore_unavailable',
-        version='2026-10-27.v1',
-        template='实验交付服务不可用，不能恢复报告提交。',
-        owner="conversation",
-    ),
     'conversation.service.run_deadline_limitation': PromptSpec(
         name='conversation.service.run_deadline_limitation',
         version='2026-10-27.v1',
@@ -40,18 +34,6 @@ PROMPTS = {
         template='沿实际缺口继续执行或补齐本任务成果；现有实验和原稿保留，不能仅改写报告宣称完成。',
         owner="conversation",
     ),
-    'conversation.service.experiment_validation_unavailable': PromptSpec(
-        name='conversation.service.experiment_validation_unavailable',
-        version='2026-10-27.v1',
-        template='实验完成校验不可用，不能完成回答。',
-        owner="conversation",
-    ),
-    'conversation.service.experiment_incomplete_prefix': PromptSpec(
-        name='conversation.service.experiment_incomplete_prefix',
-        version='2026-10-27.v1',
-        template='实验交付尚未完整：',
-        owner="conversation",
-    ),
     'conversation.service.artifact_unavailable': PromptSpec(
         name='conversation.service.artifact_unavailable',
         version='2026-10-27.v1',
@@ -68,12 +50,6 @@ PROMPTS = {
         name='conversation.service.background_unavailable',
         version='2026-10-27.v1',
         template='当前不支持在本次响应结束后继续运行、稍后查询或调整的后台任务；系统没有启动后台工作。你可以改为在当前对话中继续完成。',
-        owner="conversation",
-    ),
-    'conversation.service.verification_budget_exhausted': PromptSpec(
-        name='conversation.service.verification_budget_exhausted',
-        version='2026-10-27.v1',
-        template='本次工具调用额度已用完，尚未启动新的核验。',
         owner="conversation",
     ),
     'conversation.service.answer_result_repair': PromptSpec(

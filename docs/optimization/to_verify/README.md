@@ -1,13 +1,16 @@
 # 待验证优化方案
 
-机制方案按问题维护，产品准入状态见 [Future 队列](../../future/design-optimization-backlog.md)，已解决问题见[完成记录](../completed/README.md)。保留规则由[优化记录规范](../README.md#待验证方案与失效方案的保留规则)维护。
+机制方案按问题维护。候选正文记录状态及剩余验收条件，已解决问题见[完成记录](../completed/README.md)。保留规则由[优化记录规范](../README.md#待验证方案与失效方案的保留规则)维护。
 
 ## 近期候选入口
 
-下表提供近期方案入口，已接入部分和待验证条件由正文说明。实际结果见[评测盘点](../../evals/02-current-case-inventory.md)，准入状态见 [Future 队列](../../future/design-optimization-backlog.md)。
+下表提供近期方案入口，已接入部分和待验证条件由正文说明。实际结果见[评测盘点](../../evals/02-current-case-inventory.md)。
 
 | 具体问题 | 上位问题与事实入口 | 唯一候选正文 |
 | --- | --- | --- |
+| 计划送审连带拒绝合法工具，三个会话控制动作依赖公共解码分支 | [主循环与工具边界](conversation-loop-boundaries.md#工具粒度和模型可见面的收敛) | [会话控制工具与轮次交接](conversation-control-tools.md#实施结果与验证)。Web 审阅和混批回放已验证。 |
+| 普通回答直接交付，长任务在同一会话自动续跑 | [现行会话轮次](../../architecture/core-architecture-current-state.md#32-会话运行与主决策的现状) | [可选长任务 Goal、三个工具及其验收](analysis-goal-maintenance.md#同一会话的可选长任务-goal)。显式命令续跑已验证，自然语言 CSV 的分轮要求未通过。[实际结果](analysis-goal-maintenance.md#2026-12-02-验收结果) |
+| 子 Agent 续发与后台结果回交 | [委派结果交接](../../vsDSH/2026-11-27-subagent-result-delivery.md)、[MS-Eval 原题](../../../evals/MS-Eval/README.md) | [可继续的子 Agent 与后台结果回到父会话](continuable-agents-and-background-results.md) |
 | Prompt 语言及生成／评分配置替换 | [封存输入与验证](verify_results/prompt-language-mimo.md) | [语言与 MiMo 配置 Spec](prompt-language-selection.md)；已固化的工程提示与动态反馈见[完成记录](../completed/english-owned-feedback.md) |
 | `CONVERSATION-LOOP-BOUNDARIES-001`：模型交互 Schema、原生动作、交付与恢复 | [完整运行结果及适用边界](conversation-loop-schema.md#16-完整运行结果与实际边界) | [统一交互契约](conversation-loop-schema.md)、[终答职责收窄候选](conversation-loop-schema.md#17-终答入口的框架分析与职责收窄候选) |
 | `CONVERSATION-JOURNAL-BOUNDARIES-001`：Journal 同时装配给会话和工具执行 | [现行会话与轮次](../../architecture/core-architecture-current-state.md#32-会话运行与主决策的现状) | [拆分 Conversation Journal 的职责](conversation-loop-boundaries.md#拆分-conversation-journal-的职责) |
@@ -40,7 +43,6 @@
 | 具体问题 | 上位问题与事实入口 | 唯一候选正文 |
 | --- | --- | --- |
 | 工具专属判断分散在会话主循环，接入带特殊行为的工具需要修改通用流程 | [工具现状](../../topics/tools.md) | [工具扩展与主循环解耦](conversation-tool-contributions.md) |
-| 排查一个模型步骤的工具调用需要分别核对请求、网关审计与会话回执 | [可观测与治理边界](../../topics/observability-governance.md) | [按模型步骤查看工具调用](conversation-step-tool-observability.md) |
 | 多步请求重复发送相同 Skill 目录 | [Skill 现状](../../context/skill.md) | [Skill 目录跨步骤复用](skill-catalog-history-reuse.md) |
 | `WEB-CALLER-IDENTITY-001`：单 owner Web 实例的请求来源、登录与会话接续 | [Web 入口](../../topics/entry.md#web-api-入口) | [Web 实例所有者与调用者身份 Spec](web-owner-identity.md) |
 | `CONVERSATION-LOOP-BOUNDARIES-001`：主循环、答复与核验适用性 | [现行主循环](../../architecture/core-architecture-current-state.md#32-会话运行与主决策的现状) | [主循环与核验边界 Spec](conversation-loop-boundaries.md) |

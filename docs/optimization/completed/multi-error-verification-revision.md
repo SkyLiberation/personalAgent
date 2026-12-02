@@ -8,7 +8,7 @@
 
 **失败反馈进入下一轮 Conversation，新稿再次验证，通过回执绑定同一份最终正文。** Verifier 判断当前稿与实际证据是否一致；Conversation 决定怎样修订或补证；运行系统负责反馈交接、合法协议、有界运行和交付绑定。拒稿不是用户任务结束，预算耗尽也不是通过。
 
-生产消费点为 [ConversationService](../../../src/personal_agent/application/conversation/service.py) 的 `_verify_before_send` 和后续 `respond` 决策循环，以及 [Interaction Verifier](../../../src/personal_agent/tools/interaction_verifier.py)。正式路径已消费该机制，当前行为由[验证专题](../../topics/verification-and-completion.md)拥有；已接入的来源支持必检见 [ADR 0020](../../adr/0020-require-conversation-source-support-verification.md)。本次生产复杂度变化为 0。
+生产消费点为 [ConversationService](../../../src/personal_agent/application/conversation/service.py) 的 `_verify_before_send` 和后续 `respond` 决策循环，以及 Interaction Verifier（旧版 `src/personal_agent/tools/interaction_verifier.py`）。正式路径已消费该机制，当前行为由[验证专题](../../topics/verification-and-completion.md)拥有；已接入的来源支持必检见 [ADR 0020](../../adr/0020-require-conversation-source-support-verification.md)。本次生产复杂度变化为 0。
 
 ## 决定性验证
 

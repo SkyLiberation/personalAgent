@@ -57,7 +57,7 @@ DeepSeek Harness 核心在 `agent/pre-step` 返回拒绝时停止开下一步。
 | 约束 | 当前口径 | 依据 |
 | --- | --- | --- |
 | 模型上下文窗口 | 对声明了容量的服务提供方与模型，发送前估算完整文本请求。估算输入、输出预留与协议预留之和超过窗口时拒绝。输入估算使用规范化后的 ASCII JSON 字节数 | [容量检查](../../src/personal_agent/infra/model_capacity.py) |
-| 单次模型输出 | 普通主决策和常规语义核验请求各声明 32,768 token。结构化研究主决策声明 131,072 token，历史摘要声明 8,192 token。最终请求还要通过该模型的输出容量检查。省略输出参数的请求按配置的模型最大输出量预留容量 | [主决策](../../src/personal_agent/application/conversation/service.py) · [语义核验](../../src/personal_agent/tools/interaction_verifier.py) · [历史摘要](../../src/personal_agent/application/conversation/history_compaction.py) |
+| 单次模型输出 | 普通主决策声明 32,768 token。结构化研究主决策声明 131,072 token，历史摘要声明 8,192 token。最终请求还要通过该模型的输出容量检查。省略输出参数的请求按配置的模型最大输出量预留容量 | [主决策](../../src/personal_agent/application/conversation/service.py) · [历史摘要](../../src/personal_agent/application/conversation/history_compaction.py) |
 | 历史压缩 | 主请求的估算输入与两项预留合计达到窗口的 80%，且存在可安全压缩的历史前缀时，尝试生成摘要。主请求构造最多尝试两次压缩，候选须使请求估算输入变小。目标核验另有从结构化模型窗口扣除输出、协议与包装预留后派生的输入额度 | [上下文窗口与历史增长](../topics/context-engineering.md#整体窗口与历史增长的当前边界) · [核验输入额度装配](../../src/personal_agent/orchestration/runtime.py) |
 | 工具回执与读搜 | 普通工具回执按序列化后的 UTF-8 体积限为 50 KiB。超限时外置原件并返回有界预览和可用定位。原件续读和搜索窗口另受 20,000 字符限制。网页抓取响应与提取正文分别限 4 MiB 和 16 MiB | [工具回执](../context/tool.md) · [网页正文限额](../../src/personal_agent/application/capture/web_source.py) |
 
@@ -69,7 +69,7 @@ DeepSeek Harness 核心在 `agent/pre-step` 返回拒绝时停止开下一步。
 | 单次模型请求超时与重试 | 通用 OpenAI 兼容配置默认 30 秒，结构化模型默认 60 秒，示例配置将结构化超时设为 480 秒。两者默认最多 2 次传输重试。主决策的适配器内输出修复额度为 0，非法动作回到主循环修复。内部结构化请求按各自声明使用有限的输出修复 | [环境变量读取](../../src/personal_agent/kernel/config_env.py) · [模型重试](../topics/runtime.md#model-retry) |
 | 重复动作修复 | 无成功工具结果或新研究稿件推进时，同一动作、拒绝原因和计划修订下跨两轮出现同类拒绝，运行停止继续修复 | [主循环实现](../../src/personal_agent/application/conversation/service.py) |
 | 工具网关 | 工具可独立配置超时、重试及每分钟限流。重试由网关按失败类型和工具策略执行，主循环按进入执行的动作计数 | [工具配置](../../src/personal_agent/kernel/config_models.py) · [执行网关](../../src/personal_agent/governance/gateway.py) |
-| Web 请求限流 | 默认每个 API Key 每 60 秒 60 次请求，超限返回 HTTP `429` | [鉴权与限流](../env.md#鉴权限流与-cors) · [限流实现](../../src/personal_agent/adapters/web/auth.py) |
+| Web 请求限流 | 登录按客户端地址计数。其他受限请求按 owner 或 admin 身份计数。各桶默认每 60 秒 60 次，超限返回 HTTP `429` | [Web 鉴权与限流配置](../env.md#web-鉴权与来源) · [限流实现](../../src/personal_agent/adapters/web/auth.py) |
 
 ## 专项任务预算
 

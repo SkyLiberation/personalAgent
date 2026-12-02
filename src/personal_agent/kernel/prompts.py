@@ -8,9 +8,6 @@ from types import MappingProxyType
 from personal_agent.kernel.prompt_registry import PromptCatalog, PromptSpec
 from personal_agent.kernel.prompt_templates.artifacts import PROMPTS as ARTIFACT_PROMPTS
 from personal_agent.kernel.prompt_templates.conversation import PROMPTS as CONVERSATION_PROMPTS
-from personal_agent.kernel.prompt_templates.interaction_verification import (
-    PROMPTS as INTERACTION_VERIFICATION_PROMPTS,
-)
 from personal_agent.kernel.prompt_templates.runtime import PROMPTS as RUNTIME_PROMPTS
 from personal_agent.kernel.prompt_templates.retrieval_experiment import (
     PROMPTS as RETRIEVAL_EXPERIMENT_PROMPTS,
@@ -27,15 +24,16 @@ from personal_agent.kernel.prompt_templates.owned_feedback import PROMPTS as OWN
 from personal_agent.kernel.prompt_templates.result_feedback import PROMPTS as RESULT_FEEDBACK_PROMPTS
 from personal_agent.kernel.prompt_templates.service_feedback import PROMPTS as SERVICE_FEEDBACK_PROMPTS
 from personal_agent.kernel.prompt_templates.context_feedback import PROMPTS as CONTEXT_FEEDBACK_PROMPTS
+from personal_agent.kernel.prompt_templates.session_goal import PROMPTS as SESSION_GOAL_PROMPTS
 
 
 _PROMPTS: dict[str, PromptSpec] = {}
 for _group in (ARTIFACT_PROMPTS, CONVERSATION_PROMPTS,
-               INTERACTION_VERIFICATION_PROMPTS, RUNTIME_PROMPTS,
+               RUNTIME_PROMPTS,
                RETRIEVAL_EXPERIMENT_PROMPTS, BASH_EXECUTION_PROMPTS,
                WEB_SEARCH_PROMPTS, SKILL_PROMPTS, MCP_LOADING_PROMPTS, SUPPLEMENTAL_PROMPTS, READING_FEEDBACK_PROMPTS,
                OWNED_FEEDBACK_PROMPTS, RESULT_FEEDBACK_PROMPTS, SERVICE_FEEDBACK_PROMPTS,
-               CONTEXT_FEEDBACK_PROMPTS):
+               CONTEXT_FEEDBACK_PROMPTS, SESSION_GOAL_PROMPTS):
     if set(_group) & set(_PROMPTS):
         raise ValueError(f"Duplicate prompt names: {set(_group) & set(_PROMPTS)}")
     _PROMPTS.update(_group)

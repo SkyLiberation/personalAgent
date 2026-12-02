@@ -6,7 +6,7 @@
 
 原有实例 Catalog 已覆盖中英文资源，但主循环、研究、核验及协议修复混用括号标题、Markdown 和长段落，动态执行区还使用硬编码标题。维护者难以沿相同结构比较指令和实际输入。
 
-采用[OpenCode、LangChain 公共路径](../../agentRef/context-engineering.md#8-通用框架的要求表达与采用依据)的可读正文与结构化协议分工，固定源码于2026-10-28再次核对。现有`PromptSpec / PromptCatalog`继续拥有资源与版本，各Application和Adapter拥有自身指令；无需新建转换器、业务字段、状态或模型阶段。
+采用[OpenCode、LangChain 公共路径](https://github.com/SkyLiberation/personalAgent/blob/4aab7722c20c1bad60632bc56e48177ae040b62c/docs/agentRef/context-engineering.md#8-%E9%80%9A%E7%94%A8%E6%A1%86%E6%9E%B6%E7%9A%84%E8%A6%81%E6%B1%82%E8%A1%A8%E8%BE%BE%E4%B8%8E%E9%87%87%E7%94%A8%E4%BE%9D%E6%8D%AE)的可读正文与结构化协议分工，固定源码于2026-10-28再次核对。现有`PromptSpec / PromptCatalog`继续拥有资源与版本，各Application和Adapter拥有自身指令；无需新建转换器、业务字段、状态或模型阶段。
 
 33条中英模板仅调整标题和空白，原句、顺序、限定、变量、owner与输出契约保持，版本同步增加`-md1`；360条原资源保持。新增`conversation.execution_inputs`把动态执行区标题接入同一Catalog，注册总数为每种语言394条。原JSON载荷及criterion末尾位置保持，criterion继续使用原编号清单。
 

@@ -3,9 +3,9 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Callable
-from typing import Literal
+from typing import Annotated, Literal
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -20,6 +20,8 @@ from personal_agent.application.conversation import (
     ConversationWorkingPlan,
 )
 from personal_agent.application.conversation.errors import ConversationTurnBlocked, ConversationTurnPending
+from personal_agent.application.conversation.runtime_metrics import SessionMetricsView, TurnMetricsView
+from personal_agent.application.conversation.session_goal import GoalRoundSource, SessionGoalError, SessionGoalView, is_goal_command
 from personal_agent.application.conversation.service import submitted_turn_id
 from personal_agent.adapters.web.routes.entry_serializers import chunk_answer, sse_event
 from personal_agent.application.conversation.models import (
@@ -35,7 +37,7 @@ from personal_agent.orchestration.service import AgentService
 from personal_agent.kernel.contracts.policy import EntryPolicyDenied
 from personal_agent.kernel.contracts.resource import ResourceRef
 from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal, SessionId, TurnId
-from personal_agent.adapters.web.routes._shared import resolve_principal
+from personal_agent.adapters.web.routes._shared import is_admin, resolve_principal
 from personal_agent.adapters.web.routes.artifacts import (
     ArtifactResourceView,
     artifact_resource_view,
@@ -56,7 +58,7 @@ class ConversationTurnRequest(BaseModel):
     session_id: str = Field(
         min_length=1, max_length=200, pattern=r"^[A-Za-z0-9._:-]+$"
     )
-    text: str = Field(min_length=1)
+    text: str = Field(min_length=1, max_length=20_000)
     client_request_id: str = Field(min_length=1, max_length=200)
     create_session: bool = False
     interaction_mode: ConversationInteractionMode = Field(
@@ -67,6 +69,11 @@ class ConversationTurnRequest(BaseModel):
 
 class ConversationTurnResumeRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
+
+
+class GoalCommandRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    text: str = Field(min_length=1, max_length=20_000)
 
 
 class PendingConversationTurn(BaseModel):
@@ -106,8 +113,11 @@ class ConversationHistoryTurnResponse(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     turn_id: TurnId
+    goal_round: GoalRoundSource | None = None
     messages: tuple[ConversationMessage, ...]
+    progress_messages: tuple[ConversationMessage, ...]
     input_artifacts: tuple[ArtifactResourceView, ...]
+    resources: tuple[ArtifactResourceView, ...]
     disposition: ConversationTurnDisposition | Literal["pending"]
 
 
@@ -142,6 +152,26 @@ def register_conversation_routes(
             raise ConversationOperationNotFound("conversation turn not found")
         return trace
 
+    def goal_result(session_id: SessionId, principal: AuthenticatedPrincipal, command: str | None = None) -> JSONResponse:
+        try:
+            view = service.session_goal(session_id, principal=principal, command=command)
+        except EntryPolicyDenied as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+        except (PermissionError, ConversationOperationNotFound):
+            raise HTTPException(status_code=404, detail="Resource not found.") from None
+        except SessionGoalError as exc:
+            invalid = exc.code in {"GOAL_COMMAND_INVALID", "GOAL_INVALID_EDIT", "GOAL_INVALID_MAX_ROUNDS"}
+            raise HTTPException(status_code=422 if invalid else 409, detail=exc.code) from exc
+        return JSONResponse(content=view.tool_value())
+
+    @app.get("/api/conversation/sessions/{session_id}/goal", response_model=SessionGoalView)
+    def read_session_goal(session_id: SessionId, request: Request):
+        return goal_result(session_id, resolve_principal(request))
+
+    @app.post("/api/conversation/sessions/{session_id}/goal", response_model=SessionGoalView)
+    def command_session_goal(session_id: SessionId, body: GoalCommandRequest, request: Request):
+        return goal_result(session_id, resolve_principal(request), body.text)
+
     @app.get("/api/conversation/sessions", response_model=tuple[ConversationSessionSummary, ...])
     def list_conversation_sessions(request: Request) -> tuple[ConversationSessionSummary, ...]:
         principal = resolve_principal(request)
@@ -165,9 +195,12 @@ def register_conversation_routes(
         return tuple(
             ConversationHistoryTurnResponse(
                 turn_id=turn.turn_id,
+                goal_round=turn.goal_round,
                 messages=turn.messages,
+                progress_messages=turn.progress_messages,
                 disposition=turn.disposition,
                 input_artifacts=tuple(artifact_resource_view(resource) for resource in turn.input_artifacts),
+                resources=tuple(artifact_resource_view(resource) for resource in turn.resources),
             )
             for turn in history
         )
@@ -249,13 +282,17 @@ def register_conversation_routes(
                 status_code=500, detail=conversation_failure_detail(exc)
             ) from exc
 
-    @app.post("/api/conversation/turns", response_model=ConversationTurnResponse,
+    @app.post("/api/conversation/turns", response_model=ConversationTurnResponse | SessionGoalView,
               response_model_exclude_none=True, responses={
                   200: {"content": {"text/event-stream": {}}},
                   202: {"model": PendingConversationTurn},
               })
     async def conversation_turn(body: ConversationTurnRequest, request: Request):
         principal = resolve_principal(request)
+        if is_goal_command(body.text):
+            if body.input_artifact_refs:
+                raise HTTPException(status_code=422, detail="请在用户消息中提交附件，再通过 Goal 命令继续。")
+            return await asyncio.to_thread(goal_result, body.session_id, principal, body.text)
         on_turn_stopping = request.app.state.context.on_turn_stopping
         if "text/event-stream" not in request.headers.get("accept", "").lower():
             return await asyncio.to_thread(web_turn, body, principal, on_turn_stopping)
@@ -297,6 +334,7 @@ def register_conversation_routes(
             yield sse_event("done", {
                 "reply": answer, "answer": answer, "disposition": response.disposition,
                 "turn_id": turn_id, "session_id": body.session_id,
+                "resources": [resource.model_dump(mode="json") for resource in response.resources],
                 "pending_confirmation": (
                     response.pending_confirmation.model_dump(mode="json") if response.pending_confirmation else None
                 ),
@@ -341,3 +379,28 @@ def register_conversation_routes(
         except (ConversationOperationNotFound, PermissionError):
             raise HTTPException(status_code=404, detail="Resource not found.") from None
         return trace
+
+    @app.get("/api/conversation/turns/{turn_id}/metrics", response_model=TurnMetricsView)
+    def conversation_metrics(turn_id: TurnId, request: Request, step: Annotated[int | None, Query(ge=1)] = None):
+        if set(request.query_params) - {"step"} or len(request.query_params.getlist("step")) > 1:
+            raise HTTPException(status_code=422, detail="此查询只接受一个可选的 step 参数。")
+        try:
+            return service.conversation_metrics(
+                turn_id, step_no=step, principal=resolve_principal(request), include_audit=is_admin(request),
+            )
+        except EntryPolicyDenied as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+        except (ConversationOperationNotFound, PermissionError):
+            raise HTTPException(status_code=404, detail="Resource not found.") from None
+
+    @app.get("/api/conversation/sessions/{session_id}/metrics", response_model=SessionMetricsView)
+    def conversation_session_metrics(session_id: SessionId, request: Request) -> SessionMetricsView:
+        if request.query_params:
+            raise HTTPException(status_code=422, detail="会话指标覆盖整段会话。")
+        try:
+            return service.conversation_session_metrics(session_id, principal=resolve_principal(request),
+                                                        include_audit=is_admin(request))
+        except EntryPolicyDenied as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+        except (ConversationOperationNotFound, PermissionError):
+            raise HTTPException(status_code=404, detail="Resource not found.") from None

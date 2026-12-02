@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 from typing import Literal
 
 from personal_agent.application.bash_execution.models import BashExecutionAuthorization
+from personal_agent.application.bash_execution.ports import BashBackgroundJobPort
 from personal_agent.kernel.prompt_registry import PromptCatalog
 from personal_agent.kernel.prompts import DEFAULT_PROMPTS
 
@@ -31,7 +32,9 @@ def conversation_usage(trace: InteractionTrace, history_source: TaskHistorySourc
         agent_calls=sum(item.agent_calls for item in usages),
     )
 
-def execution_budget(trace: InteractionTrace, history_source: TaskHistorySource) -> RunExecutionBudget:
+def execution_budget(
+    trace: InteractionTrace, history_source: TaskHistorySource, *, bash_jobs: BashBackgroundJobPort | None = None,
+) -> RunExecutionBudget:
     """Both execution consumers derive allowance from the same committed facts."""
     consumed = 0.0
     unsettled: list[str] = []
@@ -40,6 +43,16 @@ def execution_budget(trace: InteractionTrace, history_source: TaskHistorySource)
                                if isinstance(item, AcceptedBashToolRequest))))
     for source, record in records:
         if record.command is None:
+            continue
+        if record.execution is None and source.dispatch_cancelled(record.action_id, record.request_digest):
+            continue
+        if isinstance(record, AcceptedBashToolRequest) and record.command.background_parent is not None:
+            job = bash_jobs.get(record.command.command_digest) if bash_jobs is not None else None
+            if job is not None and job.admission == "rejected":
+                continue
+            receipt = job.receipt if job is not None else None
+            consumed += (receipt.elapsed_seconds if receipt is not None and receipt.elapsed_seconds is not None
+                         else record.command.reserved_seconds)
             continue
         fact = record.execution
         if fact is None or fact.status in {"dispatching", "unknown"}:

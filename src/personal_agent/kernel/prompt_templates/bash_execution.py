@@ -50,6 +50,24 @@ PROMPTS = {
         template="当前调用无法使用此任务的沙箱工作区，命令尚未执行。恢复原任务或在新的授权会话重建工作区。",
     ),
     **{
+        f"bash_execution.background.{name}": PromptSpec(
+            name=f"bash_execution.background.{name}", version="v1", owner="bash_execution",
+            template=template,
+        )
+        for name, template in {
+            "description": "用户允许后台运行时，使用 run_in_background 返回作业句柄。可继续独立工作，通过 job_status 查询，或用 cancel_job 请求停止。作业的终态会送回原任务。",
+            "status": "读取当前任务中后台 Bash 作业的状态和已提交的输出引用。",
+            "cancel": "请求停止当前任务中的后台 Bash 作业。根据返回状态确认是否已经停止。",
+            "job_ref": "后台 Bash 受理回执给出的 job_ref，包含 kind 和 id。",
+            "accepted": "后台 Bash 作业已受理。",
+            "unavailable": "当前执行配置不支持后台 Bash。",
+            "denied": "当前任务没有可用的后台 Bash 作业名额。",
+            "forbidden": "当前任务无法访问此后台 Bash 作业。",
+            "notice": "后台 Bash 作业 {job_id} 的结果状态为 {status}。",
+            "exit_code": "退出码为 {code}。",
+        }.items()
+    },
+    **{
         f"bash_execution.parameter.{name}": PromptSpec(
             name=f"bash_execution.parameter.{name}", version="v3" if name == "workdir" else "v1",
             owner="bash_execution", template=description,
@@ -58,6 +76,7 @@ PROMPTS = {
             "command": "要运行的 Bash 命令，可包含多行。最多 128 KiB。",
             "description": "简述此次命令的用途。",
             "workdir": "相对于工作区根目录的工作目录。省略时，持久 Bash 使用当前目录，普通 Bash 从工作区根目录起步。",
+            "run_in_background": "当用户允许后台执行时设为 true。返回作业句柄，终态随后送回原任务。",
         }.items()
     },
 }

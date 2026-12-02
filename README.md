@@ -107,7 +107,7 @@ flowchart TB
 | 后台持续调查 | 当前不提供；明确请求返回 limitation，不创建第二套业务 Aggregate 或循环 |
 | 发布资格 | 需要目标代码版本、完整矩阵、真实环境归档和工作树状态一致，不能由单项测试替代 |
 
-当前未解决问题和准入状态统一记录在[设计优化队列](docs/future/design-optimization-backlog.md)。
+待验证的方案见[优化索引](docs/optimization/to_verify/README.md)，各方案记录当前状态和剩余验收。
 
 ## 技术栈与代码结构
 

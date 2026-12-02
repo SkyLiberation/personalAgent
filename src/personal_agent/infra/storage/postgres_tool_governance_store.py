@@ -3,11 +3,16 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from psycopg import Error as PostgresError
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
+from pydantic import ValidationError
 
-from personal_agent.kernel.contracts.tool import ToolInvocationEvent
 from personal_agent.kernel.contracts.policy import PolicyDecisionEvent
+from personal_agent.kernel.contracts.tool import (
+    ToolAuditCall, ToolAuditSummary, ToolAuditUnavailable, ToolExecutionAttempt, ToolInvocationEvent,
+)
+from personal_agent.kernel.contracts.tool_origin import ModelToolOrigin, RuntimeToolOrigin
 from personal_agent.kernel.contracts.tool_runtime import ToolAuditSink
 from personal_agent.infra.storage.audit_redaction import redact_audit_payload
 from personal_agent.infra.storage.postgres_common import PostgresStoreBase
@@ -78,7 +83,8 @@ class PostgresToolGovernanceStore(PostgresStoreBase, ToolAuditSink):
                         tool_call_id TEXT NOT NULL,
                         session_id TEXT,
                         turn_id TEXT,
-                        step_id TEXT,
+                        origin_kind TEXT NOT NULL,
+                        model_invocation_id TEXT,
                         run_id TEXT,
                         user_id TEXT,
                         execution_mode TEXT NOT NULL,
@@ -89,29 +95,41 @@ class PostgresToolGovernanceStore(PostgresStoreBase, ToolAuditSink):
                         error_kind TEXT,
                         error TEXT,
                         latency_ms DOUBLE PRECISION,
-                        attempts INTEGER,
                         side_effect_id TEXT,
-                        payload JSONB NOT NULL
+                        payload JSONB NOT NULL,
+                        CONSTRAINT tool_audit_events_origin_check CHECK (
+                            (origin_kind = 'runtime' AND model_invocation_id IS NULL)
+                            OR (
+                                origin_kind = 'model'
+                                AND NULLIF(model_invocation_id, '') IS NOT NULL
+                                AND NULLIF(user_id, '') IS NOT NULL
+                                AND NULLIF(session_id, '') IS NOT NULL
+                                AND NULLIF(turn_id, '') IS NOT NULL
+                            )
+                        )
                     )
                     """
                 )
-                # 不考虑兼容旧库：对已存在的表补齐新增列。
-                for column, ddl in (
-                    ("run_id", "ALTER TABLE tool_audit_events ADD COLUMN IF NOT EXISTS run_id TEXT"),
-                    ("risk_level", "ALTER TABLE tool_audit_events ADD COLUMN IF NOT EXISTS risk_level TEXT"),
-                    (
-                        "requires_confirmation",
-                        "ALTER TABLE tool_audit_events ADD COLUMN IF NOT EXISTS requires_confirmation BOOLEAN",
-                    ),
-                    ("confirmed", "ALTER TABLE tool_audit_events ADD COLUMN IF NOT EXISTS confirmed BOOLEAN"),
-                    ("error", "ALTER TABLE tool_audit_events ADD COLUMN IF NOT EXISTS error TEXT"),
-                    (
-                        "latency_ms",
-                        "ALTER TABLE tool_audit_events ADD COLUMN IF NOT EXISTS latency_ms DOUBLE PRECISION",
-                    ),
-                    ("attempts", "ALTER TABLE tool_audit_events ADD COLUMN IF NOT EXISTS attempts INTEGER"),
-                ):
-                    cur.execute(ddl)
+                cur.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS tool_execution_attempts (
+                        attempt_id TEXT PRIMARY KEY,
+                        audit_id BIGINT NOT NULL REFERENCES tool_audit_events(id),
+                        entered_at TIMESTAMPTZ NOT NULL,
+                        exited_at TIMESTAMPTZ,
+                        duration_ms DOUBLE PRECISION,
+                        outcome TEXT,
+                        error_kind TEXT,
+                        CHECK ((exited_at IS NULL) = (duration_ms IS NULL)),
+                        CHECK ((exited_at IS NULL) = (outcome IS NULL)),
+                        CHECK (duration_ms >= 0 AND outcome IN ('succeeded', 'failed'))
+                    )
+                    """
+                )
+                cur.execute(
+                    "CREATE INDEX IF NOT EXISTS tool_execution_attempts_call_idx "
+                    "ON tool_execution_attempts (audit_id, entered_at)"
+                )
                 cur.execute(
                     """
                     CREATE INDEX IF NOT EXISTS tool_audit_events_lookup_idx
@@ -120,8 +138,9 @@ class PostgresToolGovernanceStore(PostgresStoreBase, ToolAuditSink):
                 )
                 cur.execute(
                     """
-                    CREATE INDEX IF NOT EXISTS tool_audit_events_session_idx
-                    ON tool_audit_events (session_id, step_id, created_at DESC)
+                    CREATE INDEX IF NOT EXISTS tool_audit_events_model_call_idx
+                    ON tool_audit_events (user_id, session_id, turn_id, model_invocation_id, tool_call_id)
+                    WHERE origin_kind = 'model'
                     """
                 )
                 cur.execute(
@@ -180,46 +199,59 @@ class PostgresToolGovernanceStore(PostgresStoreBase, ToolAuditSink):
             conn.commit()
         self._initialized = True
 
-    def record(self, event: ToolInvocationEvent) -> None:
+    def begin_call(self, call: ToolAuditCall) -> int:
         self.ensure_schema()
+        invocation_id = call.origin.invocation_id if isinstance(call.origin, ModelToolOrigin) else None
+        with self._connect() as conn:
+            row = conn.execute(
+                """
+                INSERT INTO tool_audit_events (
+                    created_at, tool_name, tool_call_id, session_id, turn_id, origin_kind, model_invocation_id,
+                    run_id, user_id, execution_mode, payload
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                RETURNING id
+                """,
+                (datetime.now(UTC), call.tool_name, call.tool_call_id, call.session_id, call.turn_id, call.origin.kind,
+                 invocation_id, call.run_id, call.user_id, call.execution_mode, Jsonb(call.model_dump(mode="json"))),
+            ).fetchone()
+        return row[0]
+
+    def enter_attempt(self, audit_id: int, attempt: ToolExecutionAttempt) -> None:
+        with self._connect() as conn:
+            conn.execute(
+                "INSERT INTO tool_execution_attempts (attempt_id, audit_id, entered_at) VALUES (%s, %s, %s)",
+                (attempt.attempt_id, audit_id, attempt.entered_at),
+            )
+
+    def exit_attempt(self, audit_id: int, attempt: ToolExecutionAttempt) -> None:
+        with self._connect() as conn:
+            updated = conn.execute(
+                """
+                UPDATE tool_execution_attempts
+                SET exited_at = %s, duration_ms = %s, outcome = %s, error_kind = %s
+                WHERE audit_id = %s AND attempt_id = %s AND exited_at IS NULL
+                """,
+                (attempt.exited_at, attempt.duration_ms, attempt.outcome, attempt.error_kind,
+                 audit_id, attempt.attempt_id),
+            )
+            if updated.rowcount != 1:
+                raise ToolAuditUnavailable("cannot bind executor exit to its open tool attempt")
+
+    def finish_call(self, audit_id: int, event: ToolInvocationEvent) -> None:
         payload = _strip_nul(event.model_dump(mode="json"))
         with self._connect() as conn:
-            with conn.cursor() as cur:
-                cur.execute(
-                    """
-                    INSERT INTO tool_audit_events (
-                        created_at, tool_name, tool_call_id, session_id, turn_id, step_id,
-                        run_id, user_id, execution_mode, risk_level,
-                        requires_confirmation, confirmed, artifact_ok, error_kind,
-                        error, latency_ms, attempts, side_effect_id, payload
-                    )
-                    VALUES (
-                        %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s
-                    )
-                    """,
-                    (
-                        datetime.now(UTC),
-                        payload["tool_name"],
-                        payload["tool_call_id"],
-                        payload["session_id"],
-                        payload["turn_id"],
-                        payload["step_id"],
-                        payload["run_id"],
-                        payload["user_id"],
-                        payload["execution_mode"],
-                        payload["risk_level"],
-                        event.requires_confirmation,
-                        event.confirmed,
-                        event.artifact_ok,
-                        payload["error_kind"],
-                        payload["error"],
-                        event.latency_ms,
-                        event.attempts,
-                        payload["side_effect_id"],
-                        Jsonb(payload),
-                    ),
-                )
-            conn.commit()
+            updated = conn.execute(
+                """
+                UPDATE tool_audit_events
+                SET risk_level = %s, requires_confirmation = %s, confirmed = %s, artifact_ok = %s, error_kind = %s,
+                    error = %s, latency_ms = %s, side_effect_id = %s, payload = %s
+                WHERE id = %s AND artifact_ok IS NULL
+                """,
+                (event.risk_level, event.requires_confirmation, event.confirmed, event.artifact_ok,
+                 event.error_kind, payload["error"], event.latency_ms, payload["side_effect_id"], Jsonb(payload), audit_id),
+            )
+            if updated.rowcount != 1:
+                raise ToolAuditUnavailable("cannot bind caller result to its open tool audit")
 
     def record_policy_decision(self, event: PolicyDecisionEvent) -> None:
         """Persist a policy decision so authorization outcomes stay queryable."""
@@ -259,6 +291,53 @@ class PostgresToolGovernanceStore(PostgresStoreBase, ToolAuditSink):
             conn.commit()
 
     # -- query API ---------------------------------------------------------
+
+    def load_turn_tool_audit(
+        self, *, principal_id: str, session_id: str, turn_id: str, invocation_ids: tuple[str, ...] | None,
+    ) -> tuple[ToolAuditSummary, ...]:
+        """One allowlisted snapshot, scoped before loading either call or attempt evidence."""
+        if invocation_ids == ():
+            return ()
+        scope = "AND e.origin_kind = 'model' AND e.model_invocation_id = ANY(%s)" if invocation_ids is not None else ""
+        params: list[Any] = [principal_id, session_id, turn_id]
+        if invocation_ids is not None:
+            params.append(list(invocation_ids))
+        try:
+            with self._connect(row_factory=dict_row) as conn:
+                rows = conn.execute(
+                    f"""
+                    SELECT e.id AS audit_id, e.tool_call_id, e.tool_name, e.origin_kind, e.model_invocation_id,
+                           e.latency_ms, e.artifact_ok, e.error_kind, e.payload->'caller_timeout' AS caller_timeout,
+                           COALESCE((e.payload->>'timed_out')::boolean, FALSE) AS timed_out,
+                           COALESCE((e.payload->>'rate_limited')::boolean, FALSE) AS rate_limited,
+                           (e.payload->>'result_validation_error' IS NOT NULL
+                            OR COALESCE(e.error_kind = 'invalid_result', FALSE)) AS result_validation_failed,
+                           e.payload->'binding' AS binding,
+                           COALESCE((
+                               SELECT jsonb_agg(jsonb_build_object(
+                                   'attempt_id', a.attempt_id, 'entered_at', a.entered_at, 'exited_at', a.exited_at,
+                                   'duration_ms', a.duration_ms, 'outcome', a.outcome, 'error_kind', a.error_kind,
+                                   'caller_timed_out_at', CASE WHEN a.attempt_id = e.payload #>> '{{caller_timeout,attempt_id}}'
+                                       THEN e.payload #>> '{{caller_timeout,stopped_at}}' END
+                               ) ORDER BY a.entered_at, a.attempt_id)
+                               FROM tool_execution_attempts a WHERE a.audit_id = e.id
+                           ), '[]'::jsonb) AS physical_attempts
+                    FROM tool_audit_events e
+                    WHERE e.user_id = %s AND e.session_id = %s AND e.turn_id = %s {scope}
+                    ORDER BY e.id
+                    """,
+                    params,
+                ).fetchall()
+            return tuple(ToolAuditSummary.model_validate(self._with_origin(row)) for row in rows)
+        except (PostgresError, ValidationError) as exc:
+            raise ToolAuditUnavailable("turn tool audit unavailable") from exc
+
+    @staticmethod
+    def _with_origin(row: dict[str, Any]) -> dict[str, Any]:
+        origin_kind = row.pop("origin_kind")
+        invocation_id = row.pop("model_invocation_id")
+        origin = ModelToolOrigin(invocation_id=invocation_id) if origin_kind == "model" else RuntimeToolOrigin()
+        return {**row, "origin": origin.model_dump(mode="json")}
 
     def query_audit_events(
         self,
@@ -315,11 +394,13 @@ class PostgresToolGovernanceStore(PostgresStoreBase, ToolAuditSink):
             with conn.cursor() as cur:
                 cur.execute(
                     f"""
-                    SELECT id, created_at, tool_name, tool_call_id, session_id, turn_id, step_id,
+                    SELECT id, created_at, tool_name, tool_call_id, session_id, turn_id,
+                           origin_kind, model_invocation_id,
                            run_id, user_id, execution_mode, risk_level,
                            requires_confirmation, confirmed, artifact_ok, error_kind,
-                           error, latency_ms, attempts, side_effect_id, payload
-                    FROM tool_audit_events
+                           error, latency_ms, side_effect_id, payload,
+                           (SELECT count(*) FROM tool_execution_attempts a WHERE a.audit_id = e.id) AS attempts
+                    FROM tool_audit_events e
                     {where}
                     ORDER BY created_at DESC, id DESC
                     LIMIT %s OFFSET %s
@@ -480,7 +561,7 @@ class PostgresToolGovernanceStore(PostgresStoreBase, ToolAuditSink):
         return serialized
 
     def _serialize_audit_row(self, row: dict[str, Any], *, reveal: bool) -> dict[str, Any]:
-        serialized = self._serialize_row(row)
+        serialized = self._with_origin(self._serialize_row(row))
         payload = serialized.get("payload")
         if isinstance(payload, dict):
             serialized["payload"] = redact_audit_payload(payload, reveal=reveal)

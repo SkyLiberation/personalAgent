@@ -2,7 +2,7 @@
 
 旧研究链的证据分别回答三个问题：来源能否支持论断、答复是否覆盖用户所问事实、最终表达是否保持原范围。实际反例和历史输入从下表进入。
 
-本文按问题导航旧研究链的取证与核验实验；原始结论及代码身份保持。[ADR 0055](../adr/0055-unified-conversation-answer.md)已撤回 Conversation claim。当前行为见[核验专题](../topics/verification-and-completion.md)，剩余准入见 [Future 队列](../future/design-optimization-backlog.md)，原始用户结果见[评测盘点](../evals/02-current-case-inventory.md)。
+本文按问题导航旧研究链的取证与核验实验；原始结论及代码身份保持。[ADR 0055](../adr/0055-unified-conversation-answer.md)已撤回 Conversation claim。当前行为见[核验专题](../topics/verification-and-completion.md)，统一答复核验的剩余边界见[复现条件](claim-revision-nonconvergence.md#统一答复核验的复现条件)，原始用户结果见[评测盘点](../evals/02-current-case-inventory.md)。
 
 ## 当前核心问题与责任边界
 
@@ -105,6 +105,6 @@ Source v31 单次输出交给 writer v23、移除自动反馈复核，以及当�
 
 ## 后续推进与接入规则
 
-新尝试写入同一具体问题，总览只维护导航。未充分证明的机制由 `to_verify/` 保留，已解决机制按 [completed 规则](README.md#已解决问题的固化规则)收敛；Future 维护准入，正式评测维护原始用户结果。
+新尝试写入同一具体问题，总览只维护导航。未充分证明的机制由 `to_verify/` 保留，已解决机制按 [completed 规则](README.md#已解决问题的固化规则)收敛。对应设计维护准入状态，正式评测保留原始用户结果。
 
 先审查实际请求，在条件局部回放中消费同一轨迹的实际反馈和实际输出；人工相邻控制只校准判断边界，不能拼接成产品成功。核验符合预声明后再扩大至连续修订和正式 E2E。完整读取、工具可用、模型理由、合法动作与一次放行均不能替代用户结果。

@@ -8,24 +8,24 @@
 
 ### Conversation 的本地工具
 
-下表使用模型请求中的调用名。普通注册工具通常由注册名加 `tool_` 得到调用名。`write_artifact` 由 Conversation 投影为 `tool_create_artifact` 和可用的 `tool_edit`。普通工具声明由部署装配、主体权限、工具组、目标阶段和执行控制决定。普通工具次数额度在派发前检查，耗尽时保留这些声明。[工具组配置](local-tools.md#conversation-工具组配置) · [模型动作声明](../../src/personal_agent/application/conversation/model_actions.py) · [额度收尾反馈](agent-loop.md#11-普通工具额度耗尽后的收尾反馈)
+下表使用模型请求中的调用名。普通注册工具通常由注册名加 `tool_` 得到调用名。`write_artifact` 由 Conversation 投影为 `tool_create_artifact` 和可用的 `tool_edit`。普通工具声明由部署装配、主体权限、工具组、本轮执行限制和收尾状态决定。普通工具次数额度在派发前检查，耗尽时保留这些声明。[工具组配置](local-tools.md#conversation-工具组配置) · [模型动作声明](../../src/personal_agent/application/conversation/model_actions.py) · [额度收尾反馈](agent-loop.md#11-普通工具额度耗尽后的收尾反馈)
 
 | 工具组 | 模型调用名 | 用途及可见条件 |
 | --- | --- | --- |
 | `files_and_artifacts` | `tool_read_file`、`tool_grep_file` | 按 `file_path` 读取和搜索当前有权访问的文本。搜索依赖已装配的搜索适配器。启用获准的任务工作区时，读取还可用于 `/tmp` 文件。 |
-| `files_and_artifacts` | `tool_create_artifact`、`tool_edit` | 创建草稿，或精确替换既有草稿中的文本。启用获准的任务工作区且 Bash 和文件读取可用时，`tool_edit` 也可编辑其中已读取的 `/tmp` 文件。 |
+| `files_and_artifacts` | `tool_create_artifact`、`tool_edit` | 创建草稿，或精确替换既有草稿中的文本。任务 Bash 可用时，`tool_edit` 也可编辑其中已读取的 `/tmp` 文件。 |
 | `bash` | `tool_bash` | 在隔离容器中执行命令。本轮须绑定执行许可且有可用的执行预算。 |
 | `skills` | `tool_load_skill` | 按当前会话可见的技能名称读取说明。[Skill 处理流程](skill.md) |
 | `network` | `tool_web_search`、`tool_web_read` | 发现网页来源，或读取指定 URL 的正文。搜索依赖可用搜索配置，读取依赖网页抓取服务。 |
 | `workspace_changes` | `tool_prepare_workspace_changes` | 在绑定了获准工作区的入口，提交建目录和移动文件的清单供确认。 |
 | `retrieval_experiment` | `tool_retrieval_experiment` | 运行开发实验、冻结结果或执行最终评测。本轮须绑定实验部署。 |
-| `conversation_control` | `submit_goal_patch`、`read_current_goal`、`control_working_plan`、`control_request_clarification`、`control_report_turn_status` | 装配 Goal 时提供目标动作，有效目标存在时可读。目标待维护时仅提供适用的目标、澄清和状态动作。关闭 Goal 时保留独立的计划和状态动作，计划步骤参数省略 `goal_item_ids`。回答测试模式撤下澄清工具。 |
+| `conversation_control` | `get_goal`、`create_goal`、`update_goal`、`control_restrict_execution`、`control_working_plan`、`control_request_clarification`、`control_report_turn_status` | 三个 Goal 工具只对常驻 Web 顶层会话可用。普通问题首步可直接回答。测试模式撤下澄清工具。 |
 
 ### 会话附件
 
-Runtime 通过用户轮次绑定的附件引用校验权限，并按执行授权将文件只读挂载给 Bash。Bash 工具说明提供附件目录，模型可以列出并读取目录中的文件。已知 `file_path` 的获准文本原件仍可使用会话读搜工具。主请求不另发附件清单。[共享卷的输入范围](../optimization/to_verify/python-data-analysis-tool.md#共享工作区的命令输入) · [跨轮请求验收](agent-loop.md#33-移除主请求的前置执行输入)
+Runtime 将可见附件的文件名与大小附在原上传轮的 `user` 消息中。当前会话读搜工具可访问文本时，同时提供 `file_path`。同一版本在请求中只有一份附件说明。宿主启动自动轮时，附件由原用户消息接续。历史压缩仍保留这条消息及附件定位。Bash 按执行授权只读挂载输入，模型可通过 Bash 工具说明中的目录查找文件。[消息投影](../../src/personal_agent/application/conversation/interaction_projection.py) · [文件门面](../../src/personal_agent/application/conversation/file_tools.py) · [共享卷的输入范围](../optimization/to_verify/python-data-analysis-tool.md#共享工作区的命令输入)
 
-LongDS Task 3 第 34 轮第 6 步的同源回放验证了附件检查工具退役后的请求投影。该请求保留 9 项声明，分别为 `tool_read_file`、`tool_grep_file`、`tool_create_artifact`、`tool_bash`、`tool_edit`、`control_working_plan`、`control_report_turn_status`、`submit_goal_patch` 和 `read_current_goal`。[LongDS 工具声明回放](../../.tmp/inspect-artifact-retirement-20261121/report.json)
+以下是更换会话 Goal 前的历史样本。LongDS Task 3 第 34 轮第 6 步的同源回放验证了附件检查工具退役后的请求投影。该请求保留 9 项声明，分别为 `tool_read_file`、`tool_grep_file`、`tool_create_artifact`、`tool_bash`、`tool_edit`、`control_working_plan`、`control_report_turn_status`、`submit_goal_patch` 和 `read_current_goal`。[LongDS 工具声明回放](../../.tmp/inspect-artifact-retirement-20261121/report.json)
 
 ### 专用入口和内部工作流工具
 
@@ -34,7 +34,6 @@ LongDS Task 3 第 34 轮第 6 步的同源回放验证了附件检查工具退�
 | 曝光级别 | 用途 | 注册名 |
 | --- | --- | --- |
 | `scoped_agent` | 企业资料检索 | `enterprise_knowledge_search`、按目录注册的 `enterprise.raw_wiki_<目录名>` |
-| `workflow_activity` | 稿件核验 | `verify_interaction_draft`，依赖结构化模型客户端 |
 
 ## 会话文件替换决定
 
@@ -78,7 +77,7 @@ Runtime 从执行时的完整文本生成 `observation_excerpt`。优先使用�
 
 主模型在与原调用配对的工具消息里依次收到工具状态、适用的原件定位和续读说明、原文预览。状态、文件路径、原件总行数和预览省略量优先用文字说明。需要精确传递的工具数据与来源引用单独列出。预览正文在独立标题下逐字显示，保留换行、引号和反斜杠。原件保存失败时，预览前说明不可续读的原因。来源证据继续由实际读取的行及其引用身份提供。
 
-预览展示由 `render_interaction_input` 在原生工具消息路径生成。会话记录、核验视图和未配对的结构化执行输入沿用各自契约。单条预算继续约束回执载荷，最终模型请求由现有容量检查计量。[回执渲染](../../src/personal_agent/application/conversation/interaction_projection.py) · [调用配对](../../src/personal_agent/application/conversation/model_history.py)
+预览展示由 `render_interaction_input` 在原生工具消息路径生成。会话记录和未配对的结构化执行输入沿用各自契约。单条预算继续约束回执载荷，最终模型请求由现有容量检查计量。[回执渲染](../../src/personal_agent/application/conversation/interaction_projection.py) · [调用配对](../../src/personal_agent/application/conversation/model_history.py)
 
 ### 普通 MCP 回执正文去重
 
@@ -103,7 +102,7 @@ BrowseComp-Plus `773` 第 18 次实发请求中，`get_document` 将同一文档
 
 GDP 的第 26 轮提交了已写入正确表格的答复。旧检查要求单独获取的 `Country` 原件留下读搜回执，随后模型补读失败。DeepSeek Harness 的外置策略在工具结果中提供恢复入口，主循环在模型返回无工具调用的正文后结束本轮。本工程据此退役额外的交付条件，沿用已装配的答复校验与文件读取权限。[GDP 原始轨迹](../../.tmp/bash-execution-20261117/gdp-fixed/gdp-cr5-analysis/personal/product-data/interaction_runs/irun_e15642cc405443a9/0237.json) · [DeepSeek 主循环](https://github.com/deepseek-ai/deepseek-harness/blob/39163dd30f703a79079e2d2446545cff3c453738/packages/core/agent-loop/src/agent.ts#L573-L602) · [ADR 0013](../adr/0013-bounded-observation-and-offloaded-read.md)
 
-同一份已提交状态的 HTTP 回放中，修改前记录 `offloaded_output_unread` 并返回 `limitation`，修改后返回原始 `answer`，两次均无新增模型请求或工具调用。该回放覆盖交付阶段。整例验证见 [Toolathlon 最新复跑](../problems/toolathlon/agent-comparison.md#正式配置与原件预载定向复验)。[修改前](../../.tmp/unread-gate-1117/b/report.json) · [修改后](../../.tmp/unread-gate-1117/c/report.json)
+同一份已提交状态的 HTTP 回放中，修改前记录 `offloaded_output_unread` 并返回 `limitation`，修改后返回原始 `answer`，两次均无新增模型请求或工具调用。该回放覆盖交付阶段。[修改前](../../.tmp/unread-gate-1117/b/report.json) · [修改后](../../.tmp/unread-gate-1117/c/report.json) · [Toolathlon 最新整例结果](../problems/toolathlon/agent-comparison.md#逐题结果)
 
 ## 4. 已有验证
 
