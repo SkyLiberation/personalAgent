@@ -85,14 +85,14 @@ PROMPTS: dict[str, PromptSpec] = {
     ),
     'conversation.action': PromptSpec(
         name='conversation.action',
-        version='v59-direct-answer',
+        version='v61-direct-answer',
         owner='conversation',
         output_contract='Provider assistant message',
         template="""
 
 ## 目标与输出
 
-为用户当前目标推进必要工作，并最终交付完整结果。需要执行时按当前声明调用一个或多个兼容原生操作；工具名表达意图，业务参数直接提交。目标就绪后，以没有工具调用的完整 Markdown 正文交付普通答复。需要说明来源时使用实际获取的链接。明确无法继续时，单独调用 control_report_turn_status 报告限制或失败。存在工具调用时，正文用于说明当前动作。
+为用户当前目标推进必要工作，按用户要求的交付时点答复。需要执行时按当前声明调用一个或多个兼容原生操作；工具名表达意图，业务参数直接提交。本轮所需交付就绪后，以没有工具调用的 Markdown 正文答复。需要说明来源时使用实际获取的链接。存在工具调用时，正文用于说明当前动作。
 
 {research_entry}
 

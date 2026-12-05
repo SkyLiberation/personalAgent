@@ -282,8 +282,10 @@ class ArtifactService:
     ) -> tuple[ArtifactResourceItem, Path]:
         """Return the authenticated immutable file for a local executor to verify and mount."""
         record, path = self._load_record(resource_ref, principal=principal, owner=owner)
-        if not path.is_file() or path.stat().st_size != record.size_bytes:
-            raise RuntimeError("InvariantViolation: Artifact is missing or differs from canonical size")
+        if not path.is_file():
+            raise FileNotFoundError("原件已不可用")
+        if path.stat().st_size != record.size_bytes:
+            raise RuntimeError("InvariantViolation: Artifact differs from canonical size")
         return self._resource_item(record), path
 
     @staticmethod

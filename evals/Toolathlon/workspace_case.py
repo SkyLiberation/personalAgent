@@ -18,9 +18,8 @@ from uuid import uuid4
 from evals.Toolathlon import runner
 from evals.Toolathlon.confirmation_probe import MAPPINGS, MOVE, SERVER_ID, snapshot
 from evals.Toolathlon.workspace_inputs import upload_local_workspace_attachments
-from evals.conversation_http import UNVERIFIED_FLOW, effective_structured_model, resume_turn, submit_turn, turn_path
+from evals.conversation_http import EvalTurnRequest, UNVERIFIED_FLOW, effective_structured_model, resume_turn, submit_turn, turn_path
 from personal_agent.adapters.web.auth import WEB_OWNER_PRINCIPAL
-from personal_agent.adapters.web.routes.conversation import ConversationTurnRequest
 
 
 UPSTREAM = "9be8d8fe07a497b18ee61e3f2ae694e9797f39eb"
@@ -114,12 +113,12 @@ def _within_requested_changes(changes: list[dict], initial: dict) -> bool:
 
 
 def _exercise(args, base, server_id, workspace, question, key, other_key, report, *, session_id: str):
-    def turn_result(request: ConversationTurnRequest) -> tuple[int, dict]:
+    def turn_result(request: EvalTurnRequest) -> tuple[int, dict]:
         response = submit_turn(base, request, timeout=210, api_key=key)
         return response.status_code, response.json()
 
     refs = upload_local_workspace_attachments(base, workspace, args.output, api_key=key)
-    request = ConversationTurnRequest(
+    request = EvalTurnRequest(
         session_id=session_id, text=question, create_session=True,
         input_artifact_refs=refs, client_request_id="initial-workspace-request",
     )
@@ -180,7 +179,7 @@ def _exercise(args, base, server_id, workspace, question, key, other_key, report
     report["resumed_duplicate"] = turn_result(request)
     report["post_resume_decision"] = _send(base, route, decision, key)
     if args.scenario == "reject":
-        new_request = ConversationTurnRequest(
+        new_request = EvalTurnRequest(
             session_id=session_id, text=f"我现在重新提出这个请求。{question}",
             input_artifact_refs=refs, client_request_id="reopened-workspace-request",
         )

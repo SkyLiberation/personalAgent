@@ -14,15 +14,11 @@ from uuid import uuid4
 import httpx
 from pydantic import BaseModel
 
-from evals.conversation_http import product, stream_turn, turn_path, wait_for_product
+from evals.conversation_http import EvalTurnRequest, product, submit_input, submit_turn, turn_path, wait_for_product
 from evals.run_deepseek_harness import CHECKOUT, sha256
 from evals.Toolathlon.runner import container, postgres_url, product_environment
 from personal_agent.adapters.web.auth import WEB_OWNER_PRINCIPAL
-from personal_agent.adapters.web.routes.conversation import (
-    ConversationTurnRequest, ConversationTurnSteerReceipt,
-)
-from personal_agent.application.conversation.models import TurnSteeringRequest
-from personal_agent.application.conversation.service import submitted_turn_id
+from personal_agent.application.conversation.session_inbox import SessionInputReceipt, SteerInput, submitted_turn_id
 
 from .browser import BrowserEpisode, write_json
 
@@ -79,52 +75,36 @@ def personal_agent(episode: BrowserEpisode, endpoint: str, model_env: Path, post
                 raise RuntimeError("PersonalAgent Web failed readiness")
 
             def send(revision):
-                body = TurnSteeringRequest(text=revision.content, client_request_id=revision.revision_id)
-                response = httpx.post(base + turn_path(turn_id) + "/steer",
-                                      json=body.model_dump(mode="json"),
-                                      headers={"Authorization": f"Bearer {auth}"}, timeout=12)
+                body = SteerInput(text=revision.content, client_request_id=revision.revision_id, target_turn_id=turn_id)
+                response = submit_input(base, session, body, timeout=12, api_key=auth)
                 write_json(output / f"{revision.revision_id}.http.json",
                            {"status_code": response.status_code, "body": response.json()})
                 if response.status_code != 202:
                     return {"accepted": False, "status": response.status_code, "detail": response.json().get("detail")}
-                ack = ConversationTurnSteerReceipt.model_validate_json(response.content)
-                return {"accepted": (ack.turn_id, ack.session_id, ack.client_request_id)
+                ack = SessionInputReceipt.model_validate_json(response.content)
+                return {"accepted": (ack.target_turn_id, ack.session_id, ack.client_request_id)
                         == (turn_id, session, revision.revision_id), "status": response.status_code,
-                        "turn_id": ack.turn_id}
+                        "turn_id": ack.target_turn_id}
 
             episode.send = send
-            request = ConversationTurnRequest(session_id=session, text=episode.task.i0,
+            request = EvalTurnRequest(session_id=session, text=episode.task.i0,
                                               client_request_id=episode.task.instance_id, create_session=True)
             write_json(output / "initial-request.json", request.model_dump(mode="json"))
             return personal_terminal(base, request, auth, output)
 
 
-def personal_terminal(base: str, request: ConversationTurnRequest, auth: str, output: Path) -> Terminal:
-    turn_id = None
-    terminal = Terminal(session_id=request.session_id, reason="no_terminal")
-    with stream_turn(base, request, timeout=TIMEOUT, api_key=auth) as response:
-        response.raise_for_status()
-        with (output / "events.sse").open("w", encoding="utf-8") as stream:
-            event = ""
-            for line in response.iter_lines():
-                stream.write(line + "\n")
-                if line.startswith("event: "):
-                    event = line[7:]
-                if not line.startswith("data: "):
-                    continue
-                data = json.loads(line[6:])
-                turn_id = data.get("turn_id", turn_id)
-                if event == "error":
-                    terminal = terminal.model_copy(update={"reason": str(data)})
-                if event == "done":
-                    terminal = Terminal(session_id=data["session_id"], turn_id=turn_id,
-                                        completed=data["disposition"] == "answer", answer=data["answer"],
-                                        reason=data["disposition"])
-    if turn_id:
-        trace = httpx.get(base + turn_path(turn_id), headers={"Authorization": f"Bearer {auth}"}, timeout=15)
-        if trace.is_success:
-            (output / "turn-trace.json").write_bytes(trace.content)
-    return terminal.model_copy(update={"turn_id": turn_id})
+def personal_terminal(base: str, request: EvalTurnRequest, auth: str, output: Path) -> Terminal:
+    with (output / "session-observation.jsonl").open("w", encoding="utf-8") as stream:
+        response = submit_turn(base, request, timeout=TIMEOUT, api_key=auth,
+            observation_sink=lambda frame: stream.write(json.dumps(frame, ensure_ascii=False) + "\n"))
+    response.raise_for_status()
+    data = response.json()
+    turn_id = data["turn_id"]
+    trace = httpx.get(base + turn_path(turn_id), headers={"Authorization": f"Bearer {auth}"}, timeout=15)
+    if trace.is_success:
+        (output / "turn-trace.json").write_bytes(trace.content)
+    return Terminal(session_id=data["session_id"], turn_id=turn_id, completed=data["disposition"] == "answer",
+                    answer=data["message"]["content"], reason=data["disposition"])
 
 
 def harness_profile(episode: BrowserEpisode, endpoint: str, values: Mapping[str, str | None]) -> Path:

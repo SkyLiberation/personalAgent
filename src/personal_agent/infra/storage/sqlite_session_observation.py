@@ -1,0 +1,255 @@
+"""Commit index and consistent read projection for the Web observation feed."""
+
+from collections.abc import Callable, Iterator
+from contextlib import closing, contextmanager
+from threading import Lock
+import sqlite3
+from uuid import uuid4
+
+from pydantic import TypeAdapter
+
+from personal_agent.application.conversation.deferred_results import DeferredTurnState
+from personal_agent.application.conversation.errors import ConversationOperationConflict, ConversationOperationNotFound
+from personal_agent.application.conversation.models import InteractionTrace
+from personal_agent.application.conversation.session_goal import SessionGoalView
+from personal_agent.application.conversation.session_inbox import SessionInputReceipt
+from personal_agent.application.conversation.observation.session_observation import (
+    Change, GoalChange, InputChange, SessionCommit, SessionObservationRead, TurnChange, TurnObservationFact,
+)
+from personal_agent.application.conversation.observation.turn_updates import turn_updates as plan_turn_updates
+from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal, SessionId
+
+from . import sqlite_session_inbox as inbox
+from . import sqlite_task_outcome, sqlite_turn_messages
+from .conversation_cursors import SignedObservationCursors
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS session_change_identity (
+    id INTEGER PRIMARY KEY CHECK (id=1), secret BLOB NOT NULL
+);
+CREATE TABLE IF NOT EXISTS session_change (
+    tenant_id TEXT NOT NULL, user_id TEXT NOT NULL, session_id TEXT NOT NULL,
+    seq INTEGER NOT NULL, items TEXT NOT NULL,
+    PRIMARY KEY(tenant_id,user_id,session_id,seq)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS session_turn_observation_head (
+    turn_id TEXT PRIMARY KEY REFERENCES turn(id) ON DELETE CASCADE,
+    seq INTEGER NOT NULL,
+    ordinal INTEGER NOT NULL
+) WITHOUT ROWID;
+"""
+Scope = tuple[str, str, str]
+_SCOPE = "tenant_id=? AND user_id=? AND session_id=?"
+_ITEMS = TypeAdapter(tuple[Change, ...])
+PAGE = 64
+
+
+def head(db: sqlite3.Connection, scope: Scope) -> int:
+    return db.execute(f"SELECT COALESCE(MAX(seq),0) FROM session_change WHERE {_SCOPE}", scope).fetchone()[0]
+
+
+def append(db: sqlite3.Connection, scope: Scope, items: list[Change] | tuple[Change, ...]) -> bool:
+    if not items:
+        return False
+    seq = head(db, scope) + 1
+    db.execute("INSERT INTO session_change VALUES (?,?,?,?,?)",
+               (*scope, seq, _ITEMS.dump_json(tuple(items)).decode()))
+    db.executemany("""INSERT INTO session_turn_observation_head VALUES (?,?,?)
+        ON CONFLICT(turn_id) DO UPDATE SET seq=excluded.seq, ordinal=excluded.ordinal""",
+        ((item.turn_id, seq, ordinal) for ordinal, item in enumerate(items) if isinstance(item, TurnChange)))
+    sqlite_turn_messages.index_commit(db, scope, seq, items)
+    sqlite_task_outcome.index_commit(db, scope, seq, items)
+    return True
+
+
+def input_change(row) -> InputChange:
+    seq, key, mode, state, target, bound, step, reason, *_ = row
+    return InputChange(sequence=seq, client_request_id=key, mode=mode, state=state, target_turn_id=target,
+                       bound_turn_id=bound, after_step=step, reason=reason)
+
+
+def goal_change(db: sqlite3.Connection, scope: Scope, operation: str) -> GoalChange:
+    version, goal_id = db.execute(f"""SELECT sequence,json_extract(result,'$.goal.id')
+        FROM session_goal_change WHERE {_SCOPE} ORDER BY sequence DESC LIMIT 1""", scope).fetchone()
+    rounds = db.execute("SELECT COALESCE(MAX(number),0) FROM session_goal_round WHERE goal_id=?",
+                        (goal_id,)).fetchone()[0]
+    return GoalChange(version=version, rounds_started=rounds, operation=operation)
+
+
+def _goal(db: sqlite3.Connection, scope: Scope, ref: GoalChange | None = None) -> SessionGoalView:
+    if ref is None:
+        exists = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='session_goal_change'").fetchone()
+        if not exists or not db.execute(f"SELECT 1 FROM session_goal_change WHERE {_SCOPE} LIMIT 1", scope).fetchone():
+            return SessionGoalView()
+        ref = goal_change(db, scope, "snapshot")
+    result, = db.execute(f"SELECT result FROM session_goal_change WHERE {_SCOPE} AND sequence=?",
+                         (*scope, ref.version)).fetchone()
+    goal = SessionGoalView.model_validate_json(result).goal
+    return SessionGoalView(goal=goal.model_copy(update={"rounds_started": ref.rounds_started}) if goal else None)
+
+
+def turn_updates(db: sqlite3.Connection, trace: InteractionTrace, previous: InteractionTrace | None, *,
+                 state: DeferredTurnState | None, prior_state: DeferredTurnState | None) -> tuple[Change, ...]:
+    scope = inbox.scope_key(trace.principal, trace.session_id)
+
+    def number() -> int:
+        value, = db.execute("SELECT number FROM turn WHERE id=?", (trace.turn_id,)).fetchone()
+        return value
+
+    return plan_turn_updates(trace, previous, state=state, prior_state=prior_state, load_number=number,
+        load_published_slots=lambda: tuple(item.reference
+            for item in sqlite_turn_messages.references(db, scope, trace.turn_id)))
+
+
+class SqliteSessionObservation:
+    def __init__(self, journal):
+        self._journal = journal
+        self._lock = Lock()
+        self._listeners: dict[Scope, set[Callable[[], None]]] = {}
+        with closing(journal._connect()) as db, db:
+            db.executescript(SCHEMA + sqlite_turn_messages.SCHEMA + sqlite_task_outcome.SCHEMA)
+            db.execute("INSERT OR IGNORE INTO session_change_identity VALUES (1,?)", (uuid4().bytes + uuid4().bytes,))
+            secret, = db.execute("SELECT secret FROM session_change_identity WHERE id=1").fetchone()
+            self.cursors = SignedObservationCursors(secret)
+
+    @contextmanager
+    def subscribe(self, principal: AuthenticatedPrincipal, session_id: SessionId,
+                  hint: Callable[[], None]) -> Iterator[None]:
+        scope = inbox.scope_key(principal, session_id)
+        with self._lock:
+            self._listeners.setdefault(scope, set()).add(hint)
+        try:
+            yield
+        finally:
+            with self._lock:
+                listeners = self._listeners[scope]
+                listeners.remove(hint)
+                if not listeners:
+                    del self._listeners[scope]
+
+    def notify(self, scope: Scope) -> None:
+        with self._lock:
+            listeners = tuple(self._listeners.get(scope, ()))
+        for hint in listeners:
+            try:
+                hint()
+            except Exception:
+                # Notifications carry no state. A failed hint falls back to the next water-level check.
+                continue
+
+    def sessions(self, principal: AuthenticatedPrincipal) -> tuple[SessionId, ...]:
+        with closing(self._journal._connect()) as db:
+            return tuple(row[0] for row in db.execute("""SELECT DISTINCT session_id FROM session_change
+                WHERE tenant_id=? AND user_id=?""", (principal.tenant_id, principal.user_id)))
+
+    def history(self, principal: AuthenticatedPrincipal, session_id: SessionId) -> tuple[TurnObservationFact, ...]:
+        if session_id.startswith("child_"):
+            raise ConversationOperationNotFound("会话不存在")
+        with closing(self._journal._connect()) as db, db:
+            db.execute("BEGIN")
+            maximum = head(db, inbox.scope_key(principal, session_id))
+            turns = self._history(db, principal, session_id, maximum)
+        if not turns:
+            raise ConversationOperationNotFound("会话不存在")
+        return turns
+
+    def _history(self, db: sqlite3.Connection, principal: AuthenticatedPrincipal,
+                 session_id: SessionId, through: int) -> tuple[TurnObservationFact, ...]:
+        rows = db.execute("""
+            SELECT t.id,t.number,t.input_role,t.input_text,t.predecessor_reply,
+                   json_extract(c.items, '$[' || h.ordinal || ']'),
+                   CASE WHEN h.turn_id IS NULL THEN (SELECT MAX(r.number) FROM revision r WHERE r.turn_id=t.id) END
+            FROM turn AS t
+            LEFT JOIN session_turn_observation_head AS h ON h.turn_id=t.id
+            LEFT JOIN session_change AS c ON c.tenant_id=t.tenant_id AND c.user_id=t.user_id
+                 AND c.session_id=t.session_id AND c.seq=h.seq AND h.seq<=?
+            WHERE t.tenant_id=? AND t.user_id=? AND t.session_id=?
+            ORDER BY t.number
+            """, (through, *inbox.scope_key(principal, session_id))).fetchall()
+        timeline = []
+        refs = {}
+        for turn_id, number, role, text, prior_reply, raw, unobserved_revision in rows:
+            if raw is None:
+                timeline.append((turn_id, unobserved_revision, role, text, prior_reply))
+                continue
+            ref = TurnChange.model_validate_json(raw)
+            if (ref.turn_id, ref.number) != (turn_id, number):
+                raise ConversationOperationConflict("会话轮次头与提交引用不一致")
+            refs[turn_id] = ref
+            timeline.append((turn_id, ref.revision, role, text, prior_reply))
+        traces = self._journal._decode_timeline(db, timeline, all_turns=True)
+        result = []
+        for trace in traces:
+            if trace.source_platform != "web":
+                continue
+            ref = refs.get(trace.turn_id)
+            if ref is None:
+                raise ConversationOperationConflict("可见轮次缺少会话提交位置")
+            result.append(self._turn_fact(db, trace, ref.number, ref.waiting, ref.deferred_closed, through))
+        return tuple(result)
+
+    def read(self, principal: AuthenticatedPrincipal, session_id: SessionId, after: int | None) -> SessionObservationRead:
+        if session_id.startswith("child_"):
+            raise ConversationOperationNotFound("会话不存在")
+        journal = self._journal
+        scope = inbox.scope_key(principal, session_id)
+        with closing(journal._connect()) as db, db:
+            db.execute("BEGIN")
+            maximum = head(db, scope)
+            if not maximum:
+                raise ConversationOperationNotFound("会话不存在")
+            if after == maximum:
+                return SessionObservationRead(maximum, (), (), (), None)
+            if after is not None and after < maximum:
+                rows = db.execute(f"""SELECT seq,items FROM session_change WHERE {_SCOPE} AND seq>?
+                    ORDER BY seq LIMIT ?""", (*scope, after, PAGE)).fetchall()
+                if rows and all(seq == after + i for i, (seq, _) in enumerate(rows, 1)):
+                    commits = tuple(SessionCommit(seq=seq, items=_ITEMS.validate_json(items)) for seq, items in rows)
+                    return self._changes(db, principal, session_id, maximum, commits)
+            turns = self._history(db, principal, session_id, maximum)
+            tail = (turns[-1].trace.turn_id,) if turns else None
+            receipts = tuple(journal._input_receipt(db, principal, session_id, row, tail)
+                             for row in inbox.rows(db, principal, session_id, 0, -1))
+            return SessionObservationRead(maximum, (), turns, receipts, _goal(db, scope), reset=after is not None)
+
+    def _changes(self, db, principal, session_id, maximum, commits) -> SessionObservationRead:
+        turns: dict[str, TurnChange] = {}
+        inputs: dict[str, InputChange] = {}
+        goal = None
+        through = commits[-1].seq
+        for commit in commits:
+            for item in commit.items:
+                if isinstance(item, TurnChange):
+                    turns[item.turn_id] = item
+                elif isinstance(item, InputChange):
+                    inputs[item.client_request_id] = item
+                elif isinstance(item, GoalChange):
+                    goal = item
+        journal = self._journal
+        scope = inbox.scope_key(principal, session_id)
+        facts = []
+        for ref in turns.values():
+            trace = journal._at_revision(db, ref.turn_id, ref.revision)
+            if trace is None or inbox.scope_key(trace.principal, trace.session_id) != scope:
+                raise ConversationOperationConflict("会话变更缺少对应的可见轮次修订")
+            facts.append(self._turn_fact(db, trace, ref.number, ref.waiting, ref.deferred_closed, through))
+        receipts = {}
+        tail = journal._tail_row(db, principal, session_id) if through == maximum else None
+        for key, ref in inputs.items():
+            row = inbox.read(db, principal, session_id, key)
+            if row is not None and row[3] == ref.state:
+                receipts[key] = journal._input_receipt(db, principal, session_id, row, tail)
+            else:
+                receipts[key] = SessionInputReceipt(session_id=session_id, **ref.model_dump(exclude={"kind"}))
+        if through == maximum and (turns or inputs):
+            for row in inbox.queued_rows(db, principal, session_id):
+                receipts[row[1]] = journal._input_receipt(db, principal, session_id, row, tail)
+        return SessionObservationRead(through, commits, tuple(facts), tuple(receipts.values()),
+            _goal(db, scope, goal) if goal is not None else None, goal_changed=goal is not None)
+
+    @staticmethod
+    def _turn_fact(db: sqlite3.Connection, trace: InteractionTrace, number: int, waiting: bool,
+                   deferred_closed: bool, through: int) -> TurnObservationFact:
+        messages = sqlite_turn_messages.committed_messages(db, trace, through=through, waiting=waiting,
+                                                           deferred_closed=deferred_closed)
+        return TurnObservationFact(trace, number, waiting, deferred_closed, messages)

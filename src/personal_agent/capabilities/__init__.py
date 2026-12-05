@@ -1,2 +1,2 @@
-"""Capability discovery, admission, resolution, and procedure execution."""
+"""Capability inventory projection, model invocation admission, and shared contracts."""
 

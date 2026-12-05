@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import argparse
-from collections.abc import Iterable, Iterator
-from contextlib import AbstractContextManager, contextmanager
+from collections.abc import Callable, Iterable, Iterator
+from contextlib import closing, contextmanager
 from hashlib import file_digest, sha256
 import json
 import mimetypes
@@ -16,9 +16,9 @@ import subprocess
 import sys
 from threading import Thread
 from time import monotonic, sleep
-from typing import Any, BinaryIO, TYPE_CHECKING
+from typing import Any, BinaryIO, Literal, TYPE_CHECKING
 from urllib.error import URLError
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 from urllib.request import Request, urlopen
 
 import httpx
@@ -26,14 +26,17 @@ from pydantic import BaseModel
 
 from personal_agent.adapters.web.auth import WEB_OWNER_PRINCIPAL
 from personal_agent.adapters.web.routes.artifacts import ArtifactResourceView
+from personal_agent.adapters.web.routes.conversation import ConversationTurnResponse, ObservedTurnResponse
+from personal_agent.application.conversation.session_inbox import FollowupInput, SessionInputReceipt, SteerInput
+from personal_agent.kernel.contracts.scope import TurnId
 from personal_agent.kernel.config_models import InteractionLoopConfig
 from personal_agent.kernel.contracts.tool import ConversationToolProfile
 from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal
 
 from .web_process import ActualWebProcess, record_server_process
+from .session_observers import SessionObservers
 
 if TYPE_CHECKING:
-    from personal_agent.adapters.web.routes.conversation import ConversationTurnRequest, TurnId
     from personal_agent.application.conversation import InteractionTrace
     from personal_agent.kernel.contracts.scope import ExecutionScope
     from personal_agent.orchestration.runtime import AgentRuntime
@@ -89,23 +92,109 @@ def upload_attachments(
     return tuple(dict.fromkeys(refs))
 
 
-def submit_turn(
-    base: str, body: ConversationTurnRequest, *, timeout: float, api_key: str,
-) -> httpx.Response:
-    headers = {"Authorization": f"Bearer {api_key}"}
-    return httpx.post(
-        base + TURNS_PATH, json=body.model_dump(mode="json"), headers=headers, timeout=timeout,
-    )
+class EvalTurnRequest(FollowupInput):
+    session_id: str
 
 
-def stream_turn(
-    base: str, body: ConversationTurnRequest, *, timeout: float, api_key: str,
-) -> AbstractContextManager[httpx.Response]:
-    return httpx.stream(
-        "POST", base + TURNS_PATH, json=body.model_dump(mode="json"), timeout=timeout,
-        headers={"Authorization": f"Bearer {api_key}", "Accept": "text/event-stream"},
-    )
+def inputs_path(session_id: str) -> str:
+    return "/api/conversation/sessions/" + quote(session_id, safe="") + "/inputs"
 
+
+def submit_input(base: str, session_id: str, body: FollowupInput | SteerInput, *,
+                 timeout: float, api_key: str) -> httpx.Response:
+    return httpx.post(base + inputs_path(session_id),
+        json=body.model_dump(mode="json", exclude={"session_id"}),
+        headers={"Authorization": f"Bearer {api_key}"}, timeout=timeout)
+
+
+def observation_frames(base: str, session_id: str, *, deadline: float, api_key: str) -> Iterator[dict]:
+    headers = {"Authorization": f"Bearer {api_key}", "Accept": "text/event-stream"}
+    path = "/api/conversation/sessions/" + quote(session_id, safe="") + "/observe"
+    cursor = None
+    sequence = None
+    with httpx.Client(base_url=base, headers=headers) as client:
+        while monotonic() < deadline:
+            try:
+                params = {"after": cursor} if cursor else None
+                with client.stream("GET", path, params=params, timeout=max(0.1, deadline - monotonic())) as stream:
+                    stream.raise_for_status()
+                    frame_type, wire_id, parts = "", "", []
+                    for line in stream.iter_lines():
+                        if monotonic() >= deadline:
+                            raise TimeoutError(f"会话观察超过期限: {session_id}")
+                        if line.startswith("id:"):
+                            wire_id = line[3:].strip()
+                        elif line.startswith("event:"):
+                            frame_type = line[6:].strip()
+                        elif line.startswith("data:"):
+                            parts.append(line[5:].lstrip(" "))
+                        elif not line and parts:
+                            frame = json.loads("\n".join(parts))
+                            if frame["session_id"] != session_id or frame["cursor"] != wire_id:
+                                raise ValueError("观察端返回了不一致的会话身份")
+                            if frame_type == "snapshot":
+                                sequence = frame["as_of_seq"]
+                            elif frame_type == "changes" and sequence is not None:
+                                through = frame["through_seq"]
+                                if through <= sequence:
+                                    frame_type, wire_id, parts = "", "", []
+                                    continue
+                                commits = frame["items"]
+                                if (frame["after_seq"] != sequence or len(commits) != through - sequence
+                                        or any(item["seq"] != sequence + index for index, item in enumerate(commits, 1))):
+                                    cursor, sequence = None, None
+                                    break
+                                sequence = through
+                            else:
+                                cursor, sequence = None, None
+                                break
+                            yield {"type": frame_type, **frame}
+                            cursor = wire_id
+                            frame_type, wire_id, parts = "", "", []
+            except httpx.TransportError:
+                if monotonic() >= deadline:
+                    raise
+                sleep(min(0.25, max(0, deadline - monotonic())))
+    raise TimeoutError(f"会话观察超过期限: {session_id}")
+
+
+def submit_turn(base: str, body: EvalTurnRequest, *, timeout: float, api_key: str,
+                observation_sink: Callable[[dict], None] | None = None) -> httpx.Response:
+    deadline = monotonic() + timeout
+    response = submit_input(base, body.session_id, body, timeout=timeout, api_key=api_key)
+    if not response.is_success:
+        return response
+    receipt = SessionInputReceipt.model_validate_json(response.content)
+    target = receipt.bound_turn_id
+    frames = observation_frames(base, body.session_id, deadline=deadline, api_key=api_key)
+    with closing(frames):
+        for frame in frames:
+            if observation_sink is not None:
+                observation_sink(frame)
+            for item in frame["inputs"]:
+                if item["client_request_id"] != body.client_request_id:
+                    continue
+                if item["state"] in {"withdrawn", "undelivered"}:
+                    return httpx.Response(409, request=response.request, json={"detail": item["reason"] or item["state"]})
+                if item["bound_turn_id"] is not None:
+                    target = item["bound_turn_id"]
+            turn = next((item for item in frame["turns"] if item["turn_id"] == target), None)
+            if turn is None:
+                continue
+            observed = ObservedTurnResponse.model_validate(turn)
+            if observed.activity.state == "pending":
+                continue
+            reply = observed.active_reply
+            if reply is None:
+                raise RuntimeError("会话观察提交缺少当前回执消息")
+            projected = ConversationTurnResponse.model_validate({
+                "turn_id": turn["turn_id"], "session_id": body.session_id,
+                "message": {"role": "assistant", "content": reply.text},
+                "disposition": turn["disposition"], "resources": turn["resources"],
+                "pending_confirmation": turn["pending_confirmation"], "working_plan": turn["working_plan"],
+            })
+            return httpx.Response(200, request=response.request, json=projected.model_dump(mode="json", exclude_none=True))
+    raise RuntimeError("会话观察结束前目标轮次没有交付")
 
 def turn_path(turn_id: TurnId) -> str:
     return f"{TURNS_PATH}/{turn_id}"
@@ -155,6 +244,7 @@ class WebSessionEventHook(BaseModel):
     source: str
     archived_file: str
     sha256: str
+    role: Literal["decision_preparation", "committed_observer"]
 
 
 class WebSettingsSnapshot(BaseModel):
@@ -172,16 +262,18 @@ def _install_session_event_hooks(
     output: Path,
     paths: tuple[Path, ...],
     runtime: AgentRuntime,
-) -> tuple[WebSessionEventHook, ...]:
+) -> tuple[tuple[WebSessionEventHook, ...], SessionObservers | None]:
     if not paths:
-        return ()
+        return (), None
     archive = output / "session-event-hooks"
     archive.mkdir()
 
-    def read_trace(scope: ExecutionScope) -> InteractionTrace | None:
+    def read_trace(scope: ExecutionScope, revision: int | None) -> InteractionTrace | None:
+        if revision is not None:
+            return runtime.observed_turn_revision(scope, revision)
         return runtime.conversation_trace(scope.turn_id, principal=scope.principal)
 
-    installed = []
+    installed, observers = [], []
     for index, path in enumerate(paths, start=1):
         source = path.resolve(strict=True)
         if source.suffix.lower() != ".py" or not source.is_file():
@@ -189,23 +281,22 @@ def _install_session_event_hooks(
         content = source.read_bytes()
         snapshot = archive / f"{index:02d}-{source.name}"
         snapshot.write_bytes(content)
-        build_listener = run_path(str(snapshot)).get("build_listener")
-        if not callable(build_listener):
-            raise TypeError(f"Session event hook must define build_listener(output, read_trace): {source}")
-        listener = build_listener(output, read_trace)
-        if not callable(listener):
-            raise TypeError(f"Session event hook factory must return a listener: {source}")
-        feedback = getattr(listener, "loop_feedback", None)
-        if feedback is not None:
-            if not callable(feedback):
-                raise TypeError(f"Session event hook loop_feedback must be callable: {source}")
-            runtime.add_loop_feedback_provider(feedback)
-        runtime.add_session_event_listener(listener)
+        exports = run_path(str(snapshot))
+        if callable(ext := exports.get("build_decision_extension")):
+            extension = ext(output, read_trace)
+            runtime.add_decision_preparer(extension.prepare)
+            runtime.add_loop_feedback_provider(extension.loop_feedback)
+            role = "decision_preparation"
+        elif callable(factory := exports.get("build_observer")):
+            observers.append(factory(output, read_trace))
+            role = "committed_observer"
+        else:
+            raise TypeError(f"Session hook must export build_observer or build_decision_extension: {source}")
         installed.append(WebSessionEventHook(
-            source=str(source), archived_file=snapshot.relative_to(output).as_posix(),
+            source=str(source), archived_file=snapshot.relative_to(output).as_posix(), role=role,
             sha256=sha256(content).hexdigest(),
         ))
-    return tuple(installed)
+    return tuple(installed), SessionObservers(runtime, tuple(observers)) if observers else None
 
 
 def _record_web_settings(
@@ -328,7 +419,7 @@ def main() -> None:
 
         app = create_app(skill_home=args.skill_home)
         context = app.state.context
-        hooks = _install_session_event_hooks(args.output, tuple(args.session_event_hook), context.service.runtime)
+        hooks, observers = _install_session_event_hooks(args.output, tuple(args.session_event_hook), context.service.runtime)
         if args.turn_stopping_endpoint is not None:
             def notify_turn_stopping() -> None:
                 httpx.post(args.turn_stopping_endpoint, timeout=15).raise_for_status()
@@ -343,7 +434,11 @@ def main() -> None:
             server.should_exit = True
 
         Thread(target=shutdown, daemon=True).start()
-        server.run(sockets=[listener])
+        try:
+            server.run(sockets=[listener])
+        finally:
+            if observers is not None:
+                observers.close()
 
 
 if __name__ == "__main__":

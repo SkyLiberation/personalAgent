@@ -19,6 +19,7 @@ ConversationFailureReason: TypeAlias = (
         "dependency_unavailable",
         "context_capacity_exceeded", "output_capacity_exceeded",
         "capacity_profile_mismatch", "capacity_payload_unsupported",
+        "model_selection_unavailable", "history_exchange_unsupported",
         "run_deadline_exceeded", "model_token_budget_exhausted",
         "runtime_failure",
     ]
@@ -31,6 +32,7 @@ ConversationFailureStage = Literal[
     "provider_action_decode",
     "application_action_decode",
     "model_capacity",
+    "model_selection",
     "application_budget",
     "application_runtime",
     "application_persistence",

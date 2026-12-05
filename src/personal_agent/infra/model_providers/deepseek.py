@@ -1,6 +1,6 @@
 """DeepSeek thinking/effort interaction and supported sampling parameters."""
 
-from typing import Any
+from typing import Any, Mapping
 
 from personal_agent.kernel.model_provider import ChatModelCapabilities, ModelProviderConfigurationError
 
@@ -8,6 +8,10 @@ from .openai_compatible import ChatParameters, OpenAICompatiblePolicy, ThinkingM
 
 
 class DeepSeekPolicy(OpenAICompatiblePolicy):
+    def requires_reasoning_history(self, parameters: Mapping[str, Any]) -> bool:
+        request = ChatParameters.parse(parameters, None)
+        return bool(parameters.get("tools")) and request.thinking_mode() != "disabled"
+
     @staticmethod
     def _thinking(request: ChatParameters) -> ThinkingMode | None:
         thinking = request.thinking_mode()

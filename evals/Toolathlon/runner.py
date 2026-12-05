@@ -17,10 +17,10 @@ from dotenv import dotenv_values
 
 from evals.Toolathlon.time_case import ANSWER, MAPPING, QUESTION, SERVER_ID, TOOL, UPSTREAM_REVISION
 from evals.conversation_http import (
+    EvalTurnRequest,
     UNVERIFIED_FLOW, effective_structured_model, product, request,
     submit_turn, wait_for_product,
 )
-from personal_agent.adapters.web.routes.conversation import ConversationTurnRequest
 from personal_agent.application.conversation.models import InteractionTrace
 from personal_agent.infra.storage.sqlite_conversation_journal import SqliteInteractionJournal
 from personal_agent.kernel.config_models import InteractionLoopConfig
@@ -258,7 +258,7 @@ def run(args: argparse.Namespace, report: TimeRunReport) -> None:
                     report["restarted_implicitly"] = running(time_server)
                 if args.model_env is not None:
                     report["model"] = effective_structured_model(args.output)
-                    body = ConversationTurnRequest(
+                    body = EvalTurnRequest(
                         session_id=session_id, text=QUESTION,
                         client_request_id=uuid4().hex, create_session=True,
                     )

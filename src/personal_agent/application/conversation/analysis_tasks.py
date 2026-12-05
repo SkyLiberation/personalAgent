@@ -6,7 +6,9 @@ from typing import Protocol
 from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal
 
 from .errors import ConversationOperationNotFound
-from .models import ActionObservation, InteractionTrace, SessionId
+from .artifact_sources import input_resource_refs
+from .history_models import HistoryNode
+from .models import ActionObservation, ArtifactSourceInput, InteractionInput, InteractionTrace, SessionId
 
 
 class TaskHistorySource(Protocol):
@@ -20,22 +22,28 @@ class TaskHistorySource(Protocol):
 def analysis_traces(trace: InteractionTrace, source: TaskHistorySource) -> tuple[InteractionTrace, ...]:
     if trace.bash_authorization_digest is None:
         return (trace,)
-    candidates = tuple(item for item in source.session_runs(principal=trace.principal, session_id=trace.session_id)
-                       if item.bash_authorization_digest is not None)
-    if any(item.bash_authorization_digest != trace.bash_authorization_digest for item in candidates):
+    session = source.session_runs(principal=trace.principal, session_id=trace.session_id)
+    authorized_origins = {item.turn_id for item in session if item.bash_authorization_digest is not None}
+    if any(item.turn_id in authorized_origins and item.bash_authorization_digest != trace.bash_authorization_digest
+           for item in session):
         raise PermissionError("同一分析对话不能更换授权身份并重置额度")
-    if not any(item.turn_id == trace.turn_id for item in candidates):
+    if trace.turn_id not in authorized_origins:
         raise ConversationOperationNotFound("分析运行尚未提交至Journal")
-    return candidates
+    return tuple(item for item in session if item.turn_id in authorized_origins or (
+        item.job_result is not None and item.job_result.origin.turn_id in authorized_origins
+    ))
 
 
 def task_traces(trace: InteractionTrace, source: TaskHistorySource) -> tuple[InteractionTrace, ...]:
     """Ordered predecessors and the current turn within the original execution binding."""
+    if trace.job_result is not None:
+        return (trace,)
     if trace.bash_authorization_digest is not None:
         analysis_traces(trace, source)
     candidates = source.read_frozen_history(trace)
     return tuple(item for item in candidates if (
-        item.bash_authorization_digest == trace.bash_authorization_digest
+        item.job_result is None
+        and item.bash_authorization_digest == trace.bash_authorization_digest
         and item.deployment_digest == trace.deployment_digest
         and item.answer_protocol_version == trace.answer_protocol_version
         and item.answer_result_binding == trace.answer_result_binding
@@ -44,15 +52,32 @@ def task_traces(trace: InteractionTrace, source: TaskHistorySource) -> tuple[Int
 
 def task_observations(previous: tuple[InteractionTrace, ...]) -> tuple[ActionObservation, ...]:
     """Recover observed tool results from their original turns."""
-    observations: list[ActionObservation] = []
-    for source in previous:
-        owned = {item.action_id for item in source.accepted_tool_requests}
-        owned.update(call_id for decision in source.model_decisions
-                     if decision.assistant is not None
-                     for call_id in decision.assistant.call_ids)
-        observations.extend(item for item in source.inputs if isinstance(item, ActionObservation)
-                            and item.action_id in owned)
-    return tuple(observations)
+    return tuple(item for source in previous for _, item in _owned_observations(source))
+
+
+def _owned_observations(trace: InteractionTrace) -> tuple[tuple[int, ActionObservation], ...]:
+    calls = {key for record in trace.model_decisions if record.assistant is not None
+             for key in record.assistant.call_ids} | {item.action_id for item in trace.accepted_tool_requests}
+    return tuple((index, item) for index, item in enumerate(trace.inputs)
+                 if isinstance(item, ActionObservation) and item.action_id in calls)
+
+
+def history_input_sources(
+    trace: InteractionTrace, previous: Sequence[InteractionTrace], inputs: Sequence[InteractionInput],
+) -> tuple[tuple[HistoryNode, InteractionInput], ...]:
+    """Preserve exact positions through materialization, including reused provider call IDs."""
+    inherited = []
+    known_refs = set(input_resource_refs(inputs))
+    for turn in previous:
+        owned = {index for index, _ in _owned_observations(turn)}
+        for index, item in enumerate(turn.inputs):
+            if index in owned:
+                inherited.append((HistoryNode(turn_id=turn.turn_id, kind="feedback", ordinal=index), item))
+            elif isinstance(item, ArtifactSourceInput) and item.resource.resource_ref not in known_refs:
+                inherited.append((HistoryNode(turn_id=turn.turn_id, kind="feedback", ordinal=index), item))
+                known_refs.add(item.resource.resource_ref)
+    return (*inherited, *((HistoryNode(turn_id=trace.turn_id, kind="feedback", ordinal=index), item)
+                          for index, item in enumerate(inputs)))
 
 
 def task_message_indices(trace: InteractionTrace, previous: Sequence[InteractionTrace]) -> tuple[int, ...]:

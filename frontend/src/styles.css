@@ -287,6 +287,68 @@ input {
   background: rgba(255, 255, 255, 0.03);
 }
 
+.session-model {
+  padding: 12px 20px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 0.84rem;
+}
+
+.session-model-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  margin: 0 0 8px;
+}
+
+.session-model-facts > div {
+  flex: 1 1 11rem;
+  overflow-wrap: anywhere;
+}
+
+.session-model-facts dt {
+  color: rgba(247, 241, 232, 0.7);
+}
+
+.session-model-facts dd {
+  margin: 2px 0 0;
+  font-weight: 600;
+}
+
+.session-model summary {
+  width: fit-content;
+  color: #d7e4ff;
+  cursor: pointer;
+}
+
+.session-model-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 8px 12px;
+  margin-top: 8px;
+}
+
+.session-model-controls label {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+}
+
+.session-model-controls select {
+  max-width: 100%;
+  padding: 6px 8px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 8px;
+  background: #282830;
+  color: #f7f1e8;
+  font: inherit;
+}
+
+.session-model-notice {
+  margin: 8px 0 0;
+  color: #d7e4ff;
+}
+
 .ask-chat-thread {
   display: grid;
   gap: 18px;
@@ -447,6 +509,40 @@ input {
   font-size: 0.82rem;
 }
 
+.conversation-observation-status {
+  margin: 12px 20px 0;
+  color: rgba(247, 241, 232, 0.8);
+  font-size: 0.84rem;
+}
+
+.turn-activity-details {
+  margin: 0 0 10px;
+  padding-inline-start: 1.15em;
+  color: rgba(247, 241, 232, 0.8);
+  font-size: 0.84rem;
+  overflow-wrap: anywhere;
+}
+
+.input-inbox {
+  display: grid;
+  gap: 0.4rem;
+  margin: 0.5rem 0;
+}
+
+.input-inbox-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  border-bottom: 1px solid currentColor;
+  padding: 0.35rem 0;
+  overflow-wrap: anywhere;
+}
+
+.input-inbox-row button {
+  margin-inline-start: auto;
+}
+
 .ask-composer {
   display: grid;
   gap: 12px;
@@ -513,14 +609,17 @@ input {
 
 .history-state {
   font-style: normal;
-  text-transform: lowercase;
 }
 
-.history-state-streaming {
+.history-state-waiting {
   color: #ffdcb4;
 }
 
-.history-state-done {
+.history-state-approval {
+  color: #ffcc7a;
+}
+
+.history-state-finished {
   color: #b8f4d8;
 }
 
@@ -538,17 +637,6 @@ input {
 .stream-card p {
   margin: 0;
   white-space: pre-wrap;
-}
-
-.streaming-text::after {
-  content: "";
-  display: inline-block;
-  width: 0.58em;
-  height: 1.1em;
-  margin-left: 4px;
-  vertical-align: -0.2em;
-  background: rgba(247, 186, 118, 0.88);
-  animation: blink 1s steps(1) infinite;
 }
 
 .route-progress,
@@ -588,12 +676,6 @@ input {
 .step-output-card {
   background: rgba(117, 231, 179, 0.07);
   border-color: rgba(117, 231, 179, 0.2);
-}
-
-@keyframes blink {
-  50% {
-    opacity: 0;
-  }
 }
 
 .stack {
@@ -926,6 +1008,107 @@ button:disabled {
   margin-top: 10px;
 }
 
+.evidence-panel {
+  margin-top: 10px;
+  padding: 10px 12px;
+  min-width: 0;
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  border-radius: 12px;
+  background: rgba(13, 22, 39, 0.28);
+  overflow-wrap: anywhere;
+  font-size: 0.9rem;
+}
+
+.evidence-panel summary {
+  cursor: pointer;
+  color: #c1d9ff;
+  font-weight: 600;
+}
+
+.evidence-body,
+.evidence-relations {
+  display: grid;
+  gap: 12px;
+  margin-top: 10px;
+  min-width: 0;
+}
+
+.evidence-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 8px;
+}
+
+.evidence-body label {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+
+.evidence-body input,
+.evidence-body select {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.evidence-list,
+.evidence-links {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.evidence-list > li {
+  display: grid;
+  gap: 6px;
+  padding: 9px 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.evidence-meta {
+  color: #b4c2d8;
+}
+
+.evidence-text,
+.evidence-excerpt {
+  white-space: pre-wrap;
+}
+
+.evidence-excerpt {
+  margin: 0;
+  padding: 8px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.23);
+  overflow-wrap: anywhere;
+}
+
+.evidence-panel a,
+.evidence-panel .evidence-link {
+  color: #aed1ff;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.evidence-panel .evidence-link {
+  display: inline;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  padding: 2px 0;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.evidence-relations dt {
+  font-weight: 600;
+}
+
+.evidence-relations dd {
+  margin: 0;
+}
+
 .plan-toggle {
   display: inline-flex;
   align-items: center;
@@ -1049,10 +1232,6 @@ button:disabled {
 .step-status.status-skipped {
   background: rgba(255, 173, 96, 0.1);
   color: #ffb866;
-}
-
-.history-state-waiting_confirmation {
-  color: #ffcc7a;
 }
 
 .inline-confirmation {

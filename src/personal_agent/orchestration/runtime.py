@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from personal_agent.infra.artifact_ripgrep import RipgrepArtifactSearch
 
-from datetime import UTC, datetime
 from functools import partial
 import logging
 from typing import TYPE_CHECKING
@@ -18,20 +17,15 @@ from personal_agent.kernel.contracts.tool_origin import ModelToolOrigin
 from personal_agent.kernel.langsmith_tracing import configure_langsmith_environment
 from personal_agent.kernel.observability import PolicyDecisionRecorder
 from personal_agent.infra.structured_model import build_structured_model_client
+from personal_agent.infra.session_model_catalog import build_session_model_catalog
 from personal_agent.kernel.prompts import create_prompt_catalog
 from personal_agent.kernel.prompt_registry import PromptCatalog
 from personal_agent.governance.policy import PolicyEngine, PolicyRules
 from personal_agent.infra.storage.postgres_tool_governance_store import (
     PostgresToolGovernanceStore,
 )
-from personal_agent.infra.storage.postgres_procedure_definition_store import (
-    PostgresProcedureDefinitionStore,
-)
 from personal_agent.infra.storage.postgres_agent_trace_store import (
     PostgresAgentTraceStore,
-)
-from personal_agent.infra.storage.postgres_execution_replay_store import (
-    PostgresExecutionReplayStore,
 )
 from personal_agent.infra.storage.postgres_agent_run_store import PostgresAgentRunStore
 from personal_agent.governance import ToolExecutor
@@ -48,38 +42,39 @@ from personal_agent.tools import (
 from personal_agent.agents import AgentGateway, GPTResearcherA2AAdapter
 from personal_agent.infra.storage.model_invocation_originals import FileModelInvocationOriginals
 from personal_agent.infra.storage.sqlite_conversation_journal import SqliteInteractionJournal
-from personal_agent.planning.step_projection_validator import StepProjectionValidator
-from personal_agent.runtime.procedure_runtime import PROCEDURE_CATALOG
 from personal_agent.capabilities.inventory import (
     A2AAssemblyDefinition,
 )
 from personal_agent.application.artifacts import ArtifactService
 from personal_agent.application.capture import CaptureService
 from personal_agent.application.conversation import (
-    ConversationEventListener,
+    DecisionPreparer,
     ConversationService,
     LoopBudgetPolicy,
 )
 from personal_agent.application.conversation.budget import ConversationBudget
+from personal_agent.application.conversation.child_budget import ChildWorkBudget
+from personal_agent.application.conversation.deferred_authorization import DeferredWorkAuthorization
 from personal_agent.application.conversation.deferred_controls import deferred_control_definitions
 from personal_agent.application.conversation.deferred_runtime import DeferredConversation
-from personal_agent.application.conversation.deferred_results import parent_task
 from personal_agent.application.conversation.local_tools import conversation_tool_definitions
 from personal_agent.application.conversation.model_history import LoopFeedbackProvider
 from personal_agent.application.conversation.model_invocations import read_model_request, read_model_response
-from personal_agent.application.conversation.service import submitted_turn_id
+from personal_agent.application.conversation.session_inbox import SessionInput
+from personal_agent.application.conversation.session_model import SessionModels
+from personal_agent.application.conversation.observation.session_observation import ObservedTurn, SessionObservation, project_observed_turn
+from personal_agent.application.conversation.observation.diagnostics import ConversationDiagnostics
+from personal_agent.application.conversation.observation.task_outcome import TaskOutcomePage, TaskOutcomes
+from personal_agent.application.conversation.injected_context import ContextFact, InjectedContext, ProducerId
 from personal_agent.application.conversation.errors import ConversationInputError, ConversationOperationNotFound
-from personal_agent.application.conversation.models import ConversationHistoryTurn, ConversationSessionSummary
-from personal_agent.application.conversation.runtime_metrics import (
-    SessionMetricsView, TurnMetricsView, project_session_metrics, project_turn_metrics, read_metrics_snapshot,
-)
+from personal_agent.application.conversation.models import ConversationSessionSummary, PlanReviewVote
 from personal_agent.orchestration.capability_inventory import (
     build_runtime_capability_inventory,
 )
 from personal_agent.orchestration.deferred_host import DeferredHost
 from personal_agent.orchestration.goal_host import GoalRoundHost
+from personal_agent.orchestration.session_drive import SessionDrive
 from personal_agent.application.conversation.session_goal import SessionGoalService, SessionGoalView, is_goal_command
-from personal_agent.application.conversation.session_goal_tools import SESSION_GOAL_TOOLS
 
 if TYPE_CHECKING:
     from personal_agent.application.conversation.skills import SkillCatalog
@@ -109,7 +104,6 @@ class AgentRuntime:
         settings: Settings,
         *, prompts: PromptCatalog | None = None,
         mcp_sources: tuple[MCPToolSource, ...] = (),
-        session_event_listeners: tuple[ConversationEventListener, ...] = (),
         skill_catalog: "SkillCatalog | None" = None,
         host_web_goals: bool = False,
     ) -> None:
@@ -122,13 +116,7 @@ class AgentRuntime:
         configure_langsmith_environment(settings.langsmith)
         self._policy_engine = PolicyEngine(_policy_rules_from_settings(settings), prompts=self._prompts)
         self.tool_governance_store = PostgresToolGovernanceStore(settings.postgres_url)
-        self.procedure_definition_store = PostgresProcedureDefinitionStore(
-            settings.postgres_url
-        )
         self.agent_trace_store = PostgresAgentTraceStore(settings.postgres_url)
-        self.execution_replay_store = PostgresExecutionReplayStore(
-            settings.postgres_url
-        )
         self._policy_decisions = PolicyDecisionRecorder(
             self.tool_governance_store.record_policy_decision
         )
@@ -138,8 +126,11 @@ class AgentRuntime:
             settings.langsmith,
             prompts=self._prompts,
         )
+        self._session_model_catalog = build_session_model_catalog(settings, prompts=self._prompts)
         conversation_root = self.settings.data_dir / "conversation_journal"
         conversation_journal = SqliteInteractionJournal(conversation_root)
+        self.session_models = SessionModels(conversation_journal, self._session_model_catalog,
+                                            partial(self.authorize_entry, source_platform="web", preflight=True))
         self._session_goals = (
             SessionGoalService(conversation_journal.session_goal_store(), prompts=self._prompts) if host_web_goals else None
         )
@@ -147,10 +138,10 @@ class AgentRuntime:
         loop_policy = LoopBudgetPolicy(**self.settings.interaction_loop.model_dump())
         deferred = DeferredConversation(conversation_journal, settings.deferred_work, loop_policy)
 
-        def parent_closed(binding: ParentTaskBinding) -> bool:
-            trace = conversation_journal.get(binding.turn_id)
-            return (trace is None or not conversation_journal.parent_open(binding)
-                    or not self._entry_policy_decision(binding.principal, trace.source_platform).allowed)
+        def entry_allowed(principal: AuthenticatedPrincipal, platform: str) -> bool:
+            return self._entry_policy_decision(principal, platform).allowed
+
+        deferred_authorization = DeferredWorkAuthorization(conversation_journal, entry_allowed=entry_allowed)
 
         from personal_agent.orchestration.deferred_workspace import DeferredWorkspace
 
@@ -252,9 +243,10 @@ class AgentRuntime:
                 artifacts=self.artifact_service, journal=BashExecutionRecords(conversation_journal, jobs=bash_jobs), execution=bash_execution,
                 profile=bash_profile, prompts=self._prompts,
                 jobs=bash_jobs, parent_for=deferred.parent_for, enqueue=conversation_journal.enqueue,
-                reserve=deferred.reserve, settle=lambda parent, work: conversation_journal.settle_work(parent, work, tokens=0, steps=0),
+                reserve=deferred.reserve,
                 deadline_for=lambda parent: (conversation_journal.budget_limits(parent) or deferred.limits(parent)).deadline_at,
-                is_parent_closed=parent_closed,
+                is_parent_closed=deferred_authorization.bash_parent_closed, authorize_job=deferred_authorization.authorize_job,
+                max_background_workers=settings.deferred_work.max_job_workers,
             )
             self._tool_executor.register(build_bash_tool(bash_service, prompts=self._prompts))
             if bash_service.background_enabled:
@@ -283,7 +275,7 @@ class AgentRuntime:
         from personal_agent.application.conversation.durable_tools import ConversationDurableTools
         from personal_agent.application.conversation.history_compaction import bind_history_context
         from personal_agent.application.conversation.skill_tool import SkillToolContribution
-        from personal_agent.orchestration.conversation_tools import bind_tool_step_handlers
+        from personal_agent.orchestration.conversation_tools import bind_child_tool_access, bind_parent_tool_access, bind_tool_step_handlers
 
         answer_result = DirectAnswerResult(self.settings.answer_result)
         workspace_changes, self._close_workspace_tools = bind_workspace_changes(
@@ -301,9 +293,13 @@ class AgentRuntime:
             profile=settings.conversation_tools, prompts=self._prompts,
         ) if skill_catalog is not None else None
         model_originals = FileModelInvocationOriginals(conversation_root)
-        self._read_metrics_snapshot = partial(read_metrics_snapshot, load_model_request=partial(read_model_request, model_originals),
-                                              load_model_response=partial(read_model_response, model_originals))
-        self._session_runs = conversation_journal.session_runs
+        self.diagnostics = ConversationDiagnostics(
+            authorize=self._authorize_diagnostics, read_turn=conversation_journal.get,
+            read_revision=conversation_journal.get_revision, session_runs=conversation_journal.session_runs,
+            load_request=partial(read_model_request, model_originals),
+            load_response=partial(read_model_response, model_originals),
+            load_audit=self.tool_governance_store.load_turn_tool_audit, prompts=self._prompts,
+        )
         self._continuable_agents = None
         local_profile = None
         if settings.deferred_work.local_agents or settings.gpt_researcher_a2a.enabled:
@@ -313,15 +309,10 @@ class AgentRuntime:
 
             config = settings.deferred_work
             child_store = PostgresContinuableAgentStore(settings.postgres_url)
-            child_policy = loop_policy.model_copy(update={"max_total_tokens": config.child_tokens,
-                "max_model_turns": config.child_steps, "max_agent_calls": 0})
+            child_budget = ChildWorkBudget(deferred, conversation_journal, config, loop_policy,
+                output_keys=workspace_grants.storage_keys)
 
             def build_child(activation, checkpoint):
-                def check_access(trace, name, arguments):
-                    checkpoint(trace)
-                    definition = self._tool_executor.get_definition(name)
-                    return workspace_grants.allows_child(activation, definition, arguments) if definition else False
-
                 return ConversationService(self._structured_client,
                     tool_handlers_factory=partial(bind_tool_step_handlers, tools=self._tool_executor,
                         journal=conversation_journal, skill=None, workspace=None, prompts=self._prompts,
@@ -331,27 +322,17 @@ class AgentRuntime:
                     prompts=self._prompts, policy_decisions=self._policy_decisions,
                     tool_port=self._tool_executor, artifact_port=self.artifact_service,
                     journal=conversation_journal, model_originals=model_originals,
-                    budget=ConversationBudget(child_policy, conversation_journal, None),
+                    budget=ConversationBudget(child_budget.policy, conversation_journal, None),
                     answer_result=answer_result,
-                    tool_profile=settings.conversation_tools, tool_access=check_access,
+                    tool_profile=settings.conversation_tools,
+                    tool_access=bind_child_tool_access(activation, checkpoint, tools=self._tool_executor,
+                        workspace=workspace_grants),
                     runtime_checkpoint=checkpoint,
                 )
 
             local_agent = LocalChildAgent(journal=conversation_journal, workspace=workspace_grants,
                 artifacts=self.artifact_service, build_conversation=build_child, is_closed=child_store.is_closed,
-                parent_closed=parent_closed)
-
-            def reserve_child(activation):
-                if not deferred.reserve(activation.parent, activation.activation_ref, tokens=config.child_tokens,
-                        steps=config.child_steps, child_ref=activation.child_ref,
-                        output_paths=workspace_grants.storage_keys(activation.output_paths)):
-                    raise PermissionError("任务的共享额度或写入授权不足。")
-
-            def settle_child(activation, result):
-                local = activation.session.protocol == "local"
-                conversation_journal.settle_work(activation.parent, activation.activation_ref,
-                    tokens=result.tokens if local else config.child_tokens,
-                    steps=result.steps if local else config.child_steps)
+                parent_closed=deferred_authorization.parent_closed)
 
             local_description = "Run a bounded task in a separate child session and continue it with new evidence later."
             if config.workspace_writers or config.workspace_handles:
@@ -366,12 +347,13 @@ class AgentRuntime:
             ) if config.local_agents else None
             self._continuable_agents = ContinuableAgents(gateway=self._agent_gateway, store=child_store,
                 local_profile=local_profile, run_local=local_agent.execute, cancel_local=local_agent.cancel,
-                enqueue=conversation_journal.enqueue, reserve=reserve_child, settle=settle_child,
-                is_parent_closed=parent_closed, max_workers=config.max_active_agents)
+                enqueue=conversation_journal.enqueue, reserve=child_budget.reserve, settle=child_budget.settle,
+                is_parent_closed=deferred_authorization.parent_closed, max_workers=config.max_active_agents)
         self._local_child_profile = local_profile
 
-        self._deferred_host = None
-        if self._continuable_agents is not None or (bash_service is not None and bash_service.background_enabled):
+        background_bash = bash_service if bash_service is not None and bash_service.background_enabled else None
+        hosts_deferred_work = self._continuable_agents is not None or background_bash is not None
+        if hosts_deferred_work:
             def parent_for_tool(context):
                 if not isinstance(context.origin, ModelToolOrigin):
                     raise PermissionError("Deferred work requires an original Conversation action")
@@ -384,40 +366,16 @@ class AgentRuntime:
                     known_work=conversation_journal.known_work, read_only_for=deferred.read_only, agents=self._continuable_agents,
                     profiles=profiles, output_paths_for=workspace_grants.normalize_paths,
                     requires_workspace_scope=settings.deferred_work.workspace_dir is not None,
-                    deadline_for=lambda parent: (conversation_journal.budget_limits(parent) or deferred.limits(parent)).deadline_at):
+                    deadline_for=lambda parent: (conversation_journal.budget_limits(parent) or deferred.limits(parent)).deadline_at,
+                    prompts=self._prompts):
                 self._tool_executor.register(definition)
 
-            def resume_parent(binding: ParentTaskBinding):
-                trace = conversation_journal.get(binding.turn_id)
-                if trace is None or parent_task(trace) != binding or trace.final_message is not None:
-                    return None
-                try:
-                    self.authorize_entry(binding.principal, trace.source_platform, preflight=True)
-                except EntryPolicyDenied:
-                    conversation_journal.close_deferred(binding)
-                    return None
-                limits = conversation_journal.budget_limits(binding)
-                if (limits is not None and datetime.now(UTC) >= limits.deadline_at
-                        and conversation_journal.active_work(binding)):
-                    return None
-                view = self._conversation_service.respond(session_id=binding.session_id, principal=binding.principal,
-                    turn_id=binding.turn_id, source_platform=trace.source_platform)
-                if self._goal_host is not None and trace.source_platform == "web":
-                    self._goal_host.wake(binding.principal, binding.session_id)
-                return view
-
-            self._deferred_host = DeferredHost(ready=conversation_journal.ready_deferred_turns,
-                resume=resume_parent, agents=self._continuable_agents,
-                bash=bash_service if bash_service is not None and bash_service.background_enabled else None)
-
-        def parent_tool_access(trace, name, _arguments):
-            if name in SESSION_GOAL_TOOLS:
-                return self._session_goals is not None and trace.source_platform == "web"
-            definition = self._tool_executor.get_definition(name)
-            return definition is not None and workspace_grants.allows_parent(definition)
+        parent_tool_access = bind_parent_tool_access(
+            tools=self._tool_executor, workspace=workspace_grants, session_goals=self._session_goals)
 
         self._conversation_service = ConversationService(
             self._structured_client,
+            session_model_catalog=self._session_model_catalog,
             tool_handlers_factory=partial(bind_tool_step_handlers, tools=self._tool_executor,
                                           journal=conversation_journal, skill=skill_tools,
                                           workspace=workspace_changes, prompts=self._prompts,
@@ -429,7 +387,7 @@ class AgentRuntime:
                 prompts=self._prompts,
                 bash_jobs=bash_jobs,
             ),
-            deferred=deferred if self._deferred_host is not None else None,
+            deferred=deferred if hosts_deferred_work else None,
             tool_access=parent_tool_access if settings.deferred_work.workspace_dir is not None else None,
             prompts=self._prompts,
             policy_decisions=self._policy_decisions,
@@ -450,12 +408,10 @@ class AgentRuntime:
             tool_profile=settings.conversation_tools,
             skill_tools=skill_tools,
             session_goals=self._session_goals,
-            user_waiting=self._goal_host.user_waiting if self._goal_host is not None else None,
             context_hooks_factory=partial(
                 bind_history_context, journal=conversation_journal, artifacts=self.artifact_service,
                 prompts=self._prompts,
             ) if self.artifact_service is not None and self._structured_client is not None else None,
-            session_event_listeners=session_event_listeners,
             experiment_model_capacity_valid=all(
                 config.capacity is not None
                 and config.capacity.provider_host == urlparse(config.base_url or "").hostname
@@ -466,13 +422,20 @@ class AgentRuntime:
                 self.settings.action_diagnostics_reveal_field_names
             ),
         )
+        self._conversation_journal = conversation_journal
+        project = partial(project_observed_turn, read_artifact=self.artifact_service.resource_item)
+        cursors = conversation_journal.observation.cursors
+        self._session_observation = SessionObservation(conversation_journal.observation, cursors=cursors, project=project)
+        self._task_outcomes = TaskOutcomes(conversation_journal.task_outcomes, cursors, project)
+        self._session_drive = SessionDrive(conversation_journal, self._conversation_service, self.artifact_service,
+            self._session_goals, entry_allowed=entry_allowed)
+        self._deferred_host = None
+        if host_web_goals or hosts_deferred_work:
+            self._deferred_host = DeferredHost(ready=self._session_drive.ready, advance=self._advance_deferred_session,
+                                                agents=self._continuable_agents, bash=background_bash)
         for source in mcp_sources:
             self._tool_executor.register_source(source)
         self._mcp_sources = mcp_sources
-        self._sync_procedure_definitions()
-        self._step_projection_validator = StepProjectionValidator(
-            tool_executor=self._tool_executor
-        )
 
     def close(self) -> None:
         if self._goal_host is not None:
@@ -492,12 +455,6 @@ class AgentRuntime:
     @property
     def agent_gateway(self) -> AgentGateway:
         return self._agent_gateway
-
-    def _sync_procedure_definitions(self) -> None:
-        try:
-            self.procedure_definition_store.sync_registry(PROCEDURE_CATALOG)
-        except Exception:
-            logger.exception("Failed to sync procedure definitions")
 
     # ---- tool registry ----
 
@@ -589,10 +546,6 @@ class AgentRuntime:
     def tool_executor(self):
         return self._tool_executor
 
-    @property
-    def step_projection_validator(self):
-        return self._step_projection_validator
-
     def authorize_entry(
         self, principal: AuthenticatedPrincipal, source_platform: EntrySource, *, preflight: bool = False
     ) -> None:
@@ -616,27 +569,87 @@ class AgentRuntime:
         if kwargs.get("session_id", "").startswith("child_"):
             raise PermissionError("Child sessions are only accessible through their direct parent")
         self.authorize_entry(principal, source_platform)
-        if source_platform != "web" or self._goal_host is None:
-            message = kwargs.get("message")
-            if message is not None and is_goal_command(message.content):
-                raise ConversationInputError("请在 Web 对话中使用 /goal 命令。")
-            return self._conversation_service.respond(principal=principal, source_platform=source_platform, **kwargs)
-        session_id = kwargs["session_id"]
-        if kwargs.get("message") is not None:
-            request_id = kwargs.get("client_request_id")
-            if request_id and self._conversation_service.trace(
-                submitted_turn_id(principal, session_id, request_id), principal=principal,
-            ) is not None:
-                return self._conversation_service.respond(principal=principal, source_platform=source_platform, **kwargs)
-            with self._goal_host.user_turn(principal, session_id):
-                return self._conversation_service.respond(principal=principal, source_platform=source_platform, **kwargs)
+        message = kwargs.get("message")
+        if message is not None and (source_platform == "web" or is_goal_command(message.content)):
+            raise ConversationInputError("请使用会话输入入口或 Web Goal 命令入口。")
         view = self._conversation_service.respond(principal=principal, source_platform=source_platform, **kwargs)
-        self._goal_host.wake(principal, session_id)
+        if source_platform == "web":
+            self._wake_session(principal, kwargs["session_id"])
         return view
+
+    def _wake_session(self, principal: AuthenticatedPrincipal, session_id: SessionId) -> None:
+        if self._deferred_host is not None:
+            self._deferred_host.wake()
+        if self._goal_host is not None:
+            self._goal_host.wake(principal, session_id)
+
+    def set_web_turn_stopping(self, callback) -> None:
+        self._session_drive.set_turn_stopping(callback)
+
+    def bind_session_context_producer(self, producer: ProducerId):
+        """Give a trusted host component a writer with a fixed source identity."""
+        def inject(principal: AuthenticatedPrincipal, session_id: SessionId, fact: ContextFact):
+            self.authorize_entry(principal, "web")
+            if session_id.startswith("child_"):
+                raise ConversationOperationNotFound("会话不存在")
+            return self._conversation_journal.inject_context(principal, session_id,
+                InjectedContext(producer=producer, **fact.model_dump()),
+                goal_session_exists=self._session_drive.has_goal(principal, session_id))
+        return inject
+
+    def submit_session_input(self, principal: AuthenticatedPrincipal, session_id: SessionId, item: SessionInput):
+        self.authorize_entry(principal, "web")
+        receipt = self._session_drive.submit(principal, session_id, item)
+        if receipt.state == "queued":
+            self._wake_session(principal, session_id)
+        return receipt
+
+    def session_inputs(self, principal: AuthenticatedPrincipal, session_id: SessionId, *, after: int, limit: int):
+        self.authorize_entry(principal, "web", preflight=True)
+        return self._conversation_journal.session_inputs(principal, session_id, after=after, limit=limit,
+            goal_session_exists=self._session_drive.has_goal(principal, session_id))
+
+    def session_input(self, principal: AuthenticatedPrincipal, session_id: SessionId, request_id: str):
+        self.authorize_entry(principal, "web", preflight=True)
+        item = self._conversation_journal.session_input(principal, session_id, request_id)
+        if item is None:
+            raise ConversationOperationNotFound("输入不存在")
+        return item
+
+    def withdraw_session_input(self, principal: AuthenticatedPrincipal, session_id: SessionId, request_id: str):
+        self.authorize_entry(principal, "web")
+        receipt = self._conversation_journal.withdraw_session_input(principal, session_id, request_id)
+        self._wake_session(principal, session_id)
+        return receipt
+
+    def observe_session(self, principal: AuthenticatedPrincipal, session_id: SessionId, cursor: str | None):
+        self.authorize_entry(principal, "web", preflight=True)
+        return self._session_observation.frame(principal, session_id, cursor)
+
+    def read_task_outcome(self, task: ParentTaskBinding, *, at: str | None, after: str | None,
+                          limit: int) -> TaskOutcomePage:
+        self.authorize_entry(task.principal, "web", preflight=True)
+        return self._task_outcomes.read(task, at=at, after=after, limit=limit)
+
+    def subscribe_session(self, principal: AuthenticatedPrincipal, session_id: SessionId, hint):
+        return self._session_observation.subscribe(principal, session_id, hint)
+
+    def observation_sessions(self, principal: AuthenticatedPrincipal):
+        self.authorize_entry(principal, "web", preflight=True)
+        return self._conversation_journal.observation.sessions(principal)
+
+    def observation_beginning(self, principal: AuthenticatedPrincipal, session_id: SessionId) -> str:
+        return self._session_observation.beginning(principal, session_id)
 
     def _advance_goal(self, principal: AuthenticatedPrincipal, session_id: SessionId) -> bool:
         self.authorize_entry(principal, "web", preflight=True)
-        return self._conversation_service.continue_session_goal(principal, session_id)
+        return self._session_drive.advance(principal, session_id, goal=True)
+
+    def _advance_deferred_session(self, principal: AuthenticatedPrincipal, session_id: SessionId) -> bool:
+        advanced = self._session_drive.advance(principal, session_id)
+        if self._goal_host is not None:
+            self._goal_host.wake(principal, session_id)
+        return advanced
 
     def session_goal(self, session_id: SessionId, *, principal: AuthenticatedPrincipal, command: str | None = None) -> SessionGoalView:
         self.authorize_entry(principal, "web", preflight=command is None)
@@ -648,9 +661,15 @@ class AgentRuntime:
         self._goal_host.wake(principal, session_id)
         return view
 
-    def add_session_event_listener(self, listener: ConversationEventListener) -> None:
-        """Attach an observer during host assembly, before serving requests."""
-        self._conversation_service.add_session_event_listener(listener)
+    def add_decision_preparer(self, preparer: DecisionPreparer) -> None:
+        self._conversation_service.add_decision_preparer(preparer)
+
+    def observed_turn_revision(self, scope: ExecutionScope, revision: int):
+        self.authorize_entry(scope.principal, "web", preflight=True)
+        trace = self._conversation_journal.get_revision(scope.turn_id, revision)
+        if trace is not None and (trace.principal, trace.session_id) == (scope.principal, scope.session_id):
+            return trace
+        return None
 
     def add_loop_feedback_provider(self, provider: LoopFeedbackProvider) -> None:
         self._conversation_service.add_loop_feedback_provider(provider)
@@ -662,28 +681,10 @@ class AgentRuntime:
         )
         return trace if trace is not None and not trace.session_id.startswith("child_") else None
 
-    def _authorize_metrics(self, principal: AuthenticatedPrincipal) -> None:
+    def _authorize_diagnostics(self, principal: AuthenticatedPrincipal) -> None:
         decision = self._entry_policy_decision(principal, "web")
         if not decision.allowed:
             raise EntryPolicyDenied(decision.reason)
-
-    def conversation_metrics(self, turn_id: str, *, step_no: int | None, principal: AuthenticatedPrincipal,
-                             include_audit: bool) -> TurnMetricsView:
-        self._authorize_metrics(principal)
-        trace = self._conversation_service.trace(turn_id, principal=principal, audit_denial=False)
-        if trace is None or trace.session_id.startswith("child_"):
-            raise ConversationOperationNotFound("conversation turn not found")
-        audit = self.tool_governance_store.load_turn_tool_audit if include_audit else None
-        return project_turn_metrics(self._read_metrics_snapshot(trace, step_no=step_no, load_audit=audit))
-
-    def conversation_session_metrics(self, session_id: SessionId, *, principal: AuthenticatedPrincipal,
-                                     include_audit: bool) -> SessionMetricsView:
-        self._authorize_metrics(principal)
-        if session_id.startswith("child_"):
-            raise ConversationOperationNotFound("会话不存在")
-        traces = self._session_runs(principal=principal, session_id=session_id)
-        audit = self.tool_governance_store.load_turn_tool_audit if include_audit else None
-        return project_session_metrics(tuple(self._read_metrics_snapshot(t, load_audit=audit) for t in traces))
 
     def list_conversation_sessions(
         self, *, principal: AuthenticatedPrincipal,
@@ -694,164 +695,27 @@ class AgentRuntime:
 
     def conversation_session_history(
         self, session_id: SessionId, *, principal: AuthenticatedPrincipal,
-    ) -> tuple[ConversationHistoryTurn, ...]:
+    ) -> tuple[ObservedTurn, ...]:
         self.authorize_entry(principal, "web", preflight=True)
         if session_id.startswith("child_"):
             raise ConversationOperationNotFound("conversation session not found")
-        return self._conversation_service.session_history(session_id, principal=principal)
+        return self._session_observation.history(principal, session_id)
 
-    def steer_conversation_turn(self, turn_id: str, *, principal: AuthenticatedPrincipal, request):
+    def resolve_plan_review(self, principal: AuthenticatedPrincipal, turn_id: str, vote: PlanReviewVote):
         self.authorize_entry(principal, "web")
         trace = self.conversation_trace(turn_id, principal=principal)
         if trace is None:
-            raise ConversationOperationNotFound("conversation turn not found")
-        return self._conversation_service.steer_turn(turn_id, principal=principal, request=request)
+            raise ConversationOperationNotFound("轮次不存在")
+        scope = ExecutionScope(principal=principal, turn_id=turn_id, session_id=trace.session_id)
+        result = self._conversation_journal.resolve_plan_review(scope, vote)
+        self._wake_session(principal, trace.session_id)
+        return result
 
     def decide_workspace_changes(self, *, principal: AuthenticatedPrincipal, **kwargs):
         self.authorize_entry(principal, "web")
-        return self._conversation_service.decide_workspace_changes(principal=principal, **kwargs)
-
-    def list_procedure_definitions(self):
-        active_specs = {(spec.procedure_id, spec.version) for spec in PROCEDURE_CATALOG.all_specs()}
-        return [
-            row for row in self.procedure_definition_store.list_definitions()
-            if (row["procedure_id"], row["version"]) in active_specs
-        ]
-
-    def set_procedure_deployment(self, procedure_id: str, **kwargs):
-        try:
-            PROCEDURE_CATALOG.get(procedure_id)
-        except KeyError as exc:
-            raise ValueError(f"Procedure is unavailable: {procedure_id}") from exc
-        return self.procedure_definition_store.set_deployment(procedure_id, **kwargs)
-
-    def get_procedure_deployment(self, procedure_id: str, environment: str = "default"):
-        return self.procedure_definition_store.get_deployment(
-            procedure_id,
-            environment=environment,
-        )
-
-    def record_procedure_eval_run(self, procedure_id: str, version: str, **kwargs):
-        return self.procedure_definition_store.record_eval_run(
-            procedure_id=procedure_id,
-            version=version,
-            **kwargs,
-        )
-
-    def get_procedure_eval_gate_status(
-        self,
-        procedure_id: str,
-        version: str,
-        *,
-        suite: str = "default",
-    ) -> dict[str, object]:
-        return self.procedure_definition_store.get_eval_gate_status(
-            procedure_id,
-            version,
-            suite=suite,
-        )
-
-    def set_procedure_eval_policy(self, procedure_id: str, **kwargs):
-        return self.procedure_definition_store.set_eval_policy(procedure_id, **kwargs)
-
-    def evaluate_procedure_deployment_gate(
-        self,
-        procedure_id: str,
-        version: str,
-        **kwargs,
-    ) -> dict[str, object]:
-        return self.procedure_definition_store.evaluate_deployment_gate(
-            procedure_id,
-            version,
-            **kwargs,
-        )
-
-    def dry_run_procedure(
-        self,
-        *,
-        procedure_id: str,
-        routing_key: str = "dry-run",
-        spec_payload: dict[str, object] | None = None,
-    ) -> dict[str, object]:
-        """Validate and project a governed procedure without executing effects."""
-        from dataclasses import asdict
-
-        from personal_agent.capabilities.contracts.procedure import ProcedureDefinition
-        from personal_agent.runtime.procedure_runtime import ProcedureSpecValidator
-
-        try:
-            spec = (
-                ProcedureDefinition.from_definition_payload(spec_payload)
-                if spec_payload is not None
-                else self.procedure_definition_store.select_active_spec(
-                    procedure_id,
-                    registry=PROCEDURE_CATALOG,
-                    routing_key=routing_key,
-                )
-            )
-        except KeyError:
-            return {"valid": False, "issues": [f"Procedure is unavailable: {procedure_id}"], "steps": []}
-        if spec is None:
-            return {
-                "valid": False,
-                "issues": ["procedure deployment is disabled"],
-                "steps": [],
-            }
-        issues = []
-        try:
-            ProcedureSpecValidator().validate(spec)
-        except ValueError as exc:
-            issues.append(str(exc))
-        steps = spec.project("dry-run")
-        step_validation = (
-            self.step_projection_validator.validate(steps) if steps else None
-        )
-        return {
-            "valid": not issues and (step_validation is None or step_validation.valid),
-            "procedure_id": spec.procedure_id,
-            "procedure_version": spec.version,
-            "issues": [
-                *issues,
-                *(step_validation.issues if step_validation else []),
-            ],
-            "warnings": [
-                *(step_validation.warnings if step_validation else []),
-            ],
-            "steps": [asdict(step) for step in steps],
-            "eval_gate": self.procedure_definition_store.evaluate_deployment_gate(
-                spec.procedure_id,
-                spec.version,
-            ),
-        }
-
-    def list_execution_artifacts(
-        self,
-        run_id: str,
-        *,
-        kind: str | None = None,
-        step_id: str | None = None,
-        limit: int = 50,
-    ):
-        return self.execution_replay_store.list_artifacts(
-            run_id,
-            kind=kind,
-            step_id=step_id,
-            limit=limit,
-        )
-
-    def get_execution_artifact(self, artifact_id: str):
-        return self.execution_replay_store.get_artifact(artifact_id)
-
-    def redact_execution_artifact(
-        self, artifact_id: str, *, keys: set[str] | None = None
-    ):
-        return self.execution_replay_store.redact_artifact(artifact_id, keys=keys)
-
-    def purge_expired_execution_artifacts(self, *, limit: int = 1000) -> int:
-        return self.execution_replay_store.purge_expired_artifacts(limit=limit)
-
-    def list_replay_runs(self, run_id: str, limit: int = 50):
-        return self.execution_replay_store.list_replay_runs(run_id, limit=limit)
+        result = self._conversation_service.decide_workspace_changes(principal=principal, **kwargs)
+        self._wake_session(principal, kwargs["session_id"])
+        return result
 
     # ---- digest / intent (formerly RuntimeEntryMixin) ----
 

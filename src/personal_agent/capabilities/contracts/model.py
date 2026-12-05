@@ -11,6 +11,7 @@ from uuid import uuid4
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_serializer, model_validator
 
 from personal_agent.capabilities.contracts.model_usage import ModelUsageSample, summarize_model_usage
+from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal
 from personal_agent.kernel.contracts.tool import ToolBindingIdentity
 from personal_agent.kernel.timing import ProcessInstant
 
@@ -23,6 +24,13 @@ ModelRequestKind = Literal[
 ModelReasoningEffort = Literal["minimal", "low", "medium", "high", "xhigh"]
 ModelOutputTransport = Literal["native_tool", "prompted_json"]
 ModelActionKind = Literal["tool", "agent", "answer_result"]
+MODEL_ACTION_NAME_PATTERN = r"^[A-Za-z0-9_-]{1,64}$"
+ModelRouteId = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_-]{0,63}$")]
+ModelSelectionRefusal = Literal[
+    "model_route_missing", "model_route_denied", "model_not_published",
+    "model_effort_unsupported", "model_credentials_missing", "model_route_changed",
+    "model_retry_budget_exhausted", "prepared_model_call_consumed",
+]
 ModelInvocationFailureCategory = Literal[
     "provider_rejected",
     "provider_timeout",
@@ -53,6 +61,40 @@ StructuredOutputFailureCode = Literal[
 ToolBranchKey = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]*\.v[1-9][0-9]*$")]
 ToolStepHandlerKey = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]*\.v[1-9][0-9]*$")]
 ToolPathRoot = Annotated[str, Field(pattern=r"^/?(?:[a-z][a-z0-9_-]*/)+$")]
+
+
+class ModelSelection(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    route_id: ModelRouteId
+    model_id: str = Field(min_length=1, max_length=256)
+    explicit_effort: str | None = Field(default=None, min_length=1, max_length=32)
+
+
+class ModelRouteOption(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    route_id: ModelRouteId
+    model_id: str
+    label: str
+    efforts: tuple[str, ...] = ()
+
+
+class ModelDispatchRoute(ModelSelection):
+    """Non-secret settings observed for a single prepared physical request."""
+
+    effective_effort: str | None = None
+    effort_source: Literal["explicit", "deployment_default", "provider_default"]
+    version: str = Field(min_length=1)
+    transport_id: str = Field(pattern=r"^[0-9a-f]{64}$")
+    transport_retry_limit: int = Field(ge=0)
+
+
+class ModelSelectionUnavailable(ValueError):
+    def __init__(self, selection: ModelSelection, reason_code: ModelSelectionRefusal) -> None:
+        self.selection = selection
+        self.reason_code = reason_code
+        super().__init__(f"会话模型 {selection.route_id}/{selection.model_id} 不可用（{reason_code}）")
 
 
 class ModelToolBranch(BaseModel):
@@ -92,7 +134,7 @@ class ModelActionDefinition(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    name: str = Field(pattern=r"^[A-Za-z0-9_-]{1,64}$")
+    name: str = Field(pattern=MODEL_ACTION_NAME_PATTERN)
     kind: ModelActionKind
     target_name: str = Field(min_length=1)
     description: str = ""
@@ -133,7 +175,7 @@ class ModelActionInvocation(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     call_id: str = Field(min_length=1, pattern=r"^[^\x00]+$")
-    name: str = Field(pattern=r"^[A-Za-z0-9_-]{1,64}$")
+    name: str = Field(pattern=MODEL_ACTION_NAME_PATTERN)
     arguments: dict[str, Any]
 
 
@@ -144,6 +186,14 @@ class ModelAssistantMessage(BaseModel):
     provider_host: str = Field(min_length=1)
     model: str = Field(min_length=1)
     payload: dict[str, Any]
+    transport_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+
+    @model_serializer(mode="wrap")
+    def _serialize_transport_identity(self, handler):
+        value = handler(self)
+        if self.transport_id is None:
+            value.pop("transport_id", None)
+        return value
 
     @model_validator(mode="after")
     def _valid_pairing_identity(self):
@@ -206,6 +256,30 @@ class ModelToolExchange(BaseModel):
         return self
 
 
+class ModelRejectedToolCall(BaseModel):
+    """Public, possibly incomplete fields of a rejected call, presented as data."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    id: str | None = None
+    name: str | None = None
+    arguments: str | None = None
+
+
+class ModelRejectedOutput(BaseModel):
+    """Response provenance and an allowlisted excerpt for explaining a rejection."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    invocation_id: str = Field(min_length=1)
+    attempt_id: str = Field(pattern=r"^[0-9a-f]{32}$")
+    content: str | None = None
+    tool_calls: tuple[ModelRejectedToolCall, ...] = ()
+
+    def public_json(self) -> str:
+        if not self.content and not self.tool_calls:
+            return ""
+        return self.model_dump_json(include={"content", "tool_calls"}, exclude_none=True, exclude_defaults=True)
+
+
 class ModelRuntimeFeedback(BaseModel):
     """A positioned Runtime message without a provider tool exchange."""
 
@@ -213,6 +287,14 @@ class ModelRuntimeFeedback(BaseModel):
     feedback: str = Field(min_length=1)
     context_before: tuple[str, ...] = ()
     before_message_index: int | None = Field(default=None, ge=0)
+    rejected_output: ModelRejectedOutput | None = None
+
+    @model_serializer(mode="wrap")
+    def serialize_rejection(self, handler):
+        value = handler(self)
+        if self.rejected_output is None:
+            value.pop("rejected_output", None)
+        return value
 
 
 class ModelUserHistoryMessage(BaseModel):
@@ -386,6 +468,7 @@ class ModelCapacityRefused(ValueError):
             "output_capacity_exceeded",
             "capacity_profile_mismatch",
             "capacity_payload_unsupported",
+            "history_exchange_unsupported",
         ],
         *,
         check: ModelCapacityCheck | None = None,
@@ -396,6 +479,17 @@ class ModelCapacityRefused(ValueError):
         self.response: StructuredModelResponse[Any] | None = None
         self.prior_responses: tuple[StructuredModelResponse[Any], ...] = ()
         super().__init__(f"{operation} model capacity refused ({reason_code})")
+
+
+class ModelHistoryRefused(ModelCapacityRefused):
+    """The target cannot safely represent a history exchange before it sends."""
+
+    def __init__(self, operation: str, detail: str, *, before_message_index: int | None = None) -> None:
+        super().__init__(operation, "history_exchange_unsupported")
+        self.detail = detail
+        self.before_message_index = before_message_index
+        position = "末尾" if before_message_index is None else f"消息 {before_message_index + 1} 前"
+        self.args = (f"{operation} 无法续接{position}的模型历史。{detail}",)
 
 
 AttemptMilliseconds = Annotated[float, Field(ge=0, allow_inf_nan=False)]
@@ -410,6 +504,7 @@ class ModelAttemptRecord(BaseModel):
     dispatched: bool = False
     dispatched_at: ProcessInstant | None = None
     transport_retry: bool | None = None
+    route: ModelDispatchRoute | None = None
     caller_timed_out: bool = False
     caller_deadline_ms: AttemptMilliseconds | None = None
     transport_error: ModelInvocationFailureCategory | None = None
@@ -593,6 +688,7 @@ class ModelResponseRecord(BaseModel):
     context_projection_ref: str = Field(min_length=1)
     provider_host: str = Field(min_length=1)
     requested_model: str = Field(min_length=1)
+    transport_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     model: str = Field(min_length=1)
     provider_response_id: str | None = None
     payload_json: str = Field(min_length=1)
@@ -609,7 +705,7 @@ class ModelResponseRecord(BaseModel):
         if len({item.choice_index for item in self.stream_protocol_failures}) != len(self.stream_protocol_failures):
             raise ValueError("stream protocol failures require one first failure per choice")
         projection = self._payload_projection(
-            self.payload_json, self.provider_host, self.requested_model
+            self.payload_json, self.provider_host, self.requested_model, self.transport_id,
         )
         if any(getattr(self, name) != value for name, value in projection.items()
                if name != "assistant_message"):
@@ -617,8 +713,17 @@ class ModelResponseRecord(BaseModel):
         return self
 
     @staticmethod
+    def _first_message(envelope: dict[str, Any]) -> dict[str, Any]:
+        choices = envelope.get("choices")
+        if isinstance(choices, list) and choices and isinstance(choices[0], dict):
+            message = choices[0].get("message")
+            if isinstance(message, dict):
+                return message
+        return {}
+
+    @staticmethod
     def _payload_projection(
-        payload_json: str, provider_host: str, requested_model: str
+        payload_json: str, provider_host: str, requested_model: str, transport_id: str | None,
     ) -> _ModelResponseProjection:
         payload = json.loads(payload_json)
         envelope = payload if isinstance(payload, dict) else {}
@@ -628,19 +733,39 @@ class ModelResponseRecord(BaseModel):
             "assistant_message": None,
             "usage": ModelUsageSample.from_provider(envelope.get("usage")),
         }
-        choices = envelope.get("choices")
-        if isinstance(choices, list) and choices and isinstance(choices[0], dict):
-            message = choices[0].get("message")
-            if isinstance(message, dict):
-                try:
-                    projected["assistant_message"] = ModelAssistantMessage(
-                        provider_host=provider_host,
-                        model=requested_model,
-                        payload=message,
-                    )
-                except ValidationError:
-                    pass
+        if message := ModelResponseRecord._first_message(envelope):
+            try:
+                projected["assistant_message"] = ModelAssistantMessage(
+                    provider_host=provider_host,
+                    model=requested_model,
+                    payload=message,
+                    transport_id=transport_id,
+                )
+            except ValidationError:
+                pass
         return projected
+
+    def rejected_output(self) -> ModelRejectedOutput:
+        """Extract only public attempted content, even if no native message can pair."""
+        def text(value: Any) -> str | None:
+            return value if isinstance(value, str) else None
+
+        payload = json.loads(self.payload_json)
+        message = self._first_message(payload) if isinstance(payload, dict) else {}
+        calls = message.get("tool_calls")
+        public_calls = []
+        if isinstance(calls, list):
+            for call in calls:
+                if not isinstance(call, dict):
+                    continue
+                function = call.get("function")
+                function = function if isinstance(function, dict) else {}
+                public = ModelRejectedToolCall(id=text(call.get("id")), name=text(function.get("name")),
+                                               arguments=text(function.get("arguments")))
+                if public.id is not None or public.name is not None or public.arguments is not None:
+                    public_calls.append(public)
+        return ModelRejectedOutput(invocation_id=self.invocation_id, attempt_id=self.attempt_id,
+                                   content=text(message.get("content")), tool_calls=tuple(public_calls))
 
     @classmethod
     def from_payload_json(
@@ -655,13 +780,14 @@ class ModelResponseRecord(BaseModel):
         requested_model: str,
         payload_json: str,
         latency_ms: float,
+        transport_id: str | None = None,
         first_byte_ms: float | None = None,
         first_delta_ms: float | None = None,
         last_delta_ms: float | None = None,
         terminal_frame_ms: float | None = None,
         stream_protocol_failures: tuple[ModelStreamProtocolFailure, ...] = (),
     ) -> "ModelResponseRecord":
-        projection = cls._payload_projection(payload_json, provider_host, requested_model)
+        projection = cls._payload_projection(payload_json, provider_host, requested_model, transport_id)
         return cls(
             invocation_id=invocation_id,
             attempt_id=attempt_id,
@@ -670,6 +796,7 @@ class ModelResponseRecord(BaseModel):
             context_projection_ref=context_projection_ref,
             provider_host=provider_host,
             requested_model=requested_model,
+            transport_id=transport_id,
             payload_json=payload_json,
             latency_ms=latency_ms,
             first_byte_ms=first_byte_ms,
@@ -688,7 +815,7 @@ class ModelResponseRecord(BaseModel):
         if self.stream_protocol_failures:
             return None
         return self._payload_projection(
-            self.payload_json, self.provider_host, self.requested_model
+            self.payload_json, self.provider_host, self.requested_model, self.transport_id,
         )["assistant_message"]
 
     @property
@@ -722,11 +849,15 @@ class ModelInvocationContinuation(BaseModel):
     request_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
     context_projection_ref: str = Field(min_length=1)
     response_records: tuple[ModelResponseRecord, ...] = ()
+    attempts: tuple[ModelAttemptRecord, ...] = ()
     next_dispatch_is_transport_retry: bool = False
 
     @model_validator(mode="after")
     def _record_binding(self) -> "ModelInvocationContinuation":
         attempt_ids: set[str] = set()
+        observations = {attempt.attempt_id: attempt for attempt in self.attempts}
+        if len(observations) != len(self.attempts):
+            raise ValueError("invocation attempt IDs must be unique")
         for record in self.response_records:
             if (
                 record.invocation_id != self.invocation_id
@@ -737,6 +868,12 @@ class ModelInvocationContinuation(BaseModel):
                 raise ValueError("response record does not belong to invocation")
             if record.attempt_id in attempt_ids:
                 raise ValueError("invocation response attempt IDs must be unique")
+            attempt = observations.get(record.attempt_id)
+            if attempt is not None and attempt.route is not None and (
+                attempt.route.transport_id != record.transport_id
+                or attempt.route.model_id != record.requested_model
+            ):
+                raise ValueError("response record does not match its dispatched transport")
             attempt_ids.add(record.attempt_id)
         return self
 
@@ -747,6 +884,7 @@ class ModelInvocationContinuation(BaseModel):
         *,
         invocation_id: str,
         response_records: tuple[ModelResponseRecord, ...] = (),
+        attempts: tuple[ModelAttemptRecord, ...] = (),
     ) -> "ModelInvocationContinuation":
         return cls(
             invocation_id=invocation_id,
@@ -754,6 +892,7 @@ class ModelInvocationContinuation(BaseModel):
             request_digest=model_request_digest(request),
             context_projection_ref=request.context_projection_ref,
             response_records=response_records,
+            attempts=attempts,
         )
 
     def validate_request(self, request: StructuredModelRequest[Any]) -> None:
@@ -846,6 +985,31 @@ class StructuredModelClient(Protocol):
     ) -> StructuredModelResponse[StructuredOutputT]: ...
 
 
+class PreparedModelCall(StructuredModelClient, Protocol):
+    """Measure candidates locally and submit one logical invocation."""
+
+
+class SessionModelCatalog(Protocol):
+    def default_selection(self, principal: AuthenticatedPrincipal) -> ModelSelection: ...
+
+    def options(self, principal: AuthenticatedPrincipal) -> tuple[ModelRouteOption, ...]: ...
+
+    def validate_selection(self, selection: ModelSelection, *, principal: AuthenticatedPrincipal) -> None: ...
+
+    def transport_identity(self, selection: ModelSelection, *, principal: AuthenticatedPrincipal) -> str: ...
+
+    def prepare(self, selection: ModelSelection, *, principal: AuthenticatedPrincipal,
+                expected_transport_id: str | None = None) -> PreparedModelCall: ...
+
+    def recover(
+        self,
+        request: StructuredModelRequest[StructuredOutputT],
+        *,
+        continuation: ModelInvocationContinuation,
+        response_sink: ModelResponseSink | None = None,
+    ) -> StructuredModelResponse[StructuredOutputT] | None: ...
+
+
 class ModelCallIntent(BaseModel):
     call_id: str = Field(default_factory=lambda: uuid4().hex[:12])
     purpose: str
@@ -856,6 +1020,13 @@ class ModelCallIntent(BaseModel):
     )
     structured_output_contract: str
     max_output_tokens: int | None = Field(ge=1)
+
+
+class ModelEgressDestination(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    transport_id: str = Field(pattern=r"^[0-9a-f]{64}$")
+    trust: Literal["external", "local"]
 
 
 class SkillActivationDecision(BaseModel):
@@ -879,6 +1050,7 @@ class ModelInvocationGrant(BaseModel):
     purpose: str
     provider: str
     model: str
+    destination: ModelEgressDestination | None = None
     region: str | None = None
     allowed_egress: Literal["none", "metadata", "content", "sensitive"] = "content"
     context_projection_ref: str
@@ -893,10 +1065,18 @@ class ModelInvocationDenial(BaseModel):
 
 
 __all__ = [
+    "ModelAttemptRecord",
+    "ModelDispatchRoute",
+    "ModelRouteOption",
+    "ModelSelection",
+    "ModelSelectionUnavailable",
+    "PreparedModelCall",
+    "SessionModelCatalog",
     "ModelAssistantMessage",
     "ModelToolResult",
     "ModelToolExchange",
     "ModelRuntimeFeedback",
+    "ModelRejectedOutput",
     "ModelUserHistoryMessage",
     "ModelHistoryEntry",
     "ModelActionDefinition",
@@ -916,6 +1096,7 @@ __all__ = [
     "ModelInvocationUnavailable",
     "ModelCapacityCheck",
     "ModelCapacityRefused",
+    "ModelHistoryRefused",
     "PROVIDER_DIAGNOSTIC_MAX_CHARS",
     "ProviderFailureDiagnostics",
     "ProviderExceptionFrame",

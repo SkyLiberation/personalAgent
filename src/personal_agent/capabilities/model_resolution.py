@@ -8,6 +8,7 @@ from typing import Any, Callable, Generic
 from personal_agent.capabilities.contracts.model import (
     ModelCallIntent,
     ModelCapacityCheck,
+    ModelEgressDestination,
     ModelInvocationDenial,
     ModelInvocationGrant,
     ModelInvocationContinuation,
@@ -45,6 +46,7 @@ class ModelInvocationAdmission:
         *,
         provider: str,
         model: str,
+        destination: ModelEgressDestination | None = None,
     ) -> ModelInvocationGrant:
         if not intent.context_projection_ref:
             raise ModelInvocationDenied(
@@ -65,7 +67,8 @@ class ModelInvocationAdmission:
                     message="model invocation exceeds the configured output budget",
                 )
             )
-        if intent.sensitivity == "restricted" and provider != "local":
+        is_local = destination.trust == "local" if destination is not None else provider == "local"
+        if intent.sensitivity == "restricted" and not is_local:
             raise ModelInvocationDenied(
                 ModelInvocationDenial(
                     call_id=intent.call_id,
@@ -78,12 +81,25 @@ class ModelInvocationAdmission:
             purpose=intent.purpose,
             provider=provider,
             model=model,
+            destination=destination,
             allowed_egress="sensitive"
             if intent.sensitivity == "confidential"
             else "content",
             context_projection_ref=intent.context_projection_ref,
             max_output_tokens=intent.max_output_tokens,
         )
+
+
+def model_call_intent(request: StructuredModelRequest[Any], call_id: str | None = None) -> ModelCallIntent:
+    return ModelCallIntent(
+        **({"call_id": call_id} if call_id else {}),
+        purpose=request.operation,
+        operation=request.operation,
+        context_projection_ref=request.context_projection_ref,
+        sensitivity=request.sensitivity,
+        structured_output_contract=request.output_type.__name__ if request.kind == "structured" else request.kind,
+        max_output_tokens=request.max_tokens,
+    )
 
 
 class GovernedModelClient(Generic[StructuredOutputT]):
@@ -120,19 +136,7 @@ class GovernedModelClient(Generic[StructuredOutputT]):
         continuation: ModelInvocationContinuation | None = None,
         before_send: Callable[[], None] | None = None,
     ) -> StructuredModelResponse[StructuredOutputT]:
-        projection_ref = str(request.context_projection_ref or "")
-        intent = ModelCallIntent(
-            **({"call_id": continuation.invocation_id} if continuation else {}),
-            purpose=request.operation,
-            operation=request.operation,
-            context_projection_ref=projection_ref,
-            sensitivity=request.sensitivity,
-            structured_output_contract=(
-                request.output_type.__name__
-                if request.kind == "structured" else request.kind
-            ),
-            max_output_tokens=request.max_tokens,
-        )
+        intent = model_call_intent(request, continuation.invocation_id if continuation else None)
         skill_decision = SkillActivationDecision(
             call_id=intent.call_id,
             reason_codes=("no_contextual_skill_required",),

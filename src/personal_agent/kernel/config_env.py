@@ -6,7 +6,9 @@ import shutil
 from typing import Any
 
 from dotenv import load_dotenv
+from pydantic import TypeAdapter
 from personal_agent.kernel.contracts.answer_result import AnswerResultConfig
+from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal
 from personal_agent.kernel.contracts.tool import ConversationToolProfile
 from personal_agent.kernel.mcp_names import mcp_tool_name
 from personal_agent.kernel.model_provider import ModelProvider, resolve_model_provider
@@ -27,6 +29,7 @@ from personal_agent.kernel.config_models import (
     ModelCapacityConfig,
     OpenAIConfig,
     PolicyConfig,
+    SessionModelRouteConfig,
     SkillScopesConfig,
     StructuredConfig,
     WebApiConfig,
@@ -179,6 +182,12 @@ def settings_from_env(settings_cls: type):
             output_transport=os.getenv("STRUCTURED_OUTPUT_TRANSPORT", "json_object"),
             extra_body=structured_extra_body,
             capacity=_parse_model_capacity_env("STRUCTURED_MODEL_CAPACITY"),
+        ),
+        session_model_routes=TypeAdapter(tuple[SessionModelRouteConfig, ...]).validate_json(
+            os.getenv("PERSONAL_AGENT_SESSION_MODEL_ROUTES", "[]")
+        ),
+        session_model_default_principals=TypeAdapter(tuple[AuthenticatedPrincipal, ...] | None).validate_json(
+            os.getenv("PERSONAL_AGENT_SESSION_MODEL_DEFAULT_PRINCIPALS", "null")
         ),
         firecrawl=FirecrawlConfig(
             api_key=os.getenv("FIRECRAWL_API_KEY"),

@@ -8,9 +8,14 @@
 
 | 具体问题 | 上位问题与事实入口 | 唯一候选正文 |
 | --- | --- | --- |
+| 如何从原请求查全跨轮交付，并从某次模型调用追到历史替换 | [会话观测](session-observation.md)、[Marathon 回忆题归档](../../problems/marathon/marathon-0.md) | [任务交付视图与模型历史追溯](task-outcome-evidence.md) |
+| 刷新或断线后，用户需要从同一位置续看输入、步骤、审批与后台结果轮 | [DeepSeek Harness 观测场景](../../business/observation.md)、[已有按步骤工具诊断](../completed/conversation-step-tool-observability.md) | [会话事件与可恢复观测](session-observation.md) |
+| 用户要修正当前任务或排下一轮，插件和后台作业也可能在此时送来信息 | [Agent 主循环的输入时机](../../business/agent-loop.md)、[同轮补充实跑](../../problems/DynaRev/cruise-steering.md) | [会话收件箱、上下文注入与唤醒](session-input-inbox.md) |
+| 模型已提议工具，预算在派发前耗尽，下一轮因缺少配对结果返回 409 | [Marathon 第 143–144 轮](../../problems/marathon/marathon-0.md) | [工具派发前耗尽预算后的会话接续](tool-budget-turn-continuation.md) |
 | 计划送审连带拒绝合法工具，三个会话控制动作依赖公共解码分支 | [主循环与工具边界](conversation-loop-boundaries.md#工具粒度和模型可见面的收敛) | [会话控制工具与轮次交接](conversation-control-tools.md#实施结果与验证)。Web 审阅和混批回放已验证。 |
 | 普通回答直接交付，长任务在同一会话自动续跑 | [现行会话轮次](../../architecture/core-architecture-current-state.md#32-会话运行与主决策的现状) | [可选长任务 Goal、三个工具及其验收](analysis-goal-maintenance.md#同一会话的可选长任务-goal)。显式命令续跑已验证，自然语言 CSV 的分轮要求未通过。[实际结果](analysis-goal-maintenance.md#2026-12-02-验收结果) |
-| 子 Agent 续发与后台结果回交 | [委派结果交接](../../vsDSH/2026-11-27-subagent-result-delivery.md)、[MS-Eval 原题](../../../evals/MS-Eval/README.md) | [可继续的子 Agent 与后台结果回到父会话](continuable-agents-and-background-results.md) |
+| 子 Agent 续发与首版原轮结果回交 | [委派结果交接](../../vsDSH/2026-11-27-subagent-result-delivery.md)、[MS-Eval 原题](../../../evals/MS-Eval/README.md) | [可继续的子 Agent 与后台结果回到父会话](continuable-agents-and-background-results.md) |
+| 后台 Bash 在原轮答复后继续执行，并将结果主动发到同一会话 | [DeepSeek Harness 作业场景](../../business/jobs.md)、[现行原轮等待验收](continuable-agents-and-background-results.md#当前验收记录) | [后台作业执行、等待与跨轮回报](background-jobs.md) |
 | Prompt 语言及生成／评分配置替换 | [封存输入与验证](verify_results/prompt-language-mimo.md) | [语言与 MiMo 配置 Spec](prompt-language-selection.md)；已固化的工程提示与动态反馈见[完成记录](../completed/english-owned-feedback.md) |
 | `CONVERSATION-LOOP-BOUNDARIES-001`：模型交互 Schema、原生动作、交付与恢复 | [完整运行结果及适用边界](conversation-loop-schema.md#16-完整运行结果与实际边界) | [统一交互契约](conversation-loop-schema.md)、[终答职责收窄候选](conversation-loop-schema.md#17-终答入口的框架分析与职责收窄候选) |
 | `CONVERSATION-JOURNAL-BOUNDARIES-001`：Journal 同时装配给会话和工具执行 | [现行会话与轮次](../../architecture/core-architecture-current-state.md#32-会话运行与主决策的现状) | [拆分 Conversation Journal 的职责](conversation-loop-boundaries.md#拆分-conversation-journal-的职责) |

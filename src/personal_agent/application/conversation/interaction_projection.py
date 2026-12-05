@@ -13,6 +13,7 @@ from .context_materialization import (
     GREP_FILE_CAPABILITY,
 )
 from .models import ActionObservation, ArtifactSourceInput, DecisionFeedback, InteractionInput, InteractionTrace
+from .history_models import HistoryNode
 from personal_agent.application.artifacts.models import artifact_file_path
 from personal_agent.capabilities.contracts.model import ModelActionDefinition
 from .file_search import GrepFileArguments
@@ -22,6 +23,7 @@ class ProjectedInteractionInput(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
     observation: InteractionInput
     executed_query: GrepFileArguments | None = None
+    source: HistoryNode | None = None
 
 
 def _separate_executed_query(
@@ -199,6 +201,8 @@ def render_interaction_input(
     if isinstance(observation, DecisionFeedback):
         return render_decision_feedback(observation, prompts=prompts)
     if isinstance(observation, ActionObservation):
+        if fact := observation.injected_context:
+            return prompts.render("conversation.context.execution_data", data=fact.model_dump_json(exclude_none=True))
         if notice := observation.deferred_notice:
             return prompts.render("conversation.deferred_result", data=json.dumps({
                 "work": notice.work.model_dump(mode="json"), "version": notice.version,

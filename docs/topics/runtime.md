@@ -24,6 +24,10 @@ HTTP / CLI / Message Adapter
 
 同一轮内，模型可以使用业务工具并消费回执，也可以直接交付。长任务可通过 `create_goal` 或用户的 `/goal` 创建，宿主在会话空闲且已激活时接纳新的自动轮。[会话服务和驱动](../adr/0066-session-goal.md)
 
+后台 Bash 的版本化结果由 Conversation Journal 接收。原轮按步骤或等待边界领取。普通 Web 原轮可以先收尾，由同源 Goal 读取并领取结果，或按原任务的权限和剩余额度接纳独立、只读的结果轮。可推进的当前轮优先恢复，已受理的用户后续轮优先于自动开轮。[后台作业契约](../adr/0064-continuable-agents-and-background-results.md)
+
+Web 用户消息先写会话收件箱。宿主在原轮可恢复或前驱正常释放后推进，浏览器关闭不改变已接纳输入。插件事实随合法模型步骤领取；等待计划审阅时，仅原版本决定可以解除该阻塞。[会话收件箱](../adr/0067-web-session-input-inbox.md)
+
 
 `AgentRuntime` 装配 Conversation 的预算组件。它根据已提交用量和运行截止判断能否发起新模型请求或派发动作，并分配工具及 Agent 委派额度。Journal 持有用量、执行预留和结算，恢复沿用原截止。具体关口见[运行预算](../budge/README.md)。
 
@@ -74,9 +78,9 @@ Plan 是否开始新一轮以同一会话和身份下 Journal 已接纳的 answe
 
 普通模式通过独立的 `control_request_clarification` 提交需要用户回答的问题。它独占当次模型调用。Runtime 保存调用身份和实际问题，并以 `clarification_required` 向客户端返回。客户端在同一会话继续发送用户回复，主循环按原时间顺序消费问题和回复。普通答案由无工具调用的完整正文提交，限制或失败由独立状态报告提交。
 
-LongDS 无人值守入口采用测试模式。各阶段先组装可用动作，再滤掉 `control_request_clarification`。请求构造和 Runtime 解码消费同一份声明。配置随答复协议绑定到运行及会话。目标补丁保存既有问答的接受事实，新问题统一走独立澄清工具。[澄清协议和验收](../adr/0055-unified-conversation-answer.md#澄清由独立工具提交)
+LongDS 无人值守入口采用测试模式。步骤声明省略 `control_report_turn_status`、`control_request_clarification`、`control_restrict_execution` 和 `control_working_plan`。工作清单能够进入人工审阅，因此在该模式中一并撤下。请求构造和 Runtime 解码消费同一份声明，未声明调用沿原路径拒绝。模型以普通 Markdown 交付可确认的结果，并在正文说明局限或缺失依据。真实执行失败、预算和权限仍由 Runtime 处理。配置随答复协议绑定到运行及会话。[t12 依据与验收](../optimization/to_verify/conversation-control-tools.md#无人值守评测的流程控制)
 
-离线回放已核对 Task2 第 24 轮的原调用在两种模式下均被拒绝。独立澄清在普通模式可提交并接续用户回复，测试模式拒绝该调用并保留目标读取。回放覆盖中英文和目标待维护、普通答复两个阶段。原实发请求（`.tmp/gc34/c-recovery/sdk/9dfd11b4d60544d1b1dcea3ff65f461c.http.request.json`） · 原第 24 轮轨迹（`.tmp/gc34/c-recovery/turn-24.trace.json`）
+早期独立澄清验证覆盖中英文以及当时的目标待维护和普通答复阶段。正常交互允许独立提问和接续用户回复，无人值守声明拒绝该调用。[澄清协议和历史验收](../adr/0055-unified-conversation-answer.md#澄清由独立工具提交)
 
 整稿 verifier 注册为 `workflow_activity`，由运行系统调用并生成 `SemanticVerificationReceipt`，不进入模型可见能力。Verifier 聚合 `passed|failed`；运行系统将失败反馈交回主循环，模型可重新作答或继续取证。下一轮额度耗尽时停止。
 
@@ -99,9 +103,11 @@ Conversation 的查询执行说明与可引用来源由[Context 专题](context-
 
 ## Durable execution
 
-应用内 Research 及其内置 Procedure 已退役。通用 [Procedure 目录](../../src/personal_agent/runtime/procedure_runtime.py) 没有内置定义。[ADR 0062](../adr/0062-remove-research-tools.md)
+应用内 Research 及其内置 Procedure 已退役。[ADR 0062](../adr/0062-remove-research-tools.md)
 
-内部清理项 `RUNTIME-EVENT-01` 已删除 `task.py` 中无消费者的 `ExecutionEvent` 定义及导出，并同步模块说明。验收通过。`rg` 在 `src`、`scripts` 和 `evals` 中未找到旧符号，前后对照确认其余模块 AST 一致，固定流程、组合根、CLI 和 Web 模块均可导入。
+通用 Procedure 目录、CLI 的流程评测登记、部署与试运行、步骤投影校验器，以及执行回放管理接口和它们的存储与契约已于 2026-12-04 删除。删除前这些接口在 `src`、`evals`、`scripts` 中没有生产消费者。见[删除记录](../optimization/completed/procedure-replay-admin-removal.md)。
+
+`runtime/run_manager.py` 的运行与 lease 原语、`execution/contracts/journal.py` 的执行日志契约和 `infra/storage/postgres_run_repository.py` 仍没有调用方，不属于本次删除。
 
 - Conversation Journal 保存会话顺序、冻结的前驱修订、本轮原话、typed inputs、用量、执行顺序、最终消息和工作清单。全量会话消息由已提交事实重建。
 - 待确认的工作区变更和执行回执留在原 Turn 中，恢复时继续使用同一命令身份。
@@ -137,6 +143,6 @@ Conversation 拥有最终答复。模型根据当前目标选择可读附件、�
 - 一个业务事实只有一个 owner 和写入口；
 - 没有失败 baseline 与生产消费者时，不增加 Planner、Workflow、checkpoint、Registry 或兼容层。
 
-REST／SSE 共享安全错误投影，分别标明模型输出协议、上游请求或本地运行错误；字段与状态映射见 [API](../api.md#post-apiconversationturns)。
+REST 查询和会话 SSE 共享已提交交付的安全错误投影，分别标明模型输出协议、上游请求或本地运行错误。需要先于下一次模型决策完成的评测计算通过决策前扩展加入，纯采集者跟随会话提交。[API](../api.md#sse-响应) · [ADR 0068](../adr/0068-web-session-observation.md)
 
 旧核验实验及当时使用的配置见[历史评测](../optimization/to_verify/verify_results/analysis-correctness.md)。

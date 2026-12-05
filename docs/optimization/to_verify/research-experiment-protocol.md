@@ -334,7 +334,7 @@ BEIR BM25 示例会删除并重建指定索引，适配器须绑定实验专用�
 
 本例允许读取获准实验数据和模型、写本作业输出及实验索引，不赋予私人知识库或生产存储权限。固定基线落实参数／权限校验、作业控制和专用资源；P1 增加非受信模型程序，须在开放前落实文件、网络、凭据、资源和评分端的物理执行边界。不能仅由非法参数推导完整平台，也不能用固定入口或导入名单代替代码隔离。独立工程后端的真实隔离与故障检查由 [先行交付：独立实验工具 Implementation Plan](verify_results/research-experiment.md#31-先行交付独立实验工具-implementation-plan) 记录，生产调用的适用边界按[验证记录](verify_results/research-experiment.md)解释；动态安装和任意宿主 Shell 仍不在本切片。
 
-2026-10-19 静态核对现有 [ToolGateway](../../../src/personal_agent/governance/gateway.py)、[ProcedureRuntime](../../../src/personal_agent/runtime/procedure_runtime.py)、[run_manager](../../../src/personal_agent/runtime/run_manager.py)及 [Compose](../../../docker-compose.yml)，身份见[本轮源码清单](../../../.tmp/experiment-execution-boundary-20261019/source-manifest.json)：Gateway 的线程等待超时及 `future.cancel()` 不证明执行停止；Procedure 的编排、run 的状态／lease 不提供操作系统资源隔离。现有 research worker 挂载应用数据并继承应用环境，不能原样作为本例最小权限环境。下述部署契约已在生产适配器装配；工程实测范围见 [完整落地 Implementation Plan](verify_results/research-experiment.md#32-完整落地-implementation-plan)，完整产品和故障验收尚未完成。
+2026-10-19 静态核对现有 [ToolGateway](../../../src/personal_agent/governance/gateway.py)、ProcedureRuntime（已于 2026-12-04 删除）、[run_manager](../../../src/personal_agent/runtime/run_manager.py)及 [Compose](../../../docker-compose.yml)，身份见[本轮源码清单](../../../.tmp/experiment-execution-boundary-20261019/source-manifest.json)：Gateway 的线程等待超时及 `future.cancel()` 不证明执行停止；Procedure 的编排、run 的状态／lease 不提供操作系统资源隔离。现有 research worker 挂载应用数据并继承应用环境，不能原样作为本例最小权限环境。下述部署契约已在生产适配器装配；工程实测范围见 [完整落地 Implementation Plan](verify_results/research-experiment.md#32-完整落地-implementation-plan)，完整产品和故障验收尚未完成。
 
 | 边界 | 首版最小设计及责任 |
 | --- | --- |

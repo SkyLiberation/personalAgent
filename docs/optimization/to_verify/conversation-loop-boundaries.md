@@ -937,7 +937,7 @@ Web、CLI 和飞书进入同一个 Conversation 提交用例。认证后，Journ
 
 #### 正式入口与评测
 
-普通 Web 轮次执行期间的补充指令以原 `turn_id` 进入 `POST /api/conversation/turns/{turn_id}/steer`。入口、并发提交及恢复契约见 [ADR 0054](../../adr/0054-session-run-step-journal.md#同轮补充指令)。
+普通 Web 补充指令经会话输入入口，以 `steer` 和原轮 ID 受理。入口和恢复契约见 [ADR 0067](../../adr/0067-web-session-input-inbox.md)。
 
 #### 终答提交前接续（L-18）
 
@@ -951,13 +951,13 @@ Web、CLI 和飞书进入同一个 Conversation 提交用例。认证后，Journ
 
 | 操作 | 入口契约 |
 | --- | --- |
-| 创建与续聊 | `POST /api/conversation/turns` 接收 `session_id`、`client_request_id`、本次 `text` 和可选附件引用。首轮明确传 `create_session: true`，可使用准备阶段预分配的 Session ID。续聊省略该字段。未知或不可见的 Session 返回 404，已有 Session 的不同创建请求返回 409。 |
+| 创建与续聊 | 会话输入入口按 `followup` 受理。首次显式传 `create_session: true`，续聊提交新的请求标识。未知或不可见会话返回 404，重复创建返回 409。 |
 | 重复提交 | 沿用 `submitted_turn_id` 根据主体、Session 和 `client_request_id` 得到稳定 `turn_id`，先查原 Turn。冻结操作类型、输入、附件和执行绑定相同则返回原 ID 和状态，仍执行中返回 202。请求键相同但绑定有变化时返回 409，且零新派发。 |
 | 新输入遇到未结束轮次 | 若末轮正在执行、可恢复未结束、等待阻塞性结构化决定或还有未决副作用，返回 409，并在权限允许时指向原 `turn_id`。恢复或决定处理完，且原轮已到可接续边界后，用户可再次提交新输入。已交付的澄清或计划审阅提示允许下一条自然语言输入。 |
 | 查询、恢复与决定 | `GET /api/conversation/turns/{turn_id}` 只读。原 `resume` 和各决定入口继续定位同一 Turn，检查认证主体、入口权限和原执行绑定。从原输入、Step 和回执接续，已结束则返回原结果。 |
 | CLI | 显式选择新会话或传已有 `session_id`。新会话可由 CLI 生成 ID；提交时携带请求键，结果显示 Session 与 Turn 身份。脚本重提沿用原请求键，显式恢复使用 `--resume-turn-id`。 |
 | 飞书 | 已认证事件提供现有渠道 Session ID 和 `event_id`。Conversation 在同一事务内为首个合法事件创建 Session，后续事件只追加。事件重投读取原 Turn 及已登记附件。用户可以在原会话发送 `恢复轮次 <turn_id>`。 |
-| SSE | 与 JSON 共用 `POST /api/conversation/turns`，`Accept: text/event-stream` 选择 SSE 响应。Turn 登记后首个事件返回 `turn_id`。断连后按已知身份查询；未收到身份时按原请求键及原输入重提。浏览器保留待完成的原请求，刷新后仍可重提同一轮。 |
+| SSE | 已接入的 Turn 通过只读 `GET /api/conversation/turns/{turn_id}/events` 观察。断开后可用原轮次重读。 |
 
 例如，第 17 轮列出了五个待复核的市场。客户端丢失本地聊天记录后提交 `{"session_id":"S","client_request_id":"r18","text":"复核上一轮列出的五个市场"}`。Journal 读取已提交的第 17 轮答复，建立第 18 轮并冻结前驱。若第 17 轮仍待工作区批准，返回 409，用户从原轮次处理批准。
 

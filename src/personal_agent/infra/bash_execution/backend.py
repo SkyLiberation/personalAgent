@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from datetime import datetime, timezone
 from hashlib import sha256
 import logging
@@ -141,21 +141,25 @@ class NativeBashExecutionBackend:
 
     def execute_background(
         self, command: BashExecutionCommand, locate_input: BashInputLocator, *,
-        run_deadline_at: datetime, cancellation_requested: Callable[[], bool],
+        run_deadline_at: datetime, cancellation_requested: Callable[[], bool], on_started: Callable[[], None],
     ) -> BashBackendOutcome:
         if not self.profile.allow_background or self._persistent is not None or command.background_parent is None:
             raise PermissionError("Native Bash background execution is disabled")
         return self._execute(command, locate_input, run_deadline_at=run_deadline_at,
-                             cancellation_requested=cancellation_requested)
+                             cancellation_requested=cancellation_requested, on_started=on_started)
 
     def _execute(
         self, command: BashExecutionCommand, locate_input: BashInputLocator, *,
         run_deadline_at: datetime, cancellation_requested: Callable[[], bool] | None = None,
+        on_started: Callable[[], None] | None = None,
     ) -> BashBackendOutcome:
         root = self._root(command)
         if command.deadline_at > run_deadline_at:
             raise ValueError(self._prompts.render("bash_backend.deployment"))
-        with self._lock:
+        # Background jobs are admitted only on the isolated profile and hold
+        # their own cross-process claim. The foreground workspace lock still
+        # guards persistent and shared workspace state.
+        with (nullcontext() if command.background_parent is not None else self._lock):
             root.mkdir(parents=True, exist_ok=True)
             try:
                 with (root / "command.json").open("x", encoding="utf-8") as stream:
@@ -174,7 +178,8 @@ class NativeBashExecutionBackend:
                 verified_inputs = self.tasks.verified_inputs if self._persistent is not None else None
                 stage_inputs(inputs, command, locate_input, verified_inputs=verified_inputs)
                 scratch = self.tasks.prepare(command) if command.task_workspace is not None else None
-                outcome = self._run(command, inputs, scratch, cancellation_requested=cancellation_requested)
+                outcome = self._run(command, inputs, scratch, cancellation_requested=cancellation_requested,
+                                    on_started=on_started)
             except BashWorkspaceUnavailable:
                 outcome = _unavailable(status="failed", error_code="workspace_unavailable")
             except Exception:
@@ -228,6 +233,7 @@ class NativeBashExecutionBackend:
     def _run(
         self, command: BashExecutionCommand, inputs: Path, scratch: Path | None, *,
         cancellation_requested: Callable[[], bool] | None = None,
+        on_started: Callable[[], None] | None = None,
     ) -> BashBackendOutcome:
         if cancellation_requested is not None and cancellation_requested():
             return _unavailable(status="cancelled", error_code="cancelled", elapsed_seconds=0.0)
@@ -249,7 +255,7 @@ class NativeBashExecutionBackend:
             if version is not None:
                 env[WORKSPACE_VERSION_ENV] = version
             outcome = self._run_once(argv, env, command, started=started, deadline=deadline,
-                                     cancellation_requested=cancellation_requested)
+                                     cancellation_requested=cancellation_requested, on_started=on_started)
         if action is not None and outcome.execution.status == "succeeded":
             digest, _, stdout = outcome.stdout.partition(b"\n")
             self.tasks.observe(action.file_path, _FILE_DIGEST.validate_python(digest.decode("ascii")))
@@ -259,10 +265,15 @@ class NativeBashExecutionBackend:
     @staticmethod
     def _run_once(
         argv: list[str], env: dict[str, str], command: BashExecutionCommand, *, started: float, deadline: float,
-        cancellation_requested: Callable[[], bool] | None = None,
+        cancellation_requested: Callable[[], bool] | None = None, on_started: Callable[[], None] | None = None,
     ) -> BashBackendOutcome:
         with Popen(argv, env=env, stdin=DEVNULL, stdout=PIPE, stderr=PIPE, start_new_session=True) as process:
             try:
+                if on_started is not None:
+                    try:
+                        on_started()
+                    except Exception:
+                        logger.exception("Could not publish Bash launch evidence for %s", command.command_digest)
                 status, stdout, stderr, truncated = _capture(
                     process, command, deadline, cancellation_requested=cancellation_requested,
                 )
@@ -293,23 +304,37 @@ class NativeBashExecutionBackend:
         root = self._root(command)
         output = root / "execution"
         record = output / "result.json"
-        with self._lock:
+        background = command.background_parent is not None
+        with (nullcontext() if background else self._lock):
             if not record.is_file():
-                return _unavailable()
-            self._snapshot(root, command)
-            saved = _Result.model_validate_json(record.read_bytes())
-            if saved.command_digest != command.command_digest:
-                raise ValueError(self._prompts.render("bash_recovery.capture_binding"))
+                # Native dispatch always creates this directory before launch.
+                # Its absence proves there is no process to reclaim. With a
+                # claim marker but no capture we have no equivalent proof.
+                return _unavailable(holds_capacity=background and output.is_dir())
+            try:
+                self._snapshot(root, command)
+                saved = _Result.model_validate_json(record.read_bytes())
+                if saved.command_digest != command.command_digest:
+                    raise ValueError(self._prompts.render("bash_recovery.capture_binding"))
+            except (OSError, ValueError):
+                if not background:
+                    raise
+                return _unavailable(holds_capacity=True)
             stdout_file, stderr_file = output / "stdout.json", output / "stderr.log"
-            if not (stdout_file.is_file() and stderr_file.is_file()):
-                return BashBackendOutcome(execution=saved.fact.model_copy(update={"output_available": False}),
-                                          stdout=b"", stderr=b"")
-            stdout, stderr = stdout_file.read_bytes(), stderr_file.read_bytes()
-            if (len(stdout) > command.limits.stdout_bytes or len(stderr) > command.limits.stderr_bytes
-                    or sha256(stdout).hexdigest() != saved.stdout_digest
-                    or sha256(stderr).hexdigest() != saved.stderr_digest):
-                raise ValueError(self._prompts.render("bash_recovery.output_incomplete"))
-            return BashBackendOutcome(execution=saved.fact, stdout=stdout, stderr=stderr)
+            if stdout_file.is_file() and stderr_file.is_file():
+                try:
+                    stdout, stderr = stdout_file.read_bytes(), stderr_file.read_bytes()
+                    if (len(stdout) > command.limits.stdout_bytes or len(stderr) > command.limits.stderr_bytes
+                            or sha256(stdout).hexdigest() != saved.stdout_digest
+                            or sha256(stderr).hexdigest() != saved.stderr_digest):
+                        raise ValueError(self._prompts.render("bash_recovery.output_incomplete"))
+                except (OSError, ValueError):
+                    if not background:
+                        raise
+                else:
+                    return BashBackendOutcome(execution=saved.fact, stdout=stdout, stderr=stderr)
+            return BashBackendOutcome(execution=saved.fact.model_copy(update={"output_available": False}),
+                                      stdout=b"", stderr=b"")
 
     def close_task_workspace(self) -> None:
         with self._lock:
@@ -362,9 +387,10 @@ def _capture(
 
 def _unavailable(
     *, status: ProcessStatus = "unknown", error_code: ErrorCode = "backend_unknown", elapsed_seconds: float | None = None,
+    holds_capacity: bool = False,
 ) -> BashBackendOutcome:
     return BashBackendOutcome(
         execution=BashExecutionFact(status=status, output_available=False, error_code=error_code,
                                     elapsed_seconds=elapsed_seconds),
-        stdout=b"", stderr=b"",
+        stdout=b"", stderr=b"", holds_capacity=holds_capacity,
     )

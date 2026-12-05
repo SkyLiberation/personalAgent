@@ -82,6 +82,30 @@ class StructuredConfig(_ModelEndpointConfig):
     capacity: ModelCapacityConfig | None = None
 
 
+class SessionModelRouteConfig(_StrictBase):
+    """Deployable public option; the credential is read from its named environment variable."""
+
+    route_id: str = Field(pattern=r"^[a-z][a-z0-9_-]{0,63}$")
+    label: str = Field(min_length=1, max_length=128)
+    credential_env: str = Field(pattern=r"^[A-Za-z_][A-Za-z0-9_]*$")
+    configuration: StructuredConfig
+    efforts: tuple[str, ...] | None = None
+    allowed_principals: tuple[AuthenticatedPrincipal, ...] | None = None
+    trust: Literal["external", "local"] = "external"
+
+    @model_validator(mode="after")
+    def validate_model_route(self) -> SessionModelRouteConfig:
+        if self.route_id == "default":
+            raise ValueError("default model route is configured by structured")
+        if self.configuration.api_key is not None:
+            raise ValueError("session model route credentials require credential_env")
+        if not self.configuration.base_url or not self.configuration.model.strip():
+            raise ValueError("session model route requires an endpoint and a model")
+        if self.efforts is not None and len(set(self.efforts)) != len(self.efforts):
+            raise ValueError("session model route efforts must be unique")
+        return self
+
+
 class FirecrawlConfig(_StrictBase):
     api_key: str | None = None
     base_url: str = "https://api.firecrawl.dev"
@@ -285,6 +309,9 @@ class DeferredWorkspaceHandleConfig(_StrictBase):
 
 class DeferredWorkConfig(_StrictBase):
     local_agents: bool = False
+    job_result_delivery: Literal["wakeup", "quiet"] = "wakeup"
+    max_result_wakeups: int = Field(default=4, ge=0)
+    max_job_workers: int = Field(default=2, ge=1)
     deadline_seconds: int = Field(default=1_200, ge=1)
     max_active_agents: int = Field(default=2, ge=1)
     max_active_jobs: int = Field(default=2, ge=1)

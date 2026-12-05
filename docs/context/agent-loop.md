@@ -1,5 +1,7 @@
 # Agent loop 上下文模式
 
+主模型调用在持久登记时固定历史来源位置，包含有序前驱、当前 Turn 修订和来源到请求区块的映射。工具回执剪枝与摘要在 Journal 中提交直接替换，构造器和授权诊断以同一折叠解释该位置。来源标签只在诊断读取时使用，模型输入继续使用原消息和工具配对。[任务及历史来源设计](../optimization/to_verify/task-outcome-evidence.md#4-r2-从一次模型调用追到原消息)
+
 主模型读取本轮输入、冻结的会话前驱和获准工具。普通问题首步可直接交付正文或调用工具。Web 宿主为需要跨轮的工作装配会话 Goal。模型决定何时使用目标工具，Runtime 负责授权、版本和执行状态。[会话 Goal 决定](../adr/0066-session-goal.md)
 
 ## 1. 目标与输入责任
@@ -8,7 +10,7 @@
 
 空会话通过 Web 命令创建 Goal 时，首个自动轮从创建记录取回用户提交的完整命令。模型先收到宿主续轮指令，再收到这条原始 `user` 命令。后续决策按原顺序接续同一份命令、助手调用和回执。会话已有聊天记录时沿用真实前驱。[会话 Goal 决定](../adr/0066-session-goal.md)
 
-**会话接续。** SQLite Journal 固定本轮有权读取的前驱、任务文件和执行授权。历史保留真实用户原话、系统续轮指令、已交付答复及成对的工具调用和结果。后台结果在原父 Turn 的下一步接续。[历史投影](../../src/personal_agent/application/conversation/model_history.py) · [后台结果](../adr/0064-continuable-agents-and-background-results.md)
+**会话接续。** SQLite Journal 固定本轮有权读取的前驱、任务文件和执行授权。历史保留真实用户原话、系统续轮指令、已交付答复及成对的工具调用和结果。子任务结果进入原父轮，后台作业结果可由原轮、同源 Goal 或独立结果轮领取。[历史投影](../../src/personal_agent/application/conversation/model_history.py) · [后台结果](../adr/0064-continuable-agents-and-background-results.md)
 
 **同轮补充。** Web 用户在运行中追加的消息按原文进入下一步，位置在此前已完成的助手和工具交换之后。用户可以补充或纠正当前工作。更改会话 Goal 须经过该 Goal 的写入口。[同轮补充指令](../adr/0054-session-run-step-journal.md#同轮补充指令)
 
@@ -72,7 +74,7 @@ The ordinary tool-call limit for this turn has been reached. The tools are still
 
 模型选择工具后，Runtime 按当步声明校验参数和权限。下一次请求同时保留助手调用、对应调用 ID 的工具回执及已发生的拒绝或失败。独占的 `control_restrict_execution` 接纳本轮的只读、先审阅或暂停要求。后续声明和实际派发按已接纳的限制收窄。
 
-测试模式由部署配置 `PERSONAL_AGENT_ANSWER_RESULT` 的 `test_mode` 开启，生产部署默认为 `false`。LongDS 入口启用该配置。Runtime 统一从各阶段的模型工具中移除 `control_request_clarification`，调用校验使用同一份声明。目标补丁只维护目标与已有问答的接受事实。[运行方式与验证](../topics/runtime.md#回答测试模式)
+LongDS 的测试模式在步骤投影撤下会话本地流程控制和轮次状态报告。模型请求和动作解码使用同一份声明。可确认的结果及局限通过普通答复交付。[回答测试模式](../topics/runtime.md#回答测试模式)
 
 ### 2.1 会话 Goal 与系统续轮
 
@@ -133,6 +135,7 @@ Toolathlon `notion-hr` 第 16 至 17 次请求曾在工具历史前重复发送�
 主循环触发请求准备 Hook，再通过历史读取接口取得用户消息、原生工具交换和附加上下文。`AgentRuntime` 为这两个入口挂载历史插件。插件负责压力、裁剪、摘要和候选校验。[接入边界](../architecture/hooks.md#模型请求准备与历史压缩)
 
 - 原生历史保留角色、调用身份和配对结果。Runtime 拒绝和业务完成反馈随原交换出现，后续实际修复按发生顺序接续。
+- 会话模型切换按[模型选择 Spec](../optimization/completed/session-model-selection.md#6-模型-b-怎样读懂模型-a-的工具回执)在目标 Adapter 编码有效历史。来源身份满足原生条件时继续使用原生消息。可移植交换只携带可见正文、调用 ID、工具名、原始参数和按序配对的回执。配对缺项或目标协议无法表达时在 HTTP 前停止。拒绝原件只通过已记录的来源与已可见的拒绝反馈进入编码，历史压缩与可见性继续约束该投影。
 - 主循环继承同一可见分支中的历轮实际过程；核对主体、会话、run、用户轮次和调用身份，不能仅凭重复的局部动作编号消耗或去重反馈。只读取当时已发生且当前可见的材料，不恢复越权内容或未来判决。
 - 历史摘要消费已发生的用户输入或续轮指令、工具调用、原回执、修订及交付。Journal 和 Artifact 保存原件。当前续轮来源和权限从服务端提交的记录恢复，模型摘要不能修改这些事实。
 - 单次超限回执的预览和窗口续读见[工具输出超限的处理](tool.md)。原生回执被历史压缩覆盖后，按下节投影原件定位。

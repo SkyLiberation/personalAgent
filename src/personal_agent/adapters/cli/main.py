@@ -15,7 +15,7 @@ from personal_agent.application.conversation.errors import (
     ConversationTurnBlocked,
     ConversationTurnPending,
 )
-from personal_agent.application.conversation.service import submitted_turn_id
+from personal_agent.application.conversation.session_inbox import submitted_turn_id
 from personal_agent.kernel.contracts.scope import (
     AuthenticatedPrincipal, require_unqualified_user_id,
 )
@@ -182,87 +182,6 @@ def entry(
             typer.echo(str(exc), err=True)
             raise typer.Exit(code=1) from exc
         typer.echo(_format_conversation_result(result, client_request_id))
-
-
-@app.command("procedure-eval-record")
-def procedure_eval_record(
-    procedure_id: str = typer.Argument(...),
-    version: str = typer.Argument(...),
-    passed: bool = typer.Option(..., help="Whether the suite passed."),
-    suite: str = typer.Option("default"),
-    score: float | None = typer.Option(None),
-    metrics_json: str = typer.Option("{}"),
-    report_json: str = typer.Option("{}"),
-) -> None:
-    """Record an eval result for CI/deployment gating."""
-    with _build_service() as service:
-        result = service.record_procedure_eval_run(
-            procedure_id,
-            version,
-            suite=suite,
-            passed=passed,
-            score=score,
-            metrics=json.loads(metrics_json),
-            report=json.loads(report_json),
-        )
-        typer.echo(json.dumps({
-            "eval_run_id": result.eval_run_id,
-            "procedure_id": result.procedure_id,
-            "version": result.version,
-            "suite": result.suite,
-            "passed": result.passed,
-            "score": result.score,
-        }, ensure_ascii=False, indent=2))
-
-
-@app.command("procedure-deploy")
-def procedure_deploy(
-    procedure_id: str = typer.Argument(...),
-    stable_version: str = typer.Argument(...),
-    environment: str = typer.Option("default"),
-    status: str = typer.Option("stable"),
-    canary_version: str | None = typer.Option(None),
-    canary_percent: int = typer.Option(0, min=0, max=100),
-    eval_suite: str = typer.Option("default"),
-    force: bool = typer.Option(False, help="Bypass eval gate."),
-) -> None:
-    """Deploy a procedure version after the eval gate passes."""
-    with _build_service() as service:
-        try:
-            result = service.set_procedure_deployment(
-                procedure_id,
-                stable_version=stable_version,
-                environment=environment,
-                status=status,
-                canary_version=canary_version,
-                canary_percent=canary_percent,
-                eval_suite=eval_suite,
-                require_eval_gate=not force,
-            )
-        except ValueError as error:
-            raise typer.BadParameter(str(error)) from error
-        typer.echo(json.dumps({
-            "procedure_id": result.procedure_id,
-            "environment": result.environment,
-            "stable_version": result.stable_version,
-            "canary_version": result.canary_version,
-            "canary_percent": result.canary_percent,
-            "status": result.status,
-        }, ensure_ascii=False, indent=2))
-
-
-@app.command("procedure-dry-run")
-def procedure_dry_run(
-    procedure_id: str = typer.Argument(...),
-    routing_key: str = typer.Option("cli-dry-run"),
-) -> None:
-    """Validate and project the active procedure without executing it."""
-    with _build_service() as service:
-        typer.echo(json.dumps(
-            service.dry_run_procedure(procedure_id=procedure_id, routing_key=routing_key),
-            ensure_ascii=False,
-            indent=2,
-        ))
 
 
 if __name__ == "__main__":

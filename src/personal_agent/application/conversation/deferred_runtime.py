@@ -1,5 +1,6 @@
 """Turn integration for deferred results, independent from their producing execution systems."""
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
@@ -7,9 +8,10 @@ from personal_agent.kernel.config_models import DeferredWorkConfig
 from personal_agent.kernel.contracts.background import CompletionNotice, DeferredWorkRef, ParentTaskBinding
 from personal_agent.kernel.contracts.scope import ExecutionScope
 
-from .deferred_controls import AWAIT_RESULTS, AwaitResults
-from .deferred_results import DeferredBudgetLimits, DeferredWait, parent_task
-from .models import ActionObservation, InteractionTrace, LoopBudgetPolicy
+from .deferred_controls import AwaitResults
+from .deferred_results import AWAIT_RESULTS
+from .deferred_results import DeferredBudgetLimits, DeferredWait, parent_task, result_owner
+from .models import ActionObservation, InteractionInput, InteractionTrace, LoopBudgetPolicy
 
 
 @dataclass(frozen=True, slots=True)
@@ -38,8 +40,8 @@ class DeferredConversation:
         return bool(trace.execution_restrictions)
 
     def step(self, trace: InteractionTrace) -> DeferredStep:
-        parent = parent_task(trace)
-        notices = self.journal.pending_deliveries(parent)
+        parent = result_owner(trace)
+        notices = self.journal.pending_deliveries(parent, consumer=trace.turn_id)
         inputs = tuple(ActionObservation(kind="context_evidence", action_id=f"delivery:{notice.delivery_id}",
             capability_id=f"deferred_{notice.work.kind}", status=(notice.status if notice.status in
                 {"succeeded", "cancelled", "unknown"} else "failed"), deferred_notice=notice,
@@ -54,17 +56,22 @@ class DeferredConversation:
         return DeferredBudgetLimits(max_total_tokens=self.budget.max_total_tokens,
             max_steps=self.budget.max_model_turns, max_activations=self.config.max_active_agents,
             max_total_activations=self.budget.max_agent_calls,
-            max_jobs=self.config.max_active_jobs, deadline_at=deadline)
+            max_jobs=self.config.max_active_jobs, deadline_at=deadline, max_tool_calls=self.budget.max_tool_calls,
+            job_result_delivery=self.config.job_result_delivery if self.config.max_result_wakeups else "quiet")
 
     def reserve(self, parent: ParentTaskBinding, work: DeferredWorkRef, *, tokens: int = 0, steps: int = 0,
                 child_ref: str | None = None, output_paths: tuple[str, ...] = ()) -> bool:
         return self.journal.reserve_work(parent, work=work, limits=self.limits(parent), tokens=tokens, steps=steps,
                                          child_ref=child_ref, output_paths=output_paths)
 
-    def wait_from(self, inputs) -> DeferredWait | None:
+    def wait_from(self, inputs: Sequence[InteractionInput], *, now: datetime) -> DeferredWait | None:
         for item in inputs:
             if (isinstance(item, ActionObservation) and item.capability_id == AWAIT_RESULTS
                     and item.status == "succeeded"):
                 arguments = AwaitResults.model_validate(item.payload["data"])
-                return DeferredWait(refs=arguments.refs, progress=arguments.progress)
+                deadline = None
+                if arguments.timeout_ms is not None:
+                    timeout_ms = min(arguments.timeout_ms, self.config.deadline_seconds * 1000)
+                    deadline = now + timedelta(milliseconds=timeout_ms)
+                return DeferredWait(refs=arguments.refs, progress=arguments.progress, deadline=deadline)
         return None

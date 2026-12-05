@@ -1,9 +1,7 @@
 """Drive armed Web sessions after the submitting or resumed Turn releases its writer."""
 
-from collections import Counter
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
-from contextlib import contextmanager
 import logging
 from threading import Condition
 
@@ -19,7 +17,6 @@ class GoalRoundHost:
         self._goals = goals
         self._advance = advance
         self._changed = Condition()
-        self._users: Counter[GoalScope] = Counter()
         self._jobs: dict[GoalScope, Future[None]] = {}
         self._wakeups: set[GoalScope] = set()
         self._workers = ThreadPoolExecutor(thread_name_prefix="goal-round")
@@ -31,31 +28,10 @@ class GoalRoundHost:
             self._changed.notify_all()
         self._workers.shutdown(wait=True)
 
-    def user_waiting(self, principal: AuthenticatedPrincipal, session_id: SessionId) -> bool:
-        with self._changed:
-            return self._closed or self._users[(principal, session_id)] > 0
-
-    @contextmanager
-    def user_turn(self, principal: AuthenticatedPrincipal, session_id: SessionId) -> Iterator[None]:
-        scope = (principal, session_id)
-        with self._changed:
-            self._users[scope] += 1
-            self._changed.notify_all()
-        try:
-            with self._changed:
-                self._changed.wait_for(lambda: scope not in self._jobs or not self._jobs[scope].running() or self._closed)
-            yield
-        finally:
-            with self._changed:
-                self._users[scope] -= 1
-                if not self._users[scope]:
-                    del self._users[scope]
-            self.wake(principal, session_id)
-
     def wake(self, principal: AuthenticatedPrincipal, session_id: SessionId) -> None:
         scope = (principal, session_id)
         with self._changed:
-            if self._closed or self._users[scope] or scope not in self._goals.armed_sessions():
+            if self._closed or scope not in self._goals.armed_sessions():
                 return
             self._wakeups.add(scope)
             if scope not in self._jobs:
@@ -65,7 +41,7 @@ class GoalRoundHost:
         try:
             while True:
                 with self._changed:
-                    if self._closed or self._users[scope] or scope not in self._goals.armed_sessions():
+                    if self._closed or scope not in self._goals.armed_sessions():
                         return
                     self._wakeups.discard(scope)
                 try:

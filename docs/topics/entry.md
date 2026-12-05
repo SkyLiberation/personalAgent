@@ -10,7 +10,7 @@
 
 - Web API 负责 HTTP 参数接收、鉴权、响应和 SSE 推送
 - 前端工作台通过 Web API 对话、上传附件和确认工作区变更
-- CLI 提供文本对话和固定流程管理入口
+- CLI 提供文本对话入口
 - 飞书长连接把 IM 事件转为内部 `EntryInput`
 - `AgentService` 保持薄 facade，最终委托 `AgentRuntime` 中明确的 Conversation 或 Application
   use case
@@ -64,7 +64,6 @@
 当前 CLI 命令：
 
 - `entry`：文本对话
-- `procedure-eval-record`、`procedure-deploy`、`procedure-dry-run`：固定流程评测登记、部署与试运行
 
 ### 4. `FeishuService`
 
@@ -100,7 +99,7 @@ HTTP request
 
 适用于：
 
-- `POST /api/conversation/turns` 支持 JSON 和 SSE。续聊提交原 Session ID、本次原话和新请求 ID。
+- `POST /api/conversation/sessions/{session_id}/inputs` 持久受理补充或后续任务。用 `GET /api/conversation/sessions/{session_id}/observe` 跟随输入回执、轮次、审批项和交付。
 
 ### 飞书 entry
 
@@ -130,7 +129,7 @@ CLI command
 
 ## 当前能力
 
-Web SSE、CLI 文本和飞书文本对话都调用 `AgentService.converse()`。Artifact 和工作区变更通过各自入口处理；入口适配保留协议差异，业务事实及恢复仍由对应服务维护。
+Web 宿主推进已受理输入，CLI 和飞书文本入口直接调用对话执行用例。Web SSE 读取会话提交。Artifact 和工作区变更通过各自入口处理，业务事实及恢复由对应服务维护。
 
 ## 已知限制
 
@@ -152,7 +151,7 @@ Web 通过固定 owner 访问实例业务，SSE 与普通请求共享同源校�
 
 ### 5. 流式语义仍有限
 
-SSE 在 Turn 登记后返回原轮次身份，交付完成后再发送答案分块。断连后，已认证客户端可使用原请求键重试。已收到轮次身份时，也可以显式选择恢复执行。[SSE 响应](../api.md#sse-响应)
+SSE 先提供一致快照，再按会话提交位置发送增量。已认证客户端可凭应用到的游标续读。执行恢复仍要求显式选择原轮次。[SSE 响应](../api.md#sse-响应)
 
 ## 证据与后续准入
 

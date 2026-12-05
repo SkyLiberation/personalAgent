@@ -28,7 +28,7 @@ Conversation 的运行作用域使用 `session_id` 和 `turn_id`。直接工具�
 
 DynaRev 真实轨迹到达第一处里程碑后，本工程普通提交入口返回 HTTP 409，DeepSeek Harness 则在当前轮的下一步消费用户消息并继续执行。采用固定版本的会话控制入口、next-step inbox 和终态前再检查模式。验收以已接入的 DynaRev 原题为准，保留原浏览状态，分别断言同轮接收、两条用户原文进入后续真实模型请求和五项终态约束。若自然里程碑缺失，该轨迹单独报告未到达。[对照轨迹](../problems/DynaRev/cruise-steering.md) · [DeepSeek Harness 消费链](https://github.com/deepseek-ai/deepseek-harness/blob/2e39e70496aa02986ca6a820c5d497e816b69d7e/packages/core/agent-loop/src/agent.ts#L354-L406)
 
-Web 通过 `POST /api/conversation/turns/{turn_id}/steer` 接收仅文本的同轮补充指令，按认证主体和轮次绑定。当前执行者仍独占轮次执行。Journal 在短事务内持久化排队的原文，下一步边界将其按顺序移入该轮修订并标记所排在的 Step。原题身份和已保存模型请求继续冻结。重复请求标识与原文一致时返回同一确认，不同内容则冲突。终态与入队由同一 Journal 写入边界排序，已入队的指令先于终答消费，晚到的新指令返回 409。此能力接入普通前台 Web 对话，对已有审批、工作区和实验命令沿用各自的执行契约。
+Web 用户输入按[会话收件箱决定](0067-web-session-input-inbox.md)持久受理。已接入的补充由原 Turn 的 `TurnSteering` 独占原文和 `after_step` 位置。
 
 模型输入将补充原文以用户角色插入已完成的原生工具交换之后。装配 Goal 时，旧目标与其当步输入保持绑定，当前目标对新增原文重新确认后才继续业务执行。恢复先处理已保存的未消费模型响应，再消费排队输入。预算与终答验证沿用现有契约。单独回放入口拒绝、同 ID 冲突和匹配重试，并以同一真实 DynaRev 轨迹核对无额外轮次。
 

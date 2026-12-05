@@ -20,23 +20,22 @@ import httpx
 from pydantic import BaseModel, ConfigDict, Field
 
 from evals.conversation_http import (
+    EvalTurnRequest,
     ROOT, UNVERIFIED_FLOW, WebSettingsSnapshot, local_attachments, product, submit_turn, turn_path,
     upload_attachments, wait_for_product,
 )
 from evals.sdk_capture import redact_payload
 from personal_agent.adapters.web.auth import WEB_OWNER_PRINCIPAL
 from personal_agent.adapters.web.routes.conversation import (
-    ConversationTurnRequest,
     ConversationTurnResponse,
-    PendingConversationTurn,
 )
 from personal_agent.application.bash_execution.models import BashExecutionAuthorization, BashExecutionLimits
 from personal_agent.infra.skill_files import BUNDLED_SKILL_ROOT
 from .skill_session import SKILL_NAME, SKILL_REVISION, first_question
 from personal_agent.application.conversation.budget import execution_budget
-from personal_agent.application.conversation.metric_definitions import MetricValue
-from personal_agent.application.conversation.runtime_metric_facts import TurnMetricsSnapshot
-from personal_agent.application.conversation.runtime_metrics import TurnMetricsView, project_dataset_metrics
+from personal_agent.application.conversation.observation.metric_definitions import MetricValue
+from personal_agent.application.conversation.observation.runtime_metric_facts import TurnMetricsSnapshot
+from personal_agent.application.conversation.observation.runtime_metrics import TurnMetricsView, project_dataset_metrics
 from personal_agent.infra.storage.sqlite_conversation_journal import SqliteInteractionJournal
 from personal_agent.infra.bash_execution.deployment import BashExecutionDeploymentConfig
 from personal_agent.kernel.config import Settings
@@ -121,7 +120,7 @@ class LongDSRecoveryInput(BaseModel):
 
 
 def _capture_turn_metrics(
-    client: httpx.Client, prefix: Path, turn: ConversationTurnResponse | PendingConversationTurn,
+    client: httpx.Client, prefix: Path, turn: ConversationTurnResponse,
 ) -> TurnMetricsSnapshot | None:
     try:
         response = client.get(turn_path(turn.turn_id) + "/metrics")
@@ -434,10 +433,10 @@ def baseline(materials: Path, directory: Path, *, purpose: Literal["baseline", "
                             script_location=f"/workspace/skills/{SKILL_NAME}/*/scripts/pysession.py after loading the skill",
                             language=prepared.language,
                         )
-                    request = ConversationTurnRequest(
+                    request = EvalTurnRequest(
                         session_id=session_id, client_request_id=uuid4().hex,
                         text=message, create_session=turn.turn_id == 1,
-                        interaction_mode="auto", input_artifact_refs=references)
+                        input_artifact_refs=references)
                     prefix = directory / f"turn-{turn.turn_id:02}"
                     _write(prefix.with_suffix(".request.json"), request.model_dump(mode="json"))
                     requested += 1
@@ -445,8 +444,7 @@ def baseline(materials: Path, directory: Path, *, purpose: Literal["baseline", "
                     prefix.with_suffix(".response.json").write_bytes(response.content)
                     _write(prefix.with_suffix(".http.json"), {"status_code": response.status_code})
                     response.raise_for_status()
-                    result = (PendingConversationTurn if response.status_code == 202 else
-                              ConversationTurnResponse).model_validate_json(response.content)
+                    result = ConversationTurnResponse.model_validate_json(response.content)
                     trace = client.get(turn_path(result.turn_id))
                     prefix.with_suffix(".trace.json").write_bytes(trace.content)
                     trace.raise_for_status()
@@ -459,9 +457,6 @@ def baseline(materials: Path, directory: Path, *, purpose: Literal["baseline", "
                         metric_snapshots.append(snapshot)
                     usage = read_generation_usage(sdk_directory)
                     _write(prefix.with_suffix(".generation-usage.json"), usage.model_dump(mode="json"))
-                    if isinstance(result, PendingConversationTurn):
-                        stop_reason = "turn_pending"
-                        break
                     if result.disposition != "answer":
                         stop_reason = "terminal_" + result.disposition
                         break

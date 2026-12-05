@@ -1,2 +1,2 @@
-"""Capability definitions, requests, decisions, and grants."""
+"""Capability definitions, procedure specs, grants, and model contracts."""
 

@@ -10,7 +10,7 @@ from personal_agent.kernel.contracts.tool_runtime import accepted_tool_request_d
 from .errors import ConversationOperationConflict
 from .models import (
     AcceptedArtifactToolRequest, AcceptedBashToolRequest, AcceptedExperimentToolRequest, AcceptedToolRequest,
-    InteractionTrace,
+    InteractionTrace, ToolCallInterval,
 )
 from .ports import ConversationRevisionStore
 from .resource_projection import bash_workspace_files
@@ -30,6 +30,7 @@ class ConversationToolAdmission:
         binding: ToolBindingIdentity,
         arguments: WriteArtifactArgs | ExperimentToolArgs | BashArgs,
         plan_step_id: str | None,
+        interval: ToolCallInterval,
         bash_input_scope: BashInputScope = "history",
     ) -> AcceptedToolRequest:
         if isinstance(arguments, WriteArtifactArgs):
@@ -56,6 +57,8 @@ class ConversationToolAdmission:
         )
         if execution_scope.task_id != action_id or binding.operation_id != tool_name:
             raise PermissionError("accepted action identity does not match its scope")
+        if (interval.call_id, interval.tool_name, interval.tool_binding) != (action_id, tool_name, binding):
+            raise ConversationOperationConflict("工具接手记录与已接受请求不一致")
 
         def accept(latest):
             latest.require_tool_decision(origin, action_id)
@@ -99,6 +102,7 @@ class ConversationToolAdmission:
                 update={
                     "revision": latest.revision + 1,
                     "accepted_tool_requests": (*latest.accepted_tool_requests, accepted),
+                    "model_decisions": latest.decisions_with_tool_intervals(origin, (interval,)),
                 }
             )
 

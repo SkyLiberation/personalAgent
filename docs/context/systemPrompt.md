@@ -12,7 +12,7 @@ Conversation 主模型的首条 `system` 消息由主决策模板、当前任务
 | 2 | 当前任务的工作规则 | `conversation.analysis.direct_task` 说明如何从用户原话、历史和可见材料判断交付及约束。 |
 | 3 | 会话 Goal 的使用条件 | 本步可调用至少一个会话 Goal 工具时，追加 `conversation.goal.tool_guidance`，说明何时创建、继续工作或报告终态。 |
 | 4 | 后台工作说明 | 装配后台执行时追加 `conversation.deferred_work`，说明工作引用、结果和等待交接。 |
-| 5 | 无人值守提示 | 测试模式追加 `conversation.test_mode`，说明何时继续处理或报告限制。 |
+| 5 | 无人值守提示 | 测试模式追加 `conversation.test_mode`，说明何时继续取证，以及如何在普通答复正文交付结果和局限。 |
 
 中英文共享区块名称和构造顺序。Runtime 按部署语言从 Prompt Catalog 选取正文，各模板独立版本化。[中文 Conversation 模板](../../src/personal_agent/kernel/prompt_templates/conversation.py) · [英文 Conversation 模板](../../src/personal_agent/kernel/prompt_templates/en/conversation.py) · [测试模式模板](../../src/personal_agent/kernel/prompt_templates/result_feedback.py)
 

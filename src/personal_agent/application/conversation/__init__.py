@@ -1,7 +1,6 @@
 from personal_agent.application.conversation.models import (
     ActionObservation,
     ConversationEvent,
-    ConversationInteractionMode,
     ConversationMessage,
     ConversationWorkingPlan,
     ConversationWorkingPlanStep,
@@ -27,13 +26,12 @@ from personal_agent.application.conversation.errors import (
     ConversationOperationNotFound,
     ConversationFailure,
 )
-from personal_agent.application.conversation.service import ConversationEventListener, ConversationService
+from personal_agent.application.conversation.service import ConversationService, DecisionPreparer
 
 __all__ = [
     "ActionObservation",
     "ConversationEvent",
-    "ConversationEventListener",
-    "ConversationInteractionMode",
+    "DecisionPreparer",
     "ConversationInputError",
     "ConversationMessage",
     "ConversationWorkingPlan",

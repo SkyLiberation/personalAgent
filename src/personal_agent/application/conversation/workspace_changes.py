@@ -111,6 +111,14 @@ class WorkspaceChangeConfirmation(_Record):
     changes: tuple[WorkspaceChange, ...]
 
 
+WORKSPACE_CONFIRMATION_TEXT = "请审核清单中的工作区变更并确认是否执行。"
+WORKSPACE_RECEIPT_TEXT = {
+    "rejected": "你已拒绝这份工作区变更清单，未执行其中的操作。",
+    "unknown": "工作区变更有操作结果未知，已停止后续派发。请先核对实际文件状态。",
+    "blocked": "工作区变更被当前策略阻止，后续操作未执行。请查看已记录的执行结果。",
+}
+
+
 class WorkspaceChangeBinding(_Record):
     principal: AuthenticatedPrincipal
     session_id: str
@@ -273,7 +281,8 @@ class WorkspaceChangeService:
         from .models import ToolCallInterval
 
         command = operation.command
-        interval = ToolCallInterval(call_id=command.scope.task_id, started_at=datetime.now(UTC))
+        interval = ToolCallInterval(call_id=command.scope.task_id, started_at=datetime.now(UTC),
+                                    tool_name=WORKSPACE_CHANGES, tool_binding=self.tool_binding)
 
         def store(trace: InteractionTrace) -> InteractionTrace:
             decision = trace.require_tool_decision(operation.origin, command.scope.task_id)
@@ -282,8 +291,7 @@ class WorkspaceChangeService:
             return trace.model_copy(update={
                 "revision": trace.revision + 1,
                 "workspace_changes": (*trace.workspace_changes, operation),
-                "model_decisions": tuple(record.with_tool_intervals((interval,)) if record == decision else record
-                                         for record in trace.model_decisions),
+                "model_decisions": trace.decisions_with_tool_intervals(operation.origin, (interval,)),
                 "usage": trace.usage.model_copy(update={"tool_calls": trace.usage.tool_calls + 1}),
             })
 
@@ -341,13 +349,23 @@ class WorkspaceChangeService:
 
         command = operation.command
         def update(trace):
+            decision = trace.require_tool_decision(operation.origin, command.scope.task_id)
+            interval = next(item for item in decision.tool_intervals if item.call_id == command.scope.task_id)
+            if operation.dispatching and not interval.accepted:
+                interval = interval.model_copy(update={"accepted": True})
+            receipt = operation.receipt
+            if receipt is not None:
+                interval = interval.settle(datetime.now(UTC))
             updates = {
                 "revision": trace.revision + 1,
                 "workspace_changes": tuple(
                     operation if item.command == command else item for item in trace.workspace_changes
                 ),
+                "model_decisions": tuple(
+                    (record.consume() if receipt is not None else record).with_tool_intervals((interval,))
+                    if record == decision else record for record in trace.model_decisions
+                ),
             }
-            receipt = operation.receipt
             if receipt is not None:
                 updates.update(
                     inputs=(*trace.inputs, ActionObservation(
@@ -358,14 +376,6 @@ class WorkspaceChangeService:
                                  "execution_facts": _receipt_evidence(command, receipt)},
                     )),
                     execution_order=(*trace.execution_order, command.scope.task_id),
-                    model_decisions=tuple(
-                        record.consume().with_tool_intervals(
-                            interval.model_copy(update={"settled_at": datetime.now(UTC)})
-                            for interval in record.tool_intervals if interval.call_id == command.scope.task_id
-                            and interval.settled_at is None
-                        ) if record.step_no == command.decision_turn
-                        else record for record in trace.model_decisions
-                    ),
                 )
             return trace.model_copy(update=updates)
         self._journal.update(command.scope, update)

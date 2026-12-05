@@ -6,7 +6,7 @@
 
 ## 决定
 
-本地子会话、每次激活和 Bash 作业各持有自己的执行状态。子激活在 PostgreSQL 领取与结算，后台 Bash 在独立 SQLite 记录冻结命令、领取状态和结果。源库结算同时保留待投递结果。Conversation Journal 按结果版本去重，并原子提交下一次模型步骤与领取记录。Web 进程定期扫描持久记录，在原任务权限与会话锁内续跑。
+本地子会话、每次激活和 Bash 作业各持有自己的执行状态。子激活在 PostgreSQL 领取与结算。后台 Bash 在独立 SQLite 保存冻结命令、派发、取消和版本化结果，由有限执行池推进。源库结算同时登记待投递版本，独立转发器向 Conversation Journal 重试交接。Journal 按作业、原任务和版本去重，在接收时结算 Bash 预留；自动通知随模型步骤登记领取，成功的 `job_output` 可在工具回执事务主动领取同一版本。
 
 子激活先在 PostgreSQL 提交待接纳意图，再以原激活 ID 在 Journal 预留额度。两步之间中断时，驱动器从已登记意图补齐接纳。只有接纳提交后才能领取执行。
 
@@ -14,6 +14,6 @@
 
 ## 取舍与撤回
 
-Web 阶段回执结束本次 HTTP 响应，Journal 保留原轮和原任务，最终结果回到同一会话。关闭的任务只登记迟到结果。外部 A2A 提交不明时按原键查证。Bash 派发不明时只对账原命令。关闭、重投和越权判据见 [Spec](../optimization/to_verify/continuable-agents-and-background-results.md)。
+原轮可借 `await_results` 让出执行权，随后在同一轮等待结束、收到结果或处理用户补充。普通 Web 用户轮也可以正常终答并让作业继续。Goal 与 Job 可同轮登记，同源 Goal 按可信定义轮取得作业的读取与回执领取权限。会话驱动依照可恢复的当前轮、队首用户请求、就绪结果和其他 Goal 的顺序推进。就绪结果优先交给可推进的同源 Goal，或按原任务授权、剩余额度和唤醒策略登记独立结果轮。领取事实始终写入原账本。来源任务已经撤回或超出当前权限时保留可核实回执。外部 A2A 提交不明时按原键查证，Bash 派发不明时按冻结命令对账。[作业设计与验收](../optimization/to_verify/background-jobs.md) · [子会话与原轮回送](../optimization/to_verify/continuable-agents-and-background-results.md)
 
 版本使用新数据目录与数据库。撤回时恢复旧版本及其独立存储。

@@ -5,7 +5,7 @@ from typing import Literal
 
 from pydantic import Field
 from personal_agent.kernel.contracts.answer_result import AnswerResultConfig
-from personal_agent.kernel.contracts.scope import UnqualifiedUserId
+from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal, UnqualifiedUserId
 from personal_agent.kernel.contracts.tool import ConversationToolProfile
 
 from personal_agent.kernel.config_models import (
@@ -20,6 +20,7 @@ from personal_agent.kernel.config_models import (
     MCPConfig,
     OpenAIConfig,
     PolicyConfig,
+    SessionModelRouteConfig,
     SkillScopesConfig,
     StructuredConfig,
     WebApiConfig,
@@ -45,6 +46,8 @@ class Settings(_StrictBase):
 
     openai: OpenAIConfig = Field(default_factory=OpenAIConfig)
     structured: StructuredConfig = Field(default_factory=StructuredConfig)
+    session_model_default_principals: tuple[AuthenticatedPrincipal, ...] | None = None
+    session_model_routes: tuple[SessionModelRouteConfig, ...] = ()
     firecrawl: FirecrawlConfig = Field(default_factory=FirecrawlConfig)
     gpt_researcher_a2a: GPTResearcherA2AConfig = Field(default_factory=GPTResearcherA2AConfig)
     interaction_loop: InteractionLoopConfig = Field(default_factory=InteractionLoopConfig)

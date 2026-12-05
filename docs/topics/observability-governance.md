@@ -7,12 +7,19 @@
 | 记录 | 责任主体 | 可以证明 | 不能证明 |
 | --- | --- | --- | --- |
 | `InteractionTrace` | Conversation | 本轮输入、上下文组成、执行顺序、用量和最终消息 | Artifact 字节或子 Agent 运行状态 |
+| 会话变更索引 | Turn、Inbox 和 Goal 的 SQLite 事务 | 用户可见提交的顺序、类型及来源引用 | 模型请求派发、网关尝试或业务完成 |
+| 任务交付查询 | 已接纳的原用户轮及各领域 | 原任务收到的轮次、作业回执与交付物来源 | 浏览器实际展示及逐项验收 |
+| 调用历史来源 | Journal 的历史激活与调用登记 | 某次冻结调用的节点版本、请求区块和直接替换 | 模型采用哪个事实及交付是否正确 |
 | 工具审计与历史通用幂等记录 | 工具网关记录派发，持久化 Adapter 保留历史查询 | 调用是否获准和执行。旧账本保留已记录的重复与副作用引用，其中的确认字段来自当时的调用参数 | 用户目标已经完成 |
 | 子智能体运行记录 | `AgentGateway` | 委托、provider task 和执行事实 | 父级目标是否完成 |
 | E2E archive | 评测系统 | 冻结代码与配置下的用户结果、指标和校验和 | 其他版本或未覆盖场景的质量 |
 | LangSmith trace | 观测 Adapter | 模型和运行阶段的诊断投影 | canonical 审计、权限或发布资格 |
 
 日志、追踪记录和归档可以通过稳定身份互相定位，但禁止用 listener 或 converter 在它们之间同步第二份业务状态。
+
+会话活动从主模型登记、实际派发、调度接手与结算派生。快照和增量读取会话提交引用的同一轮次修订。普通聊天只展示当前活动、有效审批和后台等待。网关尝试、外部副作用与模型原件继续从独立授权入口核对。[Web 活动契约](../api.md#sse-响应) · [职责决定](../adr/0071-session-activity.md)
+
+会话选模查询区分下步选择、当前步骤绑定和最近派发。配置在每次物理尝试上记录逻辑路线、版本、有效档位及其来源。准备或本地拒绝不更新最近派发。[查询协议](../api.md#会话模型选择)
 
 策略观测通过 immutable `PolicyDecisionEvent` 交给所属 Runtime 的 `PolicyDecisionRecorder`。组合根将同一实例注入工具网关、MCP 来源管理与 Conversation，存储目的地保持本实例绑定；管理员查询消费所属应用的既有存储。可选持久化失败仍记录异常并隔离，不提升为必需审计原子提交保证。决定及证据见 [ADR 0034](../adr/0034-runtime-policy-audit-isolation.md)，当前组合见[横切机制](../architecture/cross-cutting.md#4-横切实现的强制边界)。
 
@@ -38,17 +45,17 @@
 
 工具审计的 `origin` 为 `runtime` 或 `model`，后者携带原模型 `invocation_id`。管理员列表与结构化日志使用同一格式。跨进程确需派发时沿用原来源。现行数据库关联使用完整主体、会话、Turn、模型调用和工具调用 ID。[ADR 0063](../adr/0063-conversation-step-tool-observability.md)
 
-步骤诊断固定一份已授权的 Turn 修订。`calls` 按原助手消息的次序返回原调用 ID。工具分类和绑定来自该步的原声明，`conversation` 使用原步骤的回执归属，`next_request` 只说明下一主模型请求原件是否含有配对内容。`gateway` 是管理员可见的独立审计摘要。其状态区分无权限、无记录、审计不可用、本地处理、已记录和不能唯一核对。匹配多条审计但归属不能逐项确定时，尝试总数为空。接口只读且返回固定字段。[Web 入口](../api.md#turn-查询与恢复) · [应用投影](../../src/personal_agent/application/conversation/step_tool_view.py)
+步骤诊断固定已授权的 Turn 修订。`calls` 按原助手消息返回调用 ID。工具分类依据冻结声明，`conversation` 读取原步骤的结果及显式拒绝阶段和范围。`next_request` 复用历史下钻的区块解析，分别表示原结果或剪枝版、反馈、摘要来源、确定未携带、无下一步、证据不足和冲突。字符数取实发的结果区块，缺失原件或绑定时保留未知。`gateway` 区分无权限、无记录、审计不可用、本地处理、已记录及来源不能核对。可独立证明的执行次数与仍未结算的尝试分别返回。[Web 入口](../api.md#turn-查询与恢复) · [应用投影](../../src/personal_agent/application/conversation/observation/step_tool_view.py)
 
-整轮查询中的工具详情位于 `snapshot.tool_steps`。已匹配的 `gateway.audit_ids` 对应本次批读封存的 `audit_rows`，每行含各次执行的进入、退出、时长与调用方超时。缺失的退出时间表示执行结果仍未知。模型调用在 `snapshot.model_calls` 中按逻辑调用保留用途与步骤归属，压缩、核验等轮次级调用的 `step_no` 为空。每次模型派发使用独立身份，并按引用摘要检查原件。HTTP 首字节、首个有效模型增量和完整响应分别计时。[运行快照](../../src/personal_agent/application/conversation/runtime_metrics.py) · [模型原件读写](../../src/personal_agent/application/conversation/model_invocations.py)
+整轮查询中的工具详情位于 `snapshot.tool_steps`。`gateway.audit_ids` 对应一次批读封存的 `audit_rows`，步骤诊断和指标只关联一次。`audit_sample` 记录独立于 Journal 修订的采集时间及行摘要。晚到结算可在同一 Journal 修订内形成新的审计样本。每行保存执行进入、退出、时长和调用方超时。缺失退出时间时执行结果仍未知。`snapshot.model_calls` 保留逻辑调用的用途与步骤归属，压缩、核验等轮次级调用的 `step_no` 为空。每次模型派发使用独立身份，并按引用摘要检查原件。HTTP 首字节、首个有效模型增量和完整响应分别计时。[运行快照](../../src/personal_agent/application/conversation/observation/runtime_metrics.py) · [模型原件读写](../../src/personal_agent/application/conversation/model_invocations.py)
 
-运行指标返回数值、单位、已观测样本数和适用样本数。工具执行总时长还标出有多少逻辑调用的执行次数未知。按工具名统计的超时按网关调用计数，包含排队期间到期且执行次数为零的调用。输入缓存命中率使用同批有效样本的缓存读取总量除以输入总量。提供方缺失字段时分别显示已知小计和完整总量。生产组合根装配纯函数，Web、CLI、LongDS 共用同一套计算。[指标定义](../../src/personal_agent/application/conversation/metric_definitions.py) · [运行指标协议决定](../adr/0065-conversation-runtime-metrics.md)
+运行指标返回数值、单位、已观测样本数和适用样本数。工具执行总时长还标出有多少逻辑调用的执行次数未知。按工具名统计的超时按网关调用计数，包含排队期间到期且执行次数为零的调用。输入缓存命中率使用同批有效样本的缓存读取总量除以输入总量。提供方缺失字段时分别显示已知小计和完整总量。生产组合根装配纯函数，Web、CLI、LongDS 共用同一套计算。[指标定义](../../src/personal_agent/application/conversation/observation/metric_definitions.py) · [运行指标协议决定](../adr/0065-conversation-runtime-metrics.md)
 
-用 `python scripts/read_conversation_metrics.py --snapshot <metrics.json>` 可从封存的 Web 响应离线重算。只有本地 Journal 与原件时可用 `--trace <turn.json> --originals <conversation_journal>`，传入 `--step` 选择主步骤。[离线读取](../../scripts/read_conversation_metrics.py)
+用 `python scripts/read_conversation_metrics.py --snapshot <metrics.json>` 可从封存的 Web 响应离线重算。用 `--trace <turn.json> --originals <conversation_journal> --revisions <revision.json> ...` 可以从已授权的轮次修订和原件重新解释历史，用 `--step` 选择主步骤，用 `--audit-from <metrics.json>` 复用同主体、会话、轮次、修订和步骤的封存审计。[离线读取](../../scripts/read_conversation_metrics.py)
 
 ### 1.4 会话、步骤与尝试的统计口径
 
-在对话页展开「运行指标」，范围可选整段会话、整轮或主步骤。会话查询按主体读取完整 Journal 时间线，返回参与统计的轮次、修订号及各轮网关审计状态。离线用 `python scripts/read_conversation_metrics.py --session turn-1.json turn-2.json` 重算同一会话从第一轮起连续提供的整轮快照。跨轮先汇总适用样本，再求比率。历史轨迹中的核验、压缩及付费重试进入模型总用量，原生主步骤另有独立口径。[API](../api.md#turn-查询与恢复) · [组合查询](../../src/personal_agent/application/conversation/runtime_metrics.py)
+在对话页展开「运行指标」，范围可选整段会话、整轮或主步骤。会话查询按主体读取完整 Journal 时间线，返回参与统计的轮次、修订号及各轮网关审计状态。离线用 `python scripts/read_conversation_metrics.py --session turn-1.json turn-2.json` 重算同一会话从第一轮起连续提供的整轮快照。跨轮先汇总适用样本，再求比率。历史轨迹中的核验、压缩及付费重试进入模型总用量，原生主步骤另有独立口径。[API](../api.md#turn-查询与恢复) · [组合查询](../../src/personal_agent/application/conversation/observation/runtime_metrics.py)
 
 | 开发者要查什么 | DeepSeek Harness 与本工程的对应关系 |
 | --- | --- |

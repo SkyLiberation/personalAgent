@@ -1,18 +1,32 @@
 """Persisted inbox, waiting and budget facts of an original Conversation turn."""
 
 from datetime import datetime
-from typing import TYPE_CHECKING, Self
+from typing import TYPE_CHECKING, Literal, Self
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
 
 from personal_agent.kernel.contracts.background import CompletionNotice, DeferredWorkRef, ParentTaskBinding
+from personal_agent.kernel.contracts.scope import TurnId
 
 if TYPE_CHECKING:
     from .models import InteractionTrace
 
 
+AWAIT_RESULTS = "await_results"
+WAITING_TEXT = "已受理，正在等待结果。"
+DEFERRED_CLOSED_TEXT = "原任务的后台处理已关闭。"
+
+
 def parent_task(trace: "InteractionTrace") -> ParentTaskBinding:
     return ParentTaskBinding(principal=trace.principal, session_id=trace.session_id, turn_id=trace.turn_id)
+
+
+def result_owner(trace: "InteractionTrace") -> ParentTaskBinding:
+    return trace.job_result.origin if trace.job_result is not None else parent_task(trace)
+
+
+def can_finish_with_jobs(trace: "InteractionTrace") -> bool:
+    return trace.source_platform == "web" and trace.goal_round is None and not trace.session_id.startswith("child_")
 
 
 class _DeferredRecord(BaseModel):
@@ -37,6 +51,8 @@ class DeferredBudgetLimits(_DeferredRecord):
     max_total_activations: int = Field(ge=0)
     max_jobs: int = Field(ge=0)
     deadline_at: AwareDatetime
+    max_tool_calls: int | None = Field(default=None, ge=0)
+    job_result_delivery: Literal["wakeup", "quiet"] = "quiet"
     parent_tokens: int = Field(default=1, ge=1)
     parent_steps: int = Field(default=1, ge=1)
 
@@ -60,8 +76,19 @@ class DeferredReservation(_DeferredRecord):
 
 class DeferredDelivery(_DeferredRecord):
     notice: CompletionNotice
+    consumer_turn_id: TurnId | None = None
+    via_tool: bool = False
     step_no: int | None = Field(default=None, ge=1)
     late: bool = False
+
+
+class JobResultSource(_DeferredRecord):
+    origin: ParentTaskBinding
+    delivery_ids: tuple[str, ...] = Field(min_length=1)
+    works: tuple[DeferredWorkRef, ...] = Field(min_length=1)
+    remaining_tokens: int = Field(gt=0)
+    remaining_steps: int = Field(gt=0)
+    remaining_tool_calls: int | None = Field(default=None, ge=0)
 
 
 class DeferredWaiting(_DeferredRecord):
@@ -92,8 +119,10 @@ class DeferredTurnState(_DeferredRecord):
         return ({item.work for item in self.reservations if item.parent == parent}
                 | {item.notice.work for item in self.deliveries if item.notice.parent == parent})
 
-    def pending(self, parent: ParentTaskBinding | None = None) -> tuple[CompletionNotice, ...]:
+    def pending(self, parent: ParentTaskBinding | None = None, *,
+                consumer: TurnId | None = None) -> tuple[CompletionNotice, ...]:
         return tuple(item.notice for item in self.deliveries if item.step_no is None and not item.late
+                     and item.consumer_turn_id == consumer
                      and item.notice.parent not in self.closed_parents
                      and (parent is None or parent == item.notice.parent))
 

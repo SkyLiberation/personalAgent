@@ -7,6 +7,7 @@ from ..artifacts import PROMPTS as ARTIFACT_SOURCE
 from ..supplemental import PROMPTS as SUPPLEMENTAL_SOURCE
 from .artifacts import TRANSLATIONS as ARTIFACTS
 from .conversation import TRANSLATIONS as CONVERSATION
+from .supplemental import TRANSLATIONS as SUPPLEMENTAL
 from ..bash_execution import PROMPTS as BASH_SOURCE
 from .bash_execution import TRANSLATIONS as BASH
 from .web_search import TRANSLATIONS as WEB
@@ -19,6 +20,8 @@ _BUSINESS_SUFFIX = (
 
 
 METADATA_TRANSLATIONS: dict[str, str] = {
+    SUPPLEMENTAL_SOURCE["conversation.deferred_wait.timeout_ms"].template:
+        SUPPLEMENTAL["conversation.deferred_wait.timeout_ms"].template,
     '一基行号。从工具返回的范围取值，优先传正整数，也可传不带前导零的十进制数字字符串。': 'One-based line number from a returned range. Prefer a positive integer. A decimal digit string without leading zeros is also accepted.',
     '一基 Unicode 字符列。从工具返回的范围取值，优先传正整数，也可传不带前导零的十进制数字字符串。': 'One-based Unicode character column from a returned range. Prefer a positive integer. A decimal digit string without leading zeros is also accepted.',
     '新草稿的显示文件名。后缀须与 content_type 对应。': 'The display filename of the new draft. Its suffix must match content_type.',

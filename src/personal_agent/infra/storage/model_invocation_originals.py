@@ -19,24 +19,28 @@ class FileModelInvocationOriginals:
         return self._root / run_ref / invocation_id
 
     @staticmethod
-    def _write_immutable_original(target: Path, text: str) -> None:
+    def _write_original(target: Path, text: str, *, stage_request: bool = False) -> None:
         target.parent.mkdir(parents=True, exist_ok=True)
         raw = text.encode("utf-8")
         if target.exists():
-            if target.read_bytes() != raw:
+            if target.read_bytes() == raw:
+                return
+            if not stage_request:
                 raise ConversationOperationConflict("模型原件已存在且内容冲突")
-            return
         temporary = target.parent / f".{uuid4().hex[:12]}.tmp"
         try:
             with temporary.open("xb") as stream:
                 stream.write(raw)
                 stream.flush()
                 os.fsync(stream.fileno())
-            try:
-                os.link(temporary, target)
-            except FileExistsError:
-                if target.read_bytes() != raw:
-                    raise ConversationOperationConflict("模型原件已存在且内容冲突")
+            if stage_request:
+                os.replace(temporary, target)
+            else:
+                try:
+                    os.link(temporary, target)
+                except FileExistsError:
+                    if target.read_bytes() != raw:
+                        raise ConversationOperationConflict("模型原件已存在且内容冲突")
             if os.name != "nt":
                 directory_fd = os.open(target.parent, os.O_RDONLY)
                 try:
@@ -47,7 +51,8 @@ class FileModelInvocationOriginals:
             temporary.unlink(missing_ok=True)
 
     def write_request(self, run_ref: str, invocation_id: str, text: str) -> None:
-        self._write_immutable_original(self._original_directory(run_ref, invocation_id) / "request.json", text)
+        """Stage a request before its reference is committed by the exclusive run writer."""
+        self._write_original(self._original_directory(run_ref, invocation_id) / "request.json", text, stage_request=True)
 
     def read_request(self, run_ref: str, invocation_id: str) -> str:
         return (self._original_directory(run_ref, invocation_id) / "request.json").read_text(encoding="utf-8")
@@ -58,7 +63,7 @@ class FileModelInvocationOriginals:
         return self._original_directory(run_ref, invocation_id) / f"{attempt_id}.json"
 
     def write_response(self, run_ref: str, invocation_id: str, attempt_id: str, text: str) -> None:
-        self._write_immutable_original(self._response_path(run_ref, invocation_id, attempt_id), text)
+        self._write_original(self._response_path(run_ref, invocation_id, attempt_id), text)
 
     def read_response(self, run_ref: str, invocation_id: str, attempt_id: str) -> str | None:
         try:

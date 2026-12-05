@@ -9,6 +9,7 @@ from typing import Any
 from pydantic import JsonValue
 
 from personal_agent.capabilities.contracts.model import ModelActionDefinition, ModelToolBranch, ToolStepHandlerKey
+from personal_agent.kernel.contracts.background import CompletionNotice
 from personal_agent.kernel.contracts.resource import ResourceRef
 from personal_agent.kernel.prompt_registry import PromptCatalog
 from personal_agent.kernel.contracts.scope import ExecutionScope
@@ -36,6 +37,7 @@ class ToolPresentation:
     fallback_data: dict[str, JsonValue] | None = None
     text_prefix: str | None = None
     skill_scripts: PublishedSkillScripts | None = None
+    job_output_notice: CompletionNotice | None = None
 
 
 @dataclass(frozen=True, slots=True)

@@ -81,7 +81,10 @@ class ConversationBudget:
     bash_authorization: BashExecutionAuthorization | None = None
 
     def remaining_model_tokens(self, trace: InteractionTrace, usage: CommittedUsage) -> int:
-        remaining = self.limits.max_total_tokens - usage.total_tokens
+        token_limit = self.limits.max_total_tokens
+        if trace.job_result is not None:
+            token_limit = min(token_limit, trace.job_result.remaining_tokens)
+        remaining = token_limit - usage.total_tokens
         if trace.bash_authorization_digest is not None:
             authorization = require_bash_authorization(trace, self.bash_authorization)
             consumed = conversation_usage(trace, self.journal).total_tokens
@@ -89,8 +92,13 @@ class ConversationBudget:
             remaining = min(remaining, authorization.max_total_tokens - consumed)
         return max(0, remaining)
 
-    def tool_calls_exhausted(self, usage: CommittedUsage) -> bool:
+    def _tool_limit(self, trace: InteractionTrace | None) -> int | None:
         limit = self.limits.max_tool_calls
+        inherited = trace.job_result.remaining_tool_calls if trace is not None and trace.job_result else None
+        return min(limit, inherited) if limit is not None and inherited is not None else limit if inherited is None else inherited
+
+    def tool_calls_exhausted(self, usage: CommittedUsage, trace: InteractionTrace | None = None) -> bool:
+        limit = self._tool_limit(trace)
         return limit is not None and usage.tool_calls >= limit
 
     def counted_tool_quota_exhausted(self, usage: CommittedUsage) -> bool:
@@ -99,8 +107,10 @@ class ConversationBudget:
         return limit is not None and 0 < limit <= usage.tool_calls
 
     def new_decision_exhausted(self, trace: InteractionTrace, usage: CommittedUsage) -> bool:
-        return (usage.model_turns >= self.limits.max_model_turns
-                or self.remaining_model_tokens(trace, usage) <= 0)
+        step_limit = self.limits.max_model_turns
+        if trace.job_result is not None:
+            step_limit = min(step_limit, trace.job_result.remaining_steps)
+        return usage.model_turns >= step_limit or self.remaining_model_tokens(trace, usage) <= 0
 
     def model_send_rejection(
         self, trace: InteractionTrace, usage: CommittedUsage,
@@ -140,8 +150,9 @@ class ConversationBudget:
 
     def allocate_actions(
         self, actions: Iterable[ActionProposal], usage: CommittedUsage, *, prompts: PromptCatalog = DEFAULT_PROMPTS,
+        trace: InteractionTrace | None = None,
     ) -> tuple[list[ActionProposal], list[DecisionFeedback]]:
-        tool_limit = self.limits.max_tool_calls
+        tool_limit = self._tool_limit(trace)
         remaining: dict[Literal["tool", "agent"], int | None] = {
             "tool": None if tool_limit is None else max(0, tool_limit - usage.tool_calls),
             "agent": max(0, self.limits.max_agent_calls - usage.agent_calls),

@@ -68,7 +68,9 @@ token 边界按已提交用量检查，最后一次模型请求可能使实际�
 
 共享工作区使用 `workspace_dir` 和 `tool_workspace_root` 绑定同一目录。`workspace_writers` 和 `workspace_readers` 登记工具完整名称及需要检查的所有目标参数。`workspace_handles` 登记内存文档工具的句柄参数 `argument` 和目标后缀 `suffix`。其他可供子级读取的已隔离原件服务由 `child_read_tools` 选择。子会话只能用其授权路径操作生成中的工作区文件。
 
-Bash 许可中的 `allow_background: true` 开放 `run_in_background`、`job_status` 和 `cancel_job`。该模式使用独立临时沙箱，不能与共享或持久 Bash 工作区同时配置。Web 进程启动后扫描原持久存储并恢复可继续的工作。[后台持久化决定](adr/0064-continuable-agents-and-background-results.md)
+Bash 许可中的 `allow_background: true` 开放 `run_in_background` 和 `job_list`、`job_output`、`job_kill`。后台命令使用独立临时沙箱，与共享或持久 Bash 工作区互斥。`max_job_workers` 默认 2，限制同时占用的执行位。Web 进程从持久记录恢复可继续的工作。
+
+`job_result_delivery` 默认 `wakeup`，可设为 `quiet`。静默部署保留原轮等待和授权查询，空闲会话不因后台作业自动开轮。`max_result_wakeups` 默认 4，限制两次用户输入进入模型之间的连续结果轮。[后台持久化决定](adr/0064-continuable-agents-and-background-results.md)
 
 ## 飞书配置
 
@@ -110,6 +112,18 @@ OPENAI_SMALL_MODEL=${STRUCTURED_MODEL}
 
 `STRUCTURED_*` 是生成式模型的 canonical 配置。直接回答和结构化决策在没有显式 Adapter override 时从这里解析；当前部署统一使用
 `MiniMax-M3.1-Flash`，使用既有中国区订阅端点 `https://api.minimax.cn/v1` 和 `adaptive + medium`。凭据别名须写在对应定义之后，以便 dotenv 展开。
+
+### 会话主模型路线
+
+主会话默认路线 `default` 使用 `STRUCTURED_*` 的模型与参数。`PERSONAL_AGENT_SESSION_MODEL_ROUTES` 是附加路线的 JSON 数组。每项提供 `route_id`、`label`、`credential_env` 和 `configuration`。`configuration` 使用既有 Structured 模型配置的字段，包括 `base_url`、`provider`、`model` 和可用的 `capacity`。API key 由 `credential_env` 指定的环境变量提供。
+
+| 可选字段 | 含义 |
+| --- | --- |
+| `efforts` | 对该路线显式公布的推理档位。省略时使用 Provider 策略支持的档位。 |
+| `allowed_principals` | 可选该路线的认证主体。省略允许已认证主体，空数组拒绝所有主体。主体使用 `tenant_id` 与 `user_id`。默认路线可用 `PERSONAL_AGENT_SESSION_MODEL_DEFAULT_PRINCIPALS` 限定。 |
+| `trust` | 默认为 `external`。仅可为显式回环 IP 设置 `local`，用于受限内容的本机发送。 |
+
+更改目的地或信任边界使用新路线 ID。现有进程通过目录的整批替换发布配置版本，常规部署重启后加载新配置。部署在有效选择里只记录逻辑 ID 和显式档位，地址、凭据及厂商默认参数由目录拥有。子 Agent、摘要和专用模型沿各自配置。[会话选择与实际派发](adr/0072-session-model-selection.md)
 
 ### Prompt 语言与独立 LongDS 评分
 

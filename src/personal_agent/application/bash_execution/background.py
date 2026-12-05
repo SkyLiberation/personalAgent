@@ -1,6 +1,7 @@
-"""Drive durably accepted Bash commands and return their committed results."""
+"""Run accepted Bash jobs in a bounded pool and forward committed result versions."""
 
 from collections.abc import Callable
+from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import datetime
 import logging
 from pathlib import Path
@@ -13,13 +14,17 @@ from personal_agent.kernel.contracts.scope import ExecutionScope
 from personal_agent.kernel.prompt_registry import PromptCatalog
 
 from .models import (
-    BashBackendOutcome, BashExecutionCommand, BashExecutionFact, BashExecutionReceipt, BashInputIdentity,
-    BashJobAccepted, BashJobRecord, BashJobSource, BashJobStatus,
+    BASH_JOB_LIST_MAX_LIMIT, BashBackendOutcome, BashExecutionCommand, BashExecutionFact, BashExecutionReceipt,
+    BashInputIdentity, BashJobAccepted, BashJobOperation, BashJobPage, BashJobRecord, BashJobSource, BashJobStatus,
+    BashJobSummary,
 )
 from .ports import BashBackgroundExecutionPort, BashBackgroundJobPort
 
 
 logger = logging.getLogger(__name__)
+_SCAN_INTERVAL_SECONDS = 0.5
+_DELIVERY_BATCH_SIZE = 32
+_RECONCILE_INTERVAL_SECONDS = 5
 
 
 class BashBackgroundJobs:
@@ -29,9 +34,10 @@ class BashBackgroundJobs:
         publish: Callable[[BashExecutionCommand, BashBackendOutcome], BashExecutionReceipt],
         locate_input: Callable[[BashInputIdentity, ExecutionScope], Path],
         reserve: Callable[[ParentTaskBinding, DeferredWorkRef], bool],
-        settle: Callable[[ParentTaskBinding, DeferredWorkRef], None],
         enqueue: Callable[[CompletionNotice], object], prompts: PromptCatalog, clock: Callable[[], datetime],
         is_parent_closed: Callable[[ParentTaskBinding], bool] | None,
+        authorize: Callable[[ExecutionScope, ParentTaskBinding, DeferredWorkRef, BashJobOperation], bool] | None,
+        max_workers: int,
     ) -> None:
         self._jobs = jobs
         self._execution = execution
@@ -39,140 +45,195 @@ class BashBackgroundJobs:
         self._publish = publish
         self._locate_input = locate_input
         self._reserve = reserve
-        self._settle = settle
         self._enqueue = enqueue
         self._prompts = prompts
         self._clock = clock
         self._is_parent_closed = is_parent_closed
-        self._wake = Event()
-        self._stop = Event()
-        self._thread: Thread | None = None
+        self._authorize = authorize
+        self._max_workers = max_workers
+        self._scan_wake = Event()
+        self._scanner_stop = Event()
+        self._delivery_wake = Event()
+        self._transmitter_stop = Event()
+        self._scanner: Thread | None = None
+        self._transmitter: Thread | None = None
 
     def start(self) -> None:
-        if self._thread is not None:
+        if self._scanner is not None:
             return
-        self._stop.clear()
-        self._thread = Thread(target=self._drive, name="bash-background-jobs", daemon=True)
-        self._thread.start()
+        self._scanner_stop.clear()
+        self._transmitter_stop.clear()
+        self._scanner = Thread(target=self._scan, name="bash-job-scanner", daemon=True)
+        self._transmitter = Thread(target=self._transmit, name="bash-job-transmitter", daemon=True)
+        self._transmitter.start()
+        self._scanner.start()
 
     def stop(self) -> None:
-        if self._thread is None:
+        if self._scanner is None or self._transmitter is None:
             return
-        self._stop.set()
-        self._wake.set()
-        self._thread.join()
-        self._thread = None
+        self._scanner_stop.set()
+        self._scan_wake.set()
+        self._scanner.join()
+        # Workers have now stopped or persisted outcomes. Give the transmitter
+        # a final pass; a failed delivery remains eligible on restart.
+        self._transmitter_stop.set()
+        self._delivery_wake.set()
+        self._transmitter.join()
+        self._scanner = self._transmitter = None
 
     def register(self, command: BashExecutionCommand) -> BashJobAccepted:
-        self._jobs.register(BashJobSource.from_command(command))
-        record = self._admit(command)
-        if record.admission != "accepted":
+        source = BashJobSource.from_command(command)
+        self._jobs.register(source)
+        if self._admit(source).admission != "accepted":
             raise PermissionError(self._prompts.render("bash_execution.background.denied"))
-        self._wake.set()
-        return BashJobAccepted(job_ref=command.job_ref)
+        self._scan_wake.set()
+        return BashJobAccepted(job_ref=source.work)
 
-    def _admit(self, command: BashExecutionCommand) -> BashJobRecord:
-        parent = command.background_parent
-        if parent is None:
-            raise ValueError("Bash job requires its original parent binding")
-        return self._jobs.admit(command.command_digest, lambda: self._reserve(parent, command.job_ref))
+    def _admit(self, source: BashJobSource) -> BashJobRecord:
+        record = self._job(source)
+        if record.admission != "pending":
+            return record
+        with self._jobs.admission_lock(source.command_digest):
+            record = self._job(source)
+            if record.admission != "pending":
+                return record
+            # Source intent and the idempotent Conversation reservation each
+            # commit on its own database before the source records admission.
+            accepted = self._reserve(source.parent, source.work)
+            return self._jobs.admit(source.command_digest, accepted=accepted)
 
-    def _authorized_job(self, job_ref: DeferredWorkRef, parent: ParentTaskBinding) -> BashJobRecord:
-        record = self._jobs.get(job_ref.id) if job_ref.kind == "job" else None
-        if (record is None or record.admission != "accepted"
-                or record.source.execution_scope.principal != parent.principal
-                or record.source.execution_scope.session_id != parent.session_id
-                or self._load(record.source).background_parent != parent):
+    def _authorized(self, record: BashJobRecord, scope: ExecutionScope, operation: BashJobOperation) -> bool:
+        parent = record.source.parent
+        if (record.admission != "accepted" or parent.principal != scope.principal
+                or parent.session_id != scope.session_id):
+            return False
+        if self._authorize is not None:
+            return self._authorize(scope, parent, record.source.work, operation)
+        return parent.turn_id == scope.turn_id
+
+    def _lookup(self, work: DeferredWorkRef, scope: ExecutionScope, operation: BashJobOperation) -> BashJobRecord:
+        record = self._jobs.get(work.id) if work.kind == "job" else None
+        if record is None or not self._authorized(record, scope, operation):
             raise PermissionError(self._prompts.render("bash_execution.background.forbidden"))
         return record
 
-    def status(self, job_ref: DeferredWorkRef, parent: ParentTaskBinding) -> BashJobStatus:
-        return self._status(job_ref, self._authorized_job(job_ref, parent))
+    def output(self, work: DeferredWorkRef, scope: ExecutionScope) -> BashJobStatus:
+        record = self._lookup(work, scope, "output")
+        return BashJobStatus(**self._summary(record).model_dump(), receipt=record.receipt,
+                             notice=record.latest.notice if record.latest is not None else None)
 
-    def cancel(self, job_ref: DeferredWorkRef, parent: ParentTaskBinding) -> BashJobStatus:
-        self._authorized_job(job_ref, parent)
-        record = self._jobs.request_cancel(job_ref.id)
-        self._wake.set()
-        return self._status(job_ref, record)
+    def kill(self, work: DeferredWorkRef, scope: ExecutionScope) -> BashJobStatus:
+        record = self._lookup(work, scope, "kill")
+        updated = self._jobs.request_cancel(record.source.command_digest)
+        self._scan_wake.set()
+        return BashJobStatus(**self._summary(updated).model_dump())
+
+    def list(self, scope: ExecutionScope, *, limit: int, cursor: int | None) -> BashJobPage:
+        if scope.session_id is None or not 1 <= limit <= BASH_JOB_LIST_MAX_LIMIT or (cursor is not None and cursor < 1):
+            raise ValueError("Bash job pagination requires a session and valid bounds")
+        visible: list[BashJobRecord] = []
+        while True:
+            batch = self._jobs.list_jobs(principal=scope.principal, session_id=scope.session_id,
+                                         limit=BASH_JOB_LIST_MAX_LIMIT, cursor=cursor)
+            visible.extend(record for record in batch if self._authorized(record, scope, "list"))
+            if len(visible) > limit:
+                return BashJobPage(jobs=tuple(map(self._summary, visible[:limit])), next_cursor=visible[limit - 1].sequence)
+            if len(batch) < BASH_JOB_LIST_MAX_LIMIT:
+                return BashJobPage(jobs=tuple(map(self._summary, visible)))
+            cursor = batch[-1].sequence
 
     @staticmethod
-    def _status(job_ref: DeferredWorkRef, record: BashJobRecord) -> BashJobStatus:
-        return BashJobStatus(
-            job_ref=job_ref, cancel_requested=record.cancel_requested, receipt=record.receipt,
-            status=record.receipt.status if record.receipt is not None else "running" if record.dispatched else "queued",
-        )
+    def _summary(record: BashJobRecord) -> BashJobSummary:
+        latest = record.latest.notice if record.latest is not None else None
+        return BashJobSummary(job_ref=record.source.work, origin_turn_id=record.source.origin_turn_id,
+                              status=record.status, cancel_requested=record.cancel_requested,
+                              result_version=latest.version if latest is not None else None,
+                              holds_capacity=latest is not None and latest.holds_capacity)
 
-    def _drive(self) -> None:
-        while not self._stop.is_set():
-            self._wake.clear()
-            try:
-                pending = self._jobs.pending()
-            except Exception:
-                logger.exception("Could not scan pending Bash jobs")
-                pending = ()
-            for candidate in pending:
-                if self._stop.is_set():
-                    return
-                try:
-                    command = self._load(candidate.source)
-                    with self._execution.background_claim(command) as claimed:
-                        if claimed:
-                            self._advance(command)
-                except Exception:
-                    logger.exception("Could not advance Bash job %s", candidate.source.command_digest)
-            self._wake.wait(0.5)
+    def _scan(self) -> None:
+        active: dict[str, Future[None]] = {}
+        checked: dict[str, float] = {}
+        with ThreadPoolExecutor(max_workers=self._max_workers, thread_name_prefix="bash-job") as pool:
+            while not self._scanner_stop.is_set():
+                self._scan_wake.clear()
+                active = {digest: future for digest, future in active.items() if not future.done()}
+                now = monotonic()
+                checked = {digest: due for digest, due in checked.items() if due > now}
+                if len(active) < self._max_workers:
+                    try:
+                        for candidate in self._jobs.execution_candidates():
+                            digest = candidate.source.command_digest
+                            if digest not in active and digest not in checked:
+                                active[digest] = pool.submit(self._advance, candidate.source)
+                                checked[digest] = now + (
+                                    _RECONCILE_INTERVAL_SECONDS if candidate.latest is not None else _SCAN_INTERVAL_SECONDS
+                                )
+                            if len(active) == self._max_workers or self._scanner_stop.is_set():
+                                break
+                    except Exception:
+                        logger.exception("Could not scan pending Bash jobs")
+                self._scan_wake.wait(_SCAN_INTERVAL_SECONDS)
 
-    def _advance(self, command: BashExecutionCommand) -> None:
-        record = self._job(command)
-        if record.admission == "pending":
-            record = self._admit(command)
-        if record.admission != "accepted":
-            return
-        if record.receipt is not None and record.delivered_version < record.result_version:
-            self._deliver(command, record)
-            return
-        if record.receipt is not None and record.receipt.status != "unknown":
+    def _advance(self, source: BashJobSource) -> None:
+        try:
+            if self._scanner_stop.is_set():
+                return
+            command = self._load(source)
+            with self._execution.background_claim(command) as claimed:
+                if claimed:
+                    self._execute_claimed(source, command)
+        except Exception:
+            logger.exception("Could not advance Bash job %s", source.command_digest)
+
+    def _execute_claimed(self, source: BashJobSource, command: BashExecutionCommand) -> None:
+        record = self._admit(source)
+        if record.admission != "accepted" or (record.receipt is not None and record.receipt.status != "unknown"):
             return
         outcome = self._outcome(command, record)
-        if record.receipt is not None and outcome.execution.status == "unknown":
+        if outcome is None or (record.receipt is not None and outcome.execution.status == "unknown"):
             return
         receipt = self._publish(command, outcome)
-        self._deliver(command, self._jobs.settle(command.command_digest, receipt))
+        self._jobs.settle(source.command_digest, receipt, notice_for=lambda latest, version: self._notice(
+            latest, receipt, version=version, holds_capacity=outcome.holds_capacity,
+        ))
+        self._delivery_wake.set()
 
-    def _outcome(self, command: BashExecutionCommand, record: BashJobRecord) -> BashBackendOutcome:
+    def _outcome(self, command: BashExecutionCommand, record: BashJobRecord) -> BashBackendOutcome | None:
         if record.dispatched:
             return self._execution.reconcile(command)
-        parent = command.background_parent
-        if parent is None:
-            raise ValueError("Bash job requires its original parent binding")
+        source = record.source
+        parent = source.parent
         if record.cancel_requested or (self._is_parent_closed is not None and self._is_parent_closed(parent)):
             return self._before_dispatch("cancelled")
-        if self._clock() >= command.deadline_at:
+        if self._clock() >= source.deadline_at:
             return self._before_dispatch("timed_out")
-        claimed = self._jobs.claim_dispatch(command.command_digest)
+        if self._scanner_stop.is_set():
+            return None
+        claimed = self._jobs.claim_dispatch(source.command_digest, capacity=self._max_workers)
         if not claimed.dispatched:
-            return self._before_dispatch("cancelled")
+            return self._before_dispatch("cancelled") if claimed.cancel_requested else None
         next_parent_check = 0.0
 
         def cancellation_requested() -> bool:
             nonlocal next_parent_check
-            if self._stop.is_set() or self._job(command).cancel_requested:
+            if self._scanner_stop.is_set() or self._job(source).cancel_requested:
                 return True
             current = monotonic()
             if self._is_parent_closed is not None and current >= next_parent_check:
-                next_parent_check = current + 0.5
+                next_parent_check = current + _SCAN_INTERVAL_SECONDS
                 return self._is_parent_closed(parent)
             return False
 
         return self._execution.execute_background(
-            command, lambda item: self._locate_input(item, command.execution_scope),
-            run_deadline_at=command.deadline_at, cancellation_requested=cancellation_requested,
+            command, lambda item: self._locate_input(item, source.execution_scope),
+            run_deadline_at=source.deadline_at, cancellation_requested=cancellation_requested,
+            on_started=lambda: self._jobs.mark_started(source.command_digest),
         )
 
-    def _job(self, command: BashExecutionCommand) -> BashJobRecord:
-        record = self._jobs.get(command.command_digest)
-        if record is None:
-            raise ValueError("Bash job lost its durable dispatch record")
+    def _job(self, source: BashJobSource) -> BashJobRecord:
+        record = self._jobs.get(source.command_digest)
+        if record is None or record.source != source:
+            raise ValueError("Bash job lost its original dispatch record")
         return record
 
     @staticmethod
@@ -183,19 +244,35 @@ class BashBackgroundJobs:
             stdout=b"", stderr=b"",
         )
 
-    def _deliver(self, command: BashExecutionCommand, record: BashJobRecord) -> None:
-        parent, receipt = command.background_parent, record.receipt
-        if parent is None or receipt is None:
-            raise ValueError("A Bash completion notice requires a bound receipt")
-        summary = self._prompts.render("bash_execution.background.notice", job_id=command.command_digest,
+    def _notice(self, record: BashJobRecord, receipt: BashExecutionReceipt, *, version: int,
+                holds_capacity: bool) -> CompletionNotice:
+        source = record.source
+        summary = self._prompts.render("bash_execution.background.notice", job_id=source.command_digest,
                                        status=receipt.status)
         if receipt.process_exit_code is not None:
             summary += " " + self._prompts.render("bash_execution.background.exit_code", code=receipt.process_exit_code)
         refs = tuple(ref for ref in (receipt.input_manifest_ref, receipt.stdout_ref, receipt.stderr_ref) if ref is not None)
-        self._settle(parent, command.job_ref)
-        self._enqueue(CompletionNotice(
-            work=command.job_ref, parent=parent, version=record.result_version, summary=summary,
-            status="failed" if receipt.status in {"invalid_output", "output_limit"} else receipt.status,
-            resource_refs=refs,
-        ))
-        self._jobs.acknowledge(command.command_digest, record.result_version)
+        return CompletionNotice(
+            work=source.work, parent=source.parent, version=version, summary=summary,
+            status=receipt.notice_status,
+            resource_refs=refs, source_order=record.sequence,
+            suppress_wakeup=record.cancel_requested, holds_capacity=holds_capacity,
+        )
+
+    def _transmit(self) -> None:
+        while True:
+            self._delivery_wake.clear()
+            try:
+                pending = self._jobs.pending_deliveries(limit=_DELIVERY_BATCH_SIZE)
+            except Exception:
+                logger.exception("Could not scan pending Bash result versions")
+                pending = ()
+            for notice in pending:
+                try:
+                    self._enqueue(notice)
+                    self._jobs.acknowledge(notice.work.id, notice.version)
+                except Exception:
+                    logger.exception("Could not forward Bash job %s version %s", notice.work.id, notice.version)
+            if self._transmitter_stop.is_set():
+                return
+            self._delivery_wake.wait(_SCAN_INTERVAL_SECONDS)

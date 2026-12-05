@@ -15,7 +15,7 @@ from dotenv import dotenv_values
 import httpx
 from pydantic import BaseModel, Field
 
-from evals.conversation_http import product, stream_turn, turn_path, wait_for_product
+from evals.conversation_http import EvalTurnRequest, product, submit_turn, turn_path, wait_for_product
 from evals.deepseek_runtime import native_runtime, write_profile
 from evals.deepseek_usage import read_harness_usage
 from evals.longDS.retrieval_capture_audit import SdkResponseObservation
@@ -23,7 +23,6 @@ from personal_agent.capabilities.contracts.model_usage import ModelUsageSample
 from evals.longDS.run_longds_harness import write_record
 from evals.Toolathlon.runner import container, postgres_url, product_environment
 from personal_agent.adapters.web.auth import WEB_OWNER_PRINCIPAL
-from personal_agent.adapters.web.routes.conversation import ConversationTurnRequest
 from personal_agent.application.bash_execution.models import (
     BashExecutionAuthorization,
     BashWorkspaceBinding,
@@ -200,39 +199,22 @@ def personal_turn(
     output: Path, base: str, auth: str, session: str, number: int, prompt: str
 ) -> Delivery:
     prefix = output / f"turn-{number:03}"
-    request = ConversationTurnRequest(
+    request = EvalTurnRequest(
         session_id=session,
         text=prompt,
         client_request_id=f"marathon-{number}",
         create_session=number == 1,
     )
     write_record(prefix.with_suffix(".request.json"), request.model_dump(mode="json"))
-    delivery = Delivery(number=number)
-    turn_id = None
-    with stream_turn(base, request, timeout=TURN_TIMEOUT, api_key=auth) as response:
-        response.raise_for_status()
-        with prefix.with_suffix(".sse").open("w", encoding="utf-8") as log:
-            event = ""
-            for line in response.iter_lines():
-                log.write(line + "\n")
-                if line.startswith("event: "):
-                    event = line[7:]
-                if not line.startswith("data: "):
-                    continue
-                data = json.loads(line[6:])
-                turn_id = data.get("turn_id", turn_id)
-                if event == "done":
-                    if data["session_id"] != session:
-                        raise ValueError("Web response changed the Marathon session")
-                    delivery = Delivery(
-                        number=number,
-                        terminal=True,
-                        completed=data["disposition"] == "answer",
-                        answer=data["answer"],
-                        reason=data["disposition"],
-                    )
-                elif event == "error":
-                    delivery.reason = str(data)
+    with prefix.with_suffix(".observation.jsonl").open("w", encoding="utf-8") as log:
+        response = submit_turn(base, request, timeout=TURN_TIMEOUT, api_key=auth,
+            observation_sink=lambda frame: log.write(json.dumps(frame, ensure_ascii=False) + "\n"))
+    data = response.raise_for_status().json()
+    if data["session_id"] != session:
+        raise ValueError("Web response changed the Marathon session")
+    turn_id = data["turn_id"]
+    delivery = Delivery(number=number, terminal=True, completed=data["disposition"] == "answer",
+                        answer=data["message"]["content"], reason=data["disposition"])
     if turn_id:
         trace = httpx.get(
             base + turn_path(turn_id),

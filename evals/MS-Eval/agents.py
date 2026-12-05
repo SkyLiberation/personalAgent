@@ -12,11 +12,11 @@ from uuid import uuid4
 import httpx
 from pydantic import BaseModel
 
-from evals.conversation_http import WebSettingsSnapshot, product, submit_turn, turn_path, wait_for_product
+from evals.conversation_http import EvalTurnRequest, WebSettingsSnapshot, product, submit_turn, turn_path, wait_for_product
 from evals.deepseek_runtime import native_runtime
 from evals.run_deepseek_harness import CHECKOUT, SDK_SOURCE
 from evals.Toolathlon.runner import container, postgres_url, product_environment
-from personal_agent.adapters.web.routes.conversation import ConversationTurnRequest, ConversationTurnResponse
+from personal_agent.adapters.web.routes.conversation import ConversationTurnResponse
 from personal_agent.kernel.config_models import MCPServerConfig
 from personal_agent.kernel.mcp_names import mcp_tool_name
 
@@ -71,7 +71,7 @@ def personal(prompt: str, out: Path, config: MCPServerConfig, model_env: Path, m
                 model.model, urlsplit(model.base_url).hostname,
             ):
                 raise ValueError("PersonalAgent selected a different model or provider")
-            request = ConversationTurnRequest(session_id=uuid4().hex, text=prompt, client_request_id=uuid4().hex,
+            request = EvalTurnRequest(session_id=uuid4().hex, text=prompt, client_request_id=uuid4().hex,
                                               create_session=True)
             write_json(out / "request.json", request.model_dump(mode="json"))
             response = submit_turn(base, request, timeout=TIMEOUT, api_key=auth)

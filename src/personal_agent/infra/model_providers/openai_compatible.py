@@ -79,6 +79,12 @@ class OpenAICompatiblePolicy:
     def prepare_tools(self, parameters: dict[str, Any], request: ChatParameters) -> None:
         """Providers override this only when tool transport needs adaptation."""
 
+    def requires_reasoning_history(self, parameters: Mapping[str, Any]) -> bool:
+        return False
+
+    def published_reasoning_efforts(self, model: str) -> tuple[str, ...]:
+        return ()
+
     def prepare_chat_parameters(
         self, parameters: Mapping[str, Any], *, defaults: Mapping[str, Any] | None = None,
     ) -> dict[str, Any]:

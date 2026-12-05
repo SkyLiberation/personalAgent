@@ -9,12 +9,14 @@ import hashlib
 from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from typing import Literal
 
 from personal_agent.kernel.contracts.background import CompletionNotice, DeferredWorkRef, ParentTaskBinding
 from personal_agent.kernel.contracts.resource import ResourceRef
 from personal_agent.kernel.contracts.scope import ExecutionScope
 from personal_agent.kernel.contracts.tool_runtime import accepted_tool_request_digest
 from .models import (
+    BASH_JOB_LIST_DEFAULT_LIMIT,
     BASH_STREAM_PREVIEW_BYTES,
     PROGRAM_MAX_BYTES,
     BashArgs,
@@ -26,6 +28,8 @@ from .models import (
     BashInputIdentity,
     BashInputManifest,
     BashJobAccepted,
+    BashJobOperation,
+    BashJobPage,
     BashJobSource,
     BashJobStatus,
     BashJournalView,
@@ -48,10 +52,11 @@ class BashExecutionService:
         parent_for: Callable[[ExecutionScope], ParentTaskBinding] | None = None,
         enqueue: Callable[[CompletionNotice], object] | None = None,
         reserve: Callable[[ParentTaskBinding, DeferredWorkRef], bool] | None = None,
-        settle: Callable[[ParentTaskBinding, DeferredWorkRef], None] | None = None,
         deadline_for: Callable[[ParentTaskBinding], datetime] | None = None,
         is_parent_closed: Callable[[ParentTaskBinding], bool] | None = None,
         jobs: BashBackgroundJobPort | None = None,
+        authorize_job: Callable[[ExecutionScope, ParentTaskBinding, DeferredWorkRef, BashJobOperation], bool] | None = None,
+        max_background_workers: int = 2,
     ) -> None:
         self._prompts = prompts
         self.artifacts = artifacts
@@ -65,13 +70,14 @@ class BashExecutionService:
         if profile.allow_background:
             if (profile.persistent_bash or profile.workspace is not None or profile.task_workspace is not None
                     or not isinstance(execution, BashBackgroundExecutionPort)
-                    or jobs is None or parent_for is None or enqueue is None or reserve is None or settle is None):
+                    or jobs is None or parent_for is None or enqueue is None or reserve is None
+                    or max_background_workers < 1):
                 raise ValueError("Background Bash requires a controllable executor and durable delivery")
             self._background = BashBackgroundJobs(
                 jobs=jobs, execution=execution, load=self._load_background_command,
                 publish=self._publish_outcome, locate_input=self._locate_input,
-                reserve=reserve, settle=settle, enqueue=enqueue, prompts=prompts, clock=clock,
-                is_parent_closed=is_parent_closed,
+                reserve=reserve, enqueue=enqueue, prompts=prompts, clock=clock,
+                is_parent_closed=is_parent_closed, authorize=authorize_job, max_workers=max_background_workers,
             )
 
     @property
@@ -91,15 +97,38 @@ class BashExecutionService:
             raise PermissionError(self._prompts.render("bash_execution.background.forbidden"))
         return self._parent_for(scope)
 
-    def job_status(self, job_ref: DeferredWorkRef, *, parent: ParentTaskBinding) -> BashJobStatus:
+    def _job_controls(self, scope: ExecutionScope) -> BashBackgroundJobs:
         if self._background is None:
             raise PermissionError(self._prompts.render("bash_execution.background.unavailable"))
-        return self._background.status(job_ref, parent)
+        self.parent_for(scope)
+        return self._background
 
-    def cancel_job(self, job_ref: DeferredWorkRef, *, parent: ParentTaskBinding) -> BashJobStatus:
-        if self._background is None:
-            raise PermissionError(self._prompts.render("bash_execution.background.unavailable"))
-        return self._background.cancel(job_ref, parent)
+    def job_output(self, job_ref: DeferredWorkRef, *, execution_scope: ExecutionScope) -> BashJobStatus:
+        result = self._job_controls(execution_scope).output(job_ref, execution_scope)
+        receipt = result.receipt
+        if receipt is None:
+            return result
+        unavailable: list[Literal["stdout", "stderr"]] = []
+        principal = execution_scope.principal
+        for stream, ref in (("stdout", receipt.stdout_ref), ("stderr", receipt.stderr_ref)):
+            if ref is None:
+                continue
+            try:
+                self.artifacts.describe_upload(ref, principal=principal, owner=principal)
+            except (OSError, RuntimeError, PermissionError, ValueError):
+                unavailable.append(stream)
+        if not unavailable:
+            return result
+        visible_receipt = receipt.model_copy(update={f"{stream}_ref": None for stream in unavailable})
+        return result.model_copy(update={"receipt": visible_receipt, "unavailable_outputs": tuple(unavailable)})
+
+    def job_kill(self, job_ref: DeferredWorkRef, *, execution_scope: ExecutionScope) -> BashJobStatus:
+        return self._job_controls(execution_scope).kill(job_ref, execution_scope)
+
+    def job_list(
+        self, *, execution_scope: ExecutionScope, limit: int = BASH_JOB_LIST_DEFAULT_LIMIT, cursor: int | None = None,
+    ) -> BashJobPage:
+        return self._job_controls(execution_scope).list(execution_scope, limit=limit, cursor=cursor)
 
     def execute(
         self,
@@ -443,6 +472,8 @@ class BashExecutionService:
             stderr_ref=stderr_ref,
             process_exit_code=fact.process_exit_code,
             elapsed_seconds=fact.elapsed_seconds,
+            stdout_truncated=fact.stdout_truncated,
+            stderr_truncated=fact.stderr_truncated,
             error_code=error,
             limits=command.limits,
             limitations=tuple(limitations),

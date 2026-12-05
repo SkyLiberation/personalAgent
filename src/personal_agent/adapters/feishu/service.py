@@ -20,7 +20,7 @@ from personal_agent.application.conversation.errors import (
     ConversationTurnPending,
     ConversationWriterBusy,
 )
-from personal_agent.application.conversation.service import submitted_turn_id
+from personal_agent.application.conversation.session_inbox import submitted_turn_id
 from personal_agent.kernel.contracts.scope import (
     AuthenticatedPrincipal, require_unqualified_user_id,
 )

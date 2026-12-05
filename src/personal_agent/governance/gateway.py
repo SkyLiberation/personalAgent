@@ -130,6 +130,14 @@ class ToolGateway:
             raise PermissionError("tool has no application-owned approval binding")
         return self._invoke(definition, args, context, grant=None, confirmed=True)
 
+    def interaction_admission_denial(
+        self, definition: ToolDefinition, args: dict[str, Any], context: ToolGatewayContext,
+    ) -> str | None:
+        """Check current dispatch permissions before the scheduler accepts the call."""
+        violation = (self._validate_policy(definition, context, confirmed=False, record_allowed=False)
+                     or self._validate_access(definition, args, context))
+        return violation.message if violation is not None else None
+
     def _invoke(
         self, definition: ToolDefinition, args: dict[str, Any], context: ToolGatewayContext, *,
         grant: AtomicCapabilityGrant | ProcedureNodeGrant | None, confirmed: bool,
@@ -151,10 +159,8 @@ class ToolGateway:
         violation = (
             self._validate_execution_grant(definition, args, context, grant)
             or self._validate_policy(definition, context, confirmed=confirmed)
-            or self._validate_external_access(definition, args)
+            or self._validate_access(definition, args, context)
         )
-        if violation is None and self._authorize_dispatch is not None and not self._authorize_dispatch(definition, args, context):
-            violation = _PolicyViolation("操作目标超出当前任务的执行授权。")
         if violation is not None:
             dispatch = _Dispatch(tool_failure(violation.message, error_kind=violation.kind))
         else:
@@ -268,6 +274,7 @@ class ToolGateway:
         context: ToolGatewayContext,
         *,
         confirmed: bool,
+        record_allowed: bool = True,
     ) -> _PolicyViolation | None:
         decision = self.policy_decision(
             definition, principal=context.execution_scope.principal,
@@ -275,9 +282,19 @@ class ToolGateway:
             react_allowed_tools=context.react_allowed_tools,
             confirmed=confirmed,
         )
-        self._record_policy_decision(definition, context, decision)
+        if record_allowed or not decision.allowed:
+            self._record_policy_decision(definition, context, decision)
         if not decision.allowed:
             return _PolicyViolation(decision.reason, kind=decision.error_kind)
+        return None
+
+    def _validate_access(
+        self, definition: ToolDefinition, args: dict[str, Any], context: ToolGatewayContext,
+    ) -> _PolicyViolation | None:
+        if (violation := self._validate_external_access(definition, args)) is not None:
+            return violation
+        if self._authorize_dispatch is not None and not self._authorize_dispatch(definition, args, context):
+            return _PolicyViolation("操作目标超出当前任务的执行授权。")
         return None
 
     def policy_decision(

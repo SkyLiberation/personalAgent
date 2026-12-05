@@ -146,6 +146,12 @@ def working_plan_tool(prompts: PromptCatalog, session_turns: PlanTurnsReader) ->
             )
         if feedback is not None:
             return ControlToolResult(feedback=feedback.model_copy(update={"action_id": call.call_id}))
+        if proposal.wait_for_user and any((item.plan_id, item.revision) == (plan.plan_id, plan.revision)
+                                          for item in context.trace.plan_review_resolutions):
+            return ControlToolResult(feedback=DecisionFeedback(
+                action_id=call.call_id, reason_code="plan_review_already_resolved",
+                message="这个版本的工作计划已有用户决定。按已记录的决定继续工作。",
+            ))
         reading = proposal.steps is None
         if not reading and not proposal.wait_for_user and plan is current and not context.has_business_calls:
             return ControlToolResult(feedback=_no_plan_progress(call.call_id, plan))

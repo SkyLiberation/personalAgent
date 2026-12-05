@@ -51,14 +51,17 @@ PROMPTS = {
     ),
     **{
         f"bash_execution.background.{name}": PromptSpec(
-            name=f"bash_execution.background.{name}", version="v1", owner="bash_execution",
+            name=f"bash_execution.background.{name}", version="v2" if name == "description" else "v1",
+            owner="bash_execution",
             template=template,
         )
         for name, template in {
-            "description": "用户允许后台运行时，使用 run_in_background 返回作业句柄。可继续独立工作，通过 job_status 查询，或用 cancel_job 请求停止。作业的终态会送回原任务。",
-            "status": "读取当前任务中后台 Bash 作业的状态和已提交的输出引用。",
-            "cancel": "请求停止当前任务中的后台 Bash 作业。根据返回状态确认是否已经停止。",
-            "job_ref": "后台 Bash 受理回执给出的 job_ref，包含 kind 和 id。",
+            "description": "用户允许后台运行时，使用 run_in_background 返回作业句柄。可继续独立工作，通过 job_output 查询，或用 job_kill 请求停止。作业的终态会送回原任务。",
+            "list": "分页列出此会话中当前有权查看的后台 Bash 作业摘要。用返回的 next_cursor 继续下一页。",
+            "output": "查看后台 Bash 作业的状态和已发布结果。结果包含退出状态、截断标记和可访问的输出位置。",
+            "kill": "请求停止有权取消的后台 Bash 作业。stopping 表示已请求停止，实际终态以作业回执为准。",
+            "job_id": "后台 Bash 受理回执或 job_list 给出的 job_ref.id。",
+            "cursor": "续页时原样使用上一页返回的 next_cursor，首次查询时省略。",
             "accepted": "后台 Bash 作业已受理。",
             "unavailable": "当前执行配置不支持后台 Bash。",
             "denied": "当前任务没有可用的后台 Bash 作业名额。",

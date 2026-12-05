@@ -13,9 +13,13 @@ from personal_agent.kernel.contracts.derivation import canonical_digest
 from personal_agent.kernel.contracts.resource import ResourceRef
 from personal_agent.kernel.contracts.tool import ToolArtifact, ToolBindingIdentity, ToolDefinition, ToolError, ToolGovernance
 from personal_agent.kernel.contracts.tool_runtime import ToolGatewayContext
+from personal_agent.kernel.prompt_registry import PromptCatalog
+from personal_agent.kernel.prompts import DEFAULT_PROMPTS
 
 
-AWAIT_RESULTS = "await_results"
+from .deferred_results import AWAIT_RESULTS
+
+
 DEFERRED_CONTROLS = frozenset({AWAIT_RESULTS, "start_agent", "send_to_agent", "close_agent"})
 
 
@@ -25,6 +29,8 @@ class _Arguments(BaseModel):
 
 class AwaitResults(_Arguments):
     refs: tuple[DeferredWorkRef, ...] = Field(min_length=1, max_length=16)
+    timeout_ms: int | None = Field(default=None, gt=0, description=DEFAULT_PROMPTS.get(
+        "conversation.deferred_wait.timeout_ms").template)
     progress: str | None = Field(default=None, max_length=4000)
 
 
@@ -78,16 +84,16 @@ def deferred_control_definitions(*, parent_for: Callable[[ToolGatewayContext], P
                                  deadline_for: Callable[[ParentTaskBinding], datetime],
                                  agents: ContinuableAgents | None, profiles: tuple[SubagentProfile, ...],
                                  output_paths_for: Callable[[tuple[str, ...]], tuple[str, ...]],
-                                 requires_workspace_scope: bool = False) -> tuple[ToolDefinition, ...]:
+                                 requires_workspace_scope: bool = False,
+                                 prompts: PromptCatalog = DEFAULT_PROMPTS) -> tuple[ToolDefinition, ...]:
     def wait(args: AwaitResults, context: ToolGatewayContext) -> ToolArtifact:
         parent = parent_for(context)
         if len(set(args.refs)) != len(args.refs) or any(not known_work(parent, ref) for ref in args.refs):
             raise PermissionError("Wait requires distinct work references from this task")
         return ToolArtifact(ok=True, data=args.model_dump(mode="json"))
 
-    definitions = [_definition(AWAIT_RESULTS, AwaitResults,
-        "Wait for any of the accepted work references in this task. Provide a user-facing progress message when appropriate.",
-        wait, group="conversation_control")]
+    definitions = [_definition(AWAIT_RESULTS, AwaitResults, prompts.render("conversation.deferred_wait.description"),
+                               wait, group="conversation_control")]
     if agents is None or not profiles:
         return tuple(definitions)
 

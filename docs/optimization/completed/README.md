@@ -4,6 +4,9 @@
 
 | 已解决的问题 | 固化记录 |
 | --- | --- |
+| 用户在工具运行或模型重试时切换模型，下一步需要采用新选择 | [会话模型选择与步骤绑定](session-model-selection.md) |
+| 主模型已派发、并行工具正在处理时，页面直到步骤完成才更新 | [运行中的会话活动](session-activity.md) |
+| 任务页漏显示进度，步骤诊断猜测回执归属，旧评分掩盖证据缺失 | [会话观察读模型](observation-read-model.md) |
 | 执行目标重复分成三个语义字段，并另存已有材料和成果编号 | [执行目标工具的单一正文契约](conversation-goal-contract.md) |
 | 跨用户轮次只保留工具观察，调用关系丢失且逐行引用包装过重 | [跨轮工具历史与单份引用展示](conversation-tool-history.md) |
 | 工作清单变化使首条 System Prompt 失去可复用前缀 | [计划工具历史与压缩接续](working-plan-context.md) |
@@ -21,7 +24,11 @@
 | 来源反馈扩大性质或字段身份，类别正确却说明失真 | [来源核验的直接分类与反馈忠实性](source-feedback-classification.md) |
 | 可读性优先级与 Code Agent 局部阅读边界未明确，模型响应解析与调用装配混装 | [可读性优先与功能模块化](code-readability-modularity.md) |
 | Runtime 的装配职责与业务协调边界不清 | [装配边界与工程取舍](runtime-composition-boundary.md) |
+| 延迟工作授权、子会话额度与工具可见性规则以闭包写在 `AgentRuntime` 构造过程 | [装配层业务规则归位](runtime-business-rules-ownership.md) |
+| 模型请求、动作声明与 Prompt 构造与主循环同处一个类 | [主循环决策请求构造抽取](conversation-decision-request-extraction.md) |
 | 无消费者的模型 token 流链路增加维护成本 | [旧模型流退役](model-streaming-retirement.md) |
+| 能力解析器及其协作者没有消费者，代码地图仍列为阅读入口 | [无消费者能力解析器清理](capability-resolver-cleanup.md) |
+| 固定流程与执行回放管理接口没有消费者，支撑模块只被它们使用 | [Procedure 与执行回放管理接口删除](procedure-replay-admin-removal.md) |
 | 无研究稿时选证 Schema 允许无效 `answered` 身份 | [按实际状态呈现选证契约](research-selection-state-contract.md) |
 | 目录拒绝抢先绕过反馈、非法 JSON 没有进入已有一次纠正 | [Conversation 动作协议恢复](conversation-action-protocol-recovery.md) |
 | 未声明动作拒绝丢失已知具体名称，且补齐名称须保持原停止额度 | [未知动作名称反馈保真](unknown-action-name-feedback.md) |

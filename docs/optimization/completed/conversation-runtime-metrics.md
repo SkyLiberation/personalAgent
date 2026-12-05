@@ -6,7 +6,7 @@
 
 对照 DeepSeek Harness 固定提交 `841f76d3c519`。上游在一次助手流的开始、增量和结束之间传递同一尝试身份，由注册的投影从步骤与工具事件计算统计量。personalAgent 沿用这个读写分工，并把物理尝试身份与不可变原件持久绑定，以便在进程退出后找回迟到费用。[上游流生命周期](../../../evals/agents/deepseek-harness/packages/core/agent-loop/src/assistant-stream.ts) · [上游统计投影](../../../evals/agents/deepseek-harness/packages/session/session-stats/src/projection.ts)
 
-Conversation Journal 在事务内登记模型收件及费用。工具网关登记每次进入和退出执行器，以及调用方超时。查询先授权并固定 Journal 修订，再批读允许查看的审计。Web、CLI、LongDS 使用同一组指标函数。删除了重复用量包装器、未被订阅的上下文计数器、旧的步骤工具接口和脚本。已封存的快照可按原范围重算。[读取入口](../../../src/personal_agent/application/conversation/runtime_metrics.py) · [指标定义](../../../src/personal_agent/application/conversation/metric_definitions.py)
+Conversation Journal 在事务内登记模型收件及费用。工具网关登记每次进入和退出执行器，以及调用方超时。查询先授权并固定 Journal 修订，再批读允许查看的审计。Web、CLI、LongDS 使用同一组指标函数。删除了重复用量包装器、未被订阅的上下文计数器、旧的步骤工具接口和脚本。已封存的快照可按原范围重算。[读取入口](../../../src/personal_agent/application/conversation/observation/runtime_metrics.py) · [指标定义](../../../src/personal_agent/application/conversation/observation/metric_definitions.py)
 
 ## 决定性证据
 

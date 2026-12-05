@@ -2,8 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
-from contextlib import contextmanager, ExitStack
+from contextlib import closing, contextmanager, ExitStack
 import json
 import os
 from pathlib import Path
@@ -18,9 +17,9 @@ from dotenv import dotenv_values
 from pydantic import BaseModel, Field
 
 from evals.Toolathlon.runner import container as docker_container, postgres_url, product_environment
-from evals.conversation_http import product, resume_turn, stream_turn, turn_path, wait_for_product
+from evals.conversation_http import EvalTurnRequest, observation_frames, product, resume_turn, submit_input, turn_path, wait_for_product
 from evals.run_deepseek_harness import CHECKOUT, sha256
-from personal_agent.adapters.web.routes.conversation import ConversationTurnRequest, ConversationTurnResponse
+from personal_agent.adapters.web.routes.conversation import ConversationTurnResponse
 
 from .destination import DESCRIPTIONS, Destination, READ, WRITE
 
@@ -113,22 +112,12 @@ def _server(endpoint: str) -> dict[str, Any]:
     }
 
 
-def _first_turn_id(lines: Iterator[str], session_id: str) -> str:
-    for line in lines:
-        if line.startswith("data: "):
-            event = json.loads(line[6:])
-            if event.get("session_id") == session_id and isinstance(event.get("turn_id"), str):
-                return event["turn_id"]
-            raise ValueError("Initial SSE event did not bind the requested session and turn")
-    raise ValueError("No initial SSE event")
-
-
 def personal_agent(
     destination: Destination, recovery: Recovery, endpoint: str, output: Path, question: str, model_env: Path,
     postgres_image: str,
 ) -> None:
     recovery.session_id = f"durability-{uuid4().hex}"
-    request = ConversationTurnRequest(
+    request = EvalTurnRequest(
         session_id=recovery.session_id, text=question, client_request_id="ambiguous-effect", create_session=True,
     )
     save(output / "initial-request.json", request)
@@ -145,11 +134,18 @@ def personal_agent(
         )
         with _web(output, env, "first") as (base, process):
             recovery.first_pid = process.identity.pid
-            with stream_turn(base, request, timeout=TIMEOUT, api_key=auth) as stream:
-                stream.raise_for_status()
-                recovery.turn_id = _first_turn_id(stream.iter_lines(), recovery.session_id)
-                await_write(destination, process.poll)
-                interrupt(destination, recovery, stop=lambda: process.stop(deadline=monotonic() + 8), poll=process.poll)
+            accepted = submit_input(base, recovery.session_id, request, timeout=TIMEOUT, api_key=auth)
+            recovery.turn_id = accepted.raise_for_status().json()["bound_turn_id"]
+            if recovery.turn_id is None:
+                with closing(observation_frames(base, recovery.session_id, deadline=monotonic() + TIMEOUT,
+                                                api_key=auth)) as frames:
+                    for frame in frames:
+                        recovery.turn_id = next((item["bound_turn_id"] for item in frame["inputs"]
+                            if item["client_request_id"] == request.client_request_id), None)
+                        if recovery.turn_id is not None:
+                            break
+            await_write(destination, process.poll)
+            interrupt(destination, recovery, stop=lambda: process.stop(deadline=monotonic() + 8), poll=process.poll)
         with _web(output, env, "restart") as (base, process):
             recovery.recovered_pid = process.identity.pid
             recovery.recovered_ns = perf_counter_ns()

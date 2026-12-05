@@ -145,8 +145,8 @@ def _capture_tools(
     return decision.assistant, tuple(tools)
 
 
-def build_listener(
-    output: Path, read_trace: Callable[[ExecutionScope], InteractionTrace | None],
+def build_observer(
+    output: Path, read_trace: Callable[[ExecutionScope, int | None], InteractionTrace | None],
     *, prompts: PromptCatalog | None = None,
     after_capture: Callable[[UserMessageEvent | CapturedToolStep, ModelAssistantMessage | None], None] | None = None,
 ) -> Callable[[ConversationEvent], None]:
@@ -161,7 +161,7 @@ def build_listener(
         if isinstance(event, UserMessageEvent):
             captured = event
         elif isinstance(event, StepEndEvent):
-            trace = read_trace(event.scope)
+            trace = read_trace(event.scope, event.revision)
             if trace is None:
                 return
             assistant, tools = _capture_tools(trace, event.step, prompts)

@@ -24,6 +24,8 @@ DeepSeek Harness 交付了全部 212 轮，21 个回忆探针通过 20 个。第
 
 ### 对照结果
 
+第 143 轮预算终止与第 144 轮接续的候选改动和验收条件见[工具派发前耗尽预算后的会话接续](../../optimization/to_verify/tool-budget-turn-continuation.md)。
+
 | 指标 | 本 Agent | DeepSeek Harness |
 | --- | ---: | ---: |
 | 提交 / 交付 | 144 / 141 | 212 / 212 |

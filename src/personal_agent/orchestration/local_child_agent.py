@@ -10,7 +10,8 @@ from personal_agent.kernel.contracts.answer_result import ConversationAnswerSegm
 from personal_agent.application.conversation.errors import ConversationWriterBusy
 from personal_agent.application.conversation.models import ConversationMessage, FinalMessage, InteractionTrace
 from personal_agent.application.conversation.resource_projection import readable_resource_refs
-from personal_agent.application.conversation.service import ConversationService, submitted_turn_id
+from personal_agent.application.conversation.service import ConversationService
+from personal_agent.application.conversation.session_inbox import submitted_turn_id
 from personal_agent.application.delegation import ChildActivation, LocalAgentResult
 from personal_agent.kernel.contracts.background import DeferredOutput, ParentTaskBinding
 from personal_agent.kernel.contracts.derivation import canonical_digest

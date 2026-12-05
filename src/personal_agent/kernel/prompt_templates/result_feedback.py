@@ -6,8 +6,8 @@ from personal_agent.kernel.prompt_registry import PromptSpec
 PROMPTS = {
     "conversation.test_mode": PromptSpec(
         name="conversation.test_mode",
-        version="v1-conversation-test-mode",
-        template="本次是无人值守测试。缺少可由当前工具取得的材料时，调用对应工具继续。确实无法继续时，按当前工具声明提交限制或失败，并说明具体缺口。",
+        version="v2-conversation-test-mode",
+        template="本次是无人值守测试。缺少可由当前工具取得的材料时，调用对应工具继续。以普通 Markdown 正文交付能够确认的结果，在正文说明数据或方法的局限。缺少必需依据时，写明具体缺口及其对结果的影响。",
         owner="conversation",
     ),
     "conversation.clarification.description": PromptSpec(

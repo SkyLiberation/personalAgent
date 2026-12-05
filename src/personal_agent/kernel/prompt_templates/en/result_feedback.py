@@ -5,9 +5,9 @@ from personal_agent.kernel.prompt_registry import PromptTranslation
 
 TRANSLATIONS = {
     "conversation.test_mode": PromptTranslation(
-        source_version="v1-conversation-test-mode",
-        version="v1-conversation-test-mode-en.1",
-        template="This is an unattended test. When the available tools can obtain missing information, use them and continue. When further progress is impossible, use an allowed limitation or failure state and identify the exact gap.",
+        source_version="v2-conversation-test-mode",
+        version="v2-conversation-test-mode-en.1",
+        template="This is an unattended test. When the available tools can obtain missing information, use them and continue. Deliver the results you can substantiate in ordinary Markdown, including any limitations of the data or method. If essential evidence is missing, describe the exact gap and its impact on the result.",
     ),
     "conversation.clarification.description": PromptTranslation(
         source_version="v1-clarification",

@@ -19,7 +19,7 @@
 | `network` | `tool_web_search`、`tool_web_read` | 发现网页来源，或读取指定 URL 的正文。搜索依赖可用搜索配置，读取依赖网页抓取服务。 |
 | `workspace_changes` | `tool_prepare_workspace_changes` | 在绑定了获准工作区的入口，提交建目录和移动文件的清单供确认。 |
 | `retrieval_experiment` | `tool_retrieval_experiment` | 运行开发实验、冻结结果或执行最终评测。本轮须绑定实验部署。 |
-| `conversation_control` | `get_goal`、`create_goal`、`update_goal`、`control_restrict_execution`、`control_working_plan`、`control_request_clarification`、`control_report_turn_status` | 三个 Goal 工具只对常驻 Web 顶层会话可用。普通问题首步可直接回答。测试模式撤下澄清工具。 |
+| `conversation_control` | `get_goal`、`create_goal`、`update_goal`、`control_restrict_execution`、`control_working_plan`、`control_request_clarification`、`control_report_turn_status` | 三个 Goal 工具只对常驻 Web 顶层会话可用。普通问题首步可直接回答。[测试模式的可见性](../topics/runtime.md#回答测试模式) |
 
 ### 会话附件
 

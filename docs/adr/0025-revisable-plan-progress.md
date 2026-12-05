@@ -16,6 +16,8 @@
 
 Conversation 从封存的原步骤恢复尚未结算的调用，结算后才发布 `plan_ready`。计划修订和送审意图与原调用身份一同入 Journal；读回等待视图、历史和指标不产生新派发。已开始派发且缺少可确认结果的副作用沿原执行边界处置为未知。[设计与验证](../optimization/to_verify/conversation-control-tools.md)
 
+Web 用户对已登记计划提交精确版本决定。批准恢复原轮并解除该计划的审阅限制；拒绝结束原轮。排队输入待原轮释放后才开轮。工作区操作仍各自确认。[会话收件箱](0067-web-session-input-inbox.md)
+
 ## 取舍与验证
 
 复用原 Plan、Journal 和执行网关，删除已完成状态导致的工具禁用、不可修订规则和按进度切换交付的推导。Gemini CLI、OpenHands 的职责分离，以及 Hermes 的读写与压缩规则，分别用于验证设计取舍。[早期源码对照](../optimization/revision-feedback-loop.md#106-plan-完成状态与继续执行的源码对照) · [Hermes 固定实现](https://github.com/NousResearch/hermes-agent/blob/f19432adb7ac4aa2920797a7d092d3987012d4b2/tools/todo_tool.py#L26)

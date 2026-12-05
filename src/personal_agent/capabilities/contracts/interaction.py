@@ -33,11 +33,11 @@ class InteractionToolDefinition(BaseModel):
 
 
 class InteractionToolCallValidation(BaseModel):
-    """Deterministic registry/schema validation; never repairs semantic payload."""
+    """Deterministic registry, authorization and schema validation for an interaction call."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    status: Literal["accepted", "capability_missing", "invalid_arguments"]
+    status: Literal["accepted", "capability_missing", "invalid_arguments", "permission_denied"]
     message: str = ""
 
 

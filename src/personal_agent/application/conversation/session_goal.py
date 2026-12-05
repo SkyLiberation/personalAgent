@@ -127,6 +127,7 @@ class GoalTransaction(Protocol):
 
     def current(self) -> SessionGoal | None: ...
     def direct_user_turn(self, turn_id: TurnId) -> bool: ...
+    def definition_turn(self, goal_id: str) -> TurnId | None: ...
     def creation_turn(self, goal_id: str) -> TurnId | None: ...
     def creation_command(self, goal_id: str) -> str | None: ...
     def replay(self, call: GoalToolCall) -> SessionGoalView | None: ...
@@ -166,6 +167,11 @@ class SessionGoalService:
         with self._store.transaction((principal, session_id), write=False) as tx:
             return tx.creation_turn(goal_id)
 
+    def definition_turn(self, principal: AuthenticatedPrincipal, session_id: SessionId, goal_id: str) -> TurnId | None:
+        with self._store.transaction((principal, session_id), write=False) as tx:
+            turn_id = tx.definition_turn(goal_id)
+            return turn_id if turn_id is not None and tx.direct_user_turn(turn_id) else None
+
     def creation_command(self, principal: AuthenticatedPrincipal, session_id: SessionId, goal_id: str) -> str | None:
         with self._store.transaction((principal, session_id), write=False) as tx:
             return tx.creation_command(goal_id)
@@ -183,13 +189,16 @@ class SessionGoalService:
                 else:
                     self._armed.pop(scope, None)
 
-    def next_round(self, principal: AuthenticatedPrincipal, session_id: SessionId) -> GoalRoundSource | None:
+    def next_round(self, principal: AuthenticatedPrincipal, session_id: SessionId, *,
+                   job_origin_turn: TurnId | None = None) -> GoalRoundSource | None:
         scope = (principal, session_id)
         with self._write(scope) as tx:
             view = self._view(scope, tx.current())
             goal = view.goal
             if not goal or goal.phase != "active" or view.activation != "armed":
                 self._armed.pop(scope, None)
+                return None
+            if job_origin_turn is not None and tx.definition_turn(goal.id) != job_origin_turn:
                 return None
             if goal.rounds_started < goal.max_goal_rounds:
                 return goal.round_source(goal.rounds_started + 1)

@@ -39,11 +39,10 @@ from .models import (
     EffectiveCapabilities,
     ToolCallProposal,
 )
-from .control_tools import CLARIFICATION_TOOL, ControlToolCall
+from .control_tools import ControlToolCall
 from .file_tools import project_file_actions, select_file_source
 from .tool_requests import DIRECT_BRANCH, ToolRequestCompiler, project_tool_action, project_tool_branch
 
-TEST_MODE_DISABLED_TOOLS = frozenset({CLARIFICATION_TOOL})
 _MODEL_INTEGER_MAX_DIGITS = 18
 _SAFE_FIELD_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,63}$")
 _RUNTIME_FIELD_NAMES = frozenset(
@@ -60,7 +59,7 @@ def project_test_mode_tools(definitions: tuple[ModelActionDefinition, ...], *,
                             enabled: bool) -> tuple[ModelActionDefinition, ...]:
     if not enabled:
         return definitions
-    return tuple(action for action in definitions if action.name not in TEST_MODE_DISABLED_TOOLS)
+    return tuple(action for action in definitions if action.control is None and action.kind != "answer_result")
 
 
 def build_model_action_definitions(

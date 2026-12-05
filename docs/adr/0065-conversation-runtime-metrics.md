@@ -6,7 +6,7 @@
 
 ## 决定
 
-Conversation 在 Journal 中拥有逻辑模型调用、尝试状态和费用。模型适配器为每次派发分配一个身份，HTTP、流解码与原件共用。工具网关记录每次进入与离开执行器的事实，并独立保留调用方停止等待的时间。只读查询先授权 Turn，固定 Journal 修订，再批读允许使用的网关行。Web 和离线评测从同一组事实计算指标。DeepSeek Harness 的实时流同样在开始、增量和结束事件中复用尝试身份。本工程还要在进程重启后核对同一响应的费用，故将身份与原件持久绑定。[上游流边界](../../evals/agents/deepseek-harness/packages/core/agent-loop/src/assistant-stream.ts) · [应用查询](../../src/personal_agent/application/conversation/runtime_metrics.py)
+Conversation 在 Journal 中拥有逻辑模型调用、尝试状态和费用。模型适配器为每次派发分配一个身份，HTTP、流解码与原件共用。工具网关记录每次进入与离开执行器的事实，并独立保留调用方停止等待的时间。只读查询先授权 Turn，固定 Journal 修订，再批读允许使用的网关行。Web 和离线评测从同一组事实计算指标。DeepSeek Harness 的实时流同样在开始、增量和结束事件中复用尝试身份。本工程还要在进程重启后核对同一响应的费用，故将身份与原件持久绑定。[上游流边界](../../evals/agents/deepseek-harness/packages/core/agent-loop/src/assistant-stream.ts) · [应用查询](../../src/personal_agent/application/conversation/observation/runtime_metrics.py)
 
 ## 会话统计与跨框架口径
 

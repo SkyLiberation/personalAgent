@@ -73,7 +73,11 @@ Conversation 按部署和当轮权限筛选定义，将适用的业务确认动�
 
 [governance/gateway.py](../../src/personal_agent/governance/gateway.py)消费 `ToolGatewayContext.execution_scope`、执行模式、调用 ID 和来源平台，统一处理 Policy、直接 URL 域名限制、限流、截止、分类重试及审计。Gateway 在物理尝试前原子预留限流名额。Conversation 按相邻的并发组与独占调用派发，原调用顺序保持。超时后物理尝试尚未结清时停止本步剩余组。`allowed_domains` 约束直接 URL 的域名后缀，网络重定向和地址安全仍按实际执行边界判断。
 
-Gateway 将 typed `ToolGatewayContext` 经 `RunnableConfig.configurable` 交给需要它的工具工厂；其中的 scope、合法资源及已接受请求摘要不属于模型参数。`write_artifact`、`retrieval_experiment` 和 `execute_python` 在派发前由原 Conversation Journal 保存确切请求，原 owner 保存回执后才形成 Observation。它们声明 `write_local`，不作为规划安全操作，也不由通用超时线程或自动重试启动第二次执行；恢复消费原请求和回执，未知实验先对账。各业务的幂等和恢复沿原 Command 与 Receipt 处理。
+Gateway 将 `ToolGatewayContext` 交给 LangChain 适配器。适配器经 `RunnableConfig.configurable` 传给工具，其中的 scope、合法资源及已接受请求摘要不进入模型参数。读取方只接受 `ToolGatewayContext` 实例，缺值或类型不匹配时抛出 `PermissionError`。[适配器和读取方](../../src/personal_agent/tools/base.py)
+
+**TOOLS-CONTEXT-01**　调用配置的键名原有两处字面量。写入与读取在同一适配模块内共用一个私有常量，保留原配置键值和校验。`rg -n '__personal_agent_gateway_context' src` 确认字面量由两处减为一处。通过 `ToolExecutor.invoke_interaction` 回放[技能重复加载](../context/skill.md#6-实发请求示例)的两个同批调用，改前和改后回执逐字段一致。缺少上下文和字典上下文两种输入在改动前后均以同样的异常类型与消息拒绝。验证限于工具执行边界。
+
+`write_artifact`、`retrieval_experiment` 和 `execute_python` 在派发前由原 Conversation Journal 保存确切请求，原 owner 保存回执后才形成 Observation。它们声明 `write_local`，不作为规划安全操作，也不由通用超时线程或自动重试启动第二次执行；恢复消费原请求和回执，未知实验先对账。各业务的幂等和恢复沿原 Command 与 Receipt 处理。
 
 Gateway 通过 `PolicyEvaluator` 获取并审计决定。只有 `allow` 才进入执行，`require_confirmation` 与 `require_escalation` 在通用入口均产生权限失败。业务参数 `confirmed` 不构成确认凭据。待确认状态、确认后的恢复与幂等属于具体 Application。已有通用幂等记录仍可通过原审计入口查阅。[派发边界 ADR](../adr/0052-tool-policy-dispatch-gate.md)
 

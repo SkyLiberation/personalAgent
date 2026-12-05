@@ -14,11 +14,11 @@ import httpx
 
 from dotenv import dotenv_values
 
-from evals.conversation_http import UNVERIFIED_FLOW, submit_turn
+from evals.conversation_http import EvalTurnRequest, UNVERIFIED_FLOW, submit_turn
 from personal_agent.adapters.web.auth import WEB_OWNER_PRINCIPAL
 from evals.Toolathlon import case_tools, runner
 from evals.Toolathlon.workspace_inputs import upload_gateway_attachments
-from personal_agent.adapters.web.routes.conversation import ConversationTurnRequest, submitted_turn_id
+from personal_agent.application.conversation.session_inbox import submitted_turn_id
 from evals.Toolathlon.case_tools import EXECUTE_BASH, BashSandbox, TaskToolRequirements
 from evals.Toolathlon.compare import mcp_tools, redis_helm
 from personal_agent.infra.mcp import MCPJsonRpcClient
@@ -191,7 +191,7 @@ def personal(gateway, port, out, question, result, health, selection, *, session
                 result["agent_started"] = True
                 started = monotonic()
                 try:
-                    body = ConversationTurnRequest(
+                    body = EvalTurnRequest(
                         session_id=session_id, text=question,
                         client_request_id=client_request_id, create_session=True, input_artifact_refs=refs,
                     )

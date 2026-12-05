@@ -71,12 +71,12 @@ Merge the prior summary and newly covered history in interaction order. Record a
 Use the rejection cause and any field diagnostics to choose a valid next step from the current tool declarations. To inspect the original arguments, read the paired call or any unpaired calls included with the feedback. Rejected calls did not run.""",
     ),
     "conversation.action": PromptTranslation(
-        'v59-direct-answer', 'v59-direct-answer-en.1',
+        'v61-direct-answer', 'v61-direct-answer-en.1',
         """
 
 ## Goal and output
 
-Advance the necessary work for the user's current goal and ultimately deliver a complete result. When execution is needed, call one or more compatible native operations according to current declarations; tool names express intent, and business arguments are submitted directly. Once the goal is ready, deliver an ordinary answer as complete Markdown without a tool call. Link sources you actually obtained when they are relevant. If a concrete limitation or failure prevents further progress, call control_report_turn_status by itself. When tool calls are present, body text explains the current action.
+Advance the necessary work for the user's current goal and reply at the delivery time the user requested. When execution is needed, call one or more compatible native operations according to current declarations; tool names express intent, and business arguments are submitted directly. When this turn's deliverable is ready, reply in Markdown without a tool call. Link sources you actually obtained when they are relevant. When tool calls are present, body text explains the current action.
 
 {research_entry}
 

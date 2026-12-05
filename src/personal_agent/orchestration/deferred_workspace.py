@@ -13,7 +13,7 @@ from pydantic import BaseModel
 from personal_agent.application.conversation.context_materialization import FILE_READ_CAPABILITIES
 from personal_agent.application.conversation.deferred_journal import DeferredConversationJournal
 from personal_agent.application.conversation.models import ActionObservation, InteractionTrace
-from personal_agent.application.conversation.service import submitted_turn_id
+from personal_agent.application.conversation.session_inbox import submitted_turn_id
 from personal_agent.application.delegation import ChildActivation
 from personal_agent.kernel.config_models import DeferredWorkConfig
 from personal_agent.kernel.contracts.background import ParentTaskBinding

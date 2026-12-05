@@ -29,15 +29,20 @@ class DeferredOutput(_Record):
     ref: ResourceRef
 
 
+CompletionStatus = Literal["succeeded", "failed", "timed_out", "cancelled", "unknown", "blocked"]
+
+
 class CompletionNotice(_Record):
     work: DeferredWorkRef
     parent: ParentTaskBinding
     version: int = Field(default=1, ge=1)
-    status: Literal["succeeded", "failed", "timed_out", "cancelled", "unknown", "blocked"]
+    status: CompletionStatus
     summary: str = Field(default="", max_length=24_000)
     resource_refs: tuple[ResourceRef, ...] = ()
     outputs: tuple[DeferredOutput, ...] = ()
     source_order: int = Field(default=0, ge=0)
+    suppress_wakeup: bool = False
+    holds_capacity: bool = False
 
     @property
     def resources(self) -> tuple[ResourceRef, ...]:

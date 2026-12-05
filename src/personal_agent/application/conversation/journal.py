@@ -10,15 +10,26 @@ from threading import RLock
 from pydantic import TypeAdapter, ValidationError
 
 from personal_agent.application.bash_execution.models import canonical_digest
+from personal_agent.capabilities.contracts.model import ModelSelection
 from personal_agent.kernel.contracts.background import ParentTaskBinding
 from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal, ExecutionScope, TurnId
 
 from .deferred_journal import DeferredConversationJournal, DeferredTurnTransaction
-from .deferred_results import DeferredTurnState
-from .errors import ConversationOperationConflict, ConversationOperationNotFound, ConversationSteeringPending
+from .deferred_results import DeferredTurnState, parent_task
+from .budget import deadline_elapsed
+from .durable_tools import ConversationDurableTools
+from .injected_context import ContextDelivery, InjectedContext, MemoryContextInbox, eligible
+from .errors import ConversationOperationConflict, ConversationOperationNotFound, ConversationSteeringPending, ConversationWriterBusy
 from .journal_lock import exclusive_run_lock
 from .model_history import validate_decision_extension
-from .models import ConversationSessionSummary, InteractionTrace, SessionId, TurnSteering, TurnSteeringRequest
+from .models import (
+    ConversationAnswerSegment, ConversationMessage, ConversationSessionSummary, FinalMessage, InteractionTrace,
+    PlanReviewResolution, PlanReviewVote, SessionId, StepModelBinding, TurnSteering, TurnSteeringRequest,
+)
+from .session_inbox import (
+    FollowupInput, MemorySessionInbox, PendingWebTurn, SessionInput, SessionInputConflict, SessionInputReceipt,
+    SteerInput, submitted_turn_id,
+)
 from .tool_admission import validate_accepted_tool_requests
 from .workspace_changes import validate_workspace_progress
 
@@ -44,7 +55,8 @@ class InMemoryInteractionJournal(DeferredConversationJournal):
     def __init__(self) -> None:
         self._traces: dict[str, InteractionTrace] = {}
         self._lock = RLock()
-        self._pending_steering: dict[str, tuple[TurnSteeringRequest, ...]] = {}
+        self._inbox = MemorySessionInbox()
+        self._context_inbox = MemoryContextInbox()
         self._deferred_states: dict[str, DeferredTurnState] = {}
 
     def exclusive_run(self, run_ref: str):
@@ -62,35 +74,89 @@ class InMemoryInteractionJournal(DeferredConversationJournal):
             turn.trace = trace
             turn.expected_revision = expected_revision
 
+    def _result_turn_open(self, key: TurnId) -> bool:
+        result = self._traces.get(key)
+        return result is not None and result.job_result is not None and result.final_message is None
+
+    def _goal_job_source(self, trace: InteractionTrace | None) -> DeferredTurnTransaction | None:
+        if trace is None or trace.goal_job_origin is None:
+            return None
+        key = trace.goal_job_origin.turn_id
+        source = self._traces.get(key)
+        if source is None:
+            raise ConversationOperationConflict("Goal 的作业来源不存在")
+        return DeferredTurnTransaction(source, self._deferred_states.get(key, DeferredTurnState()))
+
     @contextmanager
     def _deferred_turn(self, turn_id: TurnId, *, write: bool = False) -> Iterator[DeferredTurnTransaction]:
         validate_turn_ref(turn_id)
         with self._lock:
             previous = self._traces.get(turn_id)
-            state = self._deferred_states.get(turn_id, DeferredTurnState())
-            turn = DeferredTurnTransaction(previous, state, workspace_writer=self._workspace_writer)
+            origin_id = previous.job_result.origin.turn_id if previous is not None and previous.job_result else turn_id
+            origin = self._traces.get(origin_id) if origin_id != turn_id else None
+            state = self._deferred_states.get(origin_id, DeferredTurnState())
+            source = self._goal_job_source(previous)
+            source_state = source.state if source is not None else None
+            turn = DeferredTurnTransaction(previous, state, workspace_writer=self._workspace_writer,
+                origin=origin, result_turn_open=self._result_turn_open, goal_source=source)
             yield turn
             if not write:
                 return
             trace = turn.trace
             if trace is not None and trace != previous:
+                if previous is None:
+                    turn.goal_source = self._goal_job_source(trace)
                 self._check_revision(trace, previous, turn.expected_revision)
-                queued = self._pending_steering.get(turn_id, ())
+                queued = self.pending_steering(turn_id)
                 claimed = self.check_steering_commit(trace, previous, queued)
+                external_sources: dict[TurnId, DeferredTurnTransaction] = {}
+                for item in trace.inputs[len(previous.inputs) if previous is not None else 0:]:
+                    notice = getattr(item, "job_output_notice", None)
+                    if notice is None:
+                        continue
+                    if turn.consume_local_job_output(notice, trace):
+                        continue
+                    source_id = notice.parent.turn_id
+                    if source_id not in external_sources:
+                        external_sources[source_id] = DeferredTurnTransaction(
+                            self._traces.get(source_id), self._deferred_states.get(source_id, DeferredTurnState()),
+                        )
+                    external_sources[source_id].consume_job_output(notice, trace)
                 turn.close_after_workspace_rejection()
                 turn.check_final(previous)
                 turn.check_delivery_inputs(previous)
+                context_changes = self._context_inbox.changes(trace, previous)
+                if previous is None:
+                    self._bind_followup(trace)
+                for item in trace.steering[len(previous.steering) if previous is not None else 0:]:
+                    self._inbox.settle(trace.principal, trace.session_id, item.client_request_id, "bound",
+                                       turn_id=trace.turn_id, step=item.after_step)
+                if trace.final_message is not None:
+                    for item in queued[claimed:]:
+                        self._inbox.settle(trace.principal, trace.session_id, item.client_request_id, "undelivered",
+                                           reason="target_closed")
                 self._traces[turn_id] = trace
-                if claimed:
-                    self._pending_steering[turn_id] = queued[claimed:]
+                self._context_inbox.commit(context_changes)
+                self._deferred_states.update((key, origin.state) for key, origin in external_sources.items())
+            if turn.new_result is not None:
+                self._check_revision(turn.new_result, self._traces.get(turn.new_result.turn_id), None)
+                self._bind_followup(turn.new_result)
+                self._traces[turn.new_result.turn_id] = turn.new_result
             if turn.state != state:
-                self._deferred_states[turn_id] = turn.state
+                self._deferred_states[origin_id] = turn.state
+            if source is not None and source.state != source_state:
+                self._deferred_states[source.trace.turn_id] = source.state
 
-    def ready_deferred_turns(self) -> tuple[ParentTaskBinding, ...]:
+    def ready_deferred_turns(self, *, principal: AuthenticatedPrincipal | None = None,
+                             session_id: SessionId | None = None) -> tuple[ParentTaskBinding, ...]:
         now = datetime.now(UTC)
         with self._lock:
-            return tuple(parent for turn_id, state in self._deferred_states.items()
-                         for parent in DeferredTurnTransaction(self._traces.get(turn_id), state).ready_parents(now))
+            return tuple(parent for turn_id, trace in self._traces.items()
+                         if turn_id in self._deferred_states or trace.goal_job_origin is not None
+                         for parent in DeferredTurnTransaction(trace, self._deferred_states.get(turn_id, DeferredTurnState()),
+                             result_turn_open=self._result_turn_open, goal_source=self._goal_job_source(trace)).ready_parents(now)
+                         if (principal is None or parent.principal == principal)
+                         and (session_id is None or parent.session_id == session_id))
 
     def _workspace_writer(self, output_path: str) -> str | None:
         for turn_id, state in self._deferred_states.items():
@@ -100,42 +166,163 @@ class InMemoryInteractionJournal(DeferredConversationJournal):
         return None
 
     @staticmethod
-    def validate_steering_submission(
-        trace: InteractionTrace | None, scope: ExecutionScope, request: TurnSteeringRequest,
-        queued: tuple[TurnSteeringRequest, ...], *, active: bool, deferred_waiting: bool = False,
-    ) -> bool:
-        if trace is None or trace.principal != scope.principal or trace.session_id != scope.session_id:
-            raise ConversationOperationNotFound("interaction turn not found")
-        existing = next((item for item in (*trace.steering, *queued)
-                         if item.client_request_id == request.client_request_id), None)
-        if existing is not None:
-            if existing.text != request.text:
-                raise ConversationOperationConflict("补充指令请求标识已用于不同内容")
-            return False
-        if ((not active and not deferred_waiting) or trace.final_message is not None
-                or (trace.bash_profile_digest is not None and not deferred_waiting)
-                or trace.workspace_changes
-                or trace.pending_plan_review is not None):
-            raise ConversationOperationConflict("当前轮次不再接收补充指令")
-        return True
+    def input_blocker(trace: InteractionTrace, state: DeferredTurnState | None) -> str | None:
+        if trace.pending_plan_review is not None or any(item.receipt is None for item in trace.workspace_changes):
+            return "confirmation_required"
+        if any(item.receipt.status == "unknown" for item in trace.workspace_changes):
+            return "unknown_execution"
+        mcp_writes = {dispatch.action_id for dispatch in trace.mcp_write_dispatches}
+        if any(getattr(item, "status", None) == "unknown" and getattr(item, "action_id", None) in mcp_writes
+               for item in trace.inputs):
+            return "unknown_execution"
+        if trace.workspace_changes and trace.workspace_changes[-1].receipt.status in {"rejected", "blocked"}:
+            return "unknown_execution" if ConversationDurableTools.has_unsettled_commands(trace) else None
+        if trace.final_message is None:
+            return "waiting_results" if state is not None and state.waiting is not None else "running"
+        return "unknown_execution" if ConversationDurableTools.has_unsettled_commands(trace) else None
 
-    def submit_steering(self, scope: ExecutionScope, request: TurnSteeringRequest, *, active: bool) -> None:
+    @classmethod
+    def ensure_steering_open(cls, trace: InteractionTrace, state: DeferredTurnState | None) -> None:
+        receipts = (*trace.experiment_records, *trace.accepted_tool_requests)
+        if (trace.source_platform != "web" or trace.job_result is not None or trace.final_message is not None
+                or trace.execution_restrictions or deadline_elapsed(trace.run_deadline_at)
+                or cls.input_blocker(trace, state) not in {"running", "waiting_results"}
+                or any((receipt := getattr(record, "receipt", None)) is not None and receipt.status == "unknown"
+                       for record in receipts)):
+            raise SessionInputConflict("target_closed", trace.turn_id)
+
+    def _bind_followup(self, trace: InteractionTrace) -> None:
+        first = self.pending_followup(trace.principal, trace.session_id)
+        if first is None:
+            if trace.source_platform == "web" and trace.requested_session_creation is not None:
+                raise ConversationWriterBusy("用户输入未受理")
+            return
+        if first.turn_id != trace.turn_id:
+            raise ConversationWriterBusy("会话有更早受理的用户输入")
+        if (trace.messages[-1] != first.message or trace.input_artifact_refs != first.input_artifact_refs
+                or trace.requested_session_creation != first.create_session):
+            raise SessionInputConflict("request_conflict", trace.turn_id)
+        self._inbox.settle(trace.principal, trace.session_id, first.client_request_id, "bound", turn_id=trace.turn_id)
+
+    def pending_followup(self, principal: AuthenticatedPrincipal, session_id: SessionId) -> PendingWebTurn | None:
         with self._lock:
-            trace = self.get(scope.turn_id)
-            state = self._deferred_states.get(scope.turn_id)
-            waiting = state.waiting if state is not None else None
-            queued = self.pending_steering(scope.turn_id)
-            if self.validate_steering_submission(trace, scope, request, queued, active=active,
-                                                 deferred_waiting=waiting is not None):
-                self._pending_steering[scope.turn_id] = (*queued, request)
-                if waiting is not None:
-                    self._deferred_states[scope.turn_id] = state.model_copy(update={
-                        "waiting": waiting.model_copy(update={"wake_requested": True}),
-                    })
+            item = self._inbox.head(principal, session_id)
+            if item is None:
+                return None
+            return PendingWebTurn(turn_id=submitted_turn_id(principal, session_id, item.client_request_id),
+                principal=principal, session_id=session_id, client_request_id=item.client_request_id,
+                message=ConversationMessage(role="user", content=item.text), create_session=item.create_session,
+                input_artifact_refs=item.input_artifact_refs)
+
+    def pending_followup_sessions(self) -> tuple[tuple[AuthenticatedPrincipal, SessionId], ...]:
+        with self._lock:
+            return tuple((owner, session) for owner, session in self._inbox.sessions()
+                         if any(record.pending is not None or (record.receipt.mode == "followup"
+                                and record.receipt.bound_turn_id is not None
+                                and self._traces[record.receipt.bound_turn_id].final_message is None)
+                                for record in self._inbox.rows(owner, session)))
+
+    def is_bound_followup(self, turn_id: TurnId) -> bool:
+        with self._lock:
+            trace = self._traces.get(turn_id)
+            return trace is not None and any(item.receipt.mode == "followup" and item.receipt.bound_turn_id == turn_id
+                                             for item in self._inbox.rows(trace.principal, trace.session_id))
+
+    def _input_receipt(self, principal: AuthenticatedPrincipal, session_id: SessionId, item: SessionInputReceipt):
+        if item.bound_turn_id is not None:
+            trace = self._traces[item.bound_turn_id]
+            text = (trace.messages[-1].content if item.mode == "followup"
+                    else next(part.text for part in trace.steering if part.client_request_id == item.client_request_id))
+            return item.model_copy(update={"text": text,
+                "input_artifact_refs": trace.input_artifact_refs if item.mode == "followup" else ()})
+        if item.state == "queued" and item.mode == "followup":
+            tail = self.last_turn(principal=principal, session_id=session_id)
+            reason = self.input_blocker(tail, self._deferred_states.get(tail.turn_id)) if tail else None
+            if reason is not None:
+                return item.model_copy(update={"reason": reason, "blocked_by_turn_id": tail.turn_id})
+            if self._inbox.head(principal, session_id).client_request_id != item.client_request_id:
+                return item.model_copy(update={"reason": "earlier_input"})
+        return item
+
+    def submit_session_input(self, principal: AuthenticatedPrincipal, session_id: SessionId, item: SessionInput,
+                             *, goal_session_exists: bool = False) -> SessionInputReceipt:
+        with self._lock:
+            existing = self.session_input(principal, session_id, item.client_request_id, replay=item)
+            if existing is not None:
+                return existing
+            tail = self.last_turn(principal=principal, session_id=session_id)
+            if isinstance(item, FollowupInput):
+                exists = tail is not None or goal_session_exists or any(
+                    isinstance(row.pending, FollowupInput) and row.pending.create_session
+                    for row in self._inbox.rows(principal, session_id))
+                if item.create_session and exists:
+                    raise SessionInputConflict("session_exists")
+                if not item.create_session and not exists:
+                    raise ConversationOperationNotFound("会话不存在")
+            else:
+                target = self._traces.get(item.target_turn_id)
+                if target is None or (target.principal, target.session_id) != (principal, session_id):
+                    raise ConversationOperationNotFound("轮次不存在")
+                if target != tail:
+                    raise SessionInputConflict("target_closed", target.turn_id)
+                state = self._deferred_states.get(target.turn_id)
+                self.ensure_steering_open(target, state)
+            return self._input_receipt(principal, session_id, self._inbox.append(principal, session_id, item))
+
+    def session_inputs(self, principal: AuthenticatedPrincipal, session_id: SessionId, *, after: int = 0,
+                       limit: int = 100, goal_session_exists: bool = False) -> tuple[SessionInputReceipt, ...]:
+        with self._lock:
+            rows = self._inbox.rows(principal, session_id)
+            if not rows and not goal_session_exists and self.last_turn(principal=principal, session_id=session_id) is None:
+                raise ConversationOperationNotFound("会话不存在")
+            return tuple(self._input_receipt(principal, session_id, row.receipt)
+                         for row in rows if row.receipt.sequence > after)[:limit]
+
+    def session_input(self, principal: AuthenticatedPrincipal, session_id: SessionId, request_id: str,
+                      *, replay: SessionInput | None = None) -> SessionInputReceipt | None:
+        with self._lock:
+            item = self._inbox.read(principal, session_id, request_id, replay)
+            return self._input_receipt(principal, session_id, item.receipt) if item is not None else None
+
+    def withdraw_session_input(self, principal: AuthenticatedPrincipal, session_id: SessionId,
+                               request_id: str) -> SessionInputReceipt:
+        with self._lock:
+            return self._inbox.settle(principal, session_id, request_id, "withdrawn")
+
+    def reject_session_input(self, principal: AuthenticatedPrincipal, session_id: SessionId,
+                             request_id: str, reason: str) -> None:
+        with self._lock:
+            item = self._inbox.read(principal, session_id, request_id)
+            if item is not None and item.pending is not None:
+                self._inbox.settle(principal, session_id, request_id, "undelivered", reason=reason)
 
     def pending_steering(self, run_ref: str) -> tuple[TurnSteeringRequest, ...]:
         with self._lock:
-            return self._pending_steering.get(run_ref, ())
+            trace = self._traces.get(run_ref)
+            if trace is None:
+                return ()
+            return tuple(TurnSteeringRequest(client_request_id=item.pending.client_request_id, text=item.pending.text)
+                         for item in self._inbox.rows(trace.principal, trace.session_id)
+                         if isinstance(item.pending, SteerInput) and item.pending.target_turn_id == run_ref)
+
+    def pending_context(self, trace: InteractionTrace) -> tuple[InjectedContext, ...]:
+        with self._lock:
+            return self._context_inbox.pending(trace)
+
+    def inject_context(self, principal: AuthenticatedPrincipal, session_id: SessionId,
+                       fact: InjectedContext, *, goal_session_exists: bool = False) -> ContextDelivery:
+        with self._lock:
+            if fact.target_turn_id is not None:
+                trace = self._traces.get(fact.target_turn_id)
+                if trace is None or (trace.principal, trace.session_id) != (principal, session_id):
+                    raise ConversationOperationNotFound("轮次不存在")
+                closed = not eligible(trace, fact.target_turn_id)
+            else:
+                if (not goal_session_exists and self.last_turn(principal=principal, session_id=session_id) is None
+                        and self._inbox.head(principal, session_id) is None):
+                    raise ConversationOperationNotFound("会话不存在")
+                closed = False
+            return self._context_inbox.submit(principal, session_id, fact, closed=closed)
 
     def claim_steering(self, scope: ExecutionScope) -> InteractionTrace:
         pending = self.pending_steering(scope.turn_id)
@@ -156,12 +343,60 @@ class InMemoryInteractionJournal(DeferredConversationJournal):
         claimed = trace.steering[len(existing):]
         if tuple(TurnSteeringRequest(client_request_id=item.client_request_id, text=item.text)
                  for item in claimed) != queued[:len(claimed)]:
-            raise ConversationOperationConflict("补充指令必须按入队顺序接续")
+            raise ConversationSteeringPending()
         if claimed and (previous is None or any(item.after_step != previous.current_step_no for item in claimed)):
             raise ConversationOperationConflict("补充指令必须绑定到上一已完成模型步骤")
-        if trace.final_message is not None and queued[len(claimed):]:
+        if (trace.final_message is not None and trace.final_message.disposition not in {"limitation", "failed"}
+                and queued[len(claimed):]):
             raise ConversationSteeringPending()
         return len(claimed)
+
+    @staticmethod
+    def _prior_plan_review(trace: InteractionTrace | None, scope: ExecutionScope,
+                           vote: PlanReviewVote) -> PlanReviewResolution | None:
+        if (trace is None or (trace.principal, trace.session_id) != (scope.principal, scope.session_id)
+                or trace.source_platform != "web"):
+            raise ConversationOperationNotFound("轮次不存在")
+        prior = next((item for item in trace.plan_review_resolutions
+                      if (item.plan_id, item.revision) == (vote.plan_id, vote.revision)), None)
+        if prior is not None and prior.decision != vote.decision:
+            raise ConversationOperationConflict("该计划已有决定")
+        return prior
+
+    def resolve_plan_review(self, scope: ExecutionScope, vote: PlanReviewVote) -> PlanReviewResolution:
+        if (prior := self._prior_plan_review(self.get(scope.turn_id), scope, vote)) is not None:
+            return prior
+        with self.exclusive_run(scope.turn_id), self._deferred_turn(scope.turn_id, write=True) as turn:
+            trace = turn.trace
+            if (prior := self._prior_plan_review(trace, scope, vote)) is not None:
+                return prior
+            review = trace.pending_plan_review
+            if review is None or (review.plan_id, review.plan_revision) != (vote.plan_id, vote.revision):
+                raise ConversationOperationConflict("待审计划的身份或版本已变化")
+            resolution = PlanReviewResolution(**vote.model_dump(), call_id=review.call_id, after_step=trace.current_step_no)
+            changes = {"revision": trace.revision + 1, "inputs": (*trace.inputs, resolution)}
+            if vote.decision == "approve":
+                turn.state = turn.state.model_copy(update={"continuation_parent": parent_task(trace)})
+            else:
+                changes["final_message"] = FinalMessage(disposition="limitation",
+                    segments=(ConversationAnswerSegment(text="用户已拒绝该计划，本轮结束。"),))
+            turn.trace = trace.model_copy(update=changes)
+            return resolution
+
+    @staticmethod
+    def _check_plan_review_commit(trace: InteractionTrace, previous: InteractionTrace | None) -> bool:
+        prior = previous.plan_review_resolutions if previous is not None else ()
+        current = trace.plan_review_resolutions
+        if prior == current:
+            return False
+        review = previous.pending_plan_review if previous is not None else None
+        new = current[-1] if len(current) == len(prior) + 1 and current[:-1] == prior else None
+        if (new is None or review is None or (new.call_id, new.plan_id, new.revision, new.after_step)
+                != (review.call_id, review.plan_id, review.plan_revision, previous.current_step_no)
+                or trace.inputs != (*previous.inputs, new) or trace.model_decisions != previous.model_decisions
+                or (trace.final_message is not None) != (new.decision == "reject")):
+            raise ConversationOperationConflict("计划决定必须绑定原轮的待审版本")
+        return new.decision == "approve"
 
     def _check_revision(self, trace, previous, expected_revision):
         if previous == trace:
@@ -173,15 +408,24 @@ class InMemoryInteractionJournal(DeferredConversationJournal):
             previous.revision if previous else 0
         ) != expected or trace.revision != expected + 1:
             raise ConversationOperationConflict("interaction journal revision changed")
+        approved_plan = self._check_plan_review_commit(trace, previous)
+        history_before = previous.history_activations if previous is not None else ()
+        activations = trace.history_activations[len(history_before):]
+        if (trace.history_activations[:len(history_before)] != history_before or len(activations) > 1
+                or any(item.revision != trace.revision for item in activations)):
+            raise ConversationOperationConflict("已激活的模型历史不可改写")
         if previous is not None and (
             previous.principal != trace.principal
             or previous.session_id != trace.session_id
             or previous.source_platform != trace.source_platform
             or previous.inherited_read_only != trace.inherited_read_only
             or previous.goal_round != trace.goal_round
+            or previous.goal_job_origin != trace.goal_job_origin
+            or previous.job_result != trace.job_result
             or previous.direct_goal_command != trace.direct_goal_command
             or previous.requested_session_creation != trace.requested_session_creation
-            or not previous.execution_restrictions.issubset(trace.execution_restrictions)
+            or not previous.execution_restrictions.issubset(
+                trace.execution_restrictions | ({"plan_review"} if approved_plan else set()))
             or previous.messages != trace.messages
             or previous.input_artifact_refs != trace.input_artifact_refs
             or previous.deployment_digest != trace.deployment_digest
@@ -205,6 +449,7 @@ class InMemoryInteractionJournal(DeferredConversationJournal):
                         or previous.final_message is not None or trace.final_message is None):
                     raise ConversationOperationConflict("轮次计时只可在首次提交最终答复时结算")
             validate_decision_extension(previous, trace)
+            trace.validate_model_step_transition(previous)
             validate_workspace_progress(previous.workspace_changes, trace.workspace_changes)
             validate_accepted_tool_requests(previous, trace)
             if trace.mcp_write_dispatches[:len(previous.mcp_write_dispatches)] != previous.mcp_write_dispatches:
@@ -230,6 +475,20 @@ class InMemoryInteractionJournal(DeferredConversationJournal):
             updated = InteractionTrace.model_validate(updated.model_dump(mode="python"))
             self.put(updated, expected_revision=latest.revision)
             return updated
+
+    def begin_main_step(self, scope: ExecutionScope, default: ModelSelection | None,
+                        transport_identity: Callable[[ModelSelection], str] | None = None) -> InteractionTrace:
+        def reserve(trace: InteractionTrace) -> InteractionTrace:
+            if trace.preparing_model_step is not None or trace.pending_main_decision is not None:
+                return trace
+            if default is None:
+                return trace.reserve_main_step(StepModelBinding())
+            if transport_identity is None:
+                raise ValueError("session model steps require a transport identity reader")
+            return trace.reserve_main_step(StepModelBinding(selection=default, selection_revision=0,
+                                                           transport_id=transport_identity(default)))
+
+        return self.update(scope, reserve)
 
     def get(self, turn_id: str) -> InteractionTrace | None:
         validate_turn_ref(turn_id)

@@ -27,6 +27,7 @@ class WebAppContext:
         app.state.service = self.service
 
     def startup(self) -> None:
+        self.service.runtime.set_web_turn_stopping(self.on_turn_stopping)
         self.service.startup()
         self.feishu_service.start_event_listener()
 

@@ -33,7 +33,6 @@ class ModelTransportAttempt:
 
     def __init__(self) -> None:
         self.attempt_id = uuid4().hex
-        self.entered = Event()
         self.started: float = 0
         self.dispatched_at: ProcessInstant | None = None
         self.provider_finished = Event()
@@ -46,7 +45,6 @@ class ModelTransportAttempt:
     def enter(self) -> None:
         self.dispatched_at = ProcessInstant.now()
         self.started = self.dispatched_at.seconds
-        self.entered.set()
 
     def elapsed_ms(self) -> float:
         return (perf_counter() - self.started) * 1000
@@ -209,7 +207,10 @@ class _ObservedBody(httpx.SyncByteStream):
                 pass
 
 
-def model_http_client(*, api_key: str, timeout: float, attempt: ModelTransportAttempt) -> httpx.Client:
+def model_http_client(
+    *, api_key: str, timeout: float, attempt: ModelTransportAttempt, follow_redirects: bool = True,
+    trust_environment: bool = True,
+) -> httpx.Client:
     """Keep SDK defaults while explicitly installing request-local observers."""
     def request_hook(request: httpx.Request) -> None:
         try:
@@ -251,4 +252,5 @@ def model_http_client(*, api_key: str, timeout: float, attempt: ModelTransportAt
         response.stream = _ObservedBody(response.stream, observation)
         observation.emit("llm.http.headers")
 
-    return DefaultHttpxClient(timeout=timeout, event_hooks={"request": [request_hook], "response": [response_hook]})
+    return DefaultHttpxClient(timeout=timeout, follow_redirects=follow_redirects, trust_env=trust_environment,
+                              event_hooks={"request": [request_hook], "response": [response_hook]})

@@ -213,14 +213,22 @@ class ToolExecutor:
 
     def validate_interaction_call(
         self, name: str, arguments: dict[str, object], *,
+        execution_scope: ExecutionScope, origin: ModelToolOrigin, source_platform: str,
         expected_binding: ToolBindingIdentity | None = None,
     ) -> InteractionToolCallValidation:
+        if execution_scope.task_id is None:
+            raise ValueError("interaction admission requires a tool call identity")
         definition = self._interaction_tool(name, expected_binding=expected_binding)
         if definition is None:
             return InteractionToolCallValidation(
                 status="capability_missing",
                 message=f"工具 {name!r} 的本步绑定当前不可用。",
             )
+        if (denial := self._gateway.interaction_admission_denial(definition, arguments, ToolGatewayContext(
+            execution_scope=execution_scope, execution_mode="direct", tool_call_id=execution_scope.task_id,
+            origin=origin, source_platform=source_platform,
+        ))) is not None:
+            return InteractionToolCallValidation(status="permission_denied", message=denial)
         return self._validate_arguments(definition, arguments)
 
     def validate_workflow_call(

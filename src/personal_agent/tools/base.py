@@ -41,8 +41,11 @@ from personal_agent.kernel.contracts.tool import (
 )
 
 
+_GATEWAY_CONTEXT_KEY = "__personal_agent_gateway_context"
+
+
 def require_gateway_context(config: RunnableConfig, *, prompts: PromptCatalog = DEFAULT_PROMPTS) -> ToolGatewayContext:
-    context = config.get("configurable", {}).get("__personal_agent_gateway_context")
+    context = config.get("configurable", {}).get(_GATEWAY_CONTEXT_KEY)
     if not isinstance(context, ToolGatewayContext):
         raise PermissionError(prompts.render('tools.context_missing'))
     return context
@@ -204,7 +207,7 @@ def tool_definition(
     def execute(arguments: dict[str, Any], context: ToolGatewayContext) -> ToolArtifact:
         message = tool.invoke(
             {"name": name, "args": arguments, "id": context.tool_call_id, "type": "tool_call"},
-            config={"configurable": {"__personal_agent_gateway_context": context}},
+            config={"configurable": {_GATEWAY_CONTEXT_KEY: context}},
         )
         artifact = getattr(message, "artifact", None)
         if isinstance(artifact, ToolArtifact):

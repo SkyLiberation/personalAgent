@@ -13,12 +13,12 @@ from uuid import uuid4
 import httpx
 from pydantic import BaseModel, PositiveInt
 
-from evals.conversation_http import WebSettingsSnapshot, product, submit_turn, turn_path, wait_for_product
+from evals.conversation_http import EvalTurnRequest, WebSettingsSnapshot, product, submit_turn, turn_path, wait_for_product
 from evals.deepseek_runtime import KEY_ENV, native_runtime
 from evals.longDS.run_longds_harness import write_record
 from evals.run_deepseek_harness import CHECKOUT, SDK_SOURCE
 from evals.Toolathlon.runner import container, postgres_url, product_environment
-from personal_agent.adapters.web.routes.conversation import ConversationTurnRequest, ConversationTurnResponse
+from personal_agent.adapters.web.routes.conversation import ConversationTurnResponse
 from personal_agent.kernel.mcp_names import mcp_tool_name
 
 from .data import Question
@@ -128,7 +128,7 @@ def personal(question: Question, output: Path, port: int, model_env: Path, model
                 raise ValueError("The Web process selected a different run budget")
             if (settings.structured.model, settings.structured.provider_host) != (model.model, urlsplit(model.base_url).hostname):
                 raise ValueError("The Web process selected a different chat model")
-            request = ConversationTurnRequest(session_id=session, text=question.query,
+            request = EvalTurnRequest(session_id=session, text=question.query,
                                               client_request_id=question.query_id, create_session=True)
             write_record(output / "request.json", request.model_dump(mode="json"))
             written = submit_turn(base, request, timeout=TIMEOUT, api_key=auth).raise_for_status()
@@ -141,7 +141,7 @@ def personal(question: Question, output: Path, port: int, model_env: Path, model
 
 
 def personal_delivery(output: Path, *, tools: QuestionTools = BROWSECOMP_TOOLS) -> Delivery:
-    request = ConversationTurnRequest.model_validate_json((output / "request.json").read_bytes())
+    request = EvalTurnRequest.model_validate_json((output / "request.json").read_bytes())
     turn = ConversationTurnResponse.model_validate_json((output / "turn-response.json").read_bytes())
     if turn.session_id != request.session_id:
         raise ValueError("Conversation answered for the wrong session")

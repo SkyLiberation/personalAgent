@@ -246,13 +246,25 @@ export type ExecutionStep = {
   output_preview?: string;
 };
 
-export type ConversationTurnRequest = {
-  session_id: string;
+export type SessionInput = { client_request_id: string; text: string } & (
+  | {mode: "followup"; create_session: boolean; input_artifact_refs?: ConversationArtifactRef[]}
+  | {mode: "steer"; target_turn_id: string}
+);
+
+export type SessionInputReceipt = {
   client_request_id: string;
-  text: string;
-  create_session: boolean;
-  input_artifact_refs?: ConversationArtifactRef[];
+  session_id: string;
+  mode: SessionInput["mode"];
+  sequence: number;
+  state: "queued" | "bound" | "withdrawn" | "undelivered";
+  target_turn_id: string | null;
+  bound_turn_id: string | null;
+  after_step: number | null;
+  blocked_by_turn_id: string | null;
+  reason: string | null;
+  text: string | null;
 };
+
 
 type ConversationTurnIdentity = { turn_id: string; session_id: string };
 export type ConversationArtifactRef = {
@@ -272,7 +284,7 @@ export function isConversationArtifactRef(value: unknown): value is Conversation
     && "user_id" in value.owner && typeof value.owner.user_id === "string";
 }
 
-type ConversationResource = {
+export type ConversationResource = {
   resource: { filename: string; resource_ref: ConversationArtifactRef };
   download_url: string;
 };
@@ -282,15 +294,45 @@ export function uploadConversationAttachment(file: File, signal: AbortSignal): P
   body.append("file", file);
   return requestFormData<ConversationResource>("/api/artifacts/upload", {method: "POST", body, signal});
 }
-type ConversationHistoryMessage = { role: "user" | "assistant"; content: string };
-export type ConversationHistoryTurn = {
+export type ConversationVisibleMessage = {
+  kind: "request" | "supplement" | "progress" | "waiting" | "answer" | "notice";
+  text: string;
+  source: { turn_id: string; revision: number; seq: number; ordinal: number; item_no: number; slot: string };
+};
+
+type ActiveTurnOperation = {
+  step_no: number;
+  invocation_id: string;
+  revision: number;
+} & (
+  | {kind: "model_preparing"; attempt_id: string | null}
+  | {kind: "model_waiting"; attempt_id: string}
+  | {kind: "tool_processing"; call_id: string; name: string}
+);
+
+export type TurnActivity = {
+  state: "pending" | "approval" | "waiting_results" | "finished";
+  approvals: ("plan" | "workspace")[];
+  active: ActiveTurnOperation[];
+};
+
+export type ObservedTurn = {
   turn_id: string;
+  activity: TurnActivity;
+  pending_plan: {plan_id: string; revision: number; steps: {step_id: string; description: string}[]} | null;
+  pending_confirmation: {command_digest: string; changes: (
+    {kind: "create_directory"; path: string} | {kind: "move_file"; source: string; destination: string}
+  )[]} | null;
   goal_round: { goal_id: string; revision: number; round_number: number; objective: string; max_goal_rounds: number } | null;
+  job_result_origin_turn_id: string | null;
   disposition: string;
-  messages: ConversationHistoryMessage[];
-  progress_messages: ConversationHistoryMessage[];
+  messages: ConversationVisibleMessage[];
   input_artifacts: ConversationResource[];
   resources: ConversationResource[];
+  task_origin: boolean;
+  revision: number;
+  number: number;
+  closed_steps: number[];
 };
 
 export type SessionGoalView = {
@@ -310,66 +352,123 @@ export async function sessionGoal(sessionId: string, options: {command?: string;
   return result;
 }
 
-export type ConversationTurnEvent =
-  | ({ type: "status" | "pending" } & ConversationTurnIdentity)
-  | ({ type: "done"; answer: string; disposition: string; resources: ConversationResource[] } & ConversationTurnIdentity)
-  | { type: "answer_delta"; answer: string };
+type ObservationView = {
+  session_id: string;
+  cursor: string;
+  turns: ObservedTurn[];
+  inputs: SessionInputReceipt[];
+};
+
+export type ObservationFrame =
+  | (ObservationView & {type: "snapshot"; as_of_seq: number; goal: SessionGoalView; reset: boolean})
+  | (ObservationView & {type: "changes"; after_seq: number; through_seq: number;
+      items: {seq: number; items: {kind: string}[]}[]; goal: SessionGoalView | null});
+
+type ObservationEvent = ObservationFrame | {type: "heartbeat"};
+
+type ConversationTurnResult = {
+  turn_id: string;
+  session_id: string;
+  answer: string;
+  disposition: string;
+  resources: ConversationResource[];
+};
 
 export class ConversationTurnError extends Error {
-  constructor(readonly status: number, detail: unknown) {
+  constructor(readonly status: number, readonly detail: unknown) {
     super(conversationErrorMessage(detail) ?? `对话请求失败（${status}）。`);
   }
 }
 
 function conversationErrorMessage(detail: unknown): string | undefined {
   if (typeof detail === "string") return detail;
+  if (detail && typeof detail === "object" && "code" in detail) {
+    const messages: Record<string, string> = {
+      target_closed: "这一轮已关闭补充，可以把草稿排到下一轮。",
+      request_conflict: "这条请求标识已用于不同的消息。",
+      already_bound: "这条消息已接入，无法撤回。",
+      session_exists: "会话已创建，请重试。",
+    };
+    if (typeof detail.code === "string" && messages[detail.code]) return messages[detail.code];
+  }
   if (detail && typeof detail === "object" && "message" in detail && typeof detail.message === "string") {
     return detail.message;
   }
 }
 
-function decodeConversationEvent(frame: string): ConversationTurnEvent | undefined {
-  const lines = frame.split(/\r?\n/);
-  const type = lines.find((line) => line.startsWith("event:"))?.slice(6).trim();
-  if (type !== "status" && type !== "answer_delta" && type !== "done" && type !== "pending" && type !== "error") {
-    return;
-  }
-  const data = lines.filter((line) => line.startsWith("data:")).map((line) => line.slice(5).trimStart()).join("\n");
-  const value: unknown = JSON.parse(data);
-  if (value && typeof value === "object") {
-    if (type === "error" && "status_code" in value && typeof value.status_code === "number") {
-      throw new ConversationTurnError(value.status_code, "detail" in value ? value.detail : undefined);
-    }
-    const answer = "answer" in value && typeof value.answer === "string" ? value.answer : undefined;
-    if (type === "answer_delta" && answer !== undefined) return { type, answer };
-    if ("turn_id" in value && typeof value.turn_id === "string"
-        && "session_id" in value && typeof value.session_id === "string") {
-      const identity = { turn_id: value.turn_id, session_id: value.session_id };
-      if (type === "status" || type === "pending") return { type, ...identity };
-      if (type === "done" && answer !== undefined && "disposition" in value && typeof value.disposition === "string") {
-        const resources = "resources" in value && Array.isArray(value.resources) ? value.resources as ConversationResource[] : [];
-        return { type, ...identity, answer, disposition: value.disposition, resources };
-      }
-    }
-  }
-  throw new Error("对话服务返回了无效的流事件。");
-}
+const inputsPath = (sessionId: string) => "/api/conversation/sessions/" + encodeURIComponent(sessionId) + "/inputs";
 
-export async function streamConversationTurn(
-  request: ConversationTurnRequest,
-  signal: AbortSignal,
-  onEvent: (event: ConversationTurnEvent) => void,
-): Promise<void> {
-  const response = await fetch("/api/conversation/turns", {
-    method: "POST",
-    headers: { Accept: "text/event-stream", "Content-Type": "application/json", ...authHeaders() },
-    body: JSON.stringify(request),
-    signal,
+export async function conversationRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const response = await fetch(path, {
+    ...init, headers: { "Content-Type": "application/json", ...authHeaders() },
   });
   if (!response.ok) {
-    const error = await response.json().catch(() => null) as { detail?: unknown } | null;
-    throw new ConversationTurnError(response.status, error?.detail);
+    const value = await response.json().catch(() => null);
+    throw new ConversationTurnError(response.status, value?.detail);
   }
+  return response.json();
+}
+
+export function submitSessionInput(sessionId: string, input: SessionInput): Promise<SessionInputReceipt> {
+  return conversationRequest(inputsPath(sessionId), {method: "POST", body: JSON.stringify(input)});
+}
+
+export function withdrawSessionInput(sessionId: string, requestId: string): Promise<SessionInputReceipt> {
+  return conversationRequest(inputsPath(sessionId) + "/" + encodeURIComponent(requestId), {method: "DELETE"});
+}
+
+export function resolvePlanReview(turnId: string, plan: NonNullable<ObservedTurn["pending_plan"]>,
+                                  decision: "approve" | "reject"): Promise<void> {
+  return conversationRequest("/api/conversation/turns/" + encodeURIComponent(turnId) + "/plan-review/decision", {
+    method: "POST", body: JSON.stringify({plan_id: plan.plan_id, revision: plan.revision, decision}),
+  });
+}
+
+export function resolveWorkspaceChange(turnId: string, commandDigest: string, decision: "approve" | "reject"): Promise<void> {
+  return conversationRequest("/api/conversation/turns/" + encodeURIComponent(turnId) + "/workspace-changes/decision", {
+    method: "POST", body: JSON.stringify({command_digest: commandDigest, decision}),
+  });
+}
+
+function isActiveTurnOperation(value: unknown): value is ActiveTurnOperation {
+  if (typeof value !== "object" || value === null || !("kind" in value)
+      || !("step_no" in value) || !Number.isSafeInteger(value.step_no)
+      || !("invocation_id" in value) || typeof value.invocation_id !== "string"
+      || !("revision" in value) || !Number.isSafeInteger(value.revision)) {
+    return false;
+  }
+  switch (value.kind) {
+    case "model_preparing":
+      return "attempt_id" in value && (typeof value.attempt_id === "string" || value.attempt_id === null);
+    case "model_waiting":
+      return "attempt_id" in value && typeof value.attempt_id === "string";
+    case "tool_processing":
+      return "call_id" in value && typeof value.call_id === "string" && "name" in value && typeof value.name === "string";
+    default:
+      return false;
+  }
+}
+
+function hasTurnActivity(turn: unknown): boolean {
+  if (typeof turn !== "object" || turn === null || !("activity" in turn)) return false;
+  const {activity} = turn;
+  return typeof activity === "object" && activity !== null
+    && "state" in activity && (activity.state === "pending" || activity.state === "approval"
+      || activity.state === "waiting_results" || activity.state === "finished")
+    && "approvals" in activity && Array.isArray(activity.approvals)
+    && activity.approvals.every((kind) => kind === "plan" || kind === "workspace")
+    && "active" in activity && Array.isArray(activity.active) && activity.active.every(isActiveTurnOperation);
+}
+
+export async function observeConversationSession(
+  sessionId: string, cursor: string | undefined, signal: AbortSignal,
+  onEvent: (event: ObservationEvent) => void,
+): Promise<void> {
+  const base = "/api/conversation/sessions/" + encodeURIComponent(sessionId) + "/observe";
+  const response = await fetch(base + (cursor ? "?after=" + encodeURIComponent(cursor) : ""), {
+    headers: { Accept: "text/event-stream", ...authHeaders() }, signal,
+  });
+  if (!response.ok) throw new ConversationTurnError(response.status, undefined);
   if (!response.headers.get("content-type")?.startsWith("text/event-stream") || !response.body) {
     throw new Error("对话服务未返回事件流。");
   }
@@ -379,49 +478,40 @@ export async function streamConversationTurn(
   try {
     while (true) {
       const chunk = await reader.read();
-      if (chunk.done) break;
-      buffer += decoder.decode(chunk.value, { stream: true });
+      if (chunk.done) return;
+      buffer += decoder.decode(chunk.value, {stream: true});
       let boundary = /\r?\n\r?\n/.exec(buffer);
       while (boundary) {
-        const event = decodeConversationEvent(buffer.slice(0, boundary.index));
+        const lines = buffer.slice(0, boundary.index).split(/\r?\n/);
         buffer = buffer.slice(boundary.index + boundary[0].length);
-        if (event) {
-          onEvent(event);
-          if (event.type === "done" || event.type === "pending") return;
+        const type = lines.find((line) => line.startsWith("event:"))?.slice(6).trim();
+        if (type === "snapshot" || type === "changes") {
+          const data = lines.filter((line) => line.startsWith("data:")).map((line) => line.slice(5).trimStart()).join("\n");
+          const value: unknown = JSON.parse(data);
+          const id = lines.find((line) => line.startsWith("id:"))?.slice(3).trim();
+          if (typeof value !== "object" || value === null || !("session_id" in value) || value.session_id !== sessionId
+              || !("cursor" in value) || typeof id !== "string" || id !== value.cursor) {
+            throw new Error("会话观察返回了不一致的位置。");
+          }
+          if (!("turns" in value) || !Array.isArray(value.turns) || !value.turns.every(hasTurnActivity)) {
+            throw new Error("会话观察返回了无效的轮次活动。");
+          }
+          onEvent({...value, type} as ObservationFrame);
+        } else if (lines.includes(": observing")) {
+          onEvent({type: "heartbeat"});
         }
         boundary = /\r?\n\r?\n/.exec(buffer);
       }
     }
-    throw new Error("对话连接已中断，可以重试本轮。");
   } finally {
     await reader.cancel().catch(() => {});
-  }
-}
-
-export async function steerConversationTurn(
-  turnId: string,
-  sessionId: string,
-  request: { text: string; client_request_id: string },
-): Promise<void> {
-  const response = await fetch(`/api/conversation/turns/${encodeURIComponent(turnId)}/steer`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", ...authHeaders() },
-    body: JSON.stringify(request),
-  });
-  const value = await response.json().catch(() => null) as {
-    detail?: unknown; turn_id?: unknown; session_id?: unknown; client_request_id?: unknown;
-  } | null;
-  if (!response.ok) throw new ConversationTurnError(response.status, value?.detail);
-  if (response.status !== 202 || value?.turn_id !== turnId || value.session_id !== sessionId
-      || value.client_request_id !== request.client_request_id) {
-    throw new Error("对话服务返回了无效的补充指令回执。");
   }
 }
 
 export async function resumeConversationTurn(
   turnId: string,
   signal?: AbortSignal,
-): Promise<Extract<ConversationTurnEvent, { type: "done" }>> {
+): Promise<ConversationTurnResult> {
   const response = await fetch(`/api/conversation/turns/${encodeURIComponent(turnId)}/resume`, {
     method: "POST",
     headers: { "Content-Type": "application/json", ...authHeaders() },
@@ -442,7 +532,6 @@ export async function resumeConversationTurn(
     throw new Error("对话服务返回了无效的恢复结果。");
   }
   return {
-    type: "done",
     turn_id: value.turn_id,
     session_id: value.session_id,
     answer: value.message.content,
@@ -451,16 +540,7 @@ export async function resumeConversationTurn(
   };
 }
 
-export async function fetchConversationHistory(sessionId: string, signal: AbortSignal): Promise<ConversationHistoryTurn[]> {
-  const response = await fetch(`/api/conversation/sessions/${encodeURIComponent(sessionId)}/turns`, {
-    headers: authHeaders(), signal,
-  });
-  if (response.status === 404) return [];
-  if (!response.ok) throw new ConversationTurnError(response.status, undefined);
-  return response.json();
-}
-
-export type ConversationSessionSummary = { session_id: string; title: string; latest_turn_id: string };
+export type ConversationSessionSummary = { session_id: string; title: string; latest_turn_id: string | null };
 
 export function fetchConversationSessions(signal: AbortSignal): Promise<ConversationSessionSummary[]> {
   return requestJson("/api/conversation/sessions", {signal});
@@ -470,6 +550,7 @@ export type ConversationMetrics = {
   snapshot: {
     trace_revision: number;
     audit_status: "available" | "unauthorized" | "unavailable";
+    audit_sample: {collected_at: string; rows_digest: string} | null;
     model_calls: {
       invocation_id: string; step_no: number | null; operation: string;
       attempts: { lifecycle: { attempt_id: string; dispatched: boolean; caller_timed_out: boolean;
@@ -478,8 +559,13 @@ export type ConversationMetrics = {
         usage: { total_tokens: number | null } }[];
     }[];
     tool_steps: {step_no: number; calls: {call_id: string; model_tool_name: string | null;
-      gateway: {status: string; attempts: number | null; audit_ids: number[]};
-      next_request: {status: string}}[]}[];
+      gateway: {status: "unauthorized" | "unavailable" | "not_found" | "local_handled" | "recorded" |
+        "binding_unverified" | "ambiguous"; attempts: number | null; known_attempts: number | null;
+        unsettled: boolean; audit_ids: number[]};
+      conversation: {rejection_phase: "before_dispatch" | "after_result" | null; rejection_scope: "call" | "batch" | null};
+      next_request: {status: "included" | "feedback" | "summary_reference" | "not_included" | "no_next_step" |
+        "insufficient_evidence" | "conflict"; variant: "original" | "shortened" | null;
+        position: [string, number, string | null] | null}}[]}[];
     audit_rows: {audit_id: number; tool_name: string; physical_attempts: {
       attempt_id: string; duration_ms: number | null; caller_timed_out_at: string | null}[]}[];
   };
@@ -488,14 +574,18 @@ export type ConversationMetrics = {
     dimension: string | null; status: string}[];
 };
 
-export function fetchConversationMetrics(turn: string, step: number | null, signal: AbortSignal) {
-  const path = `/api/conversation/turns/${encodeURIComponent(turn)}/metrics`;
-  return requestJson<ConversationMetrics>(step === null ? path : `${path}?step=${step}`, { signal });
+export function fetchConversationMetrics(turn: string, step: number | null, signal: AbortSignal, revision?: number) {
+  const path = "/api/conversation/turns/" + encodeURIComponent(turn) + "/metrics";
+  const params = new URLSearchParams();
+  if (step !== null) params.set("step", String(step));
+  if (revision !== undefined) params.set("revision", String(revision));
+  return requestJson<ConversationMetrics>(params.size ? path + "?" + params : path, {signal});
 }
 
 export type SessionMetrics = {
   session_id: string;
-  turns: {turn_id: string; trace_revision: number; audit_status: ConversationMetrics["snapshot"]["audit_status"]}[];
+  turns: {turn_id: string; trace_revision: number; audit_status: ConversationMetrics["snapshot"]["audit_status"];
+    audit_sample: ConversationMetrics["snapshot"]["audit_sample"]}[];
   metrics: ConversationMetrics["metrics"];
 };
 

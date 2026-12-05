@@ -39,12 +39,16 @@ TRANSLATIONS = {
         "or create a workspace in a new authorized conversation.",
     ),
     **{
-        f"bash_execution.background.{name}": PromptTranslation("v1", "v1-en.1", template)
+        f"bash_execution.background.{name}": PromptTranslation(
+            "v2" if name == "description" else "v1", "v2-en.1" if name == "description" else "v1-en.1", template,
+        )
         for name, template in {
-            "description": "If the user allows background execution, set run_in_background to return a job handle. Continue independent work, use job_status to check its status, or use cancel_job to request a stop. The job result will return to the original task.",
-            "status": "Read the status and published output references of a Bash job for the current task.",
-            "cancel": "Request a stop for a background Bash job in the current task. Check the returned status to confirm whether it has stopped.",
-            "job_ref": "The job_ref from the background Bash acceptance receipt, with kind and id.",
+            "description": "If the user allows background execution, set run_in_background to return a job handle. Continue independent work, use job_output to check its status, or use job_kill to request a stop. The job result will return to the original task.",
+            "list": "List summaries of the background Bash jobs you can see in this session. Use next_cursor to get the next page.",
+            "output": "Read the status and published result of a background Bash job, including its exit status, truncation flags, and accessible output locations.",
+            "kill": "Request a stop for a background Bash job you are authorized to cancel. The stopping status confirms the request. Use the job receipt to check its final status.",
+            "job_id": "The job_ref.id from a background Bash acceptance receipt or job_list.",
+            "cursor": "Use next_cursor from the previous page unchanged. Omit it on the first request.",
             "accepted": "Background Bash job accepted.",
             "unavailable": "The current execution configuration does not support background Bash.",
             "denied": "No background Bash job slot is available for the current task.",

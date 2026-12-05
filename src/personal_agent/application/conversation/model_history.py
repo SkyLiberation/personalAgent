@@ -1,30 +1,31 @@
 """Native model exchanges projected from the run's canonical decision facts."""
 from bisect import bisect_left
-from collections import defaultdict
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 import json
 from typing import Any
 
 from personal_agent.capabilities.contracts.model import (
-    ModelActionDefinition, ModelAssistantMessage, ModelHistoryEntry, ModelToolExchange, ModelToolResult,
-    ModelUserHistoryMessage, StructuredModelResponse,
+    ModelActionDefinition, ModelAssistantMessage, ModelHistoryEntry, ModelRejectedOutput, ModelResponseRecord,
+    ModelToolExchange, ModelToolResult, ModelUserHistoryMessage, StructuredModelResponse,
 )
 from personal_agent.kernel.prompt_registry import PromptCatalog
 from personal_agent.kernel.contracts.resource import ResourceRef
 from personal_agent.kernel.contracts.scope import ExecutionScope
-from personal_agent.kernel.prompts import DEFAULT_PROMPTS
 
 from .artifact_sources import tool_result_artifact_refs
 from .interaction_projection import ProjectedInteractionInput, render_interaction_input, render_decision_feedback
 from .analysis_tasks import task_message_indices
 from .errors import ConversationOperationConflict
-from .history_models import HistoryCompactionCheckpoint, HistoryItemKey
-from .history_tool_pruning import active_tool_pruning, prune_history_tool_result
+from .history_fold import HistoryFold, fold_history, history_digest_text, step_nodes
+from .history_models import (
+    HistoryBlockBinding, HistoryBlockRole, HistoryCompactionCheckpoint, HistoryItemKey, HistoryNode, HistoryPrune,
+)
+from .history_tool_pruning import prune_history_tool_result
 from .working_plan import render_working_plan
 from .models import (
     ActionObservation, ArtifactSourceInput, ConversationWorkingPlan, DecisionFeedback, InteractionTrace, ModelCallDisposition,
-    ModelDecisionRecord, SubmittedFinal, ToolCallInterval,
+    ModelDecisionRecord, PlanReviewResolution, SubmittedFinal, ToolCallInterval,
 )
 
 
@@ -40,12 +41,14 @@ class LoopHistoryInput:
     actions: tuple[ModelActionDefinition, ...]
     working_plan: ConversationWorkingPlan | None
     prompts: PromptCatalog
+    message_sources: tuple[HistoryNode | None, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
 class HistoryPromptAddition:
     version: str
     content: str
+    source: HistoryNode
 
 
 @dataclass(frozen=True, slots=True)
@@ -55,24 +58,60 @@ class LoopHistoryView:
     unpaired: tuple[ProjectedInteractionInput, ...]
     working_plan_visible: bool
     prompt_additions: tuple[HistoryPromptAddition, ...]
+    blocks: tuple[HistoryBlockBinding, ...]
+    candidate_prunes: tuple[HistoryPrune, ...]
+    activation_digest: str
 
 
 LoopHistoryReader = Callable[[LoopHistoryInput], LoopHistoryView]
 
 
 def read_loop_history(
-    context: LoopHistoryInput, *, candidate: HistoryCompactionCheckpoint | None = None,
-    pruning: Mapping[str, int] | None = None, prompt_additions: tuple[HistoryPromptAddition, ...] = (),
+    context: LoopHistoryInput, *, surface: HistoryFold | None = None,
+    prune_eligible: frozenset[tuple[str, int]] = frozenset(),
+    prompt_additions: tuple[HistoryPromptAddition, ...] = (),
 ) -> LoopHistoryView:
     trace, previous = context.trace, context.previous_turns
-    if pruning is None:
-        pruning = active_tool_pruning((*previous, trace))
+    if surface is None:
+        surface = fold_history((*previous, trace))
+    rendering = _HistoryRendering(surface, prune_eligible, trace.revision + 1, [], [])
     exchanges, unpaired, plan_visible = project_conversation_history(
-        trace, previous, context.observations, prompts=context.prompts, candidate=candidate,
-        working_plan=context.working_plan, tool_pruning=pruning,
+        trace, previous, context.observations, prompts=context.prompts,
+        working_plan=context.working_plan, rendering=rendering,
     )
-    messages, exchanges = omit_replayed_delivered_answers(trace, previous, context.messages, exchanges)
-    return LoopHistoryView(messages, exchanges, unpaired, plan_visible, prompt_additions)
+    messages, exchanges, omitted = omit_replayed_delivered_answers(trace, previous, context.messages, exchanges)
+    blocks = [HistoryBlockBinding(section="messages", index=index - bisect_left(omitted, index), sources=(source,),
+                                  role="summary_body" if source.kind == "summary" else "source")
+              for index, source in enumerate(context.message_sources) if source is not None and index not in omitted]
+    blocks.extend(rendering.blocks)
+    return LoopHistoryView(messages, exchanges, unpaired, plan_visible, prompt_additions, tuple(blocks),
+                           tuple(rendering.prunes), surface.digest)
+
+
+@dataclass(slots=True)
+class _HistoryRendering:
+    surface: HistoryFold
+    prune_eligible: frozenset[tuple[str, int]]
+    revision: int
+    blocks: list[HistoryBlockBinding]
+    prunes: list[HistoryPrune]
+
+    def bind(self, index: int, node: HistoryNode, part: str | None = None, *, role: HistoryBlockRole = "source") -> None:
+        self.blocks.append(HistoryBlockBinding(section="model_history", index=index, part=part, sources=(node,), role=role))
+
+    def result(self, node: HistoryNode, text: str, prompts: PromptCatalog, *, eligible: bool) -> tuple[str, HistoryNode]:
+        if node in self.surface.pruned:
+            activated = self.surface.pruned[node]
+            return activated.shortened_text, activated.replacement
+        if not eligible or (node.turn_id, node.step_no) not in self.prune_eligible:
+            return text, node
+        shortened = prune_history_tool_result(text, prompts=prompts)
+        if len(shortened) >= len(text):
+            return text, node
+        replacement = node.model_copy(update={"created_revision": self.revision})
+        self.prunes.append(HistoryPrune(target=node, replacement=replacement,
+            source_digest=history_digest_text(text), shortened_digest=history_digest_text(shortened), shortened_text=shortened))
+        return shortened, replacement
 
 
 def recorded_history_artifact_refs(sources: Sequence[InteractionTrace]) -> frozenset[ResourceRef]:
@@ -95,9 +134,29 @@ def add_loop_feedback(
 
 
 def input_identity(item) -> HistoryItemKey | None:
+    if isinstance(item, PlanReviewResolution):
+        return HistoryItemKey(kind="context_evidence", action_id=f"plan-review:{item.call_id}",
+                              decision_turn=item.after_step)
     if isinstance(item, (ActionObservation, DecisionFeedback)):
         return HistoryItemKey(kind=item.kind, action_id=item.action_id,
                               decision_turn=getattr(item, "decision_turn", None))
+    return None
+
+
+def latest_unpaired_rejected_output(
+    trace: InteractionTrace,
+    visible_feedback: Sequence[ProjectedInteractionInput],
+    read_response_records: Callable[[str, ModelDecisionRecord], tuple[ModelResponseRecord, ...]],
+) -> tuple[HistoryNode, ModelRejectedOutput] | None:
+    """Only a visible Runtime rejection may refer to an unpaired provider response."""
+    record = next(reversed(trace.responded_steps), None)
+    if record is None or record.assistant is not None or record.blocked_by is None or not record.consumed:
+        return None
+    for item in visible_feedback:
+        source = item.source
+        if (source is not None and source.turn_id == trace.turn_id and isinstance(item.observation, DecisionFeedback)
+                and input_identity(item.observation) == record.blocked_by):
+            return source, read_response_records(trace.turn_id, record)[-1].rejected_output()
     return None
 
 
@@ -112,6 +171,8 @@ def decision_input_indices(trace: InteractionTrace, record: ModelDecisionRecord)
         elif isinstance(item, DecisionFeedback):
             if item.decision_turn == record.step_no:
                 indices.append(index)
+        elif isinstance(item, PlanReviewResolution) and item.after_step == record.step_no:
+            indices.append(index)
         elif isinstance(item, ActionObservation) and item.action_id in ids:
             # A rejected ID may be reused in a later corrected proposal. A
             # completed ID may also be proposed again and explicitly rejected.
@@ -123,9 +184,9 @@ def decision_input_indices(trace: InteractionTrace, record: ModelDecisionRecord)
                     continue
                 rejected = any(isinstance(feedback, DecisionFeedback)
                     and feedback.decision_turn == caller.step_no
-                    and (feedback.action_id == item.action_id
-                         or (input_identity(feedback) == caller.blocked_by
-                             and feedback.action_id not in caller.assistant.call_ids))
+                    and feedback.tool_rejection is not None
+                    and feedback.tool_rejection.phase == "before_dispatch"
+                    and item.action_id in feedback.tool_rejection.call_ids
                     for feedback in trace.inputs)
                 if not rejected:
                     eligible.append(caller.step_no)
@@ -186,6 +247,7 @@ def validate_decision_extension(previous: InteractionTrace, current: Interaction
         if any(item.call_id not in intervals or not intervals[item.call_id].extends(item) for item in old.tool_intervals):
             raise ConversationOperationConflict("已记录的工具计时不可删除或改写")
         if (old.invocation_id != new.invocation_id or old.operation != new.operation or old.request != new.request
+                or old.history != new.history or old.prepared_composition != new.prepared_composition
                 or old.step_no != new.step_no or old.input_start != new.input_start
                 or old.step_started_at != new.step_started_at
                 or (old.assistant_assembled_at is not None and old.assistant_assembled_at != new.assistant_assembled_at)
@@ -254,19 +316,19 @@ def _successful_skill_name(item: ProjectedInteractionInput | None) -> str | None
 
 def project_model_history(
     trace: InteractionTrace, visible: Sequence[ProjectedInteractionInput],
-    *, prompts: PromptCatalog = DEFAULT_PROMPTS, covered_through: int = 0,
+    *, prompts: PromptCatalog, rendering: _HistoryRendering, offset: int,
     working_plan: ConversationWorkingPlan | None = None,
-    prune_through: int = 0,
 ) -> tuple[tuple[ModelHistoryEntry, ...], tuple[ProjectedInteractionInput, ...], bool]:
     """Use only already materialized/visible facts, never raw tool payloads."""
-    keyed = {input_identity(item.observation): item for item in visible
-             if input_identity(item.observation) is not None}
+    keyed = {item.source.ordinal: item for item in visible
+             if item.source is not None and item.source.turn_id == trace.turn_id}
     artifacts = {item.observation.resource.resource_ref: item for item in visible
                  if isinstance(item.observation, ArtifactSourceInput)}
     published = tool_result_artifact_refs(trace)
-    consumed: set[HistoryItemKey] = set()
+    consumed: set[int] = set()
     exchanges: list[ModelHistoryEntry] = []
     if trace.direct_goal_command is not None:
+        rendering.bind(offset, HistoryNode(turn_id=trace.turn_id, kind="goal_command"))
         exchanges.append(ModelUserHistoryMessage(user_text=trace.direct_goal_command))
     emitted_turns: set[int] = set()
     current_plan_visible = False
@@ -278,34 +340,37 @@ def project_model_history(
         if record.step_no is None:
             continue
         while supplement is not None and supplement.after_step < record.step_no:
+            rendering.bind(offset + len(exchanges), HistoryNode(turn_id=trace.turn_id, kind="steer",
+                step_no=supplement.after_step, call_id=supplement.client_request_id))
             exchanges.append(ModelUserHistoryMessage(user_text=supplement.text))
             supplement = next(steering, None)
             last_skill_name = None
             consecutive_skill_loads = 0
         if not record.consumed:
             continue
-        if record.step_no <= covered_through:
-            continue
         if record.assistant is None:
             # A failed envelope has no legal call IDs; do not invent a native exchange.
             continue
+        assistant_node, *result_nodes = step_nodes(trace.turn_id, record.step_no, record.assistant.call_ids)
+        if rendering.surface.hides(assistant_node):
+            continue
         indices = decision_input_indices(trace, record)
-        keys = {input_identity(trace.inputs[index]) for index in indices}
-        if not keys <= keyed.keys():
+        if not set(indices) <= keyed.keys():
             # A visibility/selection boundary removes the whole exchange, never
             # recovers its hidden result from the raw Journal.
             last_skill_name = None
             consecutive_skill_loads = 0
             continue
         dispositions = {item.call_id: item for item in record.dispositions}
-        prune_results = record.step_no <= prune_through
         results = []
+        rendered_results: list[tuple[HistoryNode, HistoryBlockRole]] = []
         skill_notices = []
-        for call_id in record.assistant.call_ids:
-            own_keys = {input_identity(trace.inputs[index]) for index in indices
-                        if trace.inputs[index].action_id == call_id}
-            candidates = [item for item in visible if input_identity(item.observation) in own_keys]
-            item = candidates[-1] if candidates else None
+        for call_id, result_node in zip(record.assistant.call_ids, result_nodes, strict=True):
+            effective_result = result_node
+            role: HistoryBlockRole = "tool_result"
+            selected = next((index for index in reversed(indices)
+                             if (key := input_identity(trace.inputs[index])) is not None and key.action_id == call_id), None)
+            item = keyed[selected] if selected is not None else None
             skill_name = _successful_skill_name(item)
             if skill_name != last_skill_name:
                 last_skill_name = skill_name
@@ -320,52 +385,73 @@ def project_model_history(
                            if isinstance(item.observation, DecisionFeedback)
                            else render_interaction_input(item, prompts=prompts, native_tool_result=True))
                 if isinstance(item.observation, ActionObservation):
-                    if prune_results and item.observation.status in {"succeeded", "failed", "cancelled"}:
-                        content = prune_history_tool_result(content, prompts=prompts)
+                    rejection = item.observation.tool_rejection
+                    if rejection is not None and rejection.phase == "before_dispatch":
+                        role = "tool_feedback"
+                    else:
+                        content, effective_result = rendering.result(result_node, content, prompts,
+                            eligible=item.observation.status in {"succeeded", "failed", "cancelled"})
                     materials = (render_interaction_input(artifacts[ref], prompts=prompts)
                                  for ref in published.get(call_id, ()) if ref in artifacts)
                     content = "\n\n".join((content, *materials))
+                elif isinstance(item.observation, DecisionFeedback):
+                    role = "tool_feedback"
                 results.append(ModelToolResult(call_id=call_id, content=content))
-                consumed.add(input_identity(item.observation))
+                consumed.add(selected)
             elif call_id in dispositions:
                 disposition = dispositions[call_id]
                 content = render_control_disposition(disposition, prompts=prompts)
                 shows_current_plan = working_plan is not None and disposition.working_plan_snapshot == working_plan
-                if prune_results and disposition.status == "accepted" and not shows_current_plan:
-                    content = prune_history_tool_result(content, prompts=prompts)
+                if not shows_current_plan:
+                    content, effective_result = rendering.result(result_node, content, prompts,
+                        eligible=disposition.status == "accepted")
                 results.append(ModelToolResult(call_id=call_id, content=content))
                 current_plan_visible |= shows_current_plan
             elif any(item.action_id == call_id for item in trace.accepted_tool_requests):
                 raise ConversationOperationConflict("原生工具调用仍缺少已接受执行的恢复结果")
-            elif record.blocked_by is not None and record.blocked_by in keyed:
-                feedback = keyed[record.blocked_by].observation
+            elif record.blocked_by is not None and (
+                rejected := next((index for index in indices if input_identity(trace.inputs[index]) == record.blocked_by), None)
+            ) is not None:
+                feedback = keyed[rejected].observation
                 if not isinstance(feedback, DecisionFeedback):
                     raise ConversationOperationConflict("原生调用的拒绝记录类型不正确")
                 results.append(ModelToolResult(call_id=call_id,
                     content=_paired_rejection_content(feedback, record.assistant, call_id, prompts)))
-                consumed.add(record.blocked_by)
+                consumed.add(rejected)
+                role = "tool_feedback"
             else:
                 raise ConversationOperationConflict("原生工具调用缺少真实结果或拒绝，不能续接")
+            rendered_results.append((effective_result, role))
+        for protocol_index, exchange in enumerate(record.protocol_exchanges, offset + len(exchanges)):
+            rendering.bind(protocol_index, assistant_node, "assistant")
+            for ordinal in range(len(exchange.results)):
+                rendering.bind(protocol_index, assistant_node, f"result:{ordinal}", role="protocol_repair")
         exchanges.extend(record.protocol_exchanges)
         # A real assistant-only answer/rejection is also a complete exchange.
         # Empty call IDs retain the original body and require no tool result.
-        feedback = tuple(keyed[key] for index in indices
-                         if (key := input_identity(trace.inputs[index])) not in consumed)
+        feedback = tuple(index for index in indices if index not in consumed)
+        position = offset + len(exchanges)
+        rendering.bind(position, assistant_node, "assistant")
+        for ordinal, (node, role) in enumerate(rendered_results):
+            rendering.bind(position, node, f"result:{ordinal}", role=role)
+        for ordinal, index in enumerate(feedback):
+            rendering.bind(position, HistoryNode(turn_id=trace.turn_id, kind="feedback", ordinal=index), f"feedback:{ordinal}")
         exchanges.append(ModelToolExchange(assistant=record.assistant, results=tuple(results),
-            runtime_feedback=(*(render_interaction_input(item, prompts=prompts) for item in feedback), *skill_notices)))
+            runtime_feedback=(*(render_interaction_input(keyed[index], prompts=prompts) for index in feedback), *skill_notices)))
         emitted_turns.add(record.step_no)
-        consumed.update(input_identity(item.observation) for item in feedback)
+        consumed.update(feedback)
     if supplement is not None:
-        exchanges.append(ModelUserHistoryMessage(user_text=supplement.text))
-        exchanges.extend(ModelUserHistoryMessage(user_text=item.text) for item in steering)
+        for item in (supplement, *steering):
+            rendering.bind(offset + len(exchanges), HistoryNode(turn_id=trace.turn_id, kind="steer",
+                step_no=item.after_step, call_id=item.client_request_id))
+            exchanges.append(ModelUserHistoryMessage(user_text=item.text))
     # A submission records the answer decoded from its original decision.
     # Omit its second rendering only when that Run's original exchange is visible.
     remaining = tuple(
         item for item in visible
-        if input_identity(item.observation) not in consumed
-        and not (isinstance(item.observation, SubmittedFinal)
-                 and item.observation.resource_ref.revision in emitted_turns
-                 and item.observation in trace.inputs)
+        if item.source is None or item.source.turn_id != trace.turn_id
+        or (item.source.ordinal not in consumed and not (isinstance(item.observation, SubmittedFinal)
+            and item.observation.resource_ref.revision in emitted_turns))
     )
     return tuple(exchanges), remaining, current_plan_visible
 
@@ -378,55 +464,35 @@ def prior_analysis_turns(
     return tuple(source for source in candidates if source.turn_id != trace.turn_id)
 
 
-def _observation_lookup_key(item: ProjectedInteractionInput) -> tuple[str, str]:
-    observation = item.observation
-    if isinstance(observation, ArtifactSourceInput):
-        return observation.kind, observation.resource.resource_ref.resource_id
-    return observation.kind, observation.action_id
-
-
 def project_conversation_history(
     trace: InteractionTrace, previous: Sequence[InteractionTrace], visible: Sequence[ProjectedInteractionInput],
-    *, prompts: PromptCatalog = DEFAULT_PROMPTS, candidate: HistoryCompactionCheckpoint | None = None,
+    *, prompts: PromptCatalog, rendering: _HistoryRendering,
     working_plan: ConversationWorkingPlan | None = None,
-    tool_pruning: Mapping[str, int] | None = None,
 ) -> tuple[tuple[ModelHistoryEntry, ...], tuple[ProjectedInteractionInput, ...], bool]:
     """Place prior complete exchanges before their displayed final answer."""
     exchanges: list[ModelHistoryEntry] = []
     remaining = tuple(visible)
     predecessor_plan_visible = False
-    checkpoint = candidate or active_history_checkpoint(trace, previous)
-    coverage = {item.run_ref: item.through_turn for item in checkpoint.sources} if checkpoint else {}
-    pruning = tool_pruning or {}
     indices = task_message_indices(trace, previous)
     for source in previous:
         # These Runtime facts are from an already scoped, exact predecessor.
         # Keep them on their original exchange, never in current pending feedback.
-        original_visible = remaining
-        feedback = tuple(ProjectedInteractionInput(observation=item) for item in source.inputs
-                         if isinstance(item, DecisionFeedback))
-        source_visible = tuple(item for item in remaining
-                               if not isinstance(item.observation, DecisionFeedback))
+        feedback = tuple(ProjectedInteractionInput(observation=item,
+            source=HistoryNode(turn_id=source.turn_id, kind="feedback", ordinal=index))
+            for index, item in enumerate(source.inputs) if isinstance(item, DecisionFeedback))
         history, projected, plan_visible = project_model_history(
-            source, (*source_visible, *feedback), prompts=prompts,
-            covered_through=coverage.get(source.turn_id, 0), working_plan=working_plan,
-            prune_through=pruning.get(source.turn_id, 0))
+            source, (*remaining, *feedback), prompts=prompts,
+            working_plan=working_plan, rendering=rendering, offset=len(exchanges))
         predecessor_plan_visible |= plan_visible
-        history = _with_prefix_summary(history, source.turn_id, checkpoint, prompts)
-        by_observation: dict[tuple[str, str], list[ProjectedInteractionInput]] = defaultdict(list)
-        for item in projected:
-            by_observation[_observation_lookup_key(item)].append(item)
-        # Identity narrows the search. Equal IDs can still carry different results.
-        remaining = tuple(item for item in original_visible
-                          if isinstance(item.observation, DecisionFeedback)
-                          or item in by_observation.get(_observation_lookup_key(item), ()))
+        history = _with_prefix_summary(history, source.turn_id, rendering, len(exchanges), prompts)
+        previous_feedback = {item.source for item in feedback}
+        remaining = tuple(item for item in projected if item.source not in previous_feedback)
         # The request's stable system prefix occupies position zero.
         position = indices.index(len(source.messages)) + 1
         exchanges.extend(item.model_copy(update={"before_message_index": position}) for item in history)
     history, remaining, plan_visible = project_model_history(trace, remaining, prompts=prompts,
-        covered_through=coverage.get(trace.turn_id, 0), working_plan=working_plan,
-        prune_through=pruning.get(trace.turn_id, 0))
-    history = _with_prefix_summary(history, trace.turn_id, checkpoint, prompts)
+        working_plan=working_plan, rendering=rendering, offset=len(exchanges))
+    history = _with_prefix_summary(history, trace.turn_id, rendering, len(exchanges), prompts)
     return (*exchanges, *history), remaining, plan_visible or predecessor_plan_visible
 
 
@@ -447,7 +513,7 @@ def _delivered_native_answer(trace: InteractionTrace) -> ModelAssistantMessage |
 def omit_replayed_delivered_answers(
     trace: InteractionTrace, previous: Sequence[InteractionTrace],
     messages: list[dict[str, Any]], history: tuple[ModelHistoryEntry, ...],
-) -> tuple[list[dict[str, Any]], tuple[ModelHistoryEntry, ...]]:
+) -> tuple[list[dict[str, Any]], tuple[ModelHistoryEntry, ...], tuple[int, ...]]:
     """Keep one visible delivered answer, preferring its original native message."""
     positions = {index: position for position, index in enumerate(task_message_indices(trace, previous), 1)}
     delivered_answers: dict[int, ModelAssistantMessage] = {}
@@ -462,7 +528,7 @@ def omit_replayed_delivered_answers(
                and (position := exchange.before_message_index) is not None
                and delivered_answers.get(position) == exchange.assistant}
     if not omitted:
-        return messages, history
+        return messages, history, ()
 
     ordered_omitted = sorted(omitted)
     projected_messages = [message for position, message in enumerate(messages) if position not in omitted]
@@ -471,7 +537,7 @@ def omit_replayed_delivered_answers(
         if (position := exchange.before_message_index) is not None else exchange
         for exchange in history
     )
-    return projected_messages, projected_history
+    return projected_messages, projected_history, tuple(ordered_omitted)
 
 
 def history_summary_context(checkpoint: HistoryCompactionCheckpoint, prompts: PromptCatalog) -> str:
@@ -483,14 +549,13 @@ def history_summary_context(checkpoint: HistoryCompactionCheckpoint, prompts: Pr
     return prompts.render("conversation.history.summary_view", summary=checkpoint.working_summary, coverage=coverage)
 
 
-def _with_prefix_summary(history, run_ref, checkpoint, prompts):
-    if not history or checkpoint is None:
+def _with_prefix_summary(history, run_ref, rendering: _HistoryRendering, offset: int, prompts):
+    summary = rendering.surface.summary
+    if not history or summary is None or summary.partial_turn != run_ref:
         return history
-    last = checkpoint.sources[-1]
-    if last.run_ref != run_ref or last.includes_final:
-        return history
+    rendering.bind(offset, summary.node, "context:0", role="summary_body")
     first = history[0].model_copy(update={"context_before": (
-        history_summary_context(checkpoint, prompts), *history[0].context_before)})
+        history_summary_context(summary.checkpoint, prompts), *history[0].context_before)})
     return (first, *history[1:])
 
 
@@ -498,9 +563,5 @@ def active_history_checkpoint(
     trace: InteractionTrace, previous: Sequence[InteractionTrace],
 ) -> HistoryCompactionCheckpoint | None:
     """The most recent scoped projection covers all predecessor runs together."""
-    by_run = {source.turn_id: source for source in (*previous, trace)}
-    return next((checkpoint for source in (trace, *reversed(previous))
-                 if (checkpoint := source.history_compaction) is not None
-                 and checkpoint.run_ref in by_run
-                 and all(item.run_ref in by_run
-                         for item in checkpoint.sources)), None)
+    active = fold_history((*previous, trace)).summary
+    return active.checkpoint if active is not None else None

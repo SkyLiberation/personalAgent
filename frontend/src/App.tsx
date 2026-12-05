@@ -3,7 +3,6 @@ import {
   ConversationTurnError,
   confirmPendingAction,
   downloadConversationResource,
-  fetchConversationHistory,
   fetchConversationSessions,
   type ConversationSessionSummary,
   sessionGoal,
@@ -20,16 +19,19 @@ import {
   retryGraphSync,
   setApiKey,
   setInvestigationProjectPaused,
-  steerConversationTurn,
-  streamConversationTurn,
+  submitSessionInput,
+  withdrawSessionInput,
+  resolvePlanReview,
+  resolveWorkspaceChange,
+  observeConversationSession,
+  type SessionInput,
+  type SessionInputReceipt,
   submitReviewFeedback,
   uploadConversationAttachment,
-  isConversationArtifactRef,
   type AskHistoryItem,
   type Citation,
-  type ConversationTurnEvent,
-  type ConversationTurnRequest,
-  type ConversationHistoryTurn,
+  type ConversationVisibleMessage,
+  type ObservedTurn,
   type DigestResponse,
   type GraphTopology,
   type Note,
@@ -38,9 +40,12 @@ import {
   type ExecutionStep,
 } from "./api";
 import ForceGraph2D from "react-force-graph-2d";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
 import { ConversationMetricsPanel } from "./ConversationMetricsPanel";
+import { ConversationMessageBody, isUserConversationMessage, MarkdownAnswer } from "./ConversationMessageBody";
+import { TaskOutcomePanel } from "./TaskOutcomePanel";
+import { SessionModelChooser } from "./SessionModelChooser";
+import { applyObservation, ObservationGap, type SessionProjection } from "./sessionObservation";
+import { describeTurnActivity } from "./turnActivity";
 
 function loadUserId(): string {
   try {
@@ -90,14 +95,20 @@ type TimelineEvent = {
 };
 
 type AskHistoryView = AskHistoryItem & {
-  inputArtifacts?: ConversationHistoryTurn["input_artifacts"];
+  taskOrigin?: boolean;
+  inputArtifacts?: ObservedTurn["input_artifacts"];
   turnNumber?: number;
-  goalRound?: ConversationHistoryTurn["goal_round"];
-  supplements?: { client_request_id: string; text: string }[];
-  status: "streaming" | "pending" | "waiting" | "done" | "error";
+  traceRevision?: number;
+  closedSteps?: number[];
+  goalRound?: ObservedTurn["goal_round"];
+  pendingPlan?: ObservedTurn["pending_plan"];
+  pendingConfirmation?: ObservedTurn["pending_confirmation"];
+  jobResultOriginTurnId?: ObservedTurn["job_result_origin_turn_id"];
+  activity: ObservedTurn["activity"];
+  disposition: ObservedTurn["disposition"];
   turnId?: string;
-  progress?: string[];
-  resources?: ConversationHistoryTurn["resources"];
+  messages?: ConversationVisibleMessage[];
+  resources?: ObservedTurn["resources"];
   error?: string;
   steps?: ExecutionStep[];
   execution_trace?: string[];
@@ -110,15 +121,6 @@ type AskHistoryView = AskHistoryItem & {
   project_status_reason?: string;
 };
 
-type LocalTurnRequest = ConversationTurnRequest & {user_id: string};
-
-type ConversationAttempt = {
-  request: LocalTurnRequest;
-  item: AskHistoryView;
-  turnId?: string;
-  pendingSupplement?: { client_request_id: string; text: string };
-};
-
 type SessionSummary = {
   sessionId: string;
   title: string;
@@ -126,6 +128,8 @@ type SessionSummary = {
   updatedAt: string;
   turnCount: number;
 };
+
+type ObservationStatus = "connecting" | "live" | "reconnecting" | "unavailable" | "empty";
 
 const TABS: Array<{ id: TabId; label: string; kicker: string }> = [
   { id: "ask", label: "对话", kicker: "问答" },
@@ -139,7 +143,10 @@ export default function App() {
   const [sessionId, setSessionId] = useState(() => getOrCreateSessionId());
   const [activeTab, setActiveTab] = useState<TabId>("ask");
   const [question, setQuestion] = useState("");
-  const [isSteering, setIsSteering] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [inbox, setInbox] = useState<SessionInputReceipt[]>([]);
+  const [activeTurnId, setActiveTurnId] = useState<string | null>(null);
+  const [refreshTurnVersion, setRefreshTurnVersion] = useState(0);
   const [notes, setNotes] = useState<Note[]>([]);
   const [digest, setDigest] = useState<DigestResponse | null>(null);
   const [status, setStatus] = useState("Agent 正在准备中。");
@@ -163,17 +170,22 @@ export default function App() {
   const [serverSessions, setServerSessions] = useState<ConversationSessionSummary[]>([]);
   const [isSearchingHistory, setIsSearchingHistory] = useState(false);
   const [activeCitationKey, setActiveCitationKey] = useState<string | null>(null);
-  const conversationStreamRef = useRef<AbortController | null>(null);
+  const [observation, setObservation] = useState<{key: string; status: ObservationStatus; seq?: number}>();
+  const [modelRefresh, setModelRefresh] = useState<{key: string; version: number}>();
   const attachmentUploadRef = useRef<AbortController | null>(null);
-  const conversationAttemptsRef = useRef(new Map<string, ConversationAttempt>());
   const conversationKey = conversationSessionKey(userId, sessionId);
-  const currentAttempt = conversationAttemptsRef.current.get(conversationKey);
-  const canSteer = Boolean(currentAttempt?.turnId
-    && (currentAttempt.item.status === "streaming" || currentAttempt.item.status === "waiting"));
+  const observationStatus = observation?.key === conversationKey ? observation.status : "connecting";
+  const observing = observationStatus === "live";
+  const activeTurn = askHistory.find((item) => item.turnId === activeTurnId && item.session_id === sessionId && item.user_id === userId);
+  const canSteer = observing && !activeTurn?.jobResultOriginTurnId
+    && (activeTurn?.activity.state === "pending" || activeTurn?.activity.state === "waiting_results");
+  const reviews = observing ? askHistory.filter((item) => item.session_id === sessionId && item.user_id === userId
+    && item.turnId && item.activity.state === "approval") : [];
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   // Tracks the session the user is actually viewing, so a refresh that started
   // before a session switch can't clobber the newly-opened session's thread.
   const activeSessionRef = useRef(sessionId);
+  const projectionRef = useRef<{key: string; value?: SessionProjection}>({key: ""});
   // The digest aggregates a slow graph query; keep at most one digest request
   // in flight so the 8s poll can't pile up long-running requests and starve
   // the browser connection pool (which previously stalled history loading).
@@ -184,86 +196,117 @@ export default function App() {
   }, [sessionId]);
 
   useEffect(() => {
-    if (conversationAttemptsRef.current.has(conversationKey)) return;
-    const attempt = restoreConversationAttempt(userId, sessionId);
-    if (!attempt) return;
-    conversationAttemptsRef.current.set(conversationKey, attempt);
-    setAskHistory((current) => [attempt.item, ...current].slice(0, 20));
-    setSelectedAskId(attempt.item.id);
-  }, [conversationKey, sessionId, userId]);
+    const unconfirmed = readUnconfirmedInput(conversationKey);
+    if (unconfirmed) setQuestion((draft) => draft || unconfirmed.text);
+  }, [conversationKey]);
 
   useEffect(() => {
     const controller = new AbortController();
-    setSessionGoalView({goal: null});
-    let reading = false;
-    let lastSessionListAt = 0;
-    async function refreshConversationTurns() {
-      if (reading || conversationStreamRef.current) return;
-      reading = true;
+    const retained = projectionRef.current.key === conversationKey
+      ? projectionRef.current : {key: conversationKey};
+    projectionRef.current = retained;
+    let retryTimer: number | undefined;
+    let delay = 400;
+    let sessionListed = Boolean(retained.value);
+    let hasSessionRecords = sessionListed || askHistory.some((item) => item.session_id === sessionId && item.user_id === userId);
+
+    function setObservationStatus(status: ObservationStatus) {
+      const retainedSeq = retained.value?.seq;
+      setObservation((current) => {
+        const seq = status === "unavailable" || status === "empty" ? undefined : retainedSeq
+          ?? (current?.key === conversationKey ? current.seq : undefined);
+        if (current?.key === conversationKey && current.status === status && current.seq === seq) return current;
+        return {key: conversationKey, status, seq};
+      });
+    }
+
+    function render(view: SessionProjection) {
+      setInbox(view.inputs);
+      setSessionGoalView(view.goal);
+      const tail = view.turns.at(-1);
+      setActiveTurnId(tail && tail.activity.state !== "finished" ? tail.turn_id : null);
+      const history = view.turns.map<AskHistoryView>((turn) => {
+        return {
+          pendingPlan: turn.pending_plan, pendingConfirmation: turn.pending_confirmation,
+          id: turn.turn_id, user_id: userId, session_id: sessionId,
+          question: turn.goal_round?.objective ?? turn.messages.find((message) => message.kind === "request")?.text ?? "",
+          answer: turn.messages.find((message) => message.kind === "answer")?.text ?? "",
+          citations: [], graph_enabled: false, created_at: new Date().toISOString(),
+          taskOrigin: turn.task_origin,
+          turnId: turn.turn_id, turnNumber: turn.number, traceRevision: turn.revision, closedSteps: turn.closed_steps,
+          goalRound: turn.goal_round, jobResultOriginTurnId: turn.job_result_origin_turn_id, inputArtifacts: turn.input_artifacts,
+          messages: turn.messages, resources: turn.resources,
+          activity: turn.activity, disposition: turn.disposition,
+        };
+      }).reverse();
+      setAskHistory(history);
+      setAllAskHistory((current) => [...history, ...current.filter((item) => item.session_id !== sessionId || item.user_id !== userId)].slice(0, 100));
+    }
+
+    function listSessions() {
+      void fetchConversationSessions(controller.signal).then((items) => {
+        if (!controller.signal.aborted) setServerSessions(items);
+      }).catch(() => {});
+    }
+    async function follow() {
       try {
-        const [turns, goalView, sessions] = await Promise.all([
-          fetchConversationHistory(sessionId, controller.signal), sessionGoal(sessionId, {signal: controller.signal}),
-          Date.now() - lastSessionListAt >= 30_000 ? fetchConversationSessions(controller.signal) : null,
-        ]);
-        if (controller.signal.aborted || conversationStreamRef.current) return;
-        setSessionGoalView(goalView);
-        if (sessions) {
-          setServerSessions(sessions);
-          lastSessionListAt = Date.now();
-        }
-        for (const [index, turn] of turns.entries()) {
-          const settledAnswer = turn.disposition === "answer" && !turn.progress_messages.length && !turn.resources.length;
-          if (!turn.goal_round && !settledAnswer && !turn.progress_messages.length && !turn.resources.length && turn.disposition !== "waiting_results") continue;
-          const waiting = turn.disposition === "waiting_results" || turn.disposition === "pending";
-          const pending = conversationAttemptsRef.current.get(conversationKey);
-          const attempt = pending?.turnId === turn.turn_id ? pending : undefined;
-          const userMessages = turn.messages.filter((message) => message.role === "user");
-          const request = attempt?.request ?? {
-            client_request_id: turn.turn_id, session_id: sessionId, user_id: userId,
-            text: turn.goal_round?.objective ?? userMessages[0]?.content ?? "", create_session: false,
-          };
-          const item: AskHistoryView = {
-            ...(attempt?.item ?? conversationHistoryItem(request, "pending")),
-            turnId: turn.turn_id,
-            turnNumber: index + 1,
-            goalRound: turn.goal_round,
-            inputArtifacts: turn.input_artifacts,
-            answer: turn.messages.filter((message) => message.role === "assistant").at(-1)?.content ?? "",
-            supplements: userMessages.slice(turn.goal_round ? 0 : 1).map((message, index) => ({
-              client_request_id: `${turn.turn_id}:${index}`, text: message.content,
-            })),
-            progress: turn.progress_messages.map((message) => message.content),
-            resources: turn.resources,
-            status: waiting ? "waiting" : "done",
-          };
-          rememberConversationSession(conversationKey);
-          if (waiting && !turn.goal_round && (!pending || attempt)) {
-            conversationAttemptsRef.current.set(conversationKey, { ...attempt, request, item, turnId: turn.turn_id });
-          } else if (attempt) {
-            conversationAttemptsRef.current.delete(conversationKey);
-            rememberPendingTurn(conversationKey);
+        let firstEvent = true;
+        await observeConversationSession(sessionId, retained.value?.cursor, controller.signal, (event) => {
+          if (controller.signal.aborted) return;
+          let modelChanged = false;
+          if (event.type !== "heartbeat") {
+            const view = applyObservation(retained.value, event);
+            if (view !== retained.value) {
+              render(view);
+              modelChanged = event.type === "snapshot" || event.items.some((commit) =>
+                commit.items.some(({ kind }) => kind === "model" || kind === "turn" || kind === "activity"));
+            }
+            retained.value = view;
           }
-          setAskHistory((current) => {
-            const existing = current.find((row) => row.turnId === turn.turn_id || row.id === item.id);
-            if (settledAnswer && existing?.status === "done" && existing.turnId === turn.turn_id
-                && existing.turnNumber === item.turnNumber) return current;
-            return existing ? current.map((row) => row.id === existing.id
-              ? { ...item, id: existing.id, created_at: existing.created_at } : row) : [item, ...current].slice(0, 20);
-          });
-        }
+          if (!retained.value) throw new ObservationGap("会话观察缺少初始快照");
+          if (firstEvent || modelChanged) {
+            setModelRefresh((previous) => ({key: conversationKey, version: (previous?.version ?? 0) + 1}));
+          }
+          firstEvent = false;
+          hasSessionRecords = true;
+          setObservationStatus("live");
+          if (!sessionListed) {
+            sessionListed = true;
+            listSessions();
+          }
+          delay = 400;
+        });
       } catch (error) {
-        if (!controller.signal.aborted) console.error(error);
-      } finally {
-        reading = false;
+        if (controller.signal.aborted) return;
+        if (error instanceof ConversationTurnError && [401, 403, 404].includes(error.status)) {
+          retained.value = undefined;
+          setAskHistory([]);
+          setAllAskHistory((current) => current.filter((item) => item.session_id !== sessionId || item.user_id !== userId));
+          setInbox([]);
+          setSessionGoalView({goal: null});
+          setActiveTurnId(null);
+          setObservationStatus(error.status === 404 && !hasSessionRecords ? "empty" : "unavailable");
+          return;
+        }
+        if (error instanceof ObservationGap || (error instanceof ConversationTurnError && error.status === 400)) {
+          retained.value = undefined;
+        }
+      }
+      if (!controller.signal.aborted) {
+        setObservationStatus("reconnecting");
+        retryTimer = window.setTimeout(() => void follow(), delay);
+        delay = Math.min(delay * 2, 5000);
       }
     }
-    void refreshConversationTurns();
-    const timer = window.setInterval(() => { void refreshConversationTurns(); }, 8000);
+    setObservationStatus("connecting");
+    if (retained.value) render(retained.value);
+    listSessions();
+    void follow();
     return () => {
       controller.abort();
-      window.clearInterval(timer);
+      if (retryTimer !== undefined) window.clearTimeout(retryTimer);
     };
-  }, [conversationKey, sessionId, userId]);
+  }, [apiKeyInput, conversationKey, sessionId, userId, refreshTurnVersion]);
 
   useEffect(() => {
     if (activeCitationKey) {
@@ -439,9 +482,10 @@ export default function App() {
     }
     setIsSearchingHistory(true);
     const normalizedQuery = query.trim().toLowerCase();
-    setAskHistory(allAskHistory.filter(
-      (item) => item.question.toLowerCase().includes(normalizedQuery)
-        || item.answer.toLowerCase().includes(normalizedQuery),
+    setAskHistory(allAskHistory.filter((item) => item.user_id === userId
+      && (item.question.toLowerCase().includes(normalizedQuery)
+        || item.answer.toLowerCase().includes(normalizedQuery)
+        || item.messages?.some((message) => message.text.toLowerCase().includes(normalizedQuery))),
     ));
     setIsSearchingHistory(false);
   }
@@ -450,69 +494,104 @@ export default function App() {
     attachmentUploadRef.current?.abort();
     attachmentUploadRef.current = null;
     setIsUploading(false);
-    conversationStreamRef.current?.abort();
-    conversationStreamRef.current = null;
   }
 
-  async function onEntry(event: FormEvent) {
+  function onEntry(event: FormEvent) {
     event.preventDefault();
+    void sendInput("followup");
+  }
+
+  async function sendInput(mode: SessionInput["mode"]) {
     const text = question.trim();
+    if (!text || sending || attachmentUploadRef.current) return;
     if (/^\/goal(?:\s|$)/i.test(text)) {
       if (pendingFile) setStatus("请先用普通消息发送附件，再单独提交 /goal 命令。");
-      else void submitGoalCommand(text);
+      else await submitGoalCommand(text);
       return;
     }
-    if (canSteer && currentAttempt?.turnId) {
-      if (text && !isSteering && !pendingFile) void sendSteering(currentAttempt, currentAttempt.turnId, text);
-      return;
-    }
-    if (attachmentUploadRef.current || conversationStreamRef.current || conversationAttemptsRef.current.has(conversationKey)) return;
-    if (!text) return;
-
-    let attachment: ConversationHistoryTurn["input_artifacts"][number] | undefined;
-    if (pendingFile) {
-      const controller = new AbortController();
-      attachmentUploadRef.current = controller;
-      setIsUploading(true);
-      try {
-        attachment = await uploadConversationAttachment(pendingFile, controller.signal);
-        if (controller.signal.aborted) return;
-        setPendingFile(null);
-      } catch (error) {
-        if (!controller.signal.aborted) setStatus(error instanceof Error ? error.message : "附件上传失败，请重试。");
-        return;
-      } finally {
-        if (attachmentUploadRef.current === controller) {
-          attachmentUploadRef.current = null;
-          setIsUploading(false);
+    if (mode === "steer" && (!activeTurnId || !canSteer || pendingFile)) return;
+    setSending(true);
+    try {
+      const pending = readUnconfirmedInput(conversationKey);
+      const retry = pending?.text === text && pending.mode === mode && !pendingFile
+        && (pending.mode !== "steer" || pending.target_turn_id === activeTurnId);
+      let input: SessionInput;
+      if (retry && pending) {
+        input = pending;
+      } else if (mode === "steer" && activeTurnId) {
+        input = {mode, text, target_turn_id: activeTurnId, client_request_id: crypto.randomUUID()};
+      } else {
+        let input_artifact_refs: Extract<SessionInput, {mode: "followup"}>["input_artifact_refs"];
+        if (pendingFile) {
+          const controller = new AbortController();
+          attachmentUploadRef.current = controller;
+          setIsUploading(true);
+          const attachment = await uploadConversationAttachment(pendingFile, controller.signal);
+          if (controller.signal.aborted) return;
+          input_artifact_refs = [attachment.resource.resource_ref];
+          setPendingFile(null);
         }
+        input = {mode: "followup", text, client_request_id: crypto.randomUUID(), input_artifact_refs,
+          create_session: !(sessionGoalView.goal || serverSessions.some((item) => item.session_id === sessionId && item.latest_turn_id)
+            || askHistory.some((item) => item.session_id === sessionId && item.turnId)
+            || inbox.some((item) => item.mode === "followup" && ["queued", "bound"].includes(item.state)))};
       }
+      rememberUnconfirmedInput(conversationKey, input);
+      const receipt = await submitSessionInput(sessionId, input);
+      rememberUnconfirmedInput(conversationKey);
+      if (activeSessionRef.current !== sessionId) return;
+      setQuestion((draft) => draft.trim() === text ? "" : draft);
+      setStatus(receipt.state === "bound" ? "已接入轮次。" : receipt.state === "queued" ? "已受理。" : "该条输入已结束。");
+      setRefreshTurnVersion((value) => value + 1);
+    } catch (error) {
+      if (error instanceof ConversationTurnError && error.status >= 400 && error.status < 500
+          && error.status !== 408 && error.status !== 429) {
+        rememberUnconfirmedInput(conversationKey);
+      }
+      if (activeSessionRef.current === sessionId) {
+        setStatus(error instanceof Error ? error.message : "暂时无法确认受理，请重试。");
+      }
+    } finally {
+      attachmentUploadRef.current = null;
+      setIsUploading(false);
+      setSending(false);
     }
-    const request: LocalTurnRequest = {
-      session_id: sessionId,
-      client_request_id: crypto.randomUUID(),
-      text,
-      create_session: !conversationSessionExists(conversationKey),
-      user_id: userId,
-      ...(attachment && {input_artifact_refs: [attachment.resource.resource_ref]}),
-    };
-    const item = {...conversationHistoryItem(request, "streaming"), inputArtifacts: attachment ? [attachment] : []};
-    const attempt = { request, item };
-    conversationAttemptsRef.current.set(conversationKey, attempt);
-    rememberPendingTurn(conversationKey, request);
-    setActiveTab("ask");
-    setQuestion("");
-    setSelectedAskId(item.id);
-    setAskHistory((current) => [item, ...current].slice(0, 20));
-    void runConversation(attempt);
+  }
+
+  async function withdrawInput(requestId: string) {
+    try {
+      await withdrawSessionInput(sessionId, requestId);
+      if (activeSessionRef.current !== sessionId) return;
+      setStatus("已撤回输入。");
+      setRefreshTurnVersion((value) => value + 1);
+    } catch (error) {
+      if (activeSessionRef.current === sessionId) setStatus(error instanceof Error ? error.message : "无法撤回。");
+    }
+  }
+
+  async function voteOnPlan(turnId: string, plan: NonNullable<ObservedTurn["pending_plan"]>, decision: "approve" | "reject") {
+    try {
+      await resolvePlanReview(turnId, plan, decision);
+      if (activeSessionRef.current === sessionId) setRefreshTurnVersion((value) => value + 1);
+    } catch (error) {
+      if (activeSessionRef.current === sessionId) setStatus(error instanceof Error ? error.message : "计划决定未提交。");
+    }
+  }
+
+  async function voteOnWorkspace(turnId: string, digest: string, decision: "approve" | "reject") {
+    try {
+      await resolveWorkspaceChange(turnId, digest, decision);
+      if (activeSessionRef.current === sessionId) setRefreshTurnVersion((value) => value + 1);
+    } catch (error) {
+      if (activeSessionRef.current === sessionId) setStatus(error instanceof Error ? error.message : "工作区决定未提交。");
+    }
   }
 
   async function submitGoalCommand(command: string) {
     try {
       const result = await sessionGoal(sessionId, {command});
       if (activeSessionRef.current !== sessionId) return;
-      setSessionGoalView(result);
-      if (result.goal) rememberConversationSession(conversationKey);
+      setRefreshTurnVersion((value) => value + 1);
       setQuestion((draft) => draft.trim() === command ? "" : draft);
       setStatus(result.goal ? "已读取当前会话目标。" : "当前会话没有目标。");
     } catch (error) {
@@ -528,112 +607,17 @@ export default function App() {
         setStatus(reply.answer);
         return;
       }
-      setAskHistory((items) => items.map((item) => item.turnId === turnId
-        ? {...item, status: "done", answer: reply.answer, resources: reply.resources} : item));
+      setRefreshTurnVersion((value) => value + 1);
     } catch (error) {
       if (activeSessionRef.current === sessionId) setStatus(error instanceof Error ? error.message : "暂时无法恢复本轮。");
-    }
-  }
-
-  async function sendSteering(attempt: ConversationAttempt, turnId: string, text: string) {
-    const supplement = attempt.pendingSupplement?.text === text
-      ? attempt.pendingSupplement
-      : { client_request_id: crypto.randomUUID(), text };
-    attempt.pendingSupplement = supplement;
-    setIsSteering(true);
-    try {
-      await steerConversationTurn(turnId, attempt.request.session_id, supplement);
-      attempt.pendingSupplement = undefined;
-      attempt.item = { ...attempt.item, supplements: [...(attempt.item.supplements ?? []), supplement] };
-      const replace = (items: AskHistoryView[]) => items.map((item) => item.id === attempt.item.id ? attempt.item : item);
-      setAskHistory(replace);
-      setAllAskHistory(replace);
-      if (activeSessionRef.current === attempt.request.session_id) {
-        setQuestion((draft) => draft.trim() === text ? "" : draft);
-        if (attempt.item.status === "streaming") setStatus("已提交补充指令，等待当前轮接续。");
-      }
-    } catch (error) {
-      if (activeSessionRef.current === attempt.request.session_id) {
-        setStatus(error instanceof Error ? error.message : "暂时无法提交补充指令。");
-      }
-    } finally {
-      setIsSteering(false);
-    }
-  }
-
-  async function runConversation(attempt: ConversationAttempt, resumeTurnId?: string) {
-    if (conversationStreamRef.current) return;
-    const controller = new AbortController();
-    conversationStreamRef.current = controller;
-    const key = conversationSessionKey(attempt.request.user_id, attempt.request.session_id);
-    const previousAttemptUncertain = attempt.item.status === "pending";
-    const updateTurn = (update: Partial<AskHistoryView>) => {
-      const item = { ...attempt.item, ...update };
-      attempt.item = item;
-      setAskHistory((current) => current.map((existing) => existing.id === item.id ? item : existing));
-    };
-    const clearAttempt = () => {
-      conversationAttemptsRef.current.delete(key);
-      rememberPendingTurn(key);
-    };
-
-    updateTurn({ status: "streaming", error: undefined });
-    setStatus(resumeTurnId ? "正在恢复执行..." : "正在提交消息...");
-    const receive = (event: ConversationTurnEvent) => {
-      if (controller.signal.aborted) return;
-      if ("turn_id" in event) {
-        if (event.session_id !== attempt.request.session_id || (attempt.turnId && event.turn_id !== attempt.turnId)) {
-          throw new Error("对话服务返回了不同的会话或轮次。");
-        }
-        if (!attempt.turnId) rememberPendingTurn(key, attempt.request, event.turn_id);
-        attempt.turnId = event.turn_id;
-        rememberConversationSession(key);
-      }
-
-      if (event.type === "status") {
-        setStatus("正在生成回答...");
-      } else if (event.type === "answer_delta") {
-        updateTurn({ answer: event.answer });
-      } else if (event.type === "pending") {
-        const message = "本轮仍在处理，稍后可重试本轮以查看结果。";
-        updateTurn({ status: "pending", error: message });
-        setStatus(message);
-      } else if (event.type === "done") {
-        if (event.disposition === "waiting_results") {
-          updateTurn({ status: "waiting", turnId: event.turn_id, progress: [event.answer], answer: "" });
-          setStatus(event.answer);
-          return;
-        }
-        clearAttempt();
-        updateTurn({ status: "done", turnId: event.turn_id, answer: event.answer, resources: event.resources });
-        setAllAskHistory((current) => [attempt.item, ...current].slice(0, 20));
-        setStatus(event.answer);
-        void refreshPendingActions();
-      }
-    };
-    try {
-      if (resumeTurnId) {
-        receive(await resumeConversationTurn(resumeTurnId, controller.signal));
-      } else {
-        const {user_id: _localOwner, ...turnInput} = attempt.request;
-        await streamConversationTurn(turnInput, controller.signal, receive);
-      }
-    } catch (error) {
-      if (controller.signal.aborted) return;
-      const rejected = !previousAttemptUncertain && !attempt.turnId && error instanceof ConversationTurnError
-        && error.status >= 400 && error.status < 500 && error.status !== 408 && error.status !== 429;
-      const message = error instanceof Error && error.message ? error.message : "对话连接已中断，可以重试本轮。";
-      if (rejected) clearAttempt();
-      updateTurn({ status: rejected ? "error" : "pending", error: message });
-      setStatus(message);
-    } finally {
-      if (conversationStreamRef.current === controller) conversationStreamRef.current = null;
     }
   }
 
   function startNewDialog() {
     closeConversationStream();
     setPendingFile(null);
+    setInbox([]);
+    setActiveTurnId(null);
     const nextSessionId = crypto.randomUUID();
     setAskHistory([]);
     setSelectedAskId(null);
@@ -653,12 +637,9 @@ export default function App() {
     }
     closeConversationStream();
     setPendingFile(null);
-    const attempt = conversationAttemptsRef.current.get(conversationSessionKey(userId, targetSessionId));
+    setInbox([]);
+    setActiveTurnId(null);
     const history = allAskHistory.filter((item) => item.session_id === targetSessionId && item.user_id === userId);
-    if (attempt) {
-      attempt.item = { ...attempt.item, status: "pending" };
-      history.unshift(attempt.item);
-    }
     setAskHistory(history);
     setSelectedAskId(history[0]?.id ?? null);
     setQuestion("");
@@ -721,7 +702,8 @@ export default function App() {
     try {
       const result = await resetDebugData();
       closeConversationStream();
-      conversationAttemptsRef.current.clear();
+      setInbox([]);
+      setActiveTurnId(null);
       clearPendingTurns();
       setQuestion("");
       setAskHistory([]);
@@ -751,7 +733,7 @@ export default function App() {
   const relationViews = deriveRelationViews(filterNotes(notes, selectedEntity, null));
   const timelineEvents = deriveTimelineEvents(filteredNotes);
   const hasGraphFilter = Boolean(selectedEntity || selectedRelationFact);
-  const orderedAskHistory = [...askHistory].sort((left, right) => left.turnNumber && right.turnNumber
+  const orderedAskHistory = askHistory.filter((item) => item.user_id === userId).sort((left, right) => left.turnNumber && right.turnNumber
     ? left.turnNumber - right.turnNumber : left.created_at.localeCompare(right.created_at));
   const cachedSessions = deriveSessionSummaries(allAskHistory, askHistory, sessionId);
   const sessionSummaries = serverSessions.map((session) => ({
@@ -815,6 +797,15 @@ export default function App() {
                     type="password"
                     value={apiKeyInput}
                     onChange={(event) => {
+                      projectionRef.current = {key: ""};
+                      setObservation(undefined);
+                      setModelRefresh(undefined);
+                      setAskHistory([]);
+                      setAllAskHistory([]);
+                      setServerSessions([]);
+                      setInbox([]);
+                      setSessionGoalView({goal: null});
+                      setActiveTurnId(null);
                       setApiKeyInput(event.target.value);
                       setApiKey(event.target.value);
                     }}
@@ -905,51 +896,65 @@ export default function App() {
                 </aside>
 
                 <div className="ask-chat-main">
+                  {observationStatus !== "live" && observationStatus !== "empty" && <p className="conversation-observation-status" role="status">
+                    {observationStatus === "unavailable" ? "当前无法读取此会话。"
+                      : observationStatus === "reconnecting" ? "会话连接中断，正在重连。" : "正在同步会话。"}
+                    {observationStatus !== "unavailable" && orderedAskHistory.length > 0 && " 显示上次记录。"}
+                  </p>}
+                  {modelRefresh?.key === conversationKey && observationStatus !== "unavailable" && observationStatus !== "empty" &&
+                    <SessionModelChooser key={conversationKey} sessionId={sessionId} refreshVersion={modelRefresh.version} />}
                   {sessionGoalView.goal && <div className="step-output-card">
                     <strong>{sessionGoalView.goal.objective}</strong>
                     <p>会话目标 · {({active: "进行中", paused: "已暂停", blocked: "已阻塞", complete: "已完成"})[sessionGoalView.goal.phase]}
-                      {" · "}{sessionGoalView.goal.roundsStarted} / {sessionGoalView.goal.maxGoalRounds} 轮
-                      {sessionGoalView.goal.phase === "active" && sessionGoalView.activation === "disarmed" && " · 等待 /goal resume"}</p>
+                      {" · "}{sessionGoalView.goal.roundsStarted} / {sessionGoalView.goal.maxGoalRounds} 轮</p>
                     {sessionGoalView.goal.blockedReason && <p>{sessionGoalView.goal.blockedReason.message}</p>}
                   </div>}
                   <div className="ask-chat-thread">
                   {orderedAskHistory.length ? (
                     orderedAskHistory.map((item) => {
+                      const userMessages = item.messages?.filter(isUserConversationMessage) ?? [];
+                      const agentMessages = item.messages?.filter((message) => !isUserConversationMessage(message)) ?? [];
+                      const origin = item.jobResultOriginTurnId
+                        ? orderedAskHistory.find((turn) => turn.turnId === item.jobResultOriginTurnId) : undefined;
+                      const activity = describeTurnActivity(item);
+                      const liveTurn = observing && item.session_id === sessionId;
                       return (
-                      <div key={item.id} className="chat-turn">
-                        {(!item.goalRound || item.supplements?.length) && <article className="chat-bubble chat-bubble-user">
+                      <div key={item.id} id={item.turnId ? `turn-${item.turnId}` : undefined} className="chat-turn">
+                        {(userMessages.length > 0 || item.taskOrigin || item.inputArtifacts?.length) && <article className="chat-bubble chat-bubble-user">
                           <div className="chat-meta">
                             <span>你</span>
                             <time>{formatDateTime(item.created_at)}</time>
                           </div>
-                          {!item.goalRound && <p>{item.question}</p>}
+                          {userMessages.map((message) => <ConversationMessageBody key={message.source.slot} message={message} />)}
                           {item.inputArtifacts?.map((file) => <button type="button" key={file.download_url}
                             onClick={() => void downloadConversationResource(file).catch((error: Error) => setStatus(error.message))}>
                             {file.resource.filename}
                           </button>)}
-                          {item.supplements?.map((supplement) => (
-                            <p key={supplement.client_request_id}><strong>补充指令</strong> {supplement.text}</p>
-                          ))}
+                          {item.taskOrigin && item.turnId && <TaskOutcomePanel sessionId={item.session_id} turnId={item.turnId}
+                            observedSeq={observation?.key === conversationKey ? observation.seq : undefined} />}
                         </article>}
 
                         <article className="chat-bubble chat-bubble-agent">
                           <div className="chat-meta">
-                            <span>{item.goalRound ? `Goal 第 ${item.goalRound.round_number} 轮 · ${item.goalRound.objective}` : "Agent"}</span>
-                            <em className={`history-state history-state-${item.status}`}>{translateAskStatus(item.status)}</em>
+                            <span>{item.goalRound ? `Goal 第 ${item.goalRound.round_number} 轮 · ${item.goalRound.objective}`
+                              : item.jobResultOriginTurnId ? "后台作业结果" : "Agent"}
+                              {origin?.turnId && <a href={`#turn-${encodeURIComponent(origin.turnId)}`}> · 来自第 {origin.turnNumber} 轮</a>}
+                            </span>
+                            <em className={`history-state history-state-${activity.tone}`} role="status">
+                              {!liveTurn && item.activity.state !== "finished" && "上次记录 · "}{activity.label}
+                            </em>
                           </div>
-                          {item.progress?.map((message, index) => <p key={index}>{message}</p>)}
-                          {item.goalRound && item.turnId && item.status === "waiting"
+                          {activity.details.length > 0 && <ul className="turn-activity-details" aria-label="其余活动">
+                            {activity.details.map((detail) => <li key={detail}>{detail}</li>)}
+                          </ul>}
+                          {agentMessages.map((message) => <ConversationMessageBody key={message.source.slot} message={message}
+                            renderAnswer={(text) => renderHighlightedAnswer(text, activeCitationKey, item.citations)} />)}
+                          {liveTurn && item.goalRound && item.turnId && item.activity.state === "waiting_results"
                             && sessionGoalView.goal?.id === item.goalRound.goal_id
                             && ["complete", "blocked"].includes(sessionGoalView.goal.phase)
                             && <button type="button" onClick={() => void resumeGoalReport(item.turnId!)}>恢复本轮报告</button>}
-                          <div className={item.status === "streaming" ? "streaming-text" : ""}>
-                            {renderHighlightedAnswer(
-                              item.answer || (item.status === "waiting" ? "" : item.intent_reason ? "正在生成最终结果..." : "正在思考..."),
-                              activeCitationKey,
-                              item.citations,
-                            )}
-                          </div>
-                          {item.turnId && <ConversationMetricsPanel key={item.turnId} turn={item.turnId} session={item.session_id} />}
+                          {item.turnId && <ConversationMetricsPanel key={item.turnId} turn={item.turnId} session={item.session_id}
+                            traceRevision={item.traceRevision} closedSteps={item.closedSteps} />}
                           {item.resources?.map((resource) => (
                             <button key={resource.download_url} type="button"
                               onClick={() => { void downloadConversationResource(resource).catch((error: Error) => setStatus(error.message)); }}>
@@ -1142,12 +1147,51 @@ export default function App() {
                     onChange={onFileSelect}
                   />
                 </div>
+                {reviews.map(({turnId, activity, pendingPlan, pendingConfirmation}) => turnId && (
+                  <div key={turnId}>
+                    {activity.approvals.includes("plan") && pendingPlan && (
+                      <section className="input-inbox" aria-label="待审阅计划">
+                        <div className="input-inbox-row">
+                          <span>待审阅计划</span>
+                          <ol>{pendingPlan.steps.map((step) => <li key={step.step_id}>{step.description}</li>)}</ol>
+                          <button type="button" onClick={() => void voteOnPlan(turnId, pendingPlan, "approve")}>批准计划</button>
+                          <button type="button" onClick={() => void voteOnPlan(turnId, pendingPlan, "reject")}>拒绝计划</button>
+                        </div>
+                      </section>
+                    )}
+                    {activity.approvals.includes("workspace") && pendingConfirmation && (
+                      <section className="input-inbox" aria-label="待确认工作区变更">
+                        <div className="input-inbox-row">
+                          <span>待确认工作区变更</span>
+                          <ol>{pendingConfirmation.changes.map((change, index) => (
+                            <li key={index}>{change.kind === "create_directory" ? "创建目录 " + change.path
+                              : "将 " + change.source + " 移到 " + change.destination}</li>
+                          ))}</ol>
+                          <button type="button" onClick={() => void voteOnWorkspace(turnId, pendingConfirmation.command_digest, "approve")}>批准变更</button>
+                          <button type="button" onClick={() => void voteOnWorkspace(turnId, pendingConfirmation.command_digest, "reject")}>拒绝变更</button>
+                        </div>
+                      </section>
+                    )}
+                  </div>
+                ))}
+                {inbox.some((item) => item.state === "queued" || item.state === "undelivered") ? (
+                  <section className="input-inbox" aria-label="会话收件箱">
+                    {inbox.filter((item) => item.state === "queued" || item.state === "undelivered").map((item) => (
+                      <div key={item.client_request_id} className="input-inbox-row">
+                        <span>{item.state === "undelivered" ? "未接入" : item.mode === "steer" ? "待补充" : "已排队"}</span>
+                        <span>{item.text ?? inputReason(item.reason)}</span>
+                        {item.blocked_by_turn_id ? <small>{inputReason(item.reason)} · {item.blocked_by_turn_id}</small> : null}
+                        {item.state === "queued" ? <button type="button" onClick={() => void withdrawInput(item.client_request_id)}>撤回</button> : null}
+                      </div>
+                    ))}
+                  </section>
+                ) : null}
                 <form onSubmit={onEntry} className="ask-composer">
                   <textarea
                     value={question}
                     disabled={isUploading}
                     onChange={(event) => setQuestion(event.target.value)}
-                    placeholder={canSteer ? "给当前轮补充指令..." : "提问、记录想法、粘贴链接，或直接上传文件..."}
+                    placeholder="输入消息，或附上文件…"
                     rows={3}
                   />
                   <div className="ask-composer-actions">
@@ -1155,24 +1199,17 @@ export default function App() {
                     <button
                       type="button"
                       className="secondary-button"
-                      disabled={isUploading || canSteer}
+                      disabled={sending}
                       onClick={() => fileInputRef.current?.click()}
                     >
                       {isUploading ? "上传中..." : "上传文件"}
                     </button>
-                    {currentAttempt?.item.status === "pending" ? (
-                      <>
-                        <button type="button" onClick={() => void runConversation(currentAttempt)}>重试本轮</button>
-                        {currentAttempt.turnId ? (
-                          <button type="button" onClick={() => void runConversation(currentAttempt, currentAttempt.turnId)}>
-                            恢复执行
-                          </button>
-                        ) : null}
-                      </>
+                    {canSteer ? (
+                      <button type="button" className="secondary-button" disabled={sending || !question.trim() || Boolean(pendingFile)}
+                        onClick={() => void sendInput("steer")}>补充当前轮</button>
                     ) : null}
-                    <button type="submit" disabled={isUploading || isSteering || (currentAttempt && !/^\/goal(?:\s|$)/i.test(question.trim())
-                      ? !canSteer || !question.trim() || Boolean(pendingFile) : false)}>
-                      {canSteer ? "补充指令" : "发送"}
+                    <button type="submit" disabled={sending || !question.trim()}>
+                      {observing && activeTurnId ? "排到下一轮" : "发送"}
                     </button>
                   </div>
                 </form>
@@ -1554,19 +1591,6 @@ function translateRiskLevel(risk: string): string {
   }
 }
 
-function translateAskStatus(status: AskHistoryView["status"]): string {
-  if (status === "streaming") {
-    return "生成中";
-  }
-  if (status === "done") {
-    return "已完成";
-  }
-  if (status === "pending" || status === "waiting") {
-    return "等待结果";
-  }
-  return "出错";
-}
-
 function translateGraphStatus(status: NonNullable<Note["graph_sync_status"]>): string {
   if (status === "pending") {
     return "同步中";
@@ -1600,57 +1624,32 @@ function conversationSessionKey(userId: string, sessionId: string): string {
   return `personal-agent-conversation-session:${JSON.stringify([userId, sessionId])}`;
 }
 
-const pendingTurnPrefix = "personal-agent-pending-turn:";
+const pendingTurnPrefix = "personal-agent-unconfirmed-input:";
 
-function conversationHistoryItem(
-  request: LocalTurnRequest,
-  status: "streaming" | "pending",
-): AskHistoryView {
-  return {
-    id: request.client_request_id,
-    user_id: request.user_id,
-    session_id: request.session_id,
-    question: request.text,
-    answer: "",
-    citations: [],
-    graph_enabled: false,
-    created_at: new Date().toISOString(),
-    status,
-  };
-}
-
-function restoreConversationAttempt(userId: string, sessionId: string): ConversationAttempt | undefined {
+function readUnconfirmedInput(key: string): SessionInput | undefined {
   try {
-    const key = pendingTurnPrefix + conversationSessionKey(userId, sessionId);
-    const value: unknown = JSON.parse(sessionStorage.getItem(key) ?? "null");
-    if (value && typeof value === "object"
-        && "user_id" in value && value.user_id === userId
-        && "session_id" in value && value.session_id === sessionId
-        && "text" in value && typeof value.text === "string"
-        && "client_request_id" in value && typeof value.client_request_id === "string"
-        && "create_session" in value && typeof value.create_session === "boolean") {
-      const refs = "input_artifact_refs" in value ? value.input_artifact_refs : undefined;
-      if (refs !== undefined && (!Array.isArray(refs) || !refs.every(isConversationArtifactRef))) return;
-      const request = {
-        user_id: userId, session_id: sessionId, text: value.text,
-        client_request_id: value.client_request_id, create_session: value.create_session,
-        ...(refs !== undefined && {input_artifact_refs: refs}),
-      };
-      const turnId = "turnId" in value && typeof value.turnId === "string" ? value.turnId : undefined;
-      return { request, item: conversationHistoryItem(request, "pending"), turnId };
-    }
+    return JSON.parse(sessionStorage.getItem(pendingTurnPrefix + key) ?? "null") ?? undefined;
   } catch {
-    return;
+    return undefined;
   }
 }
 
-function rememberPendingTurn(key: string, request?: LocalTurnRequest, turnId?: string): void {
+function rememberUnconfirmedInput(key: string, input?: SessionInput): void {
   try {
-    if (request) sessionStorage.setItem(pendingTurnPrefix + key, JSON.stringify({ ...request, turnId }));
+    if (input) sessionStorage.setItem(pendingTurnPrefix + key, JSON.stringify(input));
     else sessionStorage.removeItem(pendingTurnPrefix + key);
   } catch {
-    // The active tab still retains the request in memory.
+    // Browser storage may be unavailable.
   }
+}
+
+function inputReason(reason: string | null): string {
+  const labels: Record<string, string> = {
+    target_closed: "目标轮已关闭", confirmation_required: "等待确认", waiting_results: "等待后台结果",
+    unknown_execution: "等待核对执行结果", earlier_input: "等待前一条输入", running: "等待当前轮收尾",
+    attachment_unavailable: "附件已不可用", session_unavailable: "会话不可用",
+  };
+  return reason ? labels[reason] ?? "等待接入" : "等待接入";
 }
 
 function clearPendingTurns(): void {
@@ -1660,27 +1659,6 @@ function clearPendingTurns(): void {
     }
   } catch {
     // Storage can be disabled.
-  }
-}
-
-const admittedConversationSessions = new Set<string>();
-
-function conversationSessionExists(key: string): boolean {
-  if (admittedConversationSessions.has(key)) return true;
-  try {
-    return localStorage.getItem(key) === "1";
-  } catch {
-    return false;
-  }
-}
-
-function rememberConversationSession(key: string): void {
-  if (admittedConversationSessions.has(key)) return;
-  admittedConversationSessions.add(key);
-  try {
-    localStorage.setItem(key, "1");
-  } catch {
-    // The current page can still continue the session.
   }
 }
 
@@ -1783,23 +1761,6 @@ function summarizeSessionsFromHistory(history: AskHistoryView[]): SessionSummary
       turnCount: ordered.length,
     };
   });
-}
-
-function MarkdownAnswer({ text }: { text: string }) {
-  return (
-    <div className="markdown-body">
-      <ReactMarkdown
-        remarkPlugins={[remarkGfm]}
-        components={{
-          a: ({ node, ...props }) => (
-            <a {...props} target="_blank" rel="noopener noreferrer" />
-          ),
-        }}
-      >
-        {text}
-      </ReactMarkdown>
-    </div>
-  );
 }
 
 function renderHighlightedAnswer(

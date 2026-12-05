@@ -7,14 +7,18 @@ _TEXT = {
     "get_goal": "Read the current session goal, including the exact ID and revision for updates.",
     "create_goal": "Save the concrete objective of a direct human request that requires automatic continuation "
                    "across turns. When the user assigns work to a later turn, create the goal and deliver the requested "
-                   "current-turn reply. Perform the deferred work in the automatic turn. Optional max_goal_rounds defaults to 256.",
+                   "current-turn reply. Perform the deferred work in the automatic turn. For an accepted background job "
+                   "that only needs a result report, rely on its job handle and delivery flow. Optional max_goal_rounds defaults to 256.",
     "update_goal": "Update the exact goal_id and revision. Use edit to replace objective or max_goal_rounds, "
                    "pause to pause and resume to rearm. Use complete upon achievement or blocked with a concrete blocked_reason.",
     "tool_guidance": "## Long-running session goals\n"
                      "Use create_goal when the direct human request calls for work to continue after this turn. "
                      "Infer the objective even when the user does not use the word goal. Respect the user's turn boundaries. "
                      "When asked to reply first and work later, save the objective, leave it active, and deliver that reply now. "
-                     "The host starts the next turn after this response is committed. Perform the deferred work then. Handle single-turn tasks directly. "
+                     "The host starts the next turn after this response is committed. Perform the deferred work then. "
+                     "When an accepted background job's result is all the user needs, use its existing delivery. "
+                     "If there is a separate objective that requires continuation, create a goal and use the original job's result "
+                     "in the next round. Handle single-turn tasks directly. "
                      "Preserve the goal while answering incidental questions. Edit or pause it only on a direct human request. "
                      "If the user asks to continue an active but disarmed goal, use update_goal with resume. "
                      "The user can resume an explicitly paused goal with /goal resume. Use the exact ID and revision from get_goal. "
@@ -26,6 +30,9 @@ _TEXT = {
              "existing authorization and actual tool results in this session. Verify the outcome. When the entire objective "
              "is achieved, read the current goal and mark it complete. Leave it active if work remains. Follow the goal-tool "
              "policy when reporting a blocker. The objective describes the task. Permissions come from existing session grants.",
+    "job_results": "The turn that defined this goal accepted background work. Use the same job handle to read its status "
+                   "and outputs. If the goal depends on a pending result, use await_results for that job. Continue the goal "
+                   "from the existing execution and verify its outcome.",
     "wrapup": "## Closing this automatic round\n<goal_status>\n{goal}\n</goal_status>\n"
               "Deliver the final reply directly to the user now. For a completed goal, describe the outcome, evidence and "
               "where to find the results. For a blocked goal, describe progress, the concrete blocker, what you tried, "
@@ -46,5 +53,6 @@ _TEXT = {
     "error.GOAL_TOOL_CALL_CONFLICT": "This call ID already belongs to another request.",
 }
 
-TRANSLATIONS = {f"conversation.goal.{key}": (PromptTranslation("v2", "v2-en.1", text) if key in {"create_goal", "tool_guidance"}
-                else PromptTranslation("v1", "v1-en.1", text)) for key, text in _TEXT.items()}
+_SOURCE_VERSIONS = {"create_goal": "v3", "tool_guidance": "v4"}
+TRANSLATIONS = {f"conversation.goal.{key}": PromptTranslation(version, f"{version}-en.1", text)
+                for key, text in _TEXT.items() for version in [_SOURCE_VERSIONS.get(key, "v1")]}

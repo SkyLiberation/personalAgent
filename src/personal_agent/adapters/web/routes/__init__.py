@@ -8,6 +8,8 @@ from personal_agent.adapters.web.context import WebAppContext
 from personal_agent.adapters.web.routes.audit import register_audit_routes
 from personal_agent.adapters.web.routes.artifacts import register_artifact_routes
 from personal_agent.adapters.web.routes.conversation import register_conversation_routes
+from personal_agent.adapters.web.routes.conversation_diagnostics import register_conversation_diagnostics
+from personal_agent.adapters.web.routes.session_models import register_session_model_routes
 from personal_agent.adapters.web.routes.system import register_system_routes
 
 
@@ -17,3 +19,5 @@ def register_api_routes(app: FastAPI, context: WebAppContext) -> None:
     register_system_routes(app, service=context.service)
     register_audit_routes(app, service=context.service)
     register_conversation_routes(app, service=context.service)
+    register_conversation_diagnostics(app, diagnostics=context.service.diagnostics)
+    register_session_model_routes(app, selection=context.service.session_models)

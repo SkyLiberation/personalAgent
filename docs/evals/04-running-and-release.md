@@ -12,6 +12,14 @@ LongDS 和 Toolathlon 记录本次生效的模型、工具配置与独立评分�
 
 LongDS 和 Toolathlon 共用普通 Markdown 答复及来源链接契约。旧归档按实际生效配置解读。[答复与来源契约](../adr/0055-unified-conversation-answer.md)
 
+### 后台核账历史判据与任务证据
+
+用后台核账归档复核逐项证据时，传入原归档及当次评分器源码。默认读取当前会话历史接口的具名消息及来源。复核早于该接口格式切换的封存样本时，加 `--legacy-history`。报告定位原请求轮并保留原总分和判据值。复核结果根据当前材料单独计算，每项记录所需证据、使用的位置和理由。程序输出必须与同一作业的命令、结算、来源和摘要相符，浏览器判据读取同一结果轮的页面观察。执行尚未结束时可标为待定。缺少关键材料时标为证据不足，并标明与原分的差异。命令只读归档，输出可另存为新的验证报告。[观察读侧契约](../optimization/completed/observation-read-model.md#r3-当前材料支持哪项判据)
+
+```powershell
+.\.venv\Scripts\python.exe -m evals.task_outcome_evidence .tmp/bg_evidence/target-owner-fence-qualified/v2 --legacy-history --grader .tmp/bg_evidence/grade.py
+```
+
 ### 评测 Hook 装配
 
 **EVAL-HOOK-1。** DeepSeek Harness 的评测启动器在本次配置中装入本地插件。插件在 Harness 进程内注册观察者。personalAgent 的共用 `product(..., session_event_hooks=...)` 运行在父进程，而事件监听器随 Web 子进程内的 Runtime 实例装配。改动前的启动器只提供具名的终答前通知，评测无法从共用入口装配 `turn/start`、`user/message` 和 `step/end` 的观察者。[LongDS 对照装配](../../evals/deepseek_runtime.py#L19-L73) · [共用入口](../../evals/conversation_http.py)

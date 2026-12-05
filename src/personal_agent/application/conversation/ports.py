@@ -61,6 +61,9 @@ class InteractionToolPort(Protocol):
         name: str,
         arguments: dict[str, object],
         *,
+        execution_scope: ExecutionScope,
+        origin: ModelToolOrigin,
+        source_platform: str,
         expected_binding: ToolBindingIdentity | None = None,
     ) -> InteractionToolCallValidation: ...
 

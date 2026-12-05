@@ -7,15 +7,18 @@ from uuid import uuid4
 
 from personal_agent.application.bash_execution.models import canonical_digest
 from personal_agent.capabilities.contracts.model import (
-    ModelAttemptRecord, ModelInvocationContinuation, ModelInvocationRecorder, ModelInvocationUnavailable, ModelResponseRecord, StructuredModelRequest,
+    ModelAttemptRecord, ModelInvocationContinuation, ModelInvocationRecorder, ModelInvocationUnavailable, ModelResponseRecord, ModelSelectionUnavailable, StructuredModelRequest,
     StructuredModelResponse,
 )
+from personal_agent.capabilities.model_resolution import ModelInvocationDenied
 from personal_agent.kernel.contracts.scope import ExecutionScope
 from personal_agent.kernel.timing import ProcessInstant
 
 from .errors import ConversationOperationConflict, ConversationOperationNotFound, ConversationOriginalMissing, ConversationWriterBusy
+from .history_models import InvocationHistoryBinding
 from .models import (
     InteractionTrace, ModelDecisionRecord, ModelRequestReference, ModelResponseReference, StoredModelRequest,
+    TurnContextComposition,
 )
 from .ports import ConversationRevisionStore
 
@@ -79,11 +82,7 @@ class InMemoryModelInvocationOriginals:
         self._model_response_originals: dict[tuple[str, str, str], str] = {}
 
     def write_request(self, run_ref: str, invocation_id: str, text: str) -> None:
-        key = (run_ref, invocation_id)
-        existing = self._model_request_originals.get(key)
-        if existing is not None and existing != text:
-            raise ConversationOperationConflict("模型原请求不可改写")
-        self._model_request_originals[key] = text
+        self._model_request_originals[(run_ref, invocation_id)] = text
 
     def read_request(self, run_ref: str, invocation_id: str) -> str:
         return self._model_request_originals[(run_ref, invocation_id)]
@@ -127,13 +126,17 @@ class ConversationModelInvocations:
 
     def begin_model_invocation(
         self, scope: ExecutionScope, request: StructuredModelRequest, *, deferred: "DeferredStep | None" = None,
+        history: InvocationHistoryBinding | None = None,
+        composition: TurnContextComposition | None = None,
     ) -> tuple[StructuredModelRequest, ModelInvocationContinuation]:
         """Persist original request and stable identity before any paid send."""
         with self._journal.exclusive_run(scope.turn_id):
-            return self._begin_model_invocation(scope, request, deferred=deferred)
+            return self._begin_model_invocation(scope, request, deferred=deferred, history=history, composition=composition)
 
     def _begin_model_invocation(
         self, scope: ExecutionScope, request: StructuredModelRequest, *, deferred: "DeferredStep | None" = None,
+        history: InvocationHistoryBinding | None = None,
+        composition: TurnContextComposition | None = None,
     ) -> tuple[StructuredModelRequest, ModelInvocationContinuation]:
         trace = self._journal.get(scope.turn_id)
         if trace is None:
@@ -154,10 +157,16 @@ class ConversationModelInvocations:
                            if record.invocation_id == pending.invocation_id)
             original = self.model_request(scope.turn_id, pending).restore(request.output_type)
             return original, ModelInvocationContinuation.for_request(original,
-                invocation_id=pending.invocation_id, response_records=self.model_response_records(scope.turn_id, pending))
-        invocation_id = uuid4().hex
+                invocation_id=pending.invocation_id, response_records=self.model_response_records(scope.turn_id, pending),
+                attempts=pending.attempts)
+        step = trace.preparing_model_step if request.operation == "agent_interaction_turn" else None
+        if request.operation == "agent_interaction_turn" and (step is None or history is None or composition is None):
+            raise ConversationOperationConflict("主模型调用缺少已固定的步骤、历史或上下文组成")
+        invocation_id = step.invocation_id if step is not None else uuid4().hex
         stored = StoredModelRequest.from_request(request)
         text = stored.model_dump_json()
+        # The exclusive run writer has checked for an already registered invocation.
+        # A crash may have left only an unregistered request file in this slot.
         self._originals.write_request(scope.turn_id, invocation_id, text)
         reference = ModelRequestReference(invocation_id=invocation_id, operation=request.operation,
             request_digest=stored.request_digest, content_digest=sha256(text.encode("utf-8")).hexdigest(),
@@ -165,18 +174,27 @@ class ConversationModelInvocations:
             output_type_name=stored.output_type_name,
             output_schema_digest=canonical_digest(stored.output_schema) if stored.output_schema is not None else None, max_output_repairs=stored.max_output_repairs,
             kind=stored.kind)
-        step_no = None
-        if request.kind == "tool_calling":
-            step_no = next((record.step_no for record in reversed(trace.model_decisions)
-                            if record.step_no is not None), 0) + 1
         added_inputs = deferred.inputs if deferred is not None else ()
+        if history is not None:
+            if (not history.position or history.position[-1].turn_id != scope.turn_id
+                    or history.position[-1].revision != trace.revision):
+                raise ConversationOperationConflict("模型请求历史位置已变化")
+            # The same registration also commits any deferred observations in the request.
+            registered = history.position[-1].model_copy(update={"revision": trace.revision + 1})
+            history = history.model_copy(update={"position": (*history.position[:-1], registered)})
         record = ModelDecisionRecord(invocation_id=invocation_id, operation=request.operation,
-            request=reference, input_start=len(trace.inputs) + len(added_inputs), step_no=step_no,
-            step_started_at=ProcessInstant.now() if step_no is not None else None)
+            request=reference, history=history, prepared_composition=composition,
+            input_start=len(trace.inputs) + len(added_inputs), step_no=step.step_no if step is not None else None,
+            step_started_at=step.started_at if step is not None else None,
+            step_binding=step.binding if step is not None else None)
+        read_model_request(self._originals, scope.turn_id, record)
 
         def register(current: InteractionTrace) -> InteractionTrace:
+            if history is not None and current.revision != trace.revision:
+                raise ConversationOperationConflict("模型调用登记前历史位置已变化")
             return current.model_copy(update={"revision": current.revision + 1,
-                "inputs": (*current.inputs, *added_inputs), "model_decisions": (*current.model_decisions, record)})
+                "inputs": (*current.inputs, *added_inputs), "model_decisions": (*current.model_decisions, record),
+                "preparing_model_step": None if step is not None else current.preparing_model_step})
 
         if deferred is None:
             self._journal.update(scope, register)
@@ -216,11 +234,19 @@ class ConversationModelInvocations:
                 if any(attempt.attempt_id == observation.attempt_id for attempt in invocation.attempts):
                     attempts = self._attempts_with(invocation, observation)
                 else:
-                    registration = ModelAttemptRecord(attempt_id=observation.attempt_id, capacity=observation.capacity)
+                    registration = ModelAttemptRecord(attempt_id=observation.attempt_id, capacity=observation.capacity,
+                                                      route=observation.route)
                     if invocation.consumed or registration != observation:
                         raise ConversationOperationConflict("模型尝试缺少派发前登记")
                     if any(a.attempt_id == observation.attempt_id for r in records for a in r.attempts):
                         raise ConversationOperationConflict("模型尝试已属于另一调用")
+                    selected = invocation.step_binding.selection if invocation.step_binding is not None else None
+                    route = observation.route
+                    if selected is not None and (route is None or
+                            (route.route_id, route.model_id, route.explicit_effort, route.transport_id)
+                            != (selected.route_id, selected.model_id, selected.explicit_effort,
+                                invocation.step_binding.transport_id)):
+                        raise ConversationOperationConflict("模型尝试与当前步骤的固定选择不一致")
                     attempts = (*invocation.attempts, observation)
                 if attempts == invocation.attempts:
                     return trace
@@ -240,6 +266,12 @@ class ConversationModelInvocations:
             if (response.operation != invocation.operation or response.request_digest != invocation.request.request_digest
                     or response.context_projection_ref != invocation.request.context_projection_ref):
                 raise ConversationOperationConflict("模型原响应绑定与已存原请求不一致")
+            attempt = next((item for item in invocation.attempts if item.attempt_id == response.attempt_id), None)
+            if attempt is None:
+                raise ConversationOperationConflict("模型原响应缺少已登记的尝试")
+            if attempt.route is not None and (response.transport_id, response.requested_model) != (
+                    attempt.route.transport_id, attempt.route.model_id):
+                raise ConversationOperationConflict("模型原响应与已登记的派发目标不一致")
             text = response.model_dump_json()
             digest = sha256(text.encode("utf-8")).hexdigest()
             existing = next((ref for ref in invocation.response_refs if ref.attempt_id == response.attempt_id), None)
@@ -293,7 +325,9 @@ class ConversationModelInvocations:
                 "protocol_exchanges": response.protocol_exchanges if response is not None else previous.protocol_exchanges,
                 "status": "decoded" if failure is None else "invalid" if previous.active_response_refs else "failed",
                 "diagnostics": str(failure)[:2000] if failure is not None else None})
-            if failure is not None and not previous.active_response_refs and not recoverable_transport:
+            if isinstance(failure, (ModelSelectionUnavailable, ModelInvocationDenied)) or (
+                failure is not None and not previous.active_response_refs and not recoverable_transport
+            ):
                 records[index] = records[index].consume()
             return trace.model_copy(update={"revision": trace.revision + 1, "model_decisions": tuple(records)})
         return self._journal.update(scope, finish)

@@ -47,7 +47,7 @@
 | [动作解码](../../../src/personal_agent/application/conversation/model_actions.py) | 校验原生调用信封，按本步定义解码，保留模型顺序与 call ID。控制动作的具体参数及错误码由对应定义提供。 | 产生有序的已绑定调用或逐项反馈。对合法送审混批不能因一个可定位的兄弟调用被拒而丢弃整个响应。 |
 | [计划模块](../../../src/personal_agent/application/conversation/working_plan.py) | 独占计划读写、版本、审阅资格、等待时无活动工作项等规则。以独立的计划 Proposal 表达计划变化，业务工具仍只收业务参数。 | 返回计划事实及可选审阅结果。普通更新与业务动作共批时保留原有工作项关联语义；送审混批按上一节处理。 |
 | [会话服务](../../../src/personal_agent/application/conversation/service.py)、[会话模型](../../../src/personal_agent/application/conversation/models.py) | Conversation 拥有轮次提交。澄清提供问题，限制能力提供已校验的模式；二者只产出所需的 typed 提交内容。执行限制继续从当前 Journal 事实派生，曝光和派发共用同一个判定。 | 批次结算后，宿主得到既有的轮次视图。正文、限制／失败报告与整体交付仍由[答复模块](../../../src/personal_agent/application/conversation/answer_results.py)及原完成路径处理。 |
-| [历史](../../../src/personal_agent/application/conversation/model_history.py)、[步骤观测](../../../src/personal_agent/application/conversation/step_tool_view.py) | 从已记录的原调用和结算生成原生交换与 UI 视图。当前观测按 `kind != "tool"` 跳过控制项；统一声明后改按实际执行路径区分 Gateway 派发和会话本地处理。 | 每个可识别调用只配对一次。已有计划快照支持审阅恢复，历史重读不会生成新计划、Gateway 尝试或额外的工具用量。 |
+| [历史](../../../src/personal_agent/application/conversation/model_history.py)、[步骤观测](../../../src/personal_agent/application/conversation/observation/step_tool_view.py) | 从已记录的原调用和结算生成原生交换与 UI 视图。当前观测按 `kind != "tool"` 跳过控制项；统一声明后改按实际执行路径区分 Gateway 派发和会话本地处理。 | 每个可识别调用只配对一次。已有计划快照支持审阅恢复，历史重读不会生成新计划、Gateway 尝试或额外的工具用量。 |
 
 **处理器可提出的轮次结果是有限的。** 复用已有的计划、限制、问题及调用处置类型。Conversation 消费两种调度结果：继续推进，或在结算后交付携带既有视图的轮次结果。继续与交付是进程内调度决定，持久化仍以对应的 Journal 修订为准。只有组合根装入的本地能力能构造会话提交内容；模型参数、MCP 返回的 JSON、普通工具的文本均无法要求结束轮次或写入会话限制。Goal 服务继续拥有目标，工具回执也不能宣告用户任务完成。
 
@@ -111,3 +111,13 @@ Journal 以调用处置、回执和步骤已结算状态恢复。计划已接纳
 | V5 结构 | 公共动作模块中的三种具名声明从 3 降到 0，三种具名解码也从 3 降到 0。处理器与定义一同注册。 | [基线](../../../.tmp/conversation-control-tools-20261202/baseline.json) · [目标](../../../.tmp/conversation-control-tools-20261202/wire-and-structure.json) |
 
 本次验证通过正式 Web 入口和封存阶段回放覆盖会话主链。CLI 和飞书复用这条主链，渠道级真实验收及完整公开数据集发布矩阵仍未执行。
+
+### 无人值守评测的流程控制
+
+LongDS Lite `t12` 第 15 轮的 Bash 已正常返回两组统计结果。模型把统计局限作为 `control_report_turn_status` 的 `limitation` 提交，HTTP 成功响应随之携带限制状态。评测入口跳过该轮评分并停止发送后续题目。[真实 SDK 请求](../../../.tmp/longds-base-1202-r2/t12/volume/personal/sdk/01c00faf61b24529a1f9670879493142.http.request.json) · [第 15 轮响应](../../../.tmp/longds-base-1202-r2/t12/volume/personal/turn-15.response.json)
+
+沿用回答测试模式的步骤声明投影。测试模式省略回答状态动作，以及能够主动澄清、限制执行或提交待审工作清单的会话本地控制。请求和动作解码共用投影后的步骤声明，重发旧调用按未声明动作处理。已有业务工具、实际运行预算、权限及技术失败仍由各自入口负责。无人值守提示要求以普通答复交付已有结果，并在正文说明统计局限或缺失依据。交互模式继续装配原控制工具。无需新增开关或更改评分判据。
+
+验收使用 `t12` 第 15 轮最终步骤原始上下文和同次状态调用。先核对普通模式仍可识别原调用，测试模式的声明和解码均撤下四项动作。再用该步骤的完整历史和 Bash 回执对实际模型回放一次，最多允许两次模型请求，核对普通正文是否交付两组统计结果并说明适用局限。此验证覆盖工具曝光、拒绝及该步骤交付。LongDS 整题和历史成绩沿用各自运行记录。
+
+2026 年 12 月 3 日，声明对照保留了 Bash 与文件工具。原状态调用在交互模式解析为 `limitation`，在无人值守模式按原调用 ID 返回 `provider_action_unknown`。保留 117 条非系统消息，用 MiniMax-M3.1-Flash 回放一次，消耗 64,780 tokens。模型以普通正文交付两组均值、差值、t 统计量、p 值及显著性，正文保留重尾分布等解释限制。答复模块将这次输出识别为 `answer`。本次回放止于第 15 轮最后一步，整题后续轮次与独立评分沿用原归档状态。[声明与拒绝记录](../../../.tmp/longds-unattended-controls-20261203/projection.json) · [真实模型回放结果](../../../.tmp/longds-unattended-controls-20261203/report.json) · [回放归档校验和](../../../.tmp/longds-unattended-controls-20261203/archive-sha256.json)

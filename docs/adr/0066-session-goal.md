@@ -6,7 +6,7 @@
 
 需要跨轮持续工作时，顶层 Web 会话提供 `get_goal`、`create_goal`、`update_goal`。用户命令与工具共用一个会话服务。认证主体与会话确定作用域，Goal ID 和 revision 确定本次修改的对象。阶段和已启动轮数持久保存。激活状态归运行中的进程，重新启动后用户可用 `/goal resume` 继续。[会话状态与契约](../../src/personal_agent/application/conversation/session_goal.py) · [SQLite 事务](../../src/personal_agent/infra/storage/sqlite_session_goal.py)
 
-Web 宿主在当前 Turn 释放写入权后检查活跃目标。每次正式接纳都复查 Goal 版本，并将续轮号和新 Turn 在同一事务内登记。用户输入优先。批准待决、需要用户回复或仍有后台结果时，先完成原 Turn 的交接。Goal 续轮以系统来源进入历史，不能冒充用户发话或扩大权限。CLI 和飞书使用普通单轮入口。[续轮宿主](../../src/personal_agent/orchestration/goal_host.py) · [Web 接口](../api.md)
+Web 宿主在当前 Turn 释放写入权后检查活跃目标。每次正式接纳都复查 Goal 版本，并将续轮号和新 Turn 在同一事务内登记。用户输入优先。批准待决或需要用户回复时先完成原 Turn 的交接；同源后台作业的结果按作业契约交给 Goal 续轮。Goal 续轮以系统来源进入历史，按会话和来源限制权限。CLI 和飞书使用普通单轮入口。[续轮宿主](../../src/personal_agent/orchestration/goal_host.py) · [后台回报](0064-continuable-agents-and-background-results.md) · [Web 接口](../api.md)
 
 ## 依据与替换
 

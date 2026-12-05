@@ -66,29 +66,17 @@
 
 模型根据用户原话和当前获得的工具选择动作。提交文件时，先上传 Artifact，再在本轮请求中附上引用。
 
-### `POST /api/conversation/turns`
+### `POST /api/conversation/sessions/{session_id}/inputs`
 
-请求示例：
+普通首发或续聊提交 `mode: "followup"`、`client_request_id`、本次 `text` 及可选的有序 `input_artifact_refs`。首次创建显式传 `create_session: true`。补充当前轮提交 `mode: "steer"`、`target_turn_id`、`client_request_id` 和纯文本。受理完成立即返回 `202`，执行由会话宿主驱动。
 
-```json
-{
-  "session_id": "file-review-1",
-  "text": "请汇总附件中的验收条件",
-  "create_session": true,
-  "client_request_id": "question-1"
-}
-```
+回执包括 `sequence`、`mode`、`state`、目标和接入轮次，以及适用的阻塞轮和原因。状态为 `queued`、`bound`、`withdrawn` 或 `undelivered`。同一认证主体和会话以原请求标识及原业务字段重试可查到当前回执；复用标识提交不同字段返回 `409 request_conflict`。补充目标已关闭返回 `409 target_closed`。
 
-Web 响应由 `ConversationTurnResponse` 定义，包含 `turn_id`、`session_id`、
-`disposition` 和一条 assistant `message`。需要确认的工作区动作返回 `pending_confirmation`。
-`disposition` 可能为 `answer`、`clarification_required`、`confirmation_required`、`plan_ready`、
-`waiting_results`、`limitation` 或 `failed`。已装配后台能力时，`waiting_results` 带当前阶段消息和原轮 ID。服务端收到结果后自动恢复原轮。普通新轮需等待原轮结束，用户可调用原轮的补充指令入口。
+`GET /api/conversation/sessions/{session_id}/inputs` 支持 `after` 和 `limit`。末尾加 `/{request_id}` 查询单条；对同一路径执行 `DELETE` 撤回排队项，已接入返回 `409 already_bound`。等待计划审阅、工作区确认或后台交付时，后续轮保持排队。会话或输入不属于当前主体时返回 `404`。
 
-创建新会话时提交 `create_session: true`。若会话已有通过 `/goal` 建立的目标，首条用户消息也可用 `create_session: false` 接入。重试同一请求键须保持原创建意图。续聊沿用 `session_id`，省略 `create_session`，提交新的 `client_request_id` 和本轮 `text`。会话不存在或不属于当前主体时返回 404。重复创建已有会话返回 409。
+已接入的轮次通过历史或只读订阅观察，交付可为 `answer`、`clarification_required`、`confirmation_required`、`plan_ready`、`waiting_results`、`limitation` 或 `failed`。作业回报可以由同源 Goal 或独立结果轮接收，历史用 `goal_round` 和 `job_result_origin_turn_id` 区分来源。
 
-同一主体在同一 Session 重用 `client_request_id` 时，原话、按序原件引用和创建意图必须一致，差异返回 409。重复提交返回原 Turn 的交付结果或确认事项。暂时无法交付时返回 202、`disposition="pending"` 和原 `turn_id`。末轮阻止下一轮提交时返回 409，已登记时 `detail.turn_id` 给出原轮次身份。处理原轮次后可重试本次新输入。
-
-用户要求先审阅时，`plan_ready` 返回待审 `working_plan`；同一步的业务调用先按各自权限与审批完成结算。恢复原 Turn 会继续结算尚未处理的调用，已结算时直接读取原待审计划。请求继续接受 `interaction_mode` 字段，清单是否暂停由用户要求和计划工具的 `wait_for_user` 决定。[工作清单工具](context/local-tools.md#5-conversation-直接声明的本地动作)
+`POST /api/conversation/turns/{turn_id}/plan-review/decision` 接受 `plan_id`、`revision` 和 `decision`（`approve` 或 `reject`）。批准由宿主恢复原轮，拒绝结束原轮。原回执可重试；版本过期或决定冲突返回 `409`。工作区审批另走其独立入口。
 
 Conversation Runtime 失败的 REST `detail` 为安全对象，含 message、reason_code、failure_stage、retryable；可得时附 provider_status_code／provider_response_complete。模型输出协议无效投影本地 502，请求超时 504，实际临时过载 503，本地实现或持久化异常 500；明确输入校验、权限和冲突仍沿各自契约。**本地 HTTP 状态不是上游实际状态。** 例如完整模型响应无法按当前输出协议消费时：
 
@@ -120,9 +108,27 @@ Conversation Runtime 失败的 REST `detail` 为安全对象，含 message、rea
 
 ### SSE 响应
 
-对同一个 `POST /api/conversation/turns` 请求发送 `Accept: text/event-stream`，通过有效浏览器 Cookie 或请求头凭据鉴权。校验失败且未登记时返回常规 HTTP 错误。登记后，第一条 `status` 事件携带 `turn_id` 与 `session_id`。最终交付或登记等待时发送 `answer_delta` 和 `done`，`done` 携带处置、身份、适用的待确认事项及成果引用。收到 `waiting_results` 后可以读取历史取得后续结果。
+用 `GET /api/conversation/sessions/{session_id}/observe` 跟随会话。首次读取返回 `snapshot`，包含 `as_of_seq`、`turns`、`inputs`、`goal` 及游标。后续 `changes` 覆盖 `after_seq < seq ≤ through_seq`，`items` 依提交顺序保留变更引用，`turns`、`inputs` 和 `goal` 提供合并后的投影。答复、进展、待确认状态和可下载成果随已提交轮次发送。Goal 的进程激活状态由独立的 `/goal` 查询提供。
 
-原轮次暂未交付时发送 `pending`。登记后的错误通过 `error` 发送，数据含 `status_code` 及安全 `detail`。Cookie 会话撤销或到期后，连接停止发送业务事件，已登记 Turn 沿用原执行规则。连接断开时，可凭 `turn_id` 查询，或用同一请求键、原话、附件和创建意图重提。恢复运行使用原 Turn 的 `/resume`。
+轮次的 `messages` 逐条返回 `kind`、`text` 和 `source`。类型为 `request`、`supplement`、`progress`、`waiting`、`answer` 或 `notice`。来源记录 `turn_id`、首次可见的 `revision`、`seq`、`ordinal`、提交内的 `item_no` 及轮次消息 `slot`。重新读取后取得同一条已提交进度的同一来源。正文相同的不同消息槽位各自保留。[共享消息投影](adr/0070-observation-read-model.md)
+
+轮次的 `activity` 返回 `state`、`approvals` 和 `active`。状态为 `pending`、`approval`、`waiting_results` 或 `finished`，待办可为 `workspace` 或 `plan`。活动项的 `kind` 为 `model_preparing`、`model_waiting`、`tool_processing`，携带主步骤、调用身份、适用的尝试或工具调用 ID，以及证明现态的轮次修订。工具只返回用于展示的名称。`changes` 内的 `kind=activity` 项登记来源、修订及 `started` 或 `settled` 转换。模型等待以真实派发为据，工具活动以调度器接手为据。刷新、断线续读和查历史按固定的已发布修订计算。[活动与保护边界](adr/0071-session-activity.md)
+
+SSE 的 `id` 是同一认证主体、会话和读视图的游标。持有上个视图的客户端可以用 `Last-Event-ID` 或 `after` 续读。两者不一致或游标无效返回 `400`，会话不存在返回 `404`。同库游标对应区间已截断时发出 `reset: true` 的新快照，客户端替换原视图。观察只读，执行恢复另用原轮的 `/resume`。[提交与读取边界](adr/0068-web-session-observation.md)
+
+### 原任务与交付
+
+`GET /api/conversation/sessions/{session_id}/tasks/{origin_turn_id}` 从已接纳的原用户轮查看原始要求、已接入的补充、答复和作业阶段。每项带提交位置及适用的 Turn 修订。独立结果轮从实际来源关联。同源 Goal 轮在领取作业后加入原任务。已提交交付的成果可下载，下载时重新验证引用。
+
+`kind=message` 的 `message` 与聊天使用同一消息契约，阶段和成果由 `kind=turn` 条目提供。原始要求在 `request`，补充输入和作业结果保留独立条目。
+
+首屏返回 `as_of_seq`、会话 `cursor` 和可选的 `next`。可用 `at` 固定到先前应用的会话游标，以 `after` 传入上页的 `next`。分页固定原水位，按首次提交的 `(seq, ordinal, item_no)` 翻页。`limit` 默认 30，范围 1 到 100。游标无效返回 `400`，原任务不可见返回 `404`，水位已失效返回 `409`。[任务归属与历史来源](adr/0069-task-outcome-evidence.md)
+
+### 会话模型选择
+
+`GET /api/conversation/sessions/{session_id}/model` 返回 `revision`、已授权 `options`、已保存的 `selection`、有效的 `next_selection`、`current_step` 和 `last_dispatched`。首次未选时版本为 0，`selection` 为空，下步使用部署默认。当前步骤包含编号和选择。最近派发包含步骤、逻辑调用、实际尝试以及该尝试的路由、配置版本和显式及有效档位。
+
+`PUT /api/conversation/sessions/{session_id}/model` 接受 `expected_revision` 和 `selection`。选择包含 `route_id`、`model_id` 和可为空的 `explicit_effort`。并发冲突返回 `409` 及 `detail.current`，目录外或不可用的选择返回 `422`，不可见会话返回 `404`。相同选择在当前修订重复提交保持修订不变。成功更新通过 SSE 的 `kind=model` 公开新选择修订。读取和修改均不会触发模型调用。[步骤与派发边界](adr/0072-session-model-selection.md)
 
 ### 会话 Goal
 
@@ -133,11 +139,12 @@ Conversation Runtime 失败的 REST `detail` 为安全对象，含 message、rea
 ### Turn 查询与恢复
 
 - `GET /api/conversation/sessions` 返回已认证主体的会话摘要，包括 `session_id`、`title` 和 `latest_turn_id`。
-- `GET /api/conversation/sessions/{session_id}/turns` 返回有序的用户可见历史，包括 `turn_id`、`messages`、`progress_messages`、`input_artifacts`、成果 `resources` 及处置。其他主体或未知会话返回 `404`。两项查询不触发执行。
+- `GET /api/conversation/sessions/{session_id}/turns` 返回有序的用户可见历史，包括 `turn_id`、与观察流同契约的 `messages`、`input_artifacts`、成果 `resources` 及处置。其他主体或未知会话返回 `404`。两项查询不触发执行。
 - `GET /api/conversation/turns/{turn_id}` 读取当前主体拥有的已提交 Turn，包括主决策的
-  `step_no`。跨作用域或未知 Turn 返回 `404`。
-- `GET /api/conversation/turns/{turn_id}/metrics` 返回整轮授权快照及指标。可选 `?step=5` 只看第 5 个主步骤。整轮含历史压缩等轮次级调用。普通 owner 可读取模型计量、工具声明及会话结果，网关审计仅在管理员已获该 Turn 读取权限后查询。范围参数无效返回 `422`，入口被拒绝返回 `403`，不可见的 Turn 或不存在的步骤返回 `404`。[观测与指标契约](topics/observability-governance.md#13-按模型步骤查看工具调用)
-- `GET /api/conversation/sessions/{session_id}/metrics` 读取当前主体可见的完整会话。`turns` 按会话顺序列出轮次、Journal 修订及工具审计状态，`metrics` 给出跨轮结果。子会话或不可见的会话返回 `404`。提供查询参数返回 `422`。[统计口径](topics/observability-governance.md#14-会话步骤与尝试的统计口径)
+  `step_no`。历史替换和调用来源绑定字段向已获该 Turn 访问权的管理员开放。跨作用域或未知 Turn 返回 `404`。
+- `GET /api/conversation/turns/{turn_id}/metrics` 返回整轮授权快照及指标。可选 `step` 选择主步骤，`revision` 固定 Journal 修订，如 `?step=5&revision=12`。整轮含历史压缩等轮次级调用。普通 owner 可读取模型计量、工具声明及会话结果，网关审计仅在管理员已获该 Turn 读取权限后查询。范围参数无效返回 `422`，入口被拒绝返回 `403`，不可见的 Turn 或不存在的步骤、修订返回 `404`。[观测与指标契约](topics/observability-governance.md#13-按模型步骤查看工具调用)
+- `GET /api/conversation/turns/{turn_id}/invocations/{invocation_id}/history` 返回该调用绑定的历史修订、有效节点和请求区块位置。管理员在同一已授权 Turn 内可用 `node` 展开直接来源、替换链和可用摘录，用 `search` 在该次冻结输入做字面查找。权限不足返回 `403`，未知或不可见的调用返回 `404`。原件缺失或绑定冲突分别标为 `missing`、`conflict`。模型提供方的实际派发另见运行指标。[历史来源契约](adr/0069-task-outcome-evidence.md)
+- `GET /api/conversation/sessions/{session_id}/metrics` 读取当前主体可见的完整会话。`turns` 按会话顺序列出轮次、Journal 修订及工具审计状态，已读到授权审计时还标出独立的 `audit_sample`。`metrics` 给出跨轮结果。子会话或不可见的会话返回 `404`。提供查询参数返回 `422`。[统计口径](topics/observability-governance.md#14-会话步骤与尝试的统计口径)
 - `POST /api/conversation/turns/{turn_id}/resume` 恢复原 Turn。服务端读取
   已冻结的消息、原件引用和执行绑定。正在执行时按会话锁返回冲突，已交付则返回原结果。
 

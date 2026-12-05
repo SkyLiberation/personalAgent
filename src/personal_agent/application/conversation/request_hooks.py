@@ -9,6 +9,7 @@ from personal_agent.capabilities.contracts.model import ModelCapacityCheck, Stru
 from personal_agent.kernel.contracts.resource import ResourceRef
 
 from .model_history import LoopHistoryReader, read_loop_history
+from .history_models import HistoryPrune, InvocationHistoryBinding
 from .models import CommittedUsage, InteractionTrace, TurnContextComposition
 
 
@@ -17,12 +18,8 @@ class LoopDecisionProjection:
     request: StructuredModelRequest[BaseModel]
     composition: TurnContextComposition
     sources: tuple[InteractionTrace, ...]
-
-    @property
-    def pending_replay(self) -> bool:
-        return any(not record.consumed and record.operation == self.request.operation
-                   and record.request.consumer_key == self.request.consumer_key
-                   for record in self.sources[-1].model_decisions)
+    history: InvocationHistoryBinding
+    candidate_prunes: tuple[HistoryPrune, ...]
 
     def with_capacity(self, capacity: ModelCapacityCheck | None, *,
                       history_input_pressure_tokens: int | None = None) -> "LoopDecisionProjection":
@@ -38,7 +35,9 @@ class LoopDecisionBuilder(Protocol):
 
 DecisionCapacityMeter = Callable[[StructuredModelRequest[BaseModel]], ModelCapacityCheck | None]
 BeforeDecision = Callable[[str, LoopDecisionBuilder, Callable[[], None], DecisionCapacityMeter], LoopDecisionProjection]
-GenerateContextModel = Callable[[StructuredModelRequest[Any], str], StructuredModelResponse[Any]]
+GenerateContextModel = Callable[
+    [StructuredModelRequest[Any], str, InvocationHistoryBinding], StructuredModelResponse[Any],
+]
 RecordContextUsage = Callable[[CommittedUsage, StructuredModelResponse[Any]], CommittedUsage]
 
 
@@ -46,7 +45,7 @@ def prepare_decision_direct(
     run_ref: str, build: LoopDecisionBuilder, refresh: Callable[[], None], measure: DecisionCapacityMeter,
 ) -> LoopDecisionProjection:
     projection = build()
-    return projection if projection.pending_replay else projection.with_capacity(measure(projection.request))
+    return projection.with_capacity(measure(projection.request))
 
 
 @dataclass(frozen=True, slots=True)

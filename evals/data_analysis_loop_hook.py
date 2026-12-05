@@ -7,9 +7,9 @@ from threading import Lock
 from evals.data_analysis_history import AnalysisHistoryCompactor, ReviewHistoryEntry
 from evals.data_analysis_verifier import (
     PROMPTS, REVIEWS_FILE, CapturedToolStep, ReviewPrompt, StepReview,
-    build_listener as build_capture_listener, review_event,
+    build_observer as build_capture_observer, review_event,
 )
-from personal_agent.application.conversation.models import ConversationEvent, InteractionTrace, UserMessageEvent
+from personal_agent.application.conversation.models import InteractionTrace, StepEndEvent, UserMessageEvent
 from personal_agent.capabilities.contracts.model import ModelAssistantMessage, ModelToolExchange, StructuredModelClient
 from personal_agent.infra.structured_model import build_structured_model_client
 from personal_agent.kernel.config import Settings
@@ -61,9 +61,9 @@ class AnalysisLoopHook:
         ))
 
 
-def build_listener(
-    output: Path, read_trace: Callable[[ExecutionScope], InteractionTrace | None],
-) -> Callable[[ConversationEvent], None]:
+def build_decision_extension(
+    output: Path, read_trace: Callable[[ExecutionScope, int | None], InteractionTrace | None],
+):
     settings = Settings.from_env()
     language = settings.prompt_language
     prompts = create_prompt_catalog(language)
@@ -72,12 +72,29 @@ def build_listener(
         raise ValueError("Analysis feedback requires a structured model configuration")
     review = AnalysisLoopHook(output, client, PROMPTS[language], language,
                               compactor=AnalysisHistoryCompactor(client, language))
-    capture = build_capture_listener(output, read_trace, prompts=prompts, after_capture=review.consume)
+    capture = build_capture_observer(output, read_trace, prompts=prompts, after_capture=review.consume)
+    seen: dict[str, set[tuple[str, int | str]]] = {}
 
-    class Listener:
+    class Extension:
         loop_feedback = staticmethod(review.loop_feedback)
 
-        def __call__(self, event: ConversationEvent) -> None:
-            capture(event)
+        @staticmethod
+        def prepare(trace: InteractionTrace) -> None:
+            committed = seen.setdefault(trace.turn_id, set())
+            scope = ExecutionScope(principal=trace.principal, session_id=trace.session_id, turn_id=trace.turn_id)
+            if ("user", "initial") not in committed and trace.goal_round is None and trace.job_result is None:
+                capture(UserMessageEvent(scope=scope, content=trace.messages[-1].content, source="user"))
+                committed.add(("user", "initial"))
+            steps = {record.step_no for record in trace.model_decisions if record.step_no is not None and record.consumed}
+            supplements = {item.after_step for item in trace.steering}
+            for step in sorted(steps | supplements):
+                if step in steps and ("step", step) not in committed:
+                    capture(StepEndEvent(scope=scope, step=step, revision=trace.revision))
+                    committed.add(("step", step))
+                for item in trace.steering:
+                    key = ("steer", item.client_request_id)
+                    if item.after_step == step and key not in committed:
+                        capture(UserMessageEvent(scope=scope, content=item.text, source="steering"))
+                        committed.add(key)
 
-    return Listener()
+    return Extension()

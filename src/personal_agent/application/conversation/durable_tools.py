@@ -19,7 +19,8 @@ from .budget import ConversationBudget, deadline_elapsed, execution_budget
 from .errors import ConversationOperationConflict, ConversationTurnBlocked
 from .execution_records import record_artifact_result
 from .models import (
-    AcceptedArtifactToolRequest, AcceptedBashToolRequest, AcceptedToolRequest, ActionObservation, DecisionFeedback, InteractionTrace, ToolCallProposal,
+    AcceptedArtifactToolRequest, AcceptedBashToolRequest, AcceptedToolRequest, ActionObservation, DecisionFeedback,
+    InteractionTrace, ToolCallInterval, ToolCallProposal,
 )
 from .ports import ConversationRevisionStore, InteractionArtifactPort
 from .resource_projection import readable_resource_refs
@@ -45,12 +46,12 @@ class _DurableTool:
     def visible(self, trace: InteractionTrace) -> bool:
         return self.has_execution_permission(trace)
 
-    def accept(self, call: ToolStepCall, *, plan_step_id: str | None) -> None:
+    def accept(self, call: ToolStepCall, *, plan_step_id: str | None, interval: ToolCallInterval) -> None:
         action = call.action
         self._admission.accept_tool_request(
             execution_scope=call.scope, action_id=action.action_id, origin=call.origin, binding=action.binding,
             arguments=self.argument_type.model_validate(action.arguments, context=self._prompts),
-            plan_step_id=plan_step_id,
+            plan_step_id=plan_step_id, interval=interval,
         )
 
     def execution_record(self, trace: InteractionTrace, action_id: str) -> AcceptedBashToolRequest | ExperimentRecord | None:
@@ -200,7 +201,7 @@ class _Bash(_DurableTool):
                 return "task"
         return "history"
 
-    def accept(self, call: ToolStepCall, *, plan_step_id: str | None) -> None:
+    def accept(self, call: ToolStepCall, *, plan_step_id: str | None, interval: ToolCallInterval) -> None:
         action = call.action
         scope = call.scope
         trace = self._journal.get(scope.turn_id)
@@ -209,7 +210,7 @@ class _Bash(_DurableTool):
         self._admission.accept_tool_request(
             execution_scope=scope, action_id=action.action_id, origin=call.origin, binding=action.binding,
             arguments=BashArgs.model_validate(action.arguments, context=self._prompts),
-            plan_step_id=plan_step_id,
+            plan_step_id=plan_step_id, interval=interval,
             bash_input_scope=self.input_scope(trace),
         )
 
@@ -280,7 +281,8 @@ class ConversationDurableTools:
             disposition="fail_closed",
         )
 
-    def has_unsettled_commands(self, trace: InteractionTrace) -> bool:
+    @staticmethod
+    def has_unsettled_commands(trace: InteractionTrace) -> bool:
         return any(_command_unsettled(trace, record) for record in trace.experiment_records) or any(
             isinstance(request, AcceptedBashToolRequest) and _command_unsettled(trace, request)
             for request in trace.accepted_tool_requests

@@ -1,6 +1,6 @@
 """Select and bind complete, run-scoped history prefixes for summarization."""
 from bisect import bisect_right
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from hashlib import sha256
 import json
 
@@ -9,12 +9,10 @@ from personal_agent.application.artifacts.text_coordinates import TextCoordinate
 from personal_agent.capabilities.contracts.model import ModelAssistantMessage
 from personal_agent.kernel.prompt_registry import PromptCatalog
 
-from .artifact_sources import input_resource_refs
 from .interaction_projection import ProjectedInteractionInput, render_interaction_input
 from .context_materialization import materialize_interaction_inputs
-from .history_models import HistoryCompactionCheckpoint, HistoryRunCoverage
-from .history_tool_pruning import prune_history_tool_result
-from .model_history import decision_input_indices, render_control_disposition
+from .history_models import HistoryCompactionCheckpoint, HistoryNode, HistoryPrune, HistoryRunCoverage
+from .model_history import decision_input_indices, input_identity, render_control_disposition
 from .models import AcceptedArtifactToolRequest, AcceptedBashToolRequest, ActionObservation, InteractionInput, InteractionTrace, ModelDecisionRecord
 from .skills import LOAD_SKILL_CAPABILITY
 
@@ -146,11 +144,6 @@ def select_coverage(
     return tuple(selected)
 
 
-def covered_observation_key(item) -> tuple:
-    """Distinguish results when a provider repeats a call ID or an entire call."""
-    return (item.kind, item.action_id, getattr(item, "execution_request_digest", None),
-            getattr(item, "decision_turn", None), input_resource_refs((item,)))
-
 def _assistant_history(assistant: ModelAssistantMessage, *, prompts: PromptCatalog) -> tuple[str, ...]:
     parts = []
     if text := assistant.visible_text:
@@ -163,14 +156,15 @@ def _assistant_history(assistant: ModelAssistantMessage, *, prompts: PromptCatal
     return tuple(parts)
 
 
-def _summarizer_observation(item: InteractionInput, *, prompts: PromptCatalog, prune_result: bool = False) -> str:
+def _summarizer_observation(item: InteractionInput, *, prompts: PromptCatalog, prune: HistoryPrune | None) -> str:
+    if prune is not None:
+        return prompts.render("conversation.context.history_protocol_result", call_id=prune.target.call_id,
+                              text=prune.shortened_text)
     projected, = materialize_interaction_inputs((item,), actions=(), prompts=prompts)
     if isinstance(projected, ActionObservation):
         if projected.capability_id == LOAD_SKILL_CAPABILITY and projected.status == "succeeded":
             content = render_interaction_input(ProjectedInteractionInput(observation=projected),
                 prompts=prompts, native_tool_result=True)
-            if prune_result:
-                content = prune_history_tool_result(content, prompts=prompts)
             return prompts.render("conversation.context.history_protocol_result", call_id=projected.action_id,
                                   text=content)
         retrieval = projected.payload.get("retrieval")
@@ -182,7 +176,7 @@ def _summarizer_observation(item: InteractionInput, *, prompts: PromptCatalog, p
 
 
 def _summarizer_decision(
-    trace: InteractionTrace, record: ModelDecisionRecord, *, prompts: PromptCatalog, prune_results: bool,
+    trace: InteractionTrace, record: ModelDecisionRecord, *, prompts: PromptCatalog, pruned: Mapping[HistoryNode, HistoryPrune],
 ) -> str:
     parts = [prompts.render("conversation.context.history_decision", turn=record.step_no)]
     for exchange in record.protocol_exchanges:
@@ -192,16 +186,20 @@ def _summarizer_decision(
         parts.extend(exchange.runtime_feedback)
     assert record.assistant is not None
     parts.extend(_assistant_history(record.assistant, prompts=prompts))
-    parts.extend(_summarizer_observation(trace.inputs[index], prompts=prompts, prune_result=prune_results)
+    parts.extend(_summarizer_observation(trace.inputs[index], prompts=prompts,
+                 prune=pruned.get(HistoryNode(turn_id=trace.turn_id, kind="result", step_no=record.step_no,
+                                             call_id=key.action_id)) if (key := input_identity(trace.inputs[index])) is not None else None)
                  for index in decision_input_indices(trace, record))
     for disposition in record.dispositions:
-        text = render_control_disposition(disposition, prompts=prompts)
+        prune = pruned.get(HistoryNode(turn_id=trace.turn_id, kind="result", step_no=record.step_no,
+                                      call_id=disposition.call_id))
+        text = prune.shortened_text if prune is not None else render_control_disposition(disposition, prompts=prompts)
         parts.append(prompts.render("conversation.context.history_protocol_result", call_id=disposition.call_id, text=text))
     return "\n\n".join(parts)
 
 
 def render_history_run(
-    trace: InteractionTrace, coverage: HistoryRunCoverage, *, after_turn: int, pruned_through_step: int,
+    trace: InteractionTrace, coverage: HistoryRunCoverage, *, after_turn: int, pruned: Mapping[HistoryNode, HistoryPrune],
     prompts: PromptCatalog,
 ) -> str:
     """Build only the model view. Snapshot export keeps the original typed data."""
@@ -210,7 +208,7 @@ def render_history_run(
     if trace.direct_goal_command is not None:
         parts.append(prompts.render("conversation.context.history_run",
                                     run_ref=coverage.run_ref, question=trace.direct_goal_command))
-    parts.extend(_summarizer_decision(trace, record, prompts=prompts, prune_results=record.step_no <= pruned_through_step)
+    parts.extend(_summarizer_decision(trace, record, prompts=prompts, pruned=pruned)
                  for record in main_decisions(trace)
                  if after_turn < record.step_no <= coverage.through_turn)
     final = trace.final_message

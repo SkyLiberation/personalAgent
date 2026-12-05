@@ -11,7 +11,7 @@
 | `build_mcp_tools()` 同时创建客户端、发现工具和构造工具。客户端由工具闭包持有，现行 Web 关闭入口未调用 MCP 客户端的 `close()`。 | 将连接资源交给组合根管理，处理装配失败与正常退出。[工具工厂](../../src/personal_agent/tools/mcp.py) · [Web 关闭入口](../../src/personal_agent/adapters/web/context.py) |
 | 当前 stdio 客户端启动子进程时复制宿主环境。历史受控探针的 9 个已执行样本都把授权目录外的标记带入模型可见 Observation。 | 工具权限和进程权限分别验收。该探针结果用于定位边界风险，真实 Server 的隔离效果由新运行确认。[客户端](../../src/personal_agent/infra/mcp.py) · [历史用例盘点](../evals/02-current-case-inventory.md) |
 | 现有评测通过子进程配置注入测试 MCP。通用 Web 启动辅助以宿主环境的副本为起点。 | 复用启动和 HTTP 交互，Toolathlon 的环境由套件从显式输入生成。[启动辅助](https://github.com/SkyLiberation/personalAgent/blob/b2c34d90e5476a78282b9884e8edc947509525af/evals/e2e_quality/test_release_user_outcomes.py) · [治理评测](https://github.com/SkyLiberation/personalAgent/blob/b2c34d90e5476a78282b9884e8edc947509525af/evals/e2e_quality/test_governance_and_budget.py) |
-| 关闭外部 MCP 后，Conversation 仍会投影获准的本地工具、Artifact 动作和已装配的子智能体。现有回答测试模式只移除澄清动作并调整提示词。 | 区分环境隔离与同工具条件对照。仅当后者成为正式目标时，扩展通用能力限制。[能力投影](../../src/personal_agent/application/conversation/service.py) · [回答测试模式](../topics/runtime.md#回答测试模式) |
+| 关闭外部 MCP 后，Conversation 仍会投影获准的本地工具、Artifact 动作和已装配的子智能体。回答测试模式收窄会话本地流程控制和轮次状态报告。 | 区分环境隔离与同工具条件对照。仅当后者成为正式目标时，扩展通用能力限制。[能力投影](../../src/personal_agent/application/conversation/service.py) · [回答测试模式](../topics/runtime.md#回答测试模式) |
 
 首个切片选择 Toolathlon 已配置的独立 stdio Time Server，验证接线与隔离。后续用 `arrange-workspace` 推演文件写入任务。该用例来自公开基准，其在本工程中的接入身份和产品发布资格分别判定。当前待验证的前提包括固定版本的 Server 在目标环境可启动、现行治理能合法承接样本写入、评测过程可以读取完整真实结果。
 
@@ -318,7 +318,7 @@ Runner 为本题预备一个 Docker 卷。MCP 网关在卷内初始化题目工�
 
 Toolathlon 的 `arrange-workspace` 配置包含文件系统、终端、PDF、Excel 和若干宿主辅助动作。其预处理将初始档案展开到工作区，评分器对比最终目录和文件路径集合。首个写入候选以同一份初始档案运行中文改编任务，向用户提供同一目标目录结构。上游文件 Server 配置使用未固定版本的 npm 包。V4 前先选定并锁定实际包版本，核对列举、创建目录和移动文件所需的工具、Schema、覆盖行为及副作用，再固定映射。[上游任务配置](https://github.com/hkust-nlp/Toolathlon/blob/9be8d8fe07a497b18ee61e3f2ae694e9797f39eb/tasks/finalpool/arrange-workspace/task_config.json) · [文件 Server 配置](https://github.com/hkust-nlp/Toolathlon/blob/9be8d8fe07a497b18ee61e3f2ae694e9797f39eb/configs/mcp_servers/filesystem.yaml) · [预处理](https://github.com/hkust-nlp/Toolathlon/blob/9be8d8fe07a497b18ee61e3f2ae694e9797f39eb/tasks/finalpool/arrange-workspace/preprocess/main.py) · [目录评分](https://github.com/hkust-nlp/Toolathlon/blob/9be8d8fe07a497b18ee61e3f2ae694e9797f39eb/tasks/finalpool/arrange-workspace/evaluation/check_local.py)
 
-1. Runner 启动任务环境并放入初始文件。用户经 `POST /api/conversation/turns` 提交“请按下面的目录结构整理我的工作区文件”，附上任务提供的目标结构。
+1. Runner 启动任务环境并放入初始文件。用户经会话输入入口提交“请按下面的目录结构整理我的工作区文件”，附上任务提供的目标结构。
 2. 真实模型读目录、判断文件归属并提出变更。Runner 核对冻结清单符合测试用户授权的范围，以用户身份通过正式入口确认。产品逐项执行，模型根据真实回执决定后续动作和交付。Runner 在容器外保留评分器与标准结果。
 3. 产品按自身完成契约交付。评分器独立检查目录和文件路径集合。必要隔离反例检查其他工作区和评分资料不可读写。对移除移动映射的控制组，记录未提供移动能力、工具拒绝或零写入的实际证据。模型报告完成与真实终态单独计分。
 

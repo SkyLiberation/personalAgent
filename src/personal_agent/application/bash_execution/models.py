@@ -19,14 +19,16 @@ from pydantic import (
     model_validator,
 )
 
-from personal_agent.kernel.contracts.background import DeferredWorkRef, ParentTaskBinding
+from personal_agent.kernel.contracts.background import CompletionNotice, DeferredWorkRef, ParentTaskBinding
 from personal_agent.kernel.contracts.resource import ResourceRef
-from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal, ExecutionScope
+from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal, ExecutionScope, TurnId
 from personal_agent.kernel.prompts import DEFAULT_PROMPTS
 from personal_agent.kernel.prompt_registry import PromptCatalog
 
 PROGRAM_MAX_BYTES = 128 * 1024
 BASH_STREAM_PREVIEW_BYTES = 64_000
+BASH_JOB_LIST_DEFAULT_LIMIT = 20
+BASH_JOB_LIST_MAX_LIMIT = 50
 BASH_DEFAULT_INPUTS_DIR = "/workspace"
 BASH_SHARED_INPUTS_DIR = "/workspace/inputs"
 BASH_TEMP_DIR = "/tmp"
@@ -41,6 +43,9 @@ ProcessStatus = Literal[
 ResultStatus = Literal[
     "succeeded", "failed", "timed_out", "output_limit", "cancelled", "unknown", "invalid_output"
 ]
+BashJobOperation = Literal["list", "output", "kill"]
+BashJobLifecycle = ResultStatus | Literal["queued", "dispatching", "running", "stopping"]
+BashJobAdmission = Literal["pending", "accepted", "rejected"]
 ErrorCode = Literal[
     "execution_failed",
     "deadline",
@@ -364,9 +369,15 @@ class BashExecutionReceipt(BashModel):
     stderr_ref: ResourceRef | None = None
     process_exit_code: int | None = None
     elapsed_seconds: Seconds | None = None
+    stdout_truncated: bool = False
+    stderr_truncated: bool = False
     error_code: ErrorCode | None = None
     limits: BashExecutionLimits
     limitations: tuple[str, ...] = ()
+
+    @property
+    def notice_status(self) -> Literal["succeeded", "failed", "timed_out", "cancelled", "unknown"]:
+        return "failed" if self.status in {"invalid_output", "output_limit"} else self.status
 
 
 class BashJournalView(BashModel):
@@ -388,6 +399,13 @@ class BashBackendOutcome(BashModel):
     execution: BashExecutionFact
     stdout: bytes
     stderr: bytes
+    holds_capacity: bool = False
+
+    @model_validator(mode="after")
+    def validate_capacity_evidence(self) -> BashBackendOutcome:
+        if self.holds_capacity and self.execution.status != "unknown":
+            raise ValueError("Only an unknown process outcome can retain execution capacity")
+        return self
 
 
 class BashJobSource(BashModel):
@@ -397,38 +415,92 @@ class BashJobSource(BashModel):
     action_id: Identifier
     request_digest: Digest
     command_digest: Digest
+    parent: ParentTaskBinding
+    deadline_at: AwareDatetime
 
     @model_validator(mode="after")
     def validate_source(self) -> BashJobSource:
-        if self.execution_scope.turn_id is None or self.execution_scope.task_id != self.action_id:
+        if (self.execution_scope.turn_id is None or self.execution_scope.task_id != self.action_id
+                or self.execution_scope.principal != self.parent.principal
+                or self.execution_scope.session_id != self.parent.session_id):
             raise ValueError("Bash job must reference its original accepted action")
         return self
 
     @classmethod
     def from_command(cls, command: BashExecutionCommand) -> BashJobSource:
+        if command.background_parent is None:
+            raise ValueError("Bash job requires its original parent binding")
         return cls(execution_scope=command.execution_scope, action_id=command.action_id,
-                   request_digest=command.request_digest, command_digest=command.command_digest)
+                   request_digest=command.request_digest, command_digest=command.command_digest,
+                   parent=command.background_parent, deadline_at=command.deadline_at)
+
+    @property
+    def work(self) -> DeferredWorkRef:
+        return DeferredWorkRef(kind="job", id=self.command_digest)
+
+    @property
+    def origin_turn_id(self) -> TurnId:
+        if self.execution_scope.turn_id is None:
+            raise ValueError("Bash job requires its originating turn")
+        return self.execution_scope.turn_id
 
 
-class BashJobRecord(BashModel):
+class BashJobState(BashModel):
     source: BashJobSource
-    admission: Literal["pending", "accepted", "rejected"] = "pending"
+    admission: BashJobAdmission = "pending"
     cancel_requested: bool = False
     dispatched: bool = False
-    receipt: BashExecutionReceipt | None = None
-    result_version: int = Field(default=0, ge=0)
+    started: bool = False
     delivered_version: int = Field(default=0, ge=0)
 
     @model_validator(mode="after")
-    def validate_record(self) -> BashJobRecord:
-        if (self.admission != "accepted" and (self.dispatched or self.cancel_requested or self.receipt is not None)
-                or (self.receipt is None) != (self.result_version == 0)
-                or self.delivered_version > self.result_version):
-            raise ValueError("Bash job has inconsistent dispatch or delivery state")
-        if self.receipt is not None and (self.receipt.command_digest != self.source.command_digest
-                                         or self.receipt.action_id != self.source.action_id):
-            raise ValueError("Bash job receipt is bound to another action")
+    def validate_execution(self) -> BashJobState:
+        if ((self.dispatched or self.cancel_requested or self.delivered_version) and self.admission != "accepted"
+                or self.started and not self.dispatched):
+            raise ValueError("Bash job has inconsistent execution state")
         return self
+
+
+class BashJobCompletion(BashModel):
+    receipt: BashExecutionReceipt
+    notice: CompletionNotice
+
+    @model_validator(mode="after")
+    def validate_completion(self) -> BashJobCompletion:
+        if (self.notice.work.kind != "job" or self.notice.work.id != self.receipt.command_digest
+                or self.notice.status != self.receipt.notice_status):
+            raise ValueError("Bash job notice is not bound to the settled outcome")
+        return self
+
+
+class BashJobRecord(BashJobState):
+    sequence: int = Field(ge=1)
+    latest: BashJobCompletion | None = None
+
+    @model_validator(mode="after")
+    def validate_latest(self) -> BashJobRecord:
+        latest = self.latest
+        if latest is not None and (self.admission != "accepted" or latest.notice.work != self.source.work
+                                    or latest.notice.parent != self.source.parent
+                                    or latest.receipt.action_id != self.source.action_id):
+            raise ValueError("Bash job completion is outside its accepted source")
+        if self.delivered_version > (latest.notice.version if latest is not None else 0):
+            raise ValueError("Bash job delivery cursor exceeds its published results")
+        return self
+
+    @property
+    def receipt(self) -> BashExecutionReceipt | None:
+        return self.latest.receipt if self.latest is not None else None
+
+    @property
+    def status(self) -> BashJobLifecycle:
+        if self.latest is not None:
+            return self.latest.receipt.status
+        if self.cancel_requested:
+            return "stopping" if self.dispatched else "cancelled"
+        if self.started:
+            return "running"
+        return "dispatching" if self.dispatched else "queued"
 
 
 class BashJobAccepted(BashModel):
@@ -436,11 +508,24 @@ class BashJobAccepted(BashModel):
     job_ref: DeferredWorkRef
 
 
-class BashJobStatus(BashModel):
+class BashJobSummary(BashModel):
     job_ref: DeferredWorkRef
-    status: ResultStatus | Literal["queued", "running"]
+    origin_turn_id: TurnId
+    status: BashJobLifecycle
     cancel_requested: bool
+    result_version: int | None = Field(default=None, ge=1)
+    holds_capacity: bool = False
+
+
+class BashJobStatus(BashJobSummary):
     receipt: BashExecutionReceipt | None = None
+    notice: CompletionNotice | None = None
+    unavailable_outputs: tuple[Literal["stdout", "stderr"], ...] = ()
+
+
+class BashJobPage(BashModel):
+    jobs: tuple[BashJobSummary, ...] = ()
+    next_cursor: int | None = Field(default=None, ge=1)
 
 
 class BashInputManifest(BashModel):

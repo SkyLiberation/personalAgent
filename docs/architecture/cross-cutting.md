@@ -41,7 +41,7 @@ Application 调用 StructuredModelClient.generate(request)
 
 返回与异常沿相反方向传播。适配器在解码前把完整响应和本次用量交给 Conversation。Journal 以尝试 ID 去重并提交预算。追踪开关决定是否装配外部追踪包装器。输出协议修复和暂时失败重试分别遵循当前请求和配置的额度。
 
-结构化模型工厂从 [`StructuredConfig.model`](../../src/personal_agent/kernel/config_models.py) 取得模型名，并将同一名称绑定到治理客户端。默认配置与本地 `Settings.from_env()` 的前后对照确认，删除旧同值属性后，配置 Schema、配置序列化和客户端绑定一致。
+主会话的决策从[会话模型目录](../../src/personal_agent/infra/session_model_catalog.py)取得已绑定步骤的准备句柄。首次测算和发送共享注册版本，后续实际发送重新准备同一路线。路由授权由发送前的模型准入检查当前主体和实际目的地。专用模型仍由固定结构化模型工厂装配，部署默认参数见[配置说明](../env.md#会话主模型路线)。[步骤绑定与配置身份](../adr/0072-session-model-selection.md)
 
 Conversation 的普通核验工作流由 Runtime 注入按受信 `ExecutionScope` 绑定的模型调用方法；各次分段／整体核验分别执行当前 run 准入及 Journal 消费提交。工具同步执行，模型单请求超时及运行截止拥有停止责任，避免外层线程超时遗留继续消费的核验。该入口仍调用上述模型 Port 组合，任务额度由 Conversation／Journal 拥有，不由遥测收集器授权或计费。
 
@@ -51,7 +51,7 @@ MiMo策略在最终出站工具参数中，对缺少显式type且可证明为对
 
 HTTPX 请求内观测的装配、回调顺序与失败投影见[模型传输 Hook](hooks.md#模型传输-hook)。
 
-原生工具续接通过原 Model Port 的 typed envelope／exchange 传递完整 assistant 字段及按原 ID 配对的 tool 结果。Adapter 绑定实际请求端点与请求模型，保留服务方回执的模型名及思考字段；非法原生消息不能执行，但完整回执的费用仍通过原 typed failure 交接。Conversation Journal 保存不可变决策响应，业务结果、拒绝及控制接纳仍由各自 owner 产生；派生消息不成为新执行事实。恢复与完整组压缩见 [ADR 0042](../adr/0042-native-model-tool-continuation.md)，局部验证不替代参数或用户结果验收。
+原生工具续接使用 typed exchange。Adapter 按同一传输身份及模型验证原生回放，跨路线时成对编码公开调用与回执，目标协议无法表达时在发送前拒绝。完整响应、实际模型名及源专用字段保留在不可变原件。Conversation Journal 记录实际响应和费用，业务结果、拒绝及控制接纳由各自 owner 产生。[原生工具与压缩](../adr/0042-native-model-tool-continuation.md) · [跨模型接续](../adr/0072-session-model-selection.md)
 
 主循环允许完整可见assistant正文形成候选，工具与正文并存时优先处理工具；回答模块和原Completion仍决定能否交付。内部结果由typed Port声明请求级策略：意图判断的prompted_json在Infra映射为无工具／无API格式的文本请求，直接严格解析原content；其他native_tool的parameters仍用公共转换从原Pydantic类导出，canonical类型不变，修复声明由原逻辑request显式保留，不从已替换的chat_request猜承载，JSON消费者不切到另一传输。流式角色按结构元数据聚合，不能和正文一样累加；其sticky协议失败事实随原ModelResponseRecord／Journal保存，完整响应先记录再校验，恢复读取同一事实。SDK内部载体与观察器不另建响应库或收费账本，详见[统一契约](../optimization/to_verify/conversation-loop-schema.md#13-流式结构角色按元数据聚合)。
 
