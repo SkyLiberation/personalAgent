@@ -15,23 +15,27 @@ from personal_agent.kernel.contracts.background import ParentTaskBinding
 from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal, ExecutionScope, TurnId
 
 from .deferred_journal import DeferredConversationJournal, DeferredTurnTransaction
-from .deferred_results import DeferredTurnState, parent_task
+from .deferred_results import DeferredTurnState
 from .budget import deadline_elapsed
 from .durable_tools import ConversationDurableTools
 from .injected_context import ContextDelivery, InjectedContext, MemoryContextInbox, eligible
-from .errors import ConversationOperationConflict, ConversationOperationNotFound, ConversationSteeringPending, ConversationWriterBusy
+from .errors import ConversationFailureDetail, ConversationOperationConflict, ConversationOperationNotFound, ConversationSteeringPending
 from .journal_lock import exclusive_run_lock
 from .model_history import validate_decision_extension
 from .models import (
     ConversationAnswerSegment, ConversationMessage, ConversationSessionSummary, FinalMessage, InteractionTrace,
-    PlanReviewResolution, PlanReviewVote, SessionId, StepModelBinding, TurnSteering, TurnSteeringRequest,
+    DecisionFeedback, DelegatedTurnSource, SessionId, StepModelBinding, ToolCallInterval, TurnSteering, TurnSteeringRequest,
 )
+from .plan_mode import PlanModeState, PlanReviewResolution, PlanReviewVote, direct_user_task, user_task
 from .session_inbox import (
     FollowupInput, MemorySessionInbox, PendingWebTurn, SessionInput, SessionInputConflict, SessionInputReceipt,
-    SteerInput, submitted_turn_id,
+    SteerInput, check_followup_claim, submitted_turn_id,
 )
 from .tool_admission import validate_accepted_tool_requests
-from .workspace_changes import validate_workspace_progress
+from .approvals import ApprovalClosure, ApprovalDecisionReceipt, apply_approval_decision
+from .mcp_approvals import validate_mcp_approval_progress
+from .workspace_changes import WORKSPACE_CHANGES, WorkspaceChangeReceipt, validate_workspace_progress
+from .user_questions import ClarificationReply, QuestionClosure, validate_question_progress
 
 _TURN_ID = TypeAdapter(TurnId)
 SESSION_TITLE_LENGTH = 80
@@ -47,6 +51,19 @@ def validate_turn_ref(run_ref: str | None) -> None:
         _TURN_ID.validate_python(run_ref)
     except ValidationError:
         raise ValueError("invalid conversation turn reference") from None
+
+
+def model_work_ready_at(trace: InteractionTrace) -> float | None:
+    if trace.final_message is not None or trace.source_platform != "web" or trace.session_id.startswith("child_"):
+        return None
+    if trace.pending_question is not None or trace.awaiting_approval or trace.pending_plan_review is not None:
+        return trace.run_deadline_at.timestamp() if trace.run_deadline_at is not None else None
+    plan = trace.pending_model_retry
+    if plan is not None:
+        return min(plan.retry_at, trace.run_deadline_at or plan.retry_at).timestamp()
+    if trace.pending_main_decision is not None or trace.preparing_model_step is not None:
+        return 0.0
+    return None
 
 
 class InMemoryInteractionJournal(DeferredConversationJournal):
@@ -73,6 +90,38 @@ class InMemoryInteractionJournal(DeferredConversationJournal):
         with self.exclusive_run(trace.turn_id), self._deferred_turn(trace.turn_id, write=True) as turn:
             turn.trace = trace
             turn.expected_revision = expected_revision
+
+    def stop_waiting_turn(self, scope: ExecutionScope) -> InteractionTrace:
+        # The storage write is the arbitration boundary with recording a dispatch permit.
+        # A host's long-lived run lease does not exclude this short transaction.
+        with self._deferred_turn(scope.turn_id, write=True) as turn:
+            trace = turn.trace
+            if trace is None or (trace.principal, trace.session_id, trace.source_platform) != (
+                    scope.principal, scope.session_id, "web") or trace.session_id.startswith("child_"):
+                raise ConversationOperationNotFound("会话轮次不存在")
+            if trace.failure is not None and trace.failure.reason_code == "turn_stopped":
+                return trace
+            if trace.awaiting_approval:
+                self._close_approval(turn, "cancelled")
+                return turn.trace
+            if trace.pending_model_retry is None and trace.pending_question is None:
+                raise ConversationOperationConflict("本轮没有待答问题或可停止的模型重试")
+            if (ConversationDurableTools.has_unsettled_commands(trace) or trace.has_unsettled_mcp_writes
+                    or any(item.receipt is None or item.receipt.status == "unknown" for item in trace.workspace_changes)):
+                raise ConversationOperationConflict("请先处理本轮未结算的执行结果")
+            if trace.pending_question is not None:
+                self._close_question(turn, "cancelled")
+                return turn.trace
+            turn.trace = trace.with_failure(ConversationFailureDetail(message="用户已停止本轮模型重试。",
+                reason_code="turn_stopped", failure_stage="application_runtime"))
+            turn.expected_revision = trace.revision
+            return turn.trace
+
+    def ready_model_retry_sessions(self) -> tuple[tuple[AuthenticatedPrincipal, SessionId], ...]:
+        now = datetime.now(UTC).timestamp()
+        with self._lock:
+            return tuple(dict.fromkeys((trace.principal, trace.session_id) for trace in self._traces.values()
+                if (ready_at := model_work_ready_at(trace)) is not None and ready_at <= now))
 
     def _result_turn_open(self, key: TurnId) -> bool:
         result = self._traces.get(key)
@@ -105,6 +154,11 @@ class InMemoryInteractionJournal(DeferredConversationJournal):
             trace = turn.trace
             if trace is not None and trace != previous:
                 if previous is None:
+                    queued_input = self._inbox.head(trace.principal, trace.session_id)
+                    if (queued_input is not None and queued_input.plan_mode and direct_user_task(trace)
+                            and trace.turn_id == submitted_turn_id(trace.principal, trace.session_id, queued_input.client_request_id)):
+                        trace = trace.model_copy(update={"plan_mode": PlanModeState.enter(trace.turn_id, "explicit", 0)})
+                        turn.trace = trace
                     turn.goal_source = self._goal_job_source(trace)
                 self._check_revision(trace, previous, turn.expected_revision)
                 queued = self.pending_steering(turn_id)
@@ -167,6 +221,10 @@ class InMemoryInteractionJournal(DeferredConversationJournal):
 
     @staticmethod
     def input_blocker(trace: InteractionTrace, state: DeferredTurnState | None) -> str | None:
+        if trace.pending_question is not None:
+            return "question_required"
+        if trace.pending_mcp_approval is not None:
+            return "confirmation_required"
         if trace.pending_plan_review is not None or any(item.receipt is None for item in trace.workspace_changes):
             return "confirmation_required"
         if any(item.receipt.status == "unknown" for item in trace.workspace_changes):
@@ -192,16 +250,12 @@ class InMemoryInteractionJournal(DeferredConversationJournal):
             raise SessionInputConflict("target_closed", trace.turn_id)
 
     def _bind_followup(self, trace: InteractionTrace) -> None:
-        first = self.pending_followup(trace.principal, trace.session_id)
-        if first is None:
-            if trace.source_platform == "web" and trace.requested_session_creation is not None:
-                raise ConversationWriterBusy("用户输入未受理")
+        if isinstance(trace.input_source, DelegatedTurnSource):
             return
-        if first.turn_id != trace.turn_id:
-            raise ConversationWriterBusy("会话有更早受理的用户输入")
-        if (trace.messages[-1] != first.message or trace.input_artifact_refs != first.input_artifact_refs
-                or trace.requested_session_creation != first.create_session):
-            raise SessionInputConflict("request_conflict", trace.turn_id)
+        first = self.pending_followup(trace.principal, trace.session_id)
+        check_followup_claim(trace, first)
+        if first is None:
+            return
         self._inbox.settle(trace.principal, trace.session_id, first.client_request_id, "bound", turn_id=trace.turn_id)
 
     def pending_followup(self, principal: AuthenticatedPrincipal, session_id: SessionId) -> PendingWebTurn | None:
@@ -352,51 +406,219 @@ class InMemoryInteractionJournal(DeferredConversationJournal):
         return len(claimed)
 
     @staticmethod
-    def _prior_plan_review(trace: InteractionTrace | None, scope: ExecutionScope,
-                           vote: PlanReviewVote) -> PlanReviewResolution | None:
-        if (trace is None or (trace.principal, trace.session_id) != (scope.principal, scope.session_id)
-                or trace.source_platform != "web"):
-            raise ConversationOperationNotFound("轮次不存在")
-        prior = next((item for item in trace.plan_review_resolutions
-                      if (item.plan_id, item.revision) == (vote.plan_id, vote.revision)), None)
-        if prior is not None and prior.decision != vote.decision:
-            raise ConversationOperationConflict("该计划已有决定")
-        return prior
+    def _close_approval(turn: DeferredTurnTransaction, reason: ApprovalClosure) -> None:
+        trace = turn.trace
+        operation = trace.pending_mcp_approval or trace.pending_workspace_approval
+        if operation is None:
+            return
+        message = {"expired": "本轮运行期限已到，审批已关闭，操作未执行。",
+                   "cancelled": "用户已停止审批，操作未执行。",
+                   "channel_unavailable": "原审批渠道或工作区授权已撤销，操作未执行。"}[reason]
+        action_id = operation.command.scope.task_id
+        if trace.pending_mcp_approval is not None:
+            field, name, origin = "mcp_approvals", operation.command.tool_name, operation.command.origin
+            ended = operation.model_copy(update={"closed_reason": reason})
+        else:
+            field, name, origin = "workspace_changes", WORKSPACE_CHANGES, operation.origin
+            ended = operation.model_copy(update={"closed_reason": reason, "receipt": WorkspaceChangeReceipt(
+                command_digest=operation.command.digest, status="blocked", outcomes=())})
+        record = trace.require_tool_decision(origin, action_id)
+        feedback = DecisionFeedback(action_id=action_id, action_name=name, decision_turn=record.step_no,
+            reason_code=reason, message=message, disposition="fail_closed").before_dispatch()
+        intervals = ToolCallInterval.settle_batch((action_id,), datetime.now(UTC),
+                                                  pending={item.call_id: item for item in record.tool_intervals})
+        changes = {field: tuple(ended if item == operation else item for item in getattr(trace, field)),
+                   "inputs": (*trace.inputs, feedback), "revision": trace.revision + 1,
+                   "model_decisions": tuple(item.consume().with_tool_intervals(intervals) if item == record else item
+                                            for item in trace.model_decisions)}
+        if reason == "cancelled":
+            closed = trace.with_failure(ConversationFailureDetail(message=message, reason_code="turn_stopped",
+                                                                  failure_stage="application_runtime"))
+        else:
+            closed = trace.model_copy(update={"final_message": FinalMessage(disposition="limitation",
+                segments=(ConversationAnswerSegment(text=message),)),
+                "timing": trace.timing.finish() if trace.timing else None})
+        turn.trace = closed.model_copy(update=changes)
 
-    def resolve_plan_review(self, scope: ExecutionScope, vote: PlanReviewVote) -> PlanReviewResolution:
-        if (prior := self._prior_plan_review(self.get(scope.turn_id), scope, vote)) is not None:
-            return prior
-        with self.exclusive_run(scope.turn_id), self._deferred_turn(scope.turn_id, write=True) as turn:
-            trace = turn.trace
-            if (prior := self._prior_plan_review(trace, scope, vote)) is not None:
-                return prior
-            review = trace.pending_plan_review
-            if review is None or (review.plan_id, review.plan_revision) != (vote.plan_id, vote.revision):
-                raise ConversationOperationConflict("待审计划的身份或版本已变化")
-            resolution = PlanReviewResolution(**vote.model_dump(), call_id=review.call_id, after_step=trace.current_step_no)
-            changes = {"revision": trace.revision + 1, "inputs": (*trace.inputs, resolution)}
-            if vote.decision == "approve":
-                turn.state = turn.state.model_copy(update={"continuation_parent": parent_task(trace)})
-            else:
-                changes["final_message"] = FinalMessage(disposition="limitation",
-                    segments=(ConversationAnswerSegment(text="用户已拒绝该计划，本轮结束。"),))
-            turn.trace = trace.model_copy(update=changes)
-            return resolution
+    def refresh_approval(self, trace: InteractionTrace, *, available: Callable[[InteractionTrace], bool]) -> InteractionTrace:
+        with self._deferred_turn(trace.turn_id, write=True) as turn:
+            current = turn.trace
+            if current.awaiting_approval:
+                if deadline_elapsed(current.run_deadline_at):
+                    self._close_approval(turn, "expired")
+                elif not available(current):
+                    self._close_approval(turn, "channel_unavailable")
+            return turn.trace
 
     @staticmethod
-    def _check_plan_review_commit(trace: InteractionTrace, previous: InteractionTrace | None) -> bool:
-        prior = previous.plan_review_resolutions if previous is not None else ()
-        current = trace.plan_review_resolutions
-        if prior == current:
-            return False
-        review = previous.pending_plan_review if previous is not None else None
-        new = current[-1] if len(current) == len(prior) + 1 and current[:-1] == prior else None
-        if (new is None or review is None or (new.call_id, new.plan_id, new.revision, new.after_step)
-                != (review.call_id, review.plan_id, review.plan_revision, previous.current_step_no)
-                or trace.inputs != (*previous.inputs, new) or trace.model_decisions != previous.model_decisions
-                or (trace.final_message is not None) != (new.decision == "reject")):
-            raise ConversationOperationConflict("计划决定必须绑定原轮的待审版本")
-        return new.decision == "approve"
+    def _close_question(turn: DeferredTurnTransaction, reason: QuestionClosure) -> None:
+        trace = turn.trace
+        question = trace.pending_question
+        updated = question.model_copy(update={"closed_reason": reason})
+        changes = {"questions": (*trace.questions[:-1], updated), "revision": trace.revision + 1}
+        if reason == "cancelled":
+            turn.trace = trace.with_failure(ConversationFailureDetail(message="用户已停止本轮问答。",
+                reason_code="turn_stopped", failure_stage="application_runtime")).model_copy(
+                    update={"questions": changes["questions"]})
+            return
+        else:
+            changes["final_message"] = FinalMessage(disposition="limitation",
+                segments=(ConversationAnswerSegment(text="本轮运行期限已到，问题已关闭。" if reason == "expired"
+                    else "原提问渠道已停用，无法继续等待答复。"),))
+            changes["timing"] = trace.timing.finish() if trace.timing is not None else None
+        turn.trace = trace.model_copy(update=changes)
+
+    def _refresh_question(self, turn: DeferredTurnTransaction, can_ask: Callable[[InteractionTrace], bool]) -> None:
+        trace = turn.trace
+        if trace.pending_question is None:
+            return
+        if deadline_elapsed(trace.run_deadline_at):
+            self._close_question(turn, "expired")
+        elif not can_ask(trace):
+            self._close_question(turn, "channel_unavailable")
+
+    def refresh_question(self, trace: InteractionTrace, *, can_ask: Callable[[InteractionTrace], bool]) -> InteractionTrace:
+        with self._deferred_turn(trace.turn_id, write=True) as turn:
+            self._refresh_question(turn, can_ask)
+            return turn.trace
+
+    def answer_question(self, scope: ExecutionScope, reply: ClarificationReply, *,
+                        can_ask: Callable[[InteractionTrace], bool]) -> ClarificationReply:
+        with self._deferred_turn(scope.turn_id, write=True) as turn:
+            trace = turn.trace
+            if trace is None or (trace.principal, trace.session_id) != (scope.principal, scope.session_id):
+                raise ConversationOperationNotFound("轮次不存在")
+            question = next((item for item in trace.questions if item.request_id == reply.request_id), None)
+            if question is None:
+                raise ConversationOperationNotFound("问题不存在")
+            if question.answer == reply.answer:
+                return reply
+            if trace.pending_question != question:
+                raise ConversationOperationConflict("该问题已经答复或关闭")
+            self._refresh_question(turn, can_ask)
+            if turn.trace.pending_question is not None:
+                answered = question.model_copy(update={"answer": reply.answer})
+                turn.trace = trace.model_copy(update={"revision": trace.revision + 1,
+                    "questions": (*trace.questions[:-1], answered)})
+                turn.schedule_continuation()
+                return reply
+        raise ConversationOperationConflict("该问题已经过期或渠道不可用")
+
+    @staticmethod
+    def _prior_plan_review(trace: InteractionTrace | None, scope: ExecutionScope,
+                           request_id: str, vote: PlanReviewVote) -> PlanReviewResolution | None:
+        if (trace is None or (trace.principal, trace.session_id) != (scope.principal, scope.session_id)
+                or not direct_user_task(trace)):
+            raise ConversationOperationNotFound("轮次不存在")
+        state = trace.plan_mode
+        review = next((r for r in state.reviews if r.call_id == request_id), None) if state else None
+        if review is None:
+            raise ConversationOperationNotFound("计划审阅请求不存在")
+        if (review.plan_id, review.revision) != (vote.plan_id, vote.revision):
+            raise ConversationOperationConflict("答复与原计划版本不符")
+        prior = next((item for item in state.decisions if item.call_id == request_id), None)
+        if prior is not None and (prior.decision, prior.feedback) != (vote.decision, vote.feedback):
+            raise ConversationOperationConflict("该计划已有决定")
+        if prior is None and deadline_elapsed(trace.run_deadline_at):
+            raise ConversationOperationConflict("该轮次的计划审阅已到期")
+        return prior
+
+    def close_unavailable_plan_review(self, trace: InteractionTrace, *, channel_available: bool) -> bool:
+        with self._deferred_turn(trace.turn_id, write=True) as turn:
+            current = turn.trace
+            if current.pending_plan_review is None:
+                return False
+            if deadline_elapsed(current.run_deadline_at):
+                message = "本轮运行期限已到，计划审阅已关闭。"
+            elif not channel_available:
+                message = "原计划审阅渠道已停用，本轮结束。"
+            else:
+                return False
+            turn.trace = current.model_copy(update={
+                "revision": current.revision + 1,
+                "plan_mode": current.plan_mode.model_copy(update={"cancelled": True}),
+                "final_message": FinalMessage(disposition="limitation", segments=(ConversationAnswerSegment(text=message),)),
+                "timing": current.timing.finish() if current.timing else None,
+            })
+            return True
+
+    def resolve_plan_review(self, scope: ExecutionScope, request_id: str, vote: PlanReviewVote, *,
+                            channel_available: bool) -> PlanReviewResolution:
+        if (prior := self._prior_plan_review(self.get(scope.turn_id), scope, request_id, vote)) is not None:
+            return prior
+        with self._deferred_turn(scope.turn_id, write=True) as turn:
+            return self._write_plan_review(turn, scope, request_id, vote, channel_available=channel_available)
+
+    def _write_plan_review(self, turn: DeferredTurnTransaction, scope: ExecutionScope,
+                           request_id: str, vote: PlanReviewVote, *, channel_available: bool) -> PlanReviewResolution:
+        trace = turn.trace
+        if (prior := self._prior_plan_review(trace, scope, request_id, vote)) is not None:
+            return prior
+        if not channel_available or trace.pending_plan_review is None or trace.plan_mode is None:
+            raise ConversationOperationConflict("待审计划的身份或版本已变化")
+        state, resolution = trace.plan_mode.resolve(vote)
+        changes = {"revision": trace.revision + 1, "plan_mode": state}
+        if vote.decision in {"approve", "revise"}:
+            turn.schedule_continuation()
+        else:
+            changes["final_message"] = FinalMessage(disposition="limitation",
+                segments=(ConversationAnswerSegment(text="用户已取消规划，本轮结束。"),))
+        turn.trace = trace.model_copy(update=changes)
+        return resolution
+
+    @staticmethod
+    def _check_plan_commit(trace: InteractionTrace, previous: InteractionTrace | None) -> None:
+        before = previous.plan_mode if previous is not None else None
+        after = trace.plan_mode
+        if before == after:
+            return
+        if after is None or not user_task(trace) or after.turn_id != trace.turn_id:
+            raise ConversationOperationConflict("规划必须绑定同一个直接用户轮次")
+        if before is None:
+            if after.reviews or after.decisions or after.cancelled:
+                raise ConversationOperationConflict("首次进入规划时不可写入审阅或决定")
+            return
+        if ((before.plan_id, before.turn_id, before.entry, before.entered_after_step) !=
+            (after.plan_id, after.turn_id, after.entry, after.entered_after_step)
+                or before.cancelled or after.reopened_after_revision < before.reopened_after_revision
+                or after.reviews[:len(before.reviews)] != before.reviews
+                or after.decisions[:len(before.decisions)] != before.decisions):
+            raise ConversationOperationConflict("已提交的规划和版本历史不可改写")
+        new_reviews = after.reviews[len(before.reviews):]
+        new_decisions = after.decisions[len(before.decisions):]
+        if len(new_reviews) > 1 or len(new_decisions) > 1 or (new_reviews and new_decisions):
+            raise ConversationOperationConflict("一次提交只可发布一个审阅版本或用户决定")
+        if after.reopened_after_revision != before.reopened_after_revision and (
+                before.phase != "approved" or after.reopened_after_revision != before.revision or new_reviews or new_decisions):
+            raise ConversationOperationConflict("只能在已批准版本之后重新开启规划")
+        if new_reviews:
+            review = new_reviews[0]
+            if not direct_user_task(trace) or before.phase != "planning" or not any(record.step_no == review.step_no and any(
+                    item.operation == "exit_plan_mode" and item.call_id == review.call_id
+                    and item.status == "accepted" and item.plan_revision == review.revision
+                    for item in record.dispositions) for record in trace.model_decisions):
+                raise ConversationOperationConflict("方案版本必须绑定当前模型步骤的送审调用")
+        if new_decisions:
+            review = previous.pending_plan_review
+            decision = new_decisions[0]
+            if (review is None or (decision.call_id, decision.plan_id, decision.revision, decision.after_step)
+                    != (review.call_id, review.plan_id, review.revision, review.step_no)
+                    or trace.inputs != previous.inputs or trace.model_decisions != previous.model_decisions):
+                raise ConversationOperationConflict("计划决定必须绑定原轮的待审版本")
+        if after.cancelled and trace.final_message is None:
+            raise ConversationOperationConflict("取消规划必须结束原轮")
+
+    @staticmethod
+    def _check_todo_commit(trace: InteractionTrace, previous: InteractionTrace | None) -> None:
+        prior = previous.todo_revisions if previous is not None else ()
+        current = trace.todo_revisions
+        updates = current[len(prior):]
+        if current[:len(prior)] != prior or len(updates) > 1:
+            raise ConversationOperationConflict("待办修订只能顺序追加")
+        if updates and (updates[0].ref.writer_turn_id != trace.turn_id or not any(
+                call.operation == "todo_write" and call.status == "accepted" and call.todo_ref == updates[0].ref
+                for record in trace.model_decisions for call in record.dispositions)):
+            raise ConversationOperationConflict("待办修订必须绑定本轮接纳的清单写入调用")
 
     def _check_revision(self, trace, previous, expected_revision):
         if previous == trace:
@@ -408,7 +630,9 @@ class InMemoryInteractionJournal(DeferredConversationJournal):
             previous.revision if previous else 0
         ) != expected or trace.revision != expected + 1:
             raise ConversationOperationConflict("interaction journal revision changed")
-        approved_plan = self._check_plan_review_commit(trace, previous)
+        self._check_plan_commit(trace, previous)
+        self._check_todo_commit(trace, previous)
+        validate_question_progress(previous.questions if previous is not None else (), trace.questions)
         history_before = previous.history_activations if previous is not None else ()
         activations = trace.history_activations[len(history_before):]
         if (trace.history_activations[:len(history_before)] != history_before or len(activations) > 1
@@ -418,14 +642,14 @@ class InMemoryInteractionJournal(DeferredConversationJournal):
             previous.principal != trace.principal
             or previous.session_id != trace.session_id
             or previous.source_platform != trace.source_platform
+            or previous.input_source != trace.input_source
             or previous.inherited_read_only != trace.inherited_read_only
             or previous.goal_round != trace.goal_round
             or previous.goal_job_origin != trace.goal_job_origin
             or previous.job_result != trace.job_result
             or previous.direct_goal_command != trace.direct_goal_command
             or previous.requested_session_creation != trace.requested_session_creation
-            or not previous.execution_restrictions.issubset(
-                trace.execution_restrictions | ({"plan_review"} if approved_plan else set()))
+            or not (previous.execution_restrictions - {"plan_review"}).issubset(trace.execution_restrictions)
             or previous.messages != trace.messages
             or previous.input_artifact_refs != trace.input_artifact_refs
             or previous.deployment_digest != trace.deployment_digest
@@ -440,7 +664,20 @@ class InMemoryInteractionJournal(DeferredConversationJournal):
             raise ConversationOperationConflict(
                 "interaction journal input binding changed"
             )
+        prior_approvals = previous.mcp_approvals if previous is not None else ()
+        validate_mcp_approval_progress(prior_approvals, trace.mcp_approvals)
+        for operation in trace.mcp_approvals[len(prior_approvals):]:
+            command = operation.command
+            if (not operation.pending_approval or command.scope.principal != trace.principal
+                    or command.scope.session_id != trace.session_id or command.scope.turn_id != trace.turn_id
+                    or trace.pending_workspace_approval is not None or trace.final_message is not None):
+                raise ConversationOperationConflict("新 MCP 审批请求缺少独立的原轮调用或已经关闭")
+            record = trace.require_tool_decision(command.origin, operation.request_id)
+            if record.consumed or record != trace.pending_main_decision:
+                raise ConversationOperationConflict("MCP 审批必须属于待结算的原模型步骤")
         if previous is not None:
+            if previous.failure is not None and trace.failure != previous.failure:
+                raise ConversationOperationConflict("已结算的轮次失败不可改写")
             if previous.timing != trace.timing:
                 clock = previous.timing
                 finished = trace.timing
@@ -475,6 +712,27 @@ class InMemoryInteractionJournal(DeferredConversationJournal):
             updated = InteractionTrace.model_validate(updated.model_dump(mode="python"))
             self.put(updated, expected_revision=latest.revision)
             return updated
+
+    def decide_approval(self, scope: ExecutionScope, reply: ApprovalDecisionReceipt, *,
+                        available: Callable[[InteractionTrace], bool]) -> ApprovalDecisionReceipt:
+        """A short storage transaction arbitrates votes independently of the execution lease."""
+        with self._deferred_turn(scope.turn_id, write=True) as turn:
+            trace = turn.trace
+            if trace is None or (trace.session_id, trace.principal) != (scope.session_id, scope.principal):
+                raise ConversationOperationNotFound("审批请求不存在")
+            decided = apply_approval_decision(trace, reply)
+            if decided is trace:
+                return reply
+            if deadline_elapsed(trace.run_deadline_at):
+                self._close_approval(turn, "expired")
+            elif not available(trace):
+                self._close_approval(turn, "channel_unavailable")
+            else:
+                turn.trace = decided
+                turn.expected_revision = trace.revision
+                turn.schedule_continuation()
+                return reply
+        raise ConversationOperationConflict("审批已过期或应答入口已关闭")
 
     def begin_main_step(self, scope: ExecutionScope, default: ModelSelection | None,
                         transport_identity: Callable[[ModelSelection], str] | None = None) -> InteractionTrace:

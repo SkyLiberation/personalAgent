@@ -52,7 +52,7 @@ class HistoryNode(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     turn_id: TurnId
-    kind: Literal["user", "steer", "goal_command", "answer", "assistant", "result", "summary", "placeholder", "feedback"]
+    kind: Literal["user", "steer", "question_answer", "goal_command", "answer", "assistant", "result", "summary", "placeholder", "feedback"]
     step_no: int | None = Field(default=None, ge=0)
     call_id: str | None = None
     ordinal: int = Field(default=0, ge=0)

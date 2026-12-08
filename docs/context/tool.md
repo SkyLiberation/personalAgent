@@ -13,17 +13,17 @@
 | 工具组 | 模型调用名 | 用途及可见条件 |
 | --- | --- | --- |
 | `files_and_artifacts` | `tool_read_file`、`tool_grep_file` | 按 `file_path` 读取和搜索当前有权访问的文本。搜索依赖已装配的搜索适配器。启用获准的任务工作区时，读取还可用于 `/tmp` 文件。 |
-| `files_and_artifacts` | `tool_create_artifact`、`tool_edit` | 创建草稿，或精确替换既有草稿中的文本。任务 Bash 可用时，`tool_edit` 也可编辑其中已读取的 `/tmp` 文件。 |
+| `files_and_artifacts` | `tool_create_artifact`、`tool_edit` | 创建草稿，或精确替换既有草稿中的文本。工作区开放精确编辑时，`tool_edit` 也可直接编辑其中已读取的文件。 |
 | `bash` | `tool_bash` | 在隔离容器中执行命令。本轮须绑定执行许可且有可用的执行预算。 |
 | `skills` | `tool_load_skill` | 按当前会话可见的技能名称读取说明。[Skill 处理流程](skill.md) |
 | `network` | `tool_web_search`、`tool_web_read` | 发现网页来源，或读取指定 URL 的正文。搜索依赖可用搜索配置，读取依赖网页抓取服务。 |
 | `workspace_changes` | `tool_prepare_workspace_changes` | 在绑定了获准工作区的入口，提交建目录和移动文件的清单供确认。 |
 | `retrieval_experiment` | `tool_retrieval_experiment` | 运行开发实验、冻结结果或执行最终评测。本轮须绑定实验部署。 |
-| `conversation_control` | `get_goal`、`create_goal`、`update_goal`、`control_restrict_execution`、`control_working_plan`、`control_request_clarification`、`control_report_turn_status` | 三个 Goal 工具只对常驻 Web 顶层会话可用。普通问题首步可直接回答。[测试模式的可见性](../topics/runtime.md#回答测试模式) |
+| `conversation_control` | `get_goal`、`create_goal`、`update_goal`、`control_restrict_execution`、`exit_plan_mode`、`todo_write`、`control_request_clarification`、`control_report_turn_status` | 三个 Goal 工具只对常驻 Web 顶层会话可用。方案送审受规划状态和渠道约束，Todo 用于报告当前任务的进度。[本地控制的可见性](local-tools.md) |
 
 ### 会话附件
 
-Runtime 将可见附件的文件名与大小附在原上传轮的 `user` 消息中。当前会话读搜工具可访问文本时，同时提供 `file_path`。同一版本在请求中只有一份附件说明。宿主启动自动轮时，附件由原用户消息接续。历史压缩仍保留这条消息及附件定位。Bash 按执行授权只读挂载输入，模型可通过 Bash 工具说明中的目录查找文件。[消息投影](../../src/personal_agent/application/conversation/interaction_projection.py) · [文件门面](../../src/personal_agent/application/conversation/file_tools.py) · [共享卷的输入范围](../optimization/to_verify/python-data-analysis-tool.md#共享工作区的命令输入)
+Runtime 将可见附件的文件名与大小附在原上传轮的 `user` 消息中。当前会话读搜工具可访问文本时，同时提供 `file_path`。同一版本在请求中只有一份附件说明。宿主启动自动轮时，附件由原用户消息接续。历史压缩仍保留这条消息及附件定位。Bash 按执行授权只读挂载输入，模型可通过 Bash 工具说明中的目录查找文件。[消息投影](../../src/personal_agent/application/conversation/interaction_projection.py) · [文件门面](../../src/personal_agent/application/conversation/file_tools.py) · [工作区输入与授权](../adr/0076-session-workspace-sandbox.md)
 
 以下是更换会话 Goal 前的历史样本。LongDS Task 3 第 34 轮第 6 步的同源回放验证了附件检查工具退役后的请求投影。该请求保留 9 项声明，分别为 `tool_read_file`、`tool_grep_file`、`tool_create_artifact`、`tool_bash`、`tool_edit`、`control_working_plan`、`control_report_turn_status`、`submit_goal_patch` 和 `read_current_goal`。[LongDS 工具声明回放](../../.tmp/inspect-artifact-retirement-20261121/report.json)
 
@@ -42,7 +42,7 @@ Runtime 将可见附件的文件名与大小附在原上传轮的 `user` 消息�
 | 需求 | 决定 | 验收 |
 | --- | --- | --- |
 | F1 回执提供可执行的续读入口 | 采用 [DeepSeek Harness 固定实现](https://github.com/deepseek-ai/deepseek-harness/blob/39163dd30f703a79079e2d2446545cff3c453738/packages/spill/spill-policy/src/index.ts#L92-L150)。超限后将原始正文一次写入应用数据目录下的会话子目录，原调用回执提供文件路径。路径相对会话文件系统根。继续复用 Artifact 的不可变文件、摘要和内部来源身份，支持引用、跨轮恢复和 Bash 命令恢复。删除 `action_output` 通用成品写入口。 | 回放真实商品结果，校验原始字节、文件提交、回执配对、限长预览、只读分页、搜索命中及续页。 |
-| F2 稳定工具契约与权限 | 替换旧三种结果读取能力为 `read_file` 和 `grep_file`。已经授权的普通 Artifact 通过 `artifacts/<ID>` 路径读取。Runtime 依据当前任务已提交事实匹配精确路径，文件存储继续校验归属和内容摘要。工具 Schema 保持参数形状，观察到的新文件只加在工具回执中。Bash 的容器读取范围由[工作区输入契约](../optimization/to_verify/python-data-analysis-tool.md#任务工作区的内容边界)确定。 | 同轨迹对照新增文件前后，Schema 字节一致，旧工具名消失，指定路径可读，跨会话、未发布路径和路径穿越请求被拒绝。核对 Bash 挂载和读搜的原件路径。 |
+| F2 稳定工具契约与权限 | 替换旧三种结果读取能力为 `read_file` 和 `grep_file`。已经授权的普通 Artifact 通过 `artifacts/<ID>` 路径读取。Runtime 依据当前任务已提交事实匹配精确路径，文件存储继续校验归属和内容摘要。工具 Schema 保持参数形状，观察到的新文件只加在工具回执中。Bash 的读取范围由[会话沙箱](../adr/0076-session-workspace-sandbox.md)决定。 | 同轨迹对照新增文件前后，Schema 字节一致，旧工具名消失，指定路径可读，跨会话、未发布路径和路径穿越请求被拒绝。核对 Bash 挂载和读搜的原件路径。 |
 | F3 保留跨轮依据 | 原调用回执携带路径，压缩后通过已有原件定位区继续提供路径。成功续读及搜索仍按内部来源和正文范围归因。失败保存只返回限长预览和原因。按已保存结果约束重复抓取。 | 回放归档中的真实回执及其有效后续读取。验证文件重启可读，压缩定位能指回同一文件，保存失败不产生可执行路径。使用同端点可比的 MiniMax replay 核对缓存用量；正式用例结果独立记录。 |
 | F4 按需补读 | 外置结果是否还需查阅由模型依据当前用户目标决定。Conversation 按原交付契约处理最终答复，移除逐份检查外置结果读取回执的规则和对应拒绝提示。 | 从 GDP 正式轨迹第 26 轮交付判定前的已提交状态，通过正式 HTTP 入口回放。相同输入下旧运行时拒绝，新运行时提交原答复，零新增模型请求和外部写入。原整题评分和历史运行保留独立身份。 |
 
@@ -62,7 +62,7 @@ Runtime 将可见附件的文件名与大小附在原上传轮的 `user` 消息�
 
 普通工具回执按 JSON 序列化后的 UTF-8 体积检查 **50 KiB（51,200 字节）**上限，正文、预览和元数据共用。续读与搜索窗口沿用独立的 20,000 字符限制，完整模型请求继续独立检查容量。[体积检查](../../src/personal_agent/application/conversation/observation_bounds.py) · [原始契约](../adr/0013-bounded-observation-and-offloaded-read.md)
 
-Bash 由执行服务对已捕获的 stdout、stderr 分别提供至多 **64,000 字节**的有效 UTF-8 尾部预览，短流完整显示。原生回执保留截断标记、退出状态和模型当前可读的 Artifact 定位。Conversation 直接投影已限长的 Bash 回执，完整模型请求仍参与容量计量。历史已保存回执按原记录显示。[Bash 双流尾部预览规格](../optimization/to_verify/python-data-analysis-tool.md#bash-双流尾部预览)
+Bash 由执行服务对已捕获的 stdout、stderr 分别提供至多 **64,000 字节**的有效 UTF-8 尾部预览，短流完整显示。原生回执保留截断标记、退出状态和模型当前可读的 Artifact 定位。Conversation 直接投影已限长的 Bash 回执，完整模型请求仍参与容量计量。历史已保存回执按原记录显示。[Bash 执行服务](../../src/personal_agent/application/bash_execution/service.py)
 
 ## 2. 外置原件并返回限长回执
 

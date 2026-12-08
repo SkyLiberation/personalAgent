@@ -136,6 +136,7 @@ def build_mcp_tool(
         ),
         "mcp": MCPToolMetadata(mapping.business_role, mapping.binding_group_ref, mapping.resource_locator_arg),
         "binding_identity": identity,
+        "approval_visible_arguments": mapping.approval_visible_arguments,
         "mcp_tool_loading": server.tool_loading,
         "model_integer_string_fields": mapping.model_integer_string_fields,
         "result_contract": MCP_RESULT_CONTRACT,

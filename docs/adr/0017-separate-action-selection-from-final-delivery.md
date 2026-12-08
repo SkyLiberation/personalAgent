@@ -16,4 +16,4 @@
 
 - `HARNESS-003` target `20260831T053359.624686Z-9232-a8b902dd` 为 1/1，11 个模型回合、14 次调用、97,363 tokens。第二轮未重复读取原始档案，最终稿在修订后核验通过。
 - 工具协议横切归档 `20260831T054359.245940Z-19676-8b59b6c6` 为整例 3/4、协议检查 4/4。E16 的 GitHub 401 保持原失败身份。独立协议因果对照未完成。
-- 2026-10-23 的 LongDS 首轮暴露旧自动切换会在没有 `prepare_final` 时提前关闭工具。该自动入口先行删除，后继原生协议另有验证。[LongDS 阶段记录](../optimization/to_verify/verify_results/longds-analysis.md#11-l1-结果与首个因果切片)
+- 2026-10-23 的 LongDS 首轮暴露旧自动切换会在没有 `prepare_final` 时提前关闭工具。该自动入口先行删除，后继原生协议另有验证。[LongDS 阶段记录](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/verify_results/longds-analysis.md#11-l1-结果与首个因果切片)

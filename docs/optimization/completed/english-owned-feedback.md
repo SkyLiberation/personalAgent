@@ -10,7 +10,7 @@
 
 Runtime 继续拥有权限、执行、预算和恢复事实；语言资源不改变 Schema、错误分类、校验条件、重试或完成判断。原用户、来源、历史、代码、程序输出及已保存业务文字保持原样。Capture 在构造时选择或接收 Catalog，并注入自己创建的默认 URL provider，不由 Runtime 事后修改已有依赖。
 
-源版本、变量及注册规则由 [Prompt 规范](../../../src/personal_agent/kernel/prompt_templates/AGENTS.md)拥有；当前装配由[架构正文](../../architecture/cross-cutting.md#2-模型调用的实际组合)拥有。采用的是既有显式语言资源机制，外部源码与本工程适用边界见[整体语言规格](../to_verify/prompt-language-selection.md#4-外部依据与采用范围)。
+源版本、变量及注册规则由 [Prompt 规范](../../../src/personal_agent/kernel/prompt_templates/AGENTS.md)拥有；当前装配由[架构正文](../../architecture/cross-cutting.md#2-模型调用的实际组合)拥有。采用的是既有显式语言资源机制，外部源码与本工程适用边界见[整体语言规格](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/prompt-language-selection.md#L38)。
 
 ## 已验证范围与接入
 

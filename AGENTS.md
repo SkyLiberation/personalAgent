@@ -18,7 +18,7 @@
 
 ### 2.1 证据先于设计
 
-- 按第 4 节取得分类证据，证据不足时停止对应生产变更。初始设计文档先记录问题、待证假设与验收计划；生产方案准入须说明已证明问题、责任主体、最小因果改动、反事实和撤回条件，具体执行 [EVD](docs/devSpec/change-evidence.md)。
+- 按第 4 节取得分类证据，证据不足时停止对应生产变更。初始设计文档先记录问题、待证假设与验收计划；生产方案准入须说明已证明问题、责任主体、解决根因所需的改动、反事实和撤回条件，具体执行 [EVD](docs/devSpec/change-evidence.md)。
 - 优化以真实 E2E 或其真实中间产物为依据，按实现前已确定用例验收。达到条件即关闭对应问题，不追加泛化、稳定性或范围外门槛；后续新真实 E2E 复现同一失败时再重新打开。执行 [EVD 闭环规则](docs/devSpec/change-evidence.md#14-真实用例驱动优化与验收闭环)。
 - Product E2E 必须由目标用户的自然表达进入正式入口，经过生产 Composition Root、真实模型和 canonical 决策、执行、Verification、Completion 链路。脚本替代模型决策、直调组件或注入中间结果只能证明其实际边界，不能作为产品 E2E、baseline 或发布证据。
 - E2E 自动断言用户结果与必要反事实；对象、调用、Trace、状态或局部通过不能替代用户结果。原始用户结果与局部检查点分别计分，按最早责任与因果关系归因；内部路径只有属于公开契约时才能作为产品通过条件，独立后续失败不否定已成立机制。
@@ -32,9 +32,9 @@
 - 每个业务事实有唯一责任主体、canonical model 和合法业务写入口。来源、生命周期、失效与重建规则明确；禁止独立可写镜像。派生缓存与只读投影按 [ARC](docs/devSpec/architecture-ownership.md#61-派生缓存与投影)管理。
 - 模型或外部权威拥有开放语义；确定性代码拥有权限、唯一推导、状态迁移和不变量；执行系统产生执行事实；Verifier 判断语义满足；Completion Gate 检查 required result contract 的证据。分层与模型边界执行 [ARC](docs/devSpec/architecture-ownership.md)。
 
-### 2.3 只实现最小生产纵向切片
+### 2.3 按业务职责设计架构并完整落实
 
-- 在满足当前目标和必要约束的合理方案中，选择整体理解与维护成本更低者；不为少改代码保留不合理旧方案。方案选择与新增复杂度按 [EVD](docs/devSpec/change-evidence.md#5-复杂度说明complexity-justification)说明依据。
+- 先根据业务场景划分职责，让同一业务规则与状态内聚，独立变化的职责通过明确契约协作。在满足业务目标与约束的方案中，优先选择职责清晰、耦合低且易于维护的架构，再确定本次完整交付所需的改动。方案选择与新增复杂度按 [EVD](docs/devSpec/change-evidence.md#5-复杂度说明complexity-justification)说明依据。
 - 同一职责只保留一套现行设计与契约，迁移全部生产者、消费者和文档，删除旧路径；合法操作与适配器差异按 [ARC](docs/devSpec/architecture-ownership.md#11-同一职责采用唯一契约)界定。
 - 新结构有明确职责、正式入口、装配点、真实消费者和必要性依据，持久化事实有真实读写者。按 [ARC 可达性](docs/devSpec/architecture-ownership.md#7-生产可达性)检查，禁止为未来可能性预建结构。
 - 依赖方向为 `Interface -> Application Capability -> Domain/Product Aggregate`。Application 依赖 Port；外层实现 Port，在 Composition Root 装配。

@@ -36,7 +36,7 @@ Verifier 的开放语义输出由模型或外部权威拥有；引用集合、di
 
 ## 当前生产实例
 
-普通交付与检索实验的边界见上文。历史通用语义核验的接入与证据保留在[旧版规格](../optimization/to_verify/analysis-goal-maintenance.md#已确认的耦合与参考实现)。
+普通交付与检索实验的边界见上文。历史通用语义核验的接入与证据保留在[旧版规格](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/analysis-goal-maintenance.md#L112)。
 
 ## Conversation Grounded Answer
 

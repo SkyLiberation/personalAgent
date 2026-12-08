@@ -6,7 +6,7 @@
 
 [ADR 0022](0022-conversation-owned-citations-and-support-repair.md)的逐字引用候选在正式路径反复把来源原文错填到草稿定位字段。改为 `FinalMessage.segments` 保存唯一正文，`message` 从有序分段拼接。生成器选择已公布的可见证据，绑定器从当次输入恢复原文。该分工消除了重复正文和模型计算定位的责任。[现行结果类型](../../src/personal_agent/application/conversation/models.py) · [引用编号](../topics/context-engineering.md#可见证据的随文引用编号)
 
-当时的目录由现有输入重建，未形成另一个持久事实。采用 Claude Citations 和 Gemini grounding 的分段与引用分工。引用合法性由代码检查，事实支持由适用核验判断。[设计对照与历史结果](../optimization/answer-object-mismatch.md#95-原生正文分段与引用交接验证)
+当时的目录由现有输入重建，未形成另一个持久事实。采用 Claude Citations 和 Gemini grounding 的分段与引用分工。引用合法性由代码检查，事实支持由适用核验判断。[设计对照与历史结果](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/answer-object-mismatch.md#L769)
 
 ## 历史验证
 

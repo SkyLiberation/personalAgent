@@ -19,10 +19,10 @@ import {
   retryGraphSync,
   setApiKey,
   setInvestigationProjectPaused,
+  setSessionPlanMode,
+  stopConversationTurn,
   submitSessionInput,
   withdrawSessionInput,
-  resolvePlanReview,
-  resolveWorkspaceChange,
   observeConversationSession,
   type SessionInput,
   type SessionInputReceipt,
@@ -32,6 +32,8 @@ import {
   type Citation,
   type ConversationVisibleMessage,
   type ObservedTurn,
+  type PlanModeCommand,
+  type PlanModeSelection,
   type DigestResponse,
   type GraphTopology,
   type Note,
@@ -41,10 +43,14 @@ import {
 } from "./api";
 import ForceGraph2D from "react-force-graph-2d";
 import { ConversationMetricsPanel } from "./ConversationMetricsPanel";
-import { ConversationMessageBody, isUserConversationMessage, MarkdownAnswer } from "./ConversationMessageBody";
+import { ConversationMessageBody, isTurnInputMessage, MarkdownAnswer } from "./ConversationMessageBody";
+import { PlanReviewHistory, TodoProgress } from "./PlanModeCards";
+import { PendingInteractionCard } from "./PendingInteractionCard";
 import { TaskOutcomePanel } from "./TaskOutcomePanel";
 import { SessionModelChooser } from "./SessionModelChooser";
+import { SessionSandboxChooser } from "./SessionSandboxChooser";
 import { applyObservation, ObservationGap, type SessionProjection } from "./sessionObservation";
+import type { SandboxSelection } from "./sessionSandboxApi";
 import { describeTurnActivity } from "./turnActivity";
 
 function loadUserId(): string {
@@ -101,11 +107,14 @@ type AskHistoryView = AskHistoryItem & {
   traceRevision?: number;
   closedSteps?: number[];
   goalRound?: ObservedTurn["goal_round"];
-  pendingPlan?: ObservedTurn["pending_plan"];
-  pendingConfirmation?: ObservedTurn["pending_confirmation"];
+  pendingInteraction?: ObservedTurn["pending_interaction"];
+  planMode?: ObservedTurn["plan_mode"];
+  todo?: ObservedTurn["todo"];
   jobResultOriginTurnId?: ObservedTurn["job_result_origin_turn_id"];
   activity: ObservedTurn["activity"];
   disposition: ObservedTurn["disposition"];
+  failure: ObservedTurn["failure"];
+  model_retry: ObservedTurn["model_retry"];
   turnId?: string;
   messages?: ConversationVisibleMessage[];
   resources?: ObservedTurn["resources"];
@@ -146,6 +155,7 @@ export default function App() {
   const [sending, setSending] = useState(false);
   const [inbox, setInbox] = useState<SessionInputReceipt[]>([]);
   const [activeTurnId, setActiveTurnId] = useState<string | null>(null);
+  const [stoppingTurn, setStoppingTurn] = useState<string | null>(null);
   const [refreshTurnVersion, setRefreshTurnVersion] = useState(0);
   const [notes, setNotes] = useState<Note[]>([]);
   const [digest, setDigest] = useState<DigestResponse | null>(null);
@@ -172,15 +182,25 @@ export default function App() {
   const [activeCitationKey, setActiveCitationKey] = useState<string | null>(null);
   const [observation, setObservation] = useState<{key: string; status: ObservationStatus; seq?: number}>();
   const [modelRefresh, setModelRefresh] = useState<{key: string; version: number}>();
+  const [planSelectionView, setPlanSelectionView] = useState<{key: string; selection: PlanModeSelection | null}>();
+  const [sandboxSelectionView, setSandboxSelectionView] = useState<{key: string; selection: SandboxSelection | null}>();
+  const [planDraftKey, setPlanDraftKey] = useState<string | null>(null);
+  const [planCommandBusy, setPlanCommandBusy] = useState(false);
+  const pendingPlanCommand = useRef<{key: string; command: PlanModeCommand} | null>(null);
   const attachmentUploadRef = useRef<AbortController | null>(null);
   const conversationKey = conversationSessionKey(userId, sessionId);
   const observationStatus = observation?.key === conversationKey ? observation.status : "connecting";
   const observing = observationStatus === "live";
   const activeTurn = askHistory.find((item) => item.turnId === activeTurnId && item.session_id === sessionId && item.user_id === userId);
+  const planSelection = planSelectionView?.key === conversationKey ? planSelectionView.selection : null;
+  const planDraft = planDraftKey === conversationKey;
+  const queuedPlan = planSelection?.action === "enter" && planSelection.state === "queued";
+  const activePlanning = activeTurn?.planMode?.phase === "planning";
+  const planTarget = observing && !activeTurn?.jobResultOriginTurnId && !activeTurn?.goalRound ? activeTurn?.turnId : undefined;
   const canSteer = observing && !activeTurn?.jobResultOriginTurnId
     && (activeTurn?.activity.state === "pending" || activeTurn?.activity.state === "waiting_results");
-  const reviews = observing ? askHistory.filter((item) => item.session_id === sessionId && item.user_id === userId
-    && item.turnId && item.activity.state === "approval") : [];
+  const pendingRequests = observing ? askHistory.filter((item) => item.session_id === sessionId && item.user_id === userId
+    && item.turnId && item.pendingInteraction) : [];
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   // Tracks the session the user is actually viewing, so a refresh that started
   // before a session switch can't clobber the newly-opened session's thread.
@@ -223,11 +243,13 @@ export default function App() {
     function render(view: SessionProjection) {
       setInbox(view.inputs);
       setSessionGoalView(view.goal);
+      setPlanSelectionView({key: conversationKey, selection: view.planSelection});
+      setSandboxSelectionView({key: conversationKey, selection: view.sandboxMode});
       const tail = view.turns.at(-1);
       setActiveTurnId(tail && tail.activity.state !== "finished" ? tail.turn_id : null);
       const history = view.turns.map<AskHistoryView>((turn) => {
         return {
-          pendingPlan: turn.pending_plan, pendingConfirmation: turn.pending_confirmation,
+          pendingInteraction: turn.pending_interaction, planMode: turn.plan_mode, todo: turn.todo,
           id: turn.turn_id, user_id: userId, session_id: sessionId,
           question: turn.goal_round?.objective ?? turn.messages.find((message) => message.kind === "request")?.text ?? "",
           answer: turn.messages.find((message) => message.kind === "answer")?.text ?? "",
@@ -236,7 +258,7 @@ export default function App() {
           turnId: turn.turn_id, turnNumber: turn.number, traceRevision: turn.revision, closedSteps: turn.closed_steps,
           goalRound: turn.goal_round, jobResultOriginTurnId: turn.job_result_origin_turn_id, inputArtifacts: turn.input_artifacts,
           messages: turn.messages, resources: turn.resources,
-          activity: turn.activity, disposition: turn.disposition,
+          activity: turn.activity, disposition: turn.disposition, failure: turn.failure, model_retry: turn.model_retry,
         };
       }).reverse();
       setAskHistory(history);
@@ -284,6 +306,8 @@ export default function App() {
           setAllAskHistory((current) => current.filter((item) => item.session_id !== sessionId || item.user_id !== userId));
           setInbox([]);
           setSessionGoalView({goal: null});
+          setPlanSelectionView({key: conversationKey, selection: null});
+          setSandboxSelectionView(undefined);
           setActiveTurnId(null);
           setObservationStatus(error.status === 404 && !hasSessionRecords ? "empty" : "unavailable");
           return;
@@ -509,7 +533,12 @@ export default function App() {
       else await submitGoalCommand(text);
       return;
     }
-    if (mode === "steer" && (!activeTurnId || !canSteer || pendingFile)) return;
+    if (/^\/plan$/i.test(text)) {
+      if (pendingFile) setStatus("请把附件和任务一起发送，或单独提交 /plan。");
+      else await submitPlanMode("enter", planTarget, text);
+      return;
+    }
+    if (mode === "steer" && (!activeTurnId || !canSteer || pendingFile || planDraft || /^\/plan\s/i.test(text))) return;
     setSending(true);
     try {
       const pending = readUnconfirmedInput(conversationKey);
@@ -532,6 +561,7 @@ export default function App() {
           setPendingFile(null);
         }
         input = {mode: "followup", text, client_request_id: crypto.randomUUID(), input_artifact_refs,
+          plan_mode: planDraft,
           create_session: !(sessionGoalView.goal || serverSessions.some((item) => item.session_id === sessionId && item.latest_turn_id)
             || askHistory.some((item) => item.session_id === sessionId && item.turnId)
             || inbox.some((item) => item.mode === "followup" && ["queued", "bound"].includes(item.state)))};
@@ -541,6 +571,7 @@ export default function App() {
       rememberUnconfirmedInput(conversationKey);
       if (activeSessionRef.current !== sessionId) return;
       setQuestion((draft) => draft.trim() === text ? "" : draft);
+      if (mode === "followup") setPlanDraftKey(null);
       setStatus(receipt.state === "bound" ? "已接入轮次。" : receipt.state === "queued" ? "已受理。" : "该条输入已结束。");
       setRefreshTurnVersion((value) => value + 1);
     } catch (error) {
@@ -569,21 +600,32 @@ export default function App() {
     }
   }
 
-  async function voteOnPlan(turnId: string, plan: NonNullable<ObservedTurn["pending_plan"]>, decision: "approve" | "reject") {
+  async function submitPlanMode(action: PlanModeCommand["action"], targetTurnId?: string, slashCommand?: string) {
+    if (planCommandBusy) return;
+    const pending = pendingPlanCommand.current;
+    const command = pending?.key === conversationKey && pending.command.action === action
+      && pending.command.target_turn_id === targetTurnId ? pending.command
+      : {action, target_turn_id: targetTurnId, client_request_id: crypto.randomUUID()};
+    pendingPlanCommand.current = {key: conversationKey, command};
+    setPlanCommandBusy(true);
     try {
-      await resolvePlanReview(turnId, plan, decision);
-      if (activeSessionRef.current === sessionId) setRefreshTurnVersion((value) => value + 1);
+      const result = await setSessionPlanMode(sessionId, command);
+      pendingPlanCommand.current = null;
+      if (activeSessionRef.current !== sessionId) return;
+      if (slashCommand) setQuestion((draft) => draft.trim() === slashCommand ? "" : draft);
+      setPlanDraftKey(null);
+      const status = result.state === "refused" ? result.reason ?? "当前任务无法进入规划。"
+        : result.state === "cancelled" ? "规划已取消。"
+        : result.target_turn_id === null ? "下一条任务将先审阅方案。"
+        : result.state === "queued" ? "将在下一个步骤进入规划。" : "已进入规划。";
+      setStatus(status);
+      setRefreshTurnVersion((value) => value + 1);
     } catch (error) {
-      if (activeSessionRef.current === sessionId) setStatus(error instanceof Error ? error.message : "计划决定未提交。");
-    }
-  }
-
-  async function voteOnWorkspace(turnId: string, digest: string, decision: "approve" | "reject") {
-    try {
-      await resolveWorkspaceChange(turnId, digest, decision);
-      if (activeSessionRef.current === sessionId) setRefreshTurnVersion((value) => value + 1);
-    } catch (error) {
-      if (activeSessionRef.current === sessionId) setStatus(error instanceof Error ? error.message : "工作区决定未提交。");
+      if (error instanceof ConversationTurnError && error.status >= 400 && error.status < 500
+          && error.status !== 408 && error.status !== 429) pendingPlanCommand.current = null;
+      if (activeSessionRef.current === sessionId) setStatus(error instanceof Error ? error.message : "规划选择未提交。");
+    } finally {
+      setPlanCommandBusy(false);
     }
   }
 
@@ -603,13 +645,24 @@ export default function App() {
     try {
       const reply = await resumeConversationTurn(turnId);
       if (activeSessionRef.current !== reply.session_id) return;
-      if (reply.disposition === "waiting_results") {
+      if ("answer" in reply && reply.disposition === "waiting_results") {
         setStatus(reply.answer);
         return;
       }
       setRefreshTurnVersion((value) => value + 1);
     } catch (error) {
       if (activeSessionRef.current === sessionId) setStatus(error instanceof Error ? error.message : "暂时无法恢复本轮。");
+    }
+  }
+
+  async function stopTurn(turnId: string) {
+    setStoppingTurn(turnId);
+    try {
+      await stopConversationTurn(sessionId, turnId);
+    } catch (error) {
+      if (activeSessionRef.current === sessionId) setStatus(error instanceof Error ? error.message : "暂时无法停止本轮。");
+    } finally {
+      setStoppingTurn((current) => current === turnId ? null : current);
     }
   }
 
@@ -903,6 +956,8 @@ export default function App() {
                   </p>}
                   {modelRefresh?.key === conversationKey && observationStatus !== "unavailable" && observationStatus !== "empty" &&
                     <SessionModelChooser key={conversationKey} sessionId={sessionId} refreshVersion={modelRefresh.version} />}
+                  {sandboxSelectionView?.key === conversationKey &&
+                    <SessionSandboxChooser key={conversationKey} sessionId={sessionId} observed={sandboxSelectionView.selection} />}
                   {sessionGoalView.goal && <div className="step-output-card">
                     <strong>{sessionGoalView.goal.objective}</strong>
                     <p>会话目标 · {({active: "进行中", paused: "已暂停", blocked: "已阻塞", complete: "已完成"})[sessionGoalView.goal.phase]}
@@ -912,8 +967,8 @@ export default function App() {
                   <div className="ask-chat-thread">
                   {orderedAskHistory.length ? (
                     orderedAskHistory.map((item) => {
-                      const userMessages = item.messages?.filter(isUserConversationMessage) ?? [];
-                      const agentMessages = item.messages?.filter((message) => !isUserConversationMessage(message)) ?? [];
+                      const userMessages = item.messages?.filter(isTurnInputMessage) ?? [];
+                      const turnMessages = item.messages?.filter((message) => !isTurnInputMessage(message)) ?? [];
                       const origin = item.jobResultOriginTurnId
                         ? orderedAskHistory.find((turn) => turn.turnId === item.jobResultOriginTurnId) : undefined;
                       const activity = describeTurnActivity(item);
@@ -947,8 +1002,14 @@ export default function App() {
                           {activity.details.length > 0 && <ul className="turn-activity-details" aria-label="其余活动">
                             {activity.details.map((detail) => <li key={detail}>{detail}</li>)}
                           </ul>}
-                          {agentMessages.map((message) => <ConversationMessageBody key={message.source.slot} message={message}
+                          {liveTurn && item.turnId && item.turnId === activeTurnId
+                            && (item.model_retry || item.disposition === "question_required" || item.disposition === "confirmation_required") &&
+                            <button type="button" disabled={stoppingTurn === item.turnId}
+                              onClick={() => void stopTurn(item.turnId!)}>停止本轮</button>}
+                          {turnMessages.map((message) => <ConversationMessageBody key={message.source.slot} message={message}
                             renderAnswer={(text) => renderHighlightedAnswer(text, activeCitationKey, item.citations)} />)}
+                          {item.planMode && <PlanReviewHistory mode={item.planMode} />}
+                          {item.todo && <TodoProgress todo={item.todo} />}
                           {liveTurn && item.goalRound && item.turnId && item.activity.state === "waiting_results"
                             && sessionGoalView.goal?.id === item.goalRound.goal_id
                             && ["complete", "blocked"].includes(sessionGoalView.goal.phase)
@@ -1147,32 +1208,9 @@ export default function App() {
                     onChange={onFileSelect}
                   />
                 </div>
-                {reviews.map(({turnId, activity, pendingPlan, pendingConfirmation}) => turnId && (
-                  <div key={turnId}>
-                    {activity.approvals.includes("plan") && pendingPlan && (
-                      <section className="input-inbox" aria-label="待审阅计划">
-                        <div className="input-inbox-row">
-                          <span>待审阅计划</span>
-                          <ol>{pendingPlan.steps.map((step) => <li key={step.step_id}>{step.description}</li>)}</ol>
-                          <button type="button" onClick={() => void voteOnPlan(turnId, pendingPlan, "approve")}>批准计划</button>
-                          <button type="button" onClick={() => void voteOnPlan(turnId, pendingPlan, "reject")}>拒绝计划</button>
-                        </div>
-                      </section>
-                    )}
-                    {activity.approvals.includes("workspace") && pendingConfirmation && (
-                      <section className="input-inbox" aria-label="待确认工作区变更">
-                        <div className="input-inbox-row">
-                          <span>待确认工作区变更</span>
-                          <ol>{pendingConfirmation.changes.map((change, index) => (
-                            <li key={index}>{change.kind === "create_directory" ? "创建目录 " + change.path
-                              : "将 " + change.source + " 移到 " + change.destination}</li>
-                          ))}</ol>
-                          <button type="button" onClick={() => void voteOnWorkspace(turnId, pendingConfirmation.command_digest, "approve")}>批准变更</button>
-                          <button type="button" onClick={() => void voteOnWorkspace(turnId, pendingConfirmation.command_digest, "reject")}>拒绝变更</button>
-                        </div>
-                      </section>
-                    )}
-                  </div>
+                {pendingRequests.map(({turnId, pendingInteraction}) => turnId && pendingInteraction && (
+                  <PendingInteractionCard key={JSON.stringify([conversationKey, turnId, pendingInteraction.type, pendingInteraction.request_id])}
+                    sessionId={sessionId} turnId={turnId} request={pendingInteraction} />
                 ))}
                 {inbox.some((item) => item.state === "queued" || item.state === "undelivered") ? (
                   <section className="input-inbox" aria-label="会话收件箱">
@@ -1196,6 +1234,17 @@ export default function App() {
                   />
                   <div className="ask-composer-actions">
                     <span className="composer-hint">可附上文件，交给 Agent 在当前会话中读取。</span>
+                    {activePlanning || queuedPlan
+                      ? <button type="button" className="secondary-button" disabled={planCommandBusy}
+                          onClick={() => void submitPlanMode("cancel", activePlanning ? planTarget : planSelection?.target_turn_id ?? undefined)}>
+                          {activePlanning ? "取消规划" : "取消先审方案"}
+                        </button>
+                      : <button type="button" className="secondary-button" aria-pressed={planDraft}
+                          disabled={sending || planCommandBusy || activeTurn?.planMode?.phase === "review"}
+                          onClick={() => planTarget ? void submitPlanMode("enter", planTarget)
+                            : setPlanDraftKey(planDraft ? null : conversationKey)}>
+                          {planDraft ? "已选先审方案" : "先审方案"}
+                        </button>}
                     <button
                       type="button"
                       className="secondary-button"
@@ -1205,7 +1254,7 @@ export default function App() {
                       {isUploading ? "上传中..." : "上传文件"}
                     </button>
                     {canSteer ? (
-                      <button type="button" className="secondary-button" disabled={sending || !question.trim() || Boolean(pendingFile)}
+                      <button type="button" className="secondary-button" disabled={sending || !question.trim() || Boolean(pendingFile) || planDraft || /^\/plan(?:\s|$)/i.test(question.trim())}
                         onClick={() => void sendInput("steer")}>补充当前轮</button>
                     ) : null}
                     <button type="submit" disabled={sending || !question.trim()}>
@@ -1645,7 +1694,7 @@ function rememberUnconfirmedInput(key: string, input?: SessionInput): void {
 
 function inputReason(reason: string | null): string {
   const labels: Record<string, string> = {
-    target_closed: "目标轮已关闭", confirmation_required: "等待确认", waiting_results: "等待后台结果",
+    target_closed: "目标轮已关闭", confirmation_required: "等待确认", question_required: "等待回答", waiting_results: "等待后台结果",
     unknown_execution: "等待核对执行结果", earlier_input: "等待前一条输入", running: "等待当前轮收尾",
     attachment_unavailable: "附件已不可用", session_unavailable: "会话不可用",
   };

@@ -10,28 +10,33 @@ from personal_agent.application.bash_execution.models import (
 )
 from personal_agent.application.bash_execution.ports import BashBackgroundJobPort
 from personal_agent.application.retrieval_experiment.models import ExperimentRecord, ExperimentToolArgs, RetrievalDeployment
+from personal_agent.application.text_edit import LiteralTextEdit
+from personal_agent.application.workspace.files import WORKSPACE_EDIT
+from personal_agent.application.workspace.sandbox import WorkspacePolicies
 from personal_agent.kernel.contracts.derivation import canonical_digest
 from personal_agent.kernel.contracts.scope import ExecutionScope
 from personal_agent.kernel.prompt_registry import PromptCatalog
 
 from .bash_authorization import require_bash_authorization
 from .budget import ConversationBudget, deadline_elapsed, execution_budget
+from .todo import TodoItemRef
 from .errors import ConversationOperationConflict, ConversationTurnBlocked
 from .execution_records import record_artifact_result
 from .models import (
     AcceptedArtifactToolRequest, AcceptedBashToolRequest, AcceptedToolRequest, ActionObservation, DecisionFeedback,
-    InteractionTrace, ToolCallInterval, ToolCallProposal,
+    AcceptedWorkspaceEditToolRequest, InteractionTrace, ToolCallInterval, ToolCallProposal,
 )
 from .ports import ConversationRevisionStore, InteractionArtifactPort
 from .resource_projection import readable_resource_refs
 from .tool_admission import ConversationToolAdmission, accepted_tool_request, check_tool_binding
 from .tool_requests import WriteArtifactArgs
 from .tool_step import ToolStepCall
+from .workspace_file_tools import WorkspaceFileContribution
 
 
 class _DurableTool:
     name: ClassVar[str]
-    argument_type: ClassVar[type[WriteArtifactArgs | ExperimentToolArgs | BashArgs]]
+    argument_type: ClassVar[type[WriteArtifactArgs | ExperimentToolArgs | BashArgs | LiteralTextEdit]]
     model_arguments: ClassVar[type[BaseModel] | None] = None
 
     def __init__(self, journal: ConversationRevisionStore, admission: ConversationToolAdmission,
@@ -46,12 +51,12 @@ class _DurableTool:
     def visible(self, trace: InteractionTrace) -> bool:
         return self.has_execution_permission(trace)
 
-    def accept(self, call: ToolStepCall, *, plan_step_id: str | None, interval: ToolCallInterval) -> None:
+    def accept(self, call: ToolStepCall, *, todo_item: TodoItemRef | None, interval: ToolCallInterval) -> None:
         action = call.action
         self._admission.accept_tool_request(
             execution_scope=call.scope, action_id=action.action_id, origin=call.origin, binding=action.binding,
             arguments=self.argument_type.model_validate(action.arguments, context=self._prompts),
-            plan_step_id=plan_step_id, interval=interval,
+            todo_item=todo_item, interval=interval,
         )
 
     def execution_record(self, trace: InteractionTrace, action_id: str) -> AcceptedBashToolRequest | ExperimentRecord | None:
@@ -137,7 +142,7 @@ class _ArtifactWrite(_DurableTool):
             return None
         return ActionObservation(
             kind="tool_result", action_id=request.action_id, capability_id=request.tool_name,
-            status="succeeded", plan_step_id=request.plan_step_id,
+            status="succeeded", todo_item=request.todo_item,
             execution_request_digest=canonical_digest({
                 "tool_name": request.tool_name, "arguments": request.arguments.model_dump(mode="json"),
             }),
@@ -165,6 +170,69 @@ class _RetrievalExperiment(_DurableTool):
         return next((record for record in trace.experiment_records if record.action_id == action_id), None)
 
 
+class _WorkspaceEdit(_DurableTool):
+    name = WORKSPACE_EDIT
+    argument_type = LiteralTextEdit
+
+    def __init__(self, journal: ConversationRevisionStore, admission: ConversationToolAdmission,
+                 prompts: PromptCatalog, files: WorkspaceFileContribution) -> None:
+        super().__init__(journal, admission, prompts)
+        self._files = files
+
+    def accept(self, call: ToolStepCall, *, todo_item: TodoItemRef | None, interval: ToolCallInterval) -> None:
+        self._admission.accept_tool_request(
+            execution_scope=call.scope, action_id=call.action.action_id, origin=call.origin, binding=call.action.binding,
+            arguments=LiteralTextEdit.model_validate(call.action.arguments), todo_item=todo_item, interval=interval,
+            sandbox_policy=self._files.policies.resolve(call.scope),
+        )
+
+    @staticmethod
+    def _request(trace: InteractionTrace, action_id: str) -> AcceptedWorkspaceEditToolRequest | None:
+        return next((request for request in trace.accepted_tool_requests
+                     if isinstance(request, AcceptedWorkspaceEditToolRequest) and request.action_id == action_id), None)
+
+    def requires_reconciliation(self, trace: InteractionTrace, action_id: str) -> bool:
+        request = self._request(trace, action_id)
+        return request is not None and request.command is not None and request.receipt is None
+
+    def can_read_existing_execution(self, trace: InteractionTrace, action_id: str) -> bool:
+        request = self._request(trace, action_id)
+        return request is not None and (request.command is not None or request.failure is not None)
+
+    def dispatch_rejection(self, trace: InteractionTrace, action_id: str) -> dict[str, object] | None:
+        request = self._request(trace, action_id)
+        if request is not None and request.command is None and deadline_elapsed(trace.run_deadline_at):
+            return {
+                "ok": False, "error_kind": "permission", "data": None, "evidence": [],
+                "error": self._prompts.render("workspace.file.deadline"),
+            }
+        return None
+
+    def recover_observation(self, trace: InteractionTrace, request: AcceptedToolRequest) -> ActionObservation | None:
+        if not isinstance(request, AcceptedWorkspaceEditToolRequest):
+            raise TypeError("workspace recovery requires its accepted request")
+        if request.failure is not None:
+            return request.failure
+        receipt = self._files.recover(request)
+        if receipt is None:
+            return None
+        payload = ({"ok": True, "data": receipt.result.model_dump(mode="json"), "evidence": []}
+                   if receipt.result is not None else
+                   {"ok": False, "error": receipt.error, "error_kind": receipt.error_kind, "evidence": []})
+        return ActionObservation(
+            kind="tool_result", action_id=request.action_id, capability_id=request.tool_name,
+            todo_item=request.todo_item, status=receipt.status, evidence_eligible=receipt.status != "unknown",
+            execution_request_digest=canonical_digest({
+                "tool_name": request.tool_name, "arguments": request.arguments.model_dump(mode="json"),
+            }),
+            payload=payload,
+        )
+
+    def record_failure(self, scope: ExecutionScope, observation: ActionObservation) -> None:
+        if observation.status == "failed":
+            self._files.records.reject(scope, observation)
+
+
 class _Bash(_DurableTool):
     name = "bash"
     argument_type = BashArgs
@@ -172,11 +240,12 @@ class _Bash(_DurableTool):
 
     def __init__(self, journal: ConversationRevisionStore, admission: ConversationToolAdmission,
                  prompts: PromptCatalog, deployment: RetrievalDeployment | None, authorization: BashExecutionAuthorization | None,
-                 jobs: BashBackgroundJobPort | None) -> None:
+                 jobs: BashBackgroundJobPort | None, sandbox_policies: WorkspacePolicies | None) -> None:
         super().__init__(journal, admission, prompts)
         self._deployment = deployment
         self._authorization = authorization
         self._jobs = jobs
+        self._sandbox_policies = sandbox_policies
 
     def has_execution_permission(self, trace: InteractionTrace | None) -> bool:
         return trace is not None and trace.bash_profile_digest is not None
@@ -201,17 +270,18 @@ class _Bash(_DurableTool):
                 return "task"
         return "history"
 
-    def accept(self, call: ToolStepCall, *, plan_step_id: str | None, interval: ToolCallInterval) -> None:
+    def accept(self, call: ToolStepCall, *, todo_item: TodoItemRef | None, interval: ToolCallInterval) -> None:
         action = call.action
         scope = call.scope
         trace = self._journal.get(scope.turn_id)
-        if trace is None:
-            raise ConversationOperationConflict("Bash action requires a current conversation run")
+        if trace is None or self._sandbox_policies is None:
+            raise ConversationOperationConflict("Bash action requires a current conversation run with sandbox policies")
         self._admission.accept_tool_request(
             execution_scope=scope, action_id=action.action_id, origin=call.origin, binding=action.binding,
             arguments=BashArgs.model_validate(action.arguments, context=self._prompts),
-            plan_step_id=plan_step_id, interval=interval,
+            todo_item=todo_item, interval=interval,
             bash_input_scope=self.input_scope(trace),
+            sandbox_policy=self._sandbox_policies.resolve(scope),
         )
 
     def execution_record(self, trace: InteractionTrace, action_id: str) -> AcceptedBashToolRequest | None:
@@ -234,24 +304,28 @@ class _Bash(_DurableTool):
         payload = ({"ok": True, "data": BashJobAccepted(job_ref=request.command.job_ref).model_dump(mode="json")}
                    if accepted else {"ok": False, "error": self._prompts.render("bash_execution.background.denied")})
         return ActionObservation(kind="tool_result", action_id=request.action_id, capability_id=request.tool_name,
-                                 plan_step_id=request.plan_step_id, status="succeeded" if accepted else "failed", payload=payload)
+                                 todo_item=request.todo_item, status="succeeded" if accepted else "failed", payload=payload)
 
 class ConversationDurableTools:
     def __init__(
         self, *, journal: ConversationRevisionStore, artifact_port: InteractionArtifactPort | None,
         experiment_deployment: RetrievalDeployment | None, bash_authorization: BashExecutionAuthorization | None,
         prompts: PromptCatalog, bash_jobs: BashBackgroundJobPort | None = None,
+        workspace_files: WorkspaceFileContribution | None = None,
+        sandbox_policies: WorkspacePolicies | None = None,
     ) -> None:
         admission = ConversationToolAdmission(journal)
         self._journal = journal
         self._prompts = prompts
-        self._bash = _Bash(journal, admission, prompts, experiment_deployment, bash_authorization, bash_jobs)
+        self._bash = _Bash(journal, admission, prompts, experiment_deployment, bash_authorization, bash_jobs, sandbox_policies)
         self._policies: dict[str, _DurableTool] = {
             policy.name: policy for policy in (
                 self._bash, _RetrievalExperiment(journal, admission, prompts),
                 _ArtifactWrite(journal, admission, prompts, artifact_port),
             )
         }
+        if workspace_files is not None:
+            self._policies[WORKSPACE_EDIT] = _WorkspaceEdit(journal, admission, prompts, workspace_files)
 
     def policy(self, tool_name: str) -> _DurableTool | None:
         return self._policies.get(tool_name)
@@ -284,9 +358,7 @@ class ConversationDurableTools:
     @staticmethod
     def has_unsettled_commands(trace: InteractionTrace) -> bool:
         return any(_command_unsettled(trace, record) for record in trace.experiment_records) or any(
-            isinstance(request, AcceptedBashToolRequest) and _command_unsettled(trace, request)
+            (isinstance(request, AcceptedBashToolRequest) and _command_unsettled(trace, request))
+            or (isinstance(request, AcceptedWorkspaceEditToolRequest) and request.command is not None and request.receipt is None)
             for request in trace.accepted_tool_requests
         )
-
-    def bash_input_scope(self, trace: InteractionTrace) -> BashInputScope:
-        return self._bash.input_scope(trace)

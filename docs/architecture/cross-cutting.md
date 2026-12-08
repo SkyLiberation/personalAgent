@@ -11,7 +11,7 @@
 | HTTP 认证与入口限流 | [AuthMiddleware](../../src/personal_agent/adapters/web/auth.py)，由 Web 应用装配 | 认证身份与传输限流；不替代业务资源和工具授权 |
 | 模型调用准入 | [GovernedModelClient](../../src/personal_agent/capabilities/model_resolution.py)，由模型工厂装配 | 根据当前请求与 Context 引用建立单次调用 grant；语义结果仍由调用方消费和核验 |
 | 模型 Provider 参数 | [策略契约](../../src/personal_agent/kernel/model_provider.py)及[配置工厂与独立实现](../../src/personal_agent/infra/model_providers/)，在构造时选择并注入 | 公共编码与厂商规则分别拥有；不持有 SDK Client，不接管业务、重试或恢复 |
-| 模型重试 | [RetryingStructuredModelClient](../../src/personal_agent/infra/structured_model.py) | typed 调用边界的暂时失败重试，汇总已知耗用；SDK transport 重试由 Adapter 禁用 |
+| 模型重试 | [ModelDispatchExecutor](../../src/personal_agent/infra/model_retry.py) | 按单次物理派发的失败分类、剩余额度和截止时间决定重试。SDK 自带重试由 Adapter 禁用。 |
 | 模型用量 | [用量契约](../../src/personal_agent/capabilities/contracts/model_usage.py) | 适配器从每次完整响应提取输入、缓存、输出和推理 token。预算、诊断和 LongDS 读取同一口径，缺失字段保留为空 |
 | 模型 HTTP 诊断 | [model_transport.py](../../src/personal_agent/infra/model_transport.py)，由 `OpenAIModelClient._client()` 为 SDK 默认 HTTPX Client 显式装配 hook | 请求内 recorder 记录响应头、原始正文块进度和实际连接对端；typed 快照随原异常传至 retry／Conversation 日志，不改变模型载荷、传输策略或用量 |
 | 外部模型追踪 | [ObservedStructuredModelClient](../../src/personal_agent/infra/structured_model.py) | 依现场配置导出追踪及本次新增响应的已知用量 |
@@ -35,11 +35,14 @@
 Application 调用 StructuredModelClient.generate(request)
   -> GovernedModelClient：单次模型调用准入
   -> ObservedStructuredModelClient：可选追踪
-  -> RetryingStructuredModelClient：有界暂时失败重试
-  -> 配置选定的 Adapter：SDK 调用、协议解析和 typed 输出
+  -> 配置选定的 Adapter：协议编码、输出修复与解码
+     -> ModelDispatchExecutor：单次派发、分类后重试与期限
+        -> Provider 适配器：SDK 传输与提供方失败解释
 ```
 
 返回与异常沿相反方向传播。适配器在解码前把完整响应和本次用量交给 Conversation。Journal 以尝试 ID 去重并提交预算。追踪开关决定是否装配外部追踪包装器。输出协议修复和暂时失败重试分别遵循当前请求和配置的额度。
+
+Web 主会话把待重试交回 Journal，由宿主到期接续。停止与获取派发权在同一轮次修订裁决。摘要和其他独立调用共用传输执行器，在各自调用期限内等待。明确的主步骤窗口拒绝只交给 Conversation，只有提交的历史替换能让拟发送输入严格下降时，才在原 Step 登记一份替换调用。[恢复决策](../adr/0073-model-request-recovery.md)
 
 主会话的决策从[会话模型目录](../../src/personal_agent/infra/session_model_catalog.py)取得已绑定步骤的准备句柄。首次测算和发送共享注册版本，后续实际发送重新准备同一路线。路由授权由发送前的模型准入检查当前主体和实际目的地。专用模型仍由固定结构化模型工厂装配，部署默认参数见[配置说明](../env.md#会话主模型路线)。[步骤绑定与配置身份](../adr/0072-session-model-selection.md)
 
@@ -53,13 +56,13 @@ HTTPX 请求内观测的装配、回调顺序与失败投影见[模型传输 Hoo
 
 原生工具续接使用 typed exchange。Adapter 按同一传输身份及模型验证原生回放，跨路线时成对编码公开调用与回执，目标协议无法表达时在发送前拒绝。完整响应、实际模型名及源专用字段保留在不可变原件。Conversation Journal 记录实际响应和费用，业务结果、拒绝及控制接纳由各自 owner 产生。[原生工具与压缩](../adr/0042-native-model-tool-continuation.md) · [跨模型接续](../adr/0072-session-model-selection.md)
 
-主循环允许完整可见assistant正文形成候选，工具与正文并存时优先处理工具；回答模块和原Completion仍决定能否交付。内部结果由typed Port声明请求级策略：意图判断的prompted_json在Infra映射为无工具／无API格式的文本请求，直接严格解析原content；其他native_tool的parameters仍用公共转换从原Pydantic类导出，canonical类型不变，修复声明由原逻辑request显式保留，不从已替换的chat_request猜承载，JSON消费者不切到另一传输。流式角色按结构元数据聚合，不能和正文一样累加；其sticky协议失败事实随原ModelResponseRecord／Journal保存，完整响应先记录再校验，恢复读取同一事实。SDK内部载体与观察器不另建响应库或收费账本，详见[统一契约](../optimization/to_verify/conversation-loop-schema.md#13-流式结构角色按元数据聚合)。
+主循环允许完整可见assistant正文形成候选，工具与正文并存时优先处理工具；回答模块和原Completion仍决定能否交付。内部结果由typed Port声明请求级策略：意图判断的prompted_json在Infra映射为无工具／无API格式的文本请求，直接严格解析原content；其他native_tool的parameters仍用公共转换从原Pydantic类导出，canonical类型不变，修复声明由原逻辑request显式保留，不从已替换的chat_request猜承载，JSON消费者不切到另一传输。流式角色按结构元数据聚合，不能和正文一样累加；其sticky协议失败事实随原ModelResponseRecord／Journal保存，完整响应先记录再校验，恢复读取同一事实。SDK内部载体与观察器不另建响应库或收费账本，详见[统一契约](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/conversation-loop-schema.md#L396)。
 
 Loop 已将逐响应记录和续接接入同一 Port：response_sink 在 typed 解码前交原 Journal 保存一次原件；before_send 只对新增物理发送执行原预算准入；continuation 先解码已付费原件。它们是具名记录／准入接口，不是通用业务 hook；包装器透明传递，不保存进程全局当前 run。主循环修复由 Application 唯一负责，内层原有限输出修复仍按请求计量；中性错误由 REST／SSE 统一安全投影。实现与未验收边界见 [ADR 0045](../adr/0045-native-intent-loop-and-recorded-model-output.md)。
 
 正式 [SSE 入口](../../src/personal_agent/adapters/web/routes/conversation.py)调用 `AgentService.converse()`，将 Conversation 已验收答案分块返回，协议见 [API](../api.md)。子 Agent 的事件流由 [AgentGateway](../../src/personal_agent/agents/gateway.py)承接。旧模型 token 流 Port 与包装器没有当前消费者，已退役，删除及行为保持证据见[完成记录](../optimization/completed/model-streaming-retirement.md)。
 
-主模型调用用 `turn_id` 和 `invocation_id` 定位请求及响应原件。`step_no` 为轮内主决策顺序。每次本地传输分配一个 `attempt_id`，同次传输的 HTTP 诊断、完整响应和费用通过该身份关联。[生命周期 Spec](../optimization/to_verify/conversation-loop-boundaries.md#320-sessionturn-与-step-生命周期)
+主模型调用用 `turn_id` 和 `invocation_id` 定位请求及响应原件。`step_no` 为轮内主决策顺序。一次窗口恢复可在同一步保留原请求和替换请求。每次本地传输分配一个 `attempt_id`，关联实发摘要、协议修复序号、重试前驱、上游诊断、完整响应和费用。[生命周期 Spec](../optimization/to_verify/conversation-loop-boundaries.md#320-sessionturn-与-step-生命周期)
 
 生成式 Provider 在构造时由配置与[唯一策略工厂](../../src/personal_agent/infra/model_providers/__init__.py)选定，SDK 请求过程只调用注入的 `ModelProviderPolicy.prepare_chat_parameters()`。未显式声明时识别已知官方 hostname；自定义服务可以使用注册 ID。未注册 ID 在装配时明确拒绝，不能静默降为通用服务。配置加载器只向相同实际 provider/endpoint/model 的消费者继承 canonical 附加参数；独立绑定、显式空对象和非法 JSON 仍分别表示独立配置、清空与拒绝。`model_override` 选择不同模型时使用该模型的服务方默认值，环境契约由[环境说明](../env.md#provider-选择与参数绑定)拥有。
 
@@ -80,7 +83,7 @@ Loop 已将逐响应记录和续接接入同一 Port：response_sink 在 typed �
 
 ## 3. 选择最小隔离机制
 
-能力模块组织业务协作者，middleware 包装明确的调用，生命周期 hook 通知事实消费者。能力装配及其余扩展位置见[主循环扩展设计](../optimization/to_verify/conversation-loop-boundaries.md#35-扩展架构能力模块middleware-与-hook)。
+能力模块组织业务协作者，middleware 包装明确的调用，生命周期 hook 通知事实消费者。能力装配及其余扩展位置见[主循环扩展设计](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/conversation-loop-boundaries.md#L287)。
 
 Conversation 的 `turn/start`、`user/message`、`step/end` 订阅和各适配边界的回调见[现行 Hook 清单](hooks.md)。
 

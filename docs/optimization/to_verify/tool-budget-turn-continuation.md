@@ -4,7 +4,7 @@
 
 ## 为什么先做这项
 
-Marathon 第 143 轮要求完成 Go 的蛋白质翻译练习。第 18 步，模型提出一次 `tool_bash`，此时本轮已用 10,507,250 tokens，超过 1,000 万额度。归档显示该步已标记为消费，原调用 ID 有记录，步内新增输入为零，也没有对应的接纳或控制处置。用户收到 `limitation`。随后用户提交第 144 轮 JavaScript 斑马谜题，Runtime 在发出第一个模型请求前返回 409。只读重放得到同一错误，模型和工具调用均为零。第 145–212 轮共 68 轮未提交。更早出现的 Bash 挂载超限已单独回放修复。[原始用例](../../problems/marathon/marathon-0.md) · [第 143 轮轨迹](../../../.tmp/marathon-20261123-run/personal/turn-143.trace.json) · [第 144 轮返回](../../../.tmp/marathon-20261123-run/personal/turn-144.sse) · [历史重放](../../../.tmp/marathon-20261123-grader-preflight/history-replay.json) · [挂载复验](python-data-analysis-tool.md#共享工作区的命令输入)
+Marathon 第 143 轮要求完成 Go 的蛋白质翻译练习。第 18 步，模型提出一次 `tool_bash`，此时本轮已用 10,507,250 tokens，超过 1,000 万额度。归档显示该步已标记为消费，原调用 ID 有记录，步内新增输入为零，也没有对应的接纳或控制处置。用户收到 `limitation`。随后用户提交第 144 轮 JavaScript 斑马谜题，Runtime 在发出第一个模型请求前返回 409。只读重放得到同一错误，模型和工具调用均为零。第 145–212 轮共 68 轮未提交。更早出现的 Bash 挂载超限已单独回放修复。[原始用例](../../problems/marathon/marathon-0.md) · [第 143 轮轨迹](../../../.tmp/marathon-20261123-run/personal/turn-143.trace.json) · [第 144 轮返回](../../../.tmp/marathon-20261123-run/personal/turn-144.sse) · [历史重放](../../../.tmp/marathon-20261123-grader-preflight/history-replay.json) · [挂载复验](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/python-data-analysis-tool.md#L116)
 
 按[工具业务场景](../../business/tool.md)比较，步骤绑定和能力可见性决定“能提什么”，批次与会话控制决定“哪些调用可以执行”，文件、MCP 和后台工具各自拥有执行事实。下一轮要消费这些事实，都依赖第 6 节的调用与结果配对。第 7 节已有计划送审与读取混批、撤权后零派发、MCP 写入回执丢失后仅执行一次的验证。眼下有直接用户损失、也能用同一输入判定改动是否有效的，是预算退出时遗漏配对。新增 PTC 或调整 Gateway 分层都无法补上这次缺失的记录。[已验证场景](conversation-control-tools.md#实施结果与验证)
 

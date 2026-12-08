@@ -2,12 +2,12 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import ExitStack, contextmanager
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from starlette.background import BackgroundTask
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
 from personal_agent.application.conversation import (
     ConversationMessage,
@@ -16,27 +16,29 @@ from personal_agent.application.conversation import (
     ConversationOperationConflict,
     ConversationOperationNotFound,
     ConversationTurnView,
-    ConversationWorkingPlan,
 )
-from personal_agent.application.conversation.errors import ConversationTurnBlocked, ConversationTurnPending
-from personal_agent.application.conversation.session_goal import SessionGoalError, SessionGoalView
+from personal_agent.application.conversation.errors import (
+    ConversationFailureDetail, ConversationModelRetryWaiting, ConversationTurnBlocked, ConversationTurnPending,
+)
 from personal_agent.application.conversation.session_inbox import (
     SessionInput, SessionInputConflict, SessionInputReceipt,
 )
 from personal_agent.adapters.web.routes.entry_serializers import sse_event
 from personal_agent.application.conversation.observation.session_observation import (
-    ObservationCursorError, ObservationSnapshot, ObservedTurn,
+    ObservationCursorError, ObservationSnapshot, ObservedTurn, PlanModeView,
 )
+from personal_agent.application.conversation.plan_mode import (
+    PlanModeCommand, PlanModeSelection, PlanReviewResolution, PlanReviewVote,
+)
+from personal_agent.application.conversation.interaction_views import PendingInteraction
+from personal_agent.application.conversation.approvals import ApprovalDecision, ApprovalDecisionReceipt, CommandDigest
+from personal_agent.application.conversation.user_questions import AnswerText, ClarificationReply
+from personal_agent.application.conversation.todo import TodoSnapshot
 from personal_agent.application.conversation.observation.task_outcome import TaskTurn, TaskWatermarkExpired
 from personal_agent.application.conversation.models import (
     ConversationSessionSummary,
     ConversationTurnDisposition,
     InteractionTrace,
-    PlanReviewResolution,
-    PlanReviewVote,
-)
-from personal_agent.application.conversation.workspace_changes import (
-    Decision as WorkspaceDecision, Digest as WorkspaceDigest, WorkspaceChangeConfirmation, WorkspaceChangeReceipt,
 )
 from personal_agent.orchestration.service import AgentService
 from personal_agent.kernel.contracts.background import ParentTaskBinding
@@ -47,10 +49,7 @@ from personal_agent.adapters.web.routes.artifacts import (
     ArtifactResourceView,
     artifact_resource_view,
 )
-from personal_agent.adapters.web.routes.conversation_errors import (
-    conversation_failure_detail,
-    conversation_failure_status_code,
-)
+from personal_agent.adapters.web.routes.conversation_errors import conversation_failure_status_code
 
 
 WebSessionId = Annotated[str, Field(min_length=1, max_length=200, pattern=r"^[A-Za-z0-9._:-]+$")]
@@ -60,16 +59,17 @@ class ConversationTurnResumeRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
-class GoalCommandRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    text: str = Field(min_length=1, max_length=20_000)
-
-
-class WorkspaceChangeDecisionRequest(BaseModel):
+class ApprovalDecisionRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    command_digest: WorkspaceDigest
-    decision: WorkspaceDecision
+    command_digest: CommandDigest
+    decision: ApprovalDecision
+
+
+class QuestionAnswerRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    answer: AnswerText
 
 
 class ConversationTurnResponse(BaseModel):
@@ -82,8 +82,19 @@ class ConversationTurnResponse(BaseModel):
     session_id: str
     disposition: ConversationTurnDisposition
     message: ConversationMessage
-    pending_confirmation: WorkspaceChangeConfirmation | None = None
-    working_plan: ConversationWorkingPlan | None = None
+    pending_interaction: PendingInteraction | None = None
+    plan_mode: PlanModeView | None = None
+    todo: TodoSnapshot | None = None
+    failure: ConversationFailureDetail | None = None
+
+
+class ConversationModelRetryResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    turn_id: TurnId
+    session_id: SessionId
+    disposition: Literal["waiting_model_retry"] = "waiting_model_retry"
+    retry_at: AwareDatetime
 
 
 class ObservedTurnResponse(ObservedTurn):
@@ -92,14 +103,18 @@ class ObservedTurnResponse(ObservedTurn):
 
 
 def conversation_turn_response(view: ConversationTurnView) -> ConversationTurnResponse:
+    mode = view.plan_mode
     return ConversationTurnResponse(
         resources=tuple(artifact_resource_view(resource) for resource in view.resources),
         turn_id=view.turn_id,
         session_id=view.session_id,
         disposition=view.disposition,
         message=view.message,
-        pending_confirmation=view.pending_confirmation,
-        working_plan=view.working_plan,
+        pending_interaction=view.pending_interaction,
+        plan_mode=PlanModeView(plan_id=mode.plan_id, phase=mode.phase, reviews=mode.reviews,
+            decisions=mode.decisions) if mode is not None else None,
+        todo=view.todo,
+        failure=view.failure,
     )
 
 
@@ -131,26 +146,6 @@ def register_conversation_routes(
             raise ConversationOperationNotFound("conversation turn not found")
         return trace
 
-    def goal_result(session_id: SessionId, principal: AuthenticatedPrincipal, command: str | None = None) -> JSONResponse:
-        try:
-            view = service.session_goal(session_id, principal=principal, command=command)
-        except EntryPolicyDenied as exc:
-            raise HTTPException(status_code=403, detail=str(exc)) from exc
-        except (PermissionError, ConversationOperationNotFound):
-            raise HTTPException(status_code=404, detail="Resource not found.") from None
-        except SessionGoalError as exc:
-            invalid = exc.code in {"GOAL_COMMAND_INVALID", "GOAL_INVALID_EDIT", "GOAL_INVALID_MAX_ROUNDS"}
-            raise HTTPException(status_code=422 if invalid else 409, detail=exc.code) from exc
-        return JSONResponse(content=view.tool_value())
-
-    @app.get("/api/conversation/sessions/{session_id}/goal", response_model=SessionGoalView)
-    def read_session_goal(session_id: SessionId, request: Request):
-        return goal_result(session_id, resolve_principal(request))
-
-    @app.post("/api/conversation/sessions/{session_id}/goal", response_model=SessionGoalView)
-    def command_session_goal(session_id: SessionId, body: GoalCommandRequest, request: Request):
-        return goal_result(session_id, resolve_principal(request), body.text)
-
     @app.get("/api/conversation/sessions", response_model=tuple[ConversationSessionSummary, ...])
     def list_conversation_sessions(request: Request) -> tuple[ConversationSessionSummary, ...]:
         principal = resolve_principal(request)
@@ -173,27 +168,6 @@ def register_conversation_routes(
             raise HTTPException(status_code=404, detail="Resource not found.") from None
         return tuple(observed_turn_response(turn) for turn in history)
 
-    @app.post("/api/conversation/turns/{turn_id}/workspace-changes/decision",
-              response_model=WorkspaceChangeReceipt)
-    def decide_workspace_changes(
-        turn_id: TurnId, body: WorkspaceChangeDecisionRequest, request: Request,
-    ) -> WorkspaceChangeReceipt:
-        principal = resolve_principal(request)
-        try:
-            trace = require_turn(turn_id, principal)
-            return service.decide_workspace_changes(
-                session_id=trace.session_id, turn_id=turn_id,
-                principal=principal, command_digest=body.command_digest, decision=body.decision,
-            )
-        except EntryPolicyDenied as exc:
-            raise HTTPException(status_code=403, detail=str(exc)) from exc
-        except (PermissionError, ConversationOperationNotFound):
-            raise HTTPException(status_code=404, detail="Resource not found.") from None
-        except ConversationOperationConflict as exc:
-            raise HTTPException(status_code=409, detail=str(exc)) from exc
-        except ValueError as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
-
     @contextmanager
     def input_errors():
         try:
@@ -204,6 +178,8 @@ def register_conversation_routes(
             raise HTTPException(status_code=403, detail=str(exc)) from exc
         except SessionInputConflict as exc:
             raise HTTPException(status_code=409, detail={"code": exc.code, "turn_id": exc.turn_id}) from exc
+        except ConversationOperationConflict as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
         except ConversationInputError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
@@ -230,13 +206,43 @@ def register_conversation_routes(
         with input_errors():
             return service.withdraw_session_input(resolve_principal(request), session_id, request_id)
 
-    @app.post("/api/conversation/turns/{turn_id}/plan-review/decision", response_model=PlanReviewResolution)
-    def plan_review_decision(turn_id: TurnId, body: PlanReviewVote, request: Request):
+    @app.post("/api/conversation/sessions/{session_id}/turns/{turn_id}/stop",
+              response_model=ConversationTurnResponse, response_model_exclude_none=True)
+    def stop_turn(session_id: WebSessionId, turn_id: TurnId, request: Request) -> ConversationTurnResponse:
         with input_errors():
             try:
-                return service.resolve_plan_review(resolve_principal(request), turn_id, body)
+                return conversation_turn_response(service.stop_web_turn(resolve_principal(request), session_id, turn_id))
             except ConversationOperationConflict as exc:
                 raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    @app.put("/api/conversation/sessions/{session_id}/plan-mode", response_model=PlanModeSelection)
+    def set_plan_mode(session_id: WebSessionId, body: PlanModeCommand, request: Request):
+        with input_errors():
+            try:
+                return service.set_plan_mode(resolve_principal(request), session_id, body)
+            except ConversationOperationConflict as exc:
+                raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    interaction_path = "/api/conversation/sessions/{session_id}/turns/{turn_id}"
+
+    @app.post(interaction_path + "/questions/{request_id}/answer", response_model=ClarificationReply | PlanReviewResolution)
+    def answer_user_question(session_id: WebSessionId, turn_id: TurnId, request_id: str,
+                             body: QuestionAnswerRequest | PlanReviewVote, request: Request):
+        with input_errors():
+            principal = resolve_principal(request)
+            if isinstance(body, PlanReviewVote):
+                return service.answer_plan_review(principal=principal, session_id=session_id, turn_id=turn_id,
+                                                  request_id=request_id, vote=body)
+            return service.answer_question(principal=principal, session_id=session_id, turn_id=turn_id,
+                                           request_id=request_id, answer=body.answer)
+
+    @app.post(interaction_path + "/approvals/{request_id}/decision", response_model=ApprovalDecisionReceipt)
+    def decide_approval(session_id: WebSessionId, turn_id: TurnId, request_id: str,
+                        body: ApprovalDecisionRequest, request: Request):
+        with input_errors():
+            return service.decide_approval(principal=resolve_principal(request), session_id=session_id,
+                                           turn_id=turn_id, request_id=request_id,
+                                           command_digest=body.command_digest, decision=body.decision)
 
     @app.get("/api/conversation/sessions/{session_id}/tasks/{origin_turn_id}")
     def read_task_outcome(
@@ -319,13 +325,20 @@ def register_conversation_routes(
                                  headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
 
     @app.post("/api/conversation/turns/{turn_id}/resume", response_model=ConversationTurnResponse,
-              response_model_exclude_none=True)
+              response_model_exclude_none=True, responses={202: {"model": ConversationModelRetryResponse}})
     def resume_conversation_turn(turn_id: TurnId, body: ConversationTurnResumeRequest, request: Request):
         principal = resolve_principal(request)
         try:
             trace = require_turn(turn_id, principal)
-            return conversation_turn_response(service.converse(session_id=trace.session_id, turn_id=turn_id,
-                principal=principal, source_platform="web", on_turn_stopping=request.app.state.context.on_turn_stopping))
+            view = service.converse(session_id=trace.session_id, turn_id=turn_id, principal=principal,
+                source_platform="web", on_turn_stopping=request.app.state.context.on_turn_stopping)
+            if view.failure is not None:
+                raise HTTPException(status_code=conversation_failure_status_code(view.failure),
+                                    detail=view.failure.model_dump(mode="json", exclude_none=True))
+            return conversation_turn_response(view)
+        except ConversationModelRetryWaiting as exc:
+            waiting = ConversationModelRetryResponse(turn_id=exc.turn_id, session_id=exc.session_id, retry_at=exc.plan.retry_at)
+            return JSONResponse(status_code=202, content=waiting.model_dump(mode="json"))
         except EntryPolicyDenied as exc:
             raise HTTPException(status_code=403, detail=str(exc)) from exc
         except (ConversationOperationNotFound, PermissionError):
@@ -335,8 +348,9 @@ def register_conversation_routes(
         except (ConversationOperationConflict, ConversationTurnPending) as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
         except ConversationFailure as exc:
-            raise HTTPException(status_code=conversation_failure_status_code(exc),
-                                detail=conversation_failure_detail(exc)) from exc
+            failure = exc.public_detail
+            raise HTTPException(status_code=conversation_failure_status_code(failure),
+                                detail=failure.model_dump(mode="json", exclude_none=True)) from exc
 
     @app.get("/api/conversation/turns/{turn_id}", response_model=InteractionTrace)
     def conversation_trace(

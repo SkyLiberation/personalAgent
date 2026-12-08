@@ -44,7 +44,8 @@ from .request_hooks import ConversationContextHooks
 from .resource_projection import readable_resource_refs
 from .session_goal import SessionGoalService
 from .tool_step import ToolStepHandlers
-from .working_plan import render_working_plan_recovery
+from .plan_mode import direct_user_task
+from .todo_tools import render_todo_recovery, todo_history_node
 
 
 class DecisionRequestBuilder:
@@ -67,6 +68,7 @@ class DecisionRequestBuilder:
         session_goals: SessionGoalService | None,
         runtime_checkpoint: Callable[[InteractionTrace], None] | None,
         goal_gate: Callable[[InteractionTrace], Literal["active", "wrapup", "superseded"]],
+        can_ask: Callable[[InteractionTrace], bool],
         task_turns: Callable[[str], tuple[InteractionTrace, ...]],
         loop_feedback_providers: Callable[[], tuple[LoopFeedbackProvider, ...]],
     ) -> None:
@@ -84,11 +86,9 @@ class DecisionRequestBuilder:
         self._session_goals = session_goals
         self._runtime_checkpoint = runtime_checkpoint
         self._goal_gate = goal_gate
+        self._can_ask = can_ask
         self._task_turns = task_turns
         self._loop_feedback_providers = loop_feedback_providers
-
-    def _uses_task_bash_workspace(self, trace: InteractionTrace) -> bool:
-        return self._tool_profile.enables("files_and_artifacts") and self._durable_tools.bash_input_scope(trace) == "task"
 
     def _decision_output_budget(self, trace: InteractionTrace, usage: CommittedUsage) -> int:
         if self._runtime_checkpoint is not None or trace.job_result is not None:
@@ -107,7 +107,7 @@ class DecisionRequestBuilder:
         inputs,
         usage,
         turn_index,
-        working_plan,
+        todo,
         history_reader: LoopHistoryReader | None = None,
     ):
         """Build the same pure projection for candidate checks and actual model calls."""
@@ -116,11 +116,15 @@ class DecisionRequestBuilder:
         message_indices = task_message_indices(decision_trace, previous_turns)
         sourced_inputs = history_input_sources(decision_trace, previous_turns, inputs)
         tool_calls_exhausted = self._budget.tool_calls_exhausted(usage, decision_trace)
+        control_actions = tuple(action for action in self._tool_handlers.control_definitions(decision_trace)
+            if (decision_trace.job_result is None or action.target_name == "todo_write")
+            and (action.target_name != "request_clarification" or self._can_ask(decision_trace))
+            and (action.target_name != "exit_plan_mode" or (direct_user_task(decision_trace)
+                 and decision_trace.plan_mode is not None)))
         action_definitions = build_model_action_definitions(capabilities,
             experiment_run=decision_trace.deployment_digest is not None,
-            task_workspace=self._uses_task_bash_workspace(decision_trace),
             repeatable_tools=self._tool_handlers.repeatable_tools,
-            control_actions=(() if decision_trace.job_result is not None else self._tool_handlers.control_definitions),
+            control_actions=control_actions,
             answer_actions=self._answer_result.action_definitions(), prompts=self._prompts)
         wrapup = self._goal_gate(decision_trace) == "wrapup"
         if wrapup:
@@ -190,7 +194,7 @@ class DecisionRequestBuilder:
                                zip(decision_inputs, rendered, strict=True))
         reader = self._context_hooks.read_history if history_reader is None else history_reader
         history = reader(LoopHistoryInput(decision_trace, previous_turns, visible_messages, visible_inputs,
-            guidance_actions, working_plan, self._prompts, tuple(message_sources)))
+            guidance_actions, todo, self._prompts, tuple(message_sources)))
         visible_messages, model_history = history.messages, history.exchanges
         blocks = list(history.blocks)
         conversation_content = visible_messages[1:]
@@ -215,6 +219,7 @@ class DecisionRequestBuilder:
                                                  rejected_output=output))
         model_history = (*model_history, *unpaired)
         runtime_notices: list[str] = []
+        plan_source = None
         if wrapup:
             goal = self._session_goals.get(decision_trace.principal, decision_trace.session_id).goal
             if goal is not None and goal.id == decision_trace.goal_round.goal_id:
@@ -225,10 +230,29 @@ class DecisionRequestBuilder:
             spec = self._prompts.get("conversation.execution_restriction.active")
             runtime_notices.append(spec.render(mode=", ".join(sorted(decision_trace.execution_restrictions))))
             prompt_version += "+" + spec.version
+        plan_mode = decision_trace.plan_mode
+        if plan_mode is not None and plan_mode.active:
+            name = "conversation.plan_mode.active" if direct_user_task(decision_trace) and not test_mode else "conversation.plan_mode.no_channel"
+            spec = self._prompts.get(name)
+            runtime_notices.append(spec.template)
+            prompt_version += "+" + spec.version
+        if plan_mode is not None and plan_mode.reviews and not history.plan_review_visible:
+            review = plan_mode.reviews[-1]
+            decision = plan_mode.decisions[-1] if plan_mode.decisions else None
+            current_decision = decision if decision is not None and decision.revision == review.revision else None
+            plan_context = {"plan": review.model_dump(mode="json"),
+                "decision": current_decision.model_dump(mode="json") if current_decision is not None else None}
+            spec = self._prompts.get("conversation.plan_mode.review_context")
+            runtime_notices.append(spec.render(review=json.dumps(plan_context, ensure_ascii=False)))
+            prompt_version += "+" + spec.version
+            plan_source = HistoryNode(turn_id=decision_trace.turn_id, kind="result", step_no=review.step_no,
+                                      call_id=review.call_id)
         step_sections: list[str] = []
-        if working_plan is not None and not history.working_plan_visible:
-            step_sections.append(render_working_plan_recovery(working_plan, prompts=self._prompts))
-            prompt_version += "+" + self._prompts.get("conversation.plan.recovery").version
+        todo_source = None
+        if todo is not None and not history.todo_visible and not test_mode:
+            step_sections.append(render_todo_recovery(todo, prompts=self._prompts))
+            prompt_version += "+" + self._prompts.get("conversation.todo.recovery").version
+            todo_source = todo_history_node(todo, decision_trace, self._journal)
         for content, versions in tool_step.guidance:
             if content:
                 step_sections.append(content)
@@ -248,8 +272,14 @@ class DecisionRequestBuilder:
                 for exchange in model_history
             )
             if step_context:
+                if todo_source is not None:
+                    blocks.append(HistoryBlockBinding(section="messages", index=len(visible_messages),
+                                                      sources=(todo_source,), role="source"))
                 visible_messages.append({"role": "user", "content": step_context})
             if runtime_notices:
+                if plan_source is not None:
+                    blocks.append(HistoryBlockBinding(section="messages", index=len(visible_messages),
+                                                      sources=(plan_source,), role="source"))
                 visible_messages.append({"role": "system", "content": "\n\n".join(runtime_notices)})
         if self._loop_feedback_providers():
             scope = ExecutionScope(principal=decision_trace.principal, session_id=decision_trace.session_id, turn_id=run_ref)
@@ -303,6 +333,7 @@ class DecisionRequestBuilder:
                 for exchange in model_history),
             prompt_version=self._prompts.get(prompt_name).version,
             input_tokens=None,
+            todo_ref=todo.ref if todo is not None and not test_mode else None,
         )
         binding = InvocationHistoryBinding(
             position=tuple(HistoryTurnPosition(turn_id=turn.turn_id, revision=turn.revision) for turn in sources),

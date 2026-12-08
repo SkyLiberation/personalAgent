@@ -3,10 +3,10 @@
 from contextlib import contextmanager
 from typing import Annotated
 
-from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi import FastAPI, HTTPException, Query, Request, Response
 from pydantic import Field
 
-from personal_agent.application.conversation.errors import ConversationOperationNotFound
+from personal_agent.application.conversation.errors import ConversationOperationConflict, ConversationOperationNotFound
 from personal_agent.application.conversation.observation.invocation_history import InvocationHistoryView
 from personal_agent.application.conversation.observation.diagnostics import ConversationDiagnostics
 from personal_agent.application.conversation.observation.runtime_metrics import SessionMetricsView, TurnMetricsView
@@ -49,6 +49,19 @@ def register_conversation_diagnostics(app: FastAPI, *, diagnostics: Conversation
         with _authorized_query():
             return diagnostics.invocation_history(turn_id, invocation_id, principal=resolve_principal(request),
                                                   node=node, search=search)
+
+    @app.get("/api/conversation/turns/{turn_id}/invocations/{invocation_id}/attempts/{attempt_id}/request",
+             response_class=Response, responses={200: {"content": {"application/json": {}}}})
+    def attempt_request(turn_id: TurnId, invocation_id: Annotated[str, Field(pattern=r"^[0-9a-f]{32}$")],
+                        attempt_id: Annotated[str, Field(pattern=r"^[0-9a-f]{32}$")], request: Request) -> Response:
+        if not is_admin(request):
+            raise HTTPException(status_code=403, detail="当前身份无权读取模型实发请求正文。")
+        with _authorized_query():
+            try:
+                raw = diagnostics.attempt_request(turn_id, invocation_id, attempt_id, principal=resolve_principal(request))
+            except ConversationOperationConflict as exc:
+                raise HTTPException(status_code=409, detail=str(exc)) from exc
+        return Response(raw, media_type="application/json", headers={"Cache-Control": "no-store"})
 
     @app.get("/api/conversation/sessions/{session_id}/metrics", response_model=SessionMetricsView)
     def session_metrics(session_id: SessionId, request: Request) -> SessionMetricsView:

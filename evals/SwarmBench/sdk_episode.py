@@ -1,0 +1,122 @@
+"""Run inside the isolated Linux workspace using the upstream Python SDK."""
+
+import json
+import os
+from pathlib import Path
+import signal
+import sys
+import time
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+
+from deepseek_harness import DeepSeekHarness
+
+
+def deadline_elapsed(_signal, _frame):
+    raise TimeoutError("Batch Download episode deadline elapsed")
+
+
+def main():
+    config = Path("/config")
+    request = json.loads((config / "request.json").read_bytes())
+    token = sys.stdin.buffer.read()
+    if not token:
+        raise ValueError("Missing tool bridge credential")
+    result = {"finish_reason": "startup_error", "answer": "", "wall_seconds": None}
+    direct_request = Request(
+        request["environment_endpoint"] + "/list_local_files", data=b"{}"
+    )
+    try:
+        with urlopen(direct_request, timeout=8):
+            raise RuntimeError("Tool bridge accepted an unauthorized request")
+    except HTTPError as exc:
+        if exc.code != 403:
+            raise
+        result["unauthenticated_bridge_status"] = exc.code
+        Path("/records/bridge-check.json").write_text(
+            json.dumps({"unauthenticated_bridge_status": exc.code}), encoding="utf-8"
+        )
+    harness = DeepSeekHarness(
+        dsh_bin="/opt/dsh/node_modules/.bin/dsh",
+        dsh_home="/tmp/dsh-home",
+        patches=(str(config / "cordis.json"),),
+        cwd="/workspace",
+        runtime_cwd="/workspace",
+        provider=request["provider"],
+        model=request["model"],
+        reasoning_effort="medium",
+        max_tokens=request["max_output_tokens"],
+    )
+    if harness.config.profile != "sdk":
+        raise ValueError("Expected the upstream default SDK profile")
+    # The native credential provider reads this once, before any Agent starts.
+    credential = Path(harness.config.dsh_home) / ".credentials.yaml"
+    credential.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with os.fdopen(
+        os.open(credential, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "w"
+    ) as stream:
+        json.dump(
+            {"version": 1, "refs": {"SWARMBENCH_TOKEN": token.decode("ascii")}}, stream
+        )
+    try:
+        with harness:
+            credential.unlink()
+            started = time.monotonic()
+            signal.signal(signal.SIGALRM, deadline_elapsed)
+            signal.alarm(request["timeout_seconds"])
+            try:
+                with (
+                    Path("/records/events.jsonl").open(
+                        "w", encoding="utf-8", buffering=1
+                    ) as events,
+                    Path("/records/children.jsonl").open(
+                        "w", encoding="utf-8", buffering=1
+                    ) as children,
+                ):
+
+                    def record(notification):
+                        payload = notification.payload
+                        if notification.method == "session.event":
+                            row = {
+                                "session": payload["sessionId"],
+                                "event": payload["event"],
+                            }
+                            events.write(json.dumps(row) + "\n")
+                        elif notification.method in {
+                            "subagent.started",
+                            "subagent.finished",
+                        }:
+                            row = {
+                                "kind": "start"
+                                if notification.method == "subagent.started"
+                                else "end",
+                                "id": payload["childSessionId"],
+                                "parent": payload["parentSessionId"],
+                            }
+                            children.write(json.dumps(row) + "\n")
+
+                    run = harness.run(
+                        request["prompt"],
+                        session_id=request["session_id"],
+                        on_notification=record,
+                    )
+                result.update(
+                    finish_reason=run.finish_reason, answer=run.final_response
+                )
+            except TimeoutError:
+                result["finish_reason"] = "timeout"
+            except Exception:
+                result["finish_reason"] = "runtime_error"
+                raise
+            finally:
+                signal.alarm(0)
+                result["wall_seconds"] = round(time.monotonic() - started, 3)
+    finally:
+        credential.unlink(missing_ok=True)
+        Path("/records/sdk-result.json").write_text(
+            json.dumps(result), encoding="utf-8"
+        )
+
+
+if __name__ == "__main__":
+    main()

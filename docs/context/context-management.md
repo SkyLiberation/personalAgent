@@ -8,7 +8,7 @@
 
 **主循环。** 完整请求先计量输入，从同一任务、同一模型和请求参数最近一次成功回包锚定服务方输入 tokens，按新旧请求的估算差值调整。无匹配回包时使用完整请求估算。达到窗口 80% 或扣除输出、协议和压缩预留后的输入上限两者中的较小值，先尝试裁剪旧工具回执。重测仍达压且存在可安全压缩的旧交互前缀时，调用模型生成工作摘要。每次主决策前最多尝试两次摘要。上传轮的用户消息与附件定位、系统续轮输入、未决反馈和近期交互继续保留，工具调用与结果保持配对。[主循环的历史与压缩边界](agent-loop.md#3-角色历史与压缩边界)
 
-**达压裁剪旧回执。** 每次主决策最多尝试一次新的裁剪，扫描当前任务可见的已结算工具回执，包括 Bash、会话 Goal 和文件工具的结果。保护最近两次已结算主决策、拒绝与修复反馈、未结算结果及承载当前工作计划的回执。正文超过 8,192 个 Unicode 码点时保留头部 4,096 和尾部 1,024，并标出省略量。调用 ID、消息顺序和已发布的文件定位仍随原回执发送。完整请求估算严格变小后，Journal 记录生效边界，后续请求按当前可见性重建短版。原始事实继续留在 Journal，读取路径沿既有文件契约。[实现与验收规格](../optimization/to_verify/analysis-goal-maintenance.md#达压后先裁剪历史工具回执)
+**达压裁剪旧回执。** 每次主决策最多尝试一次新的裁剪，扫描当前任务可见的已结算工具回执，包括 Bash、会话 Goal 和文件工具的结果。保护最近两次已结算主决策、拒绝与修复反馈、未结算结果及承载当前工作计划的回执。正文超过 8,192 个 Unicode 码点时保留头部 4,096 和尾部 1,024，并标出省略量。调用 ID、消息顺序和已发布的文件定位仍随原回执发送。完整请求估算严格变小后，Journal 记录生效边界，后续请求按当前可见性重建短版。原始事实继续留在 Journal，读取路径沿既有文件契约。[实现与验收规格](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/analysis-goal-maintenance.md#L1418)
 
 主循环和工作摘要的出站硬检查都按序列化 UTF-8 JSON 字节数除以四估算输入，继续检查输出和协议预留。自动压缩取完整请求估算与「前次实际输入加估算增量」中的较大值。默认压缩预留为 65,536 tokens，小窗口下至多占扣除输出和协议预留后空间的五分之一。已冻结待消费的请求继续沿原调用恢复，避免为恢复旧动作另做摘要。计量不进入模型消息、System Prompt 或工具 Schema。
 
@@ -42,4 +42,4 @@ Skill 成功回执进入工作摘要时复用模型原先收到的回执格式�
 
 搜索零命中、预览或读取了局部窗口，都不代表全文已经读完。后续需要更多材料时继续加载相应片段；判断是否执行成功、核验通过或任务完成，仍消费原始事实，摘要及历史快照本身不取得业务证据资格。
 
-请求缩减、用户结果和任务总成本分别以对应验证证据为准。完整交互摘要与核验记录精简的验证范围见[结果卸载与完整交互压缩](../optimization/to_verify/analysis-goal-maintenance.md#920-结果卸载与完整交互压缩)和[核验上下文固化记录](../optimization/completed/verification-context-goal-binding.md#决定性证据与边界)。
+请求缩减、用户结果和任务总成本分别以对应验证证据为准。完整交互摘要与核验记录精简的验证范围见[结果卸载与完整交互压缩](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/analysis-goal-maintenance.md#L1354)和[核验上下文固化记录](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/verification-context-goal-binding.md#L26)。

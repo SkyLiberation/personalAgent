@@ -41,11 +41,8 @@ class WebAppContext:
 def build_web_app_context(
     settings: Settings, *, owner: AuthenticatedPrincipal, skill_home: Path,
 ) -> WebAppContext:
-    workspace = settings.workspace_changes
-    if workspace is not None and workspace.principal != owner:
-        raise ValueError("工作区授权主体须为 personal-agent:owner。")
     catalog = load_skill_catalog(settings.skill_root, owner=owner, user_home=skill_home, scopes=settings.skill_scopes)
-    service = AgentService(settings, skill_catalog=catalog, host_web_goals=True)
+    service = AgentService(settings, skill_catalog=catalog, host_web_sessions=True)
     try:
         return WebAppContext(
             settings=settings,

@@ -19,7 +19,7 @@
 
 两处偏差的责任不同。第 2 轮最早是目标生成选错了对照集合。目标核验的推理和输出都接受了前 5 的本轮定义，后续计算按这份目标执行。第 20 轮的上限仍在生效目标里，动作核验的推理检查了窗口、足迹和计算能否列出差集，未把名单上限应用到差集。最终核验也认可了答复对「掉出前五」和「进入护栏池」的解释。第 26 轮则显示错误基线已成为脚本的输入，重新计算协作视图仍会把加拿大分到错误的一侧。
 
-这是已知问题的复现。11 月 3 日已记录第 2 轮把前八候选和前五展示混用。11 月 6 日的第 20 轮已记录约束存在于目标和实发请求，但回答核验接受 10 家池。本次第 11 轮还实际拦住过一次删掉八名上限的目标改写，修订后才通过。该次拦截保护了目标文字，第 20 轮仍没有把保留下来的约束用到计算和交付。[第 2 轮历史记录](../optimization/to_verify/verify_results/analysis-correctness.md#第二轮候选范围在目标中改错核验沿用该解释) · [第 20 轮历史记录](../optimization/to_verify/analysis-goal-maintenance.md#第20轮的目标约束核验) · [本次第 11 轮轨迹](../../.tmp/ld2-1109/c/turn-11.trace.json)
+这是已知问题的复现。11 月 3 日已记录第 2 轮把前八候选和前五展示混用。11 月 6 日的第 20 轮已记录约束存在于目标和实发请求，但回答核验接受 10 家池。本次第 11 轮还实际拦住过一次删掉八名上限的目标改写，修订后才通过。该次拦截保护了目标文字，第 20 轮仍没有把保留下来的约束用到计算和交付。[第 2 轮历史记录](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/verify_results/analysis-correctness.md#L1024) · [第 20 轮历史记录](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/analysis-goal-maintenance.md#L1577) · [本次第 11 轮轨迹](../../.tmp/ld2-1109/c/turn-11.trace.json)
 
 ## 2. 画像筛选、分析口径和结果字段仍有偏差
 
@@ -42,4 +42,4 @@
 
 第 28 轮结束时累计已用 57,863,297 tokens，任务额度还剩 2,136,703。第 29 轮更换日历窗口，Python 成功，首稿却把六家掉出都归因于起点不足，和同表中土耳其终点 18.500 低于 20 的事实冲突。核验指出土耳其两项护栏均未达到。主模型提交了修订稿，随后应用层根据已知累计消耗拒绝派发下一次核验，修订稿未获判决。正式入口返回 `limitation`，采集器随即停止发题。该轮自身用量约 219 万 tokens、主决策 10 次，触发的是任务累计 6,000 万额度。累计用量超过阈值 51,780 tokens，冻结实现以**已知用量**决定是否派发下一次调用。[第 29 轮轨迹](../../.tmp/ld2-1109/c/turn-29.trace.json) · [退回首稿的核验请求](../../.tmp/ld2-1109/c/sdk/afa8e11a4f1842ee9b86a082d404cace.http.request.json) · [额度与停止配置](../../.tmp/ld2-1109/c/input-identity.json) · [冻结的额度门禁实现](../../.tmp/ld2-1109/code/src/personal_agent/application/conversation/service.py)
 
-同一任务此前也曾在第 14 轮耗尽一段较小的累计额度。本次有足够预算交付到第 28 轮，并在第 29 轮观察到有效的核验反馈与真实修订，但未观察到修订稿获准交付。第 29–34 轮没有独立分数。[历史预算记录](../optimization/to_verify/analysis-goal-maintenance.md#独立重跑的执行额度) · [运行汇总](../../.tmp/ld2-1109/summary.json)
+同一任务此前也曾在第 14 轮耗尽一段较小的累计额度。本次有足够预算交付到第 28 轮，并在第 29 轮观察到有效的核验反馈与真实修订，但未观察到修订稿获准交付。第 29–34 轮没有独立分数。[历史预算记录](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/analysis-goal-maintenance.md#L1517) · [运行汇总](../../.tmp/ld2-1109/summary.json)

@@ -125,8 +125,8 @@ def _render_observation(
         parts.insert(0, view.leading_text)
     if not native_tool_result:
         parts.append(prompts.render("conversation.context.tool.call", action_id=observation.action_id))
-    if observation.plan_step_id is not None:
-        parts.append(prompts.render("conversation.context.tool.plan_step", step_id=observation.plan_step_id))
+    if observation.todo_item is not None:
+        parts.append(prompts.render("conversation.context.tool.todo_item", item_id=observation.todo_item.item_id))
     payload = dict(observation.payload)
     payload.pop("dispatch_settled", None)
     if view is not None:

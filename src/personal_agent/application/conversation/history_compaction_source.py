@@ -13,7 +13,10 @@ from .interaction_projection import ProjectedInteractionInput, render_interactio
 from .context_materialization import materialize_interaction_inputs
 from .history_models import HistoryCompactionCheckpoint, HistoryNode, HistoryPrune, HistoryRunCoverage
 from .model_history import decision_input_indices, input_identity, render_control_disposition
-from .models import AcceptedArtifactToolRequest, AcceptedBashToolRequest, ActionObservation, InteractionInput, InteractionTrace, ModelDecisionRecord
+from .models import (
+    AcceptedArtifactToolRequest, AcceptedBashToolRequest, AcceptedWorkspaceEditToolRequest, ActionObservation,
+    InteractionInput, InteractionTrace, ModelDecisionRecord,
+)
 from .skills import LOAD_SKILL_CAPABILITY
 
 
@@ -32,7 +35,9 @@ def decision_source(trace: InteractionTrace, record: ModelDecisionRecord) -> dic
     # Summaries need observable choices and results, not provider-private reasoning.
     assistant = {key: value for key, value in record.assistant.payload.items()
                  if key in {"role", "content", "tool_calls"}}
-    return {
+    todo_refs = {item.todo_ref for item in record.dispositions if item.todo_ref is not None}
+    review_calls = {item.call_id for item in record.dispositions if item.operation == "exit_plan_mode"}
+    source = {
         "decision_turn": record.step_no,
         "assistant": assistant,
         "protocol_exchanges": [{"assistant": {
@@ -43,12 +48,20 @@ def decision_source(trace: InteractionTrace, record: ModelDecisionRecord) -> dic
         "results_and_feedback": [trace.inputs[index].model_dump(mode="json")
                                  for index in decision_input_indices(trace, record)],
         "dispositions": [
-            item.model_dump(mode="json", exclude={
-                field for field in ("working_plan_snapshot", "plan_waiting", "plan_review_message") if not getattr(item, field)
-            })
+            item.model_dump(mode="json", exclude_none=True)
             for item in record.dispositions
         ],
     }
+    if question := next((item for item in trace.questions if item.step_no == record.step_no), None):
+        source["question"] = question.model_dump(mode="json", exclude_none=True)
+    if todo_refs:
+        source["todo_revisions"] = [todo.model_dump(mode="json") for todo in trace.todo_revisions if todo.ref in todo_refs]
+    if review_calls and trace.plan_mode is not None:
+        source["plan_reviews"] = [review.model_dump(mode="json") for review in trace.plan_mode.reviews
+                                  if review.call_id in review_calls]
+        source["plan_decisions"] = [vote.model_dump(mode="json") for vote in trace.plan_mode.decisions
+                                    if vote.call_id in review_calls]
+    return source
 
 
 def run_source(trace: InteractionTrace, through_turn: int, includes_final: bool,
@@ -126,7 +139,7 @@ def select_coverage(
                 boundary -= 1
                 kept += costs[boundary]
             pending = {item.action_id for item in source.accepted_tool_requests
-                       if ((isinstance(item, AcceptedArtifactToolRequest)
+                       if ((isinstance(item, (AcceptedArtifactToolRequest, AcceptedWorkspaceEditToolRequest))
                             and item.receipt is None and item.failure is None)
                            or (isinstance(item, AcceptedBashToolRequest) and item.receipt is None))}
             pending.update(item.action_id for item in source.experiment_records
@@ -144,11 +157,14 @@ def select_coverage(
     return tuple(selected)
 
 
-def _assistant_history(assistant: ModelAssistantMessage, *, prompts: PromptCatalog) -> tuple[str, ...]:
+def _assistant_history(assistant: ModelAssistantMessage, *, prompts: PromptCatalog,
+                       compacted_todo_calls: set[str] | None = None) -> tuple[str, ...]:
     parts = []
     if text := assistant.visible_text:
         parts.append(prompts.render("conversation.context.history_assistant", text=text))
     for call in assistant.payload.get("tool_calls") or ():
+        if compacted_todo_calls and call["id"] in compacted_todo_calls:
+            continue
         function = call.get("function")
         if isinstance(function, dict):
             parts.append(prompts.render("conversation.context.history_call", call_id=call["id"],
@@ -162,6 +178,8 @@ def _summarizer_observation(item: InteractionInput, *, prompts: PromptCatalog, p
                               text=prune.shortened_text)
     projected, = materialize_interaction_inputs((item,), actions=(), prompts=prompts)
     if isinstance(projected, ActionObservation):
+        if projected.todo_item is not None:
+            projected = projected.model_copy(update={"todo_item": None})
         if projected.capability_id == LOAD_SKILL_CAPABILITY and projected.status == "succeeded":
             content = render_interaction_input(ProjectedInteractionInput(observation=projected),
                 prompts=prompts, native_tool_result=True)
@@ -185,16 +203,29 @@ def _summarizer_decision(
             call_id=result.call_id, text=result.content) for result in exchange.results)
         parts.extend(exchange.runtime_feedback)
     assert record.assistant is not None
-    parts.extend(_assistant_history(record.assistant, prompts=prompts))
+    completed_todo_calls = {item.call_id for item in record.dispositions if item.todo_ref is not None}
+    parts.extend(_assistant_history(record.assistant, prompts=prompts, compacted_todo_calls=completed_todo_calls))
     parts.extend(_summarizer_observation(trace.inputs[index], prompts=prompts,
                  prune=pruned.get(HistoryNode(turn_id=trace.turn_id, kind="result", step_no=record.step_no,
                                              call_id=key.action_id)) if (key := input_identity(trace.inputs[index])) is not None else None)
                  for index in decision_input_indices(trace, record))
     for disposition in record.dispositions:
+        if disposition.todo_ref is not None:
+            todo = next((snapshot for snapshot in trace.todo_revisions if snapshot.ref == disposition.todo_ref), None)
+            if todo is not None:
+                items = [{"status": item.status, **({"content": item.content}
+                         if todo.artifact_ref is None or item.status == "in_progress" else {})}
+                         for item in todo.items]
+                parts.append(prompts.render("conversation.todo.summary_progress",
+                    items=json.dumps(items, ensure_ascii=False, separators=(",", ":"))))
+            continue
         prune = pruned.get(HistoryNode(turn_id=trace.turn_id, kind="result", step_no=record.step_no,
                                       call_id=disposition.call_id))
-        text = prune.shortened_text if prune is not None else render_control_disposition(disposition, prompts=prompts)
+        text = (prune.shortened_text if prune is not None
+                else render_control_disposition(disposition, prompts=prompts, trace=trace))
         parts.append(prompts.render("conversation.context.history_protocol_result", call_id=disposition.call_id, text=text))
+    if question := next((item for item in trace.questions if item.step_no == record.step_no and item.answer is not None), None):
+        parts.append(json.dumps({"role": "user", "content": question.answer}, ensure_ascii=False))
     return "\n\n".join(parts)
 
 

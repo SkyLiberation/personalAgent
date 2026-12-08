@@ -4,7 +4,9 @@
 
 ## 问题与结论
 
-此前[参数集中重构](model-provider-configuration.md)解决了重复判断和配置绑定问题，但 `ModelProviderProfile.project_chat_parameters()` 仍在一个函数内按品牌分支，封闭 Literal 也阻止新 ID 接入。四个 SDK 入口还分别解析 provider。该结构没有独立替换服务方规则的入口。
+此前参数合并与绑定用两个真实主链请求、6 项 SDK 配置及 15 项配置反事实完成 23/23 项离线验证。原件坐标为 `.tmp/model-provider-configuration-20261026/replay-v3/report.json`。[回放入口](../../evals/04-running-and-release.md#provider-配置与参数封装回放)
+
+当时 `ModelProviderProfile.project_chat_parameters()` 仍在一个函数内按品牌分支，封闭 Literal 也阻止新 ID 接入。四个 SDK 入口还分别解析 provider。该结构没有独立替换服务方规则的入口。
 
 现已改成“配置选策略、公共编码器用能力数据、SDK 消费注入策略”。MiniMax、MiMo、DeepSeek 各有模块；新增服务可通过新实现及一处注册接入，公共请求器与已有策略保持。只有静态能力差异时复用公共策略及能力数据即可。
 
@@ -18,7 +20,7 @@
 
 ### 2026-10-27 活动实验迁移复核
 
-Context 实验预检发现 `kernel/model_provider.py` 被旧版文件覆盖，导入与当前消费者不符；现存字节先备份，再恢复已验证的 `replay-v2/provider-source.py`（SHA-256 `83c405a37626e2af1e786076235a60b402678e3311bf34fc651c983e98ab4092`），未新增兼容别名。LongDS Judge 与两个直用 LangExtract ModelConfig 的探针现已接入公共策略，活动批次显式准入新评分资格。513文件扫描、74符号导入及当前26/26回放通过；真实task2前三轮沿新接口交付并评分，语义仍有失败。修改边界、资格与执行结果由[验证记录](../to_verify/verify_results/longds-analysis.md#11-context-首批实施与接口迁移)拥有，原已完成证据保持原身份。
+Context 实验预检发现 `kernel/model_provider.py` 被旧版文件覆盖，导入与当前消费者不符；现存字节先备份，再恢复已验证的 `replay-v2/provider-source.py`（SHA-256 `83c405a37626e2af1e786076235a60b402678e3311bf34fc651c983e98ab4092`），未新增兼容别名。LongDS Judge 与两个直用 LangExtract ModelConfig 的探针现已接入公共策略，活动批次显式准入新评分资格。513文件扫描、74符号导入及当前26/26回放通过；真实task2前三轮沿新接口交付并评分，语义仍有失败。修改边界、资格与执行结果由[验证记录](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/verify_results/longds-analysis.md#L240)拥有，原已完成证据保持原身份。
 
 ### 外部依据与取舍
 

@@ -71,11 +71,11 @@
 - target 没有改善预声明用户结果时撤回候选；参数错误减少只能证明参数阶段变化，不能冒充研究报告已经交付。
 - 把长评测拆成逐样本正式用例，并由 promotion gate 在门槛不可达到时早停。当轮研究 v3 baseline 在 `0/2 delivered` 后停止余下 18 项，缩短失败反馈但不改变产品结论。
 
-旧协议候选的撤回与后来逐动作协议接入是不同变更，不能因今天使用原生动作就把旧候选写成成功。后续研究链已取得可定位的来源、取证和修订失败，相关证据见[旧研究链问题记录](../optimization/conversation-source-support.md)。新的研究失败仍需定位实际最早责任，不能默认重新打开已关闭的参数问题。
+旧协议候选的撤回与后来逐动作协议接入是不同变更，不能因今天使用原生动作就把旧候选写成成功。后续研究链已取得可定位的来源、取证和修订失败，相关证据见[旧研究链问题记录](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/conversation-source-support.md)。新的研究失败仍需定位实际最早责任，不能默认重新打开已关闭的参数问题。
 
 ## 7. 如果面试官追问“最后怎样落地”
 
-现行动作相位向模型发送逐动作 Schema，`Adapter` 解码成内部 Proposal；`control_working_plan` 单独表达工作清单控制，运行系统关联执行事实。模型结束动作相位后进入 typed 最终提交，适用核验和 Completion 通过后交付。具体责任与消费者由[Runtime](../topics/runtime.md)及[工具专题](../topics/tools.md)拥有。
+模型收到逐动作 Schema，`Adapter` 解码成内部 Proposal。`exit_plan_mode` 提交方案，`todo_write` 更新进度。运行系统记录派发时的 Todo 条目引用，最终答复经适用的核验和 Completion 后交付。[Runtime](../topics/runtime.md) · [工具专题](../topics/tools.md)
 
 工具参数、工作清单、来源支持、研究覆盖和最终汇总分别验收。历史参数阶段的局部通过保留原边界，后续研究失败在实际最早责任处定位；下一候选由问题证据准入，不能从旧参数故障推导当前根因。
 

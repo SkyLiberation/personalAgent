@@ -12,4 +12,4 @@ Journal 和 Artifact 拥有原始结果。文档别名只由本次可见集合�
 
 ## 验证边界
 
-按用户要求，原改造只执行 Offline 验证。历史对照覆盖重复来源、快照和版本、同文档连续行、部分行及不可见范围。两个真实短样本分别消费网页正文和搜索结果。后续发现错绑、原文变化或可见性回归时，回放实际窗口和引用提交。[历史证据](../optimization/citation-coordinate-confusion.md) · [原观察条件](../optimization/citation-coordinate-confusion.md#原-e2e-观察条件)
+按用户要求，原改造只执行 Offline 验证。历史对照覆盖重复来源、快照和版本、同文档连续行、部分行及不可见范围。两个真实短样本分别消费网页正文和搜索结果。后续发现错绑、原文变化或可见性回归时，回放实际窗口和引用提交。[历史证据](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/citation-coordinate-confusion.md) · [原观察条件](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/citation-coordinate-confusion.md#L43)

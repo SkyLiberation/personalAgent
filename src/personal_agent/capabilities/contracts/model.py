@@ -8,7 +8,8 @@ from dataclasses import dataclass, field
 from typing import Annotated, Any, Callable, Generic, Literal, Protocol, TypedDict, TypeVar
 from uuid import uuid4
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_serializer, model_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationError, model_serializer, model_validator
+from personal_agent.capabilities.contracts.model_failure import ModelRetryPlan, ModelRetryStop, ProviderFailure
 
 from personal_agent.capabilities.contracts.model_usage import ModelUsageSample, summarize_model_usage
 from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal
@@ -29,12 +30,7 @@ ModelRouteId = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_-]{0,63}$")]
 ModelSelectionRefusal = Literal[
     "model_route_missing", "model_route_denied", "model_not_published",
     "model_effort_unsupported", "model_credentials_missing", "model_route_changed",
-    "model_retry_budget_exhausted", "prepared_model_call_consumed",
-]
-ModelInvocationFailureCategory = Literal[
-    "provider_rejected",
-    "provider_timeout",
-    "provider_transport",
+    "prepared_model_call_consumed",
 ]
 PROVIDER_DIAGNOSTIC_MAX_CHARS = 512
 StructuredOutputFailureCode = Literal[
@@ -47,13 +43,14 @@ StructuredOutputFailureCode = Literal[
     "provider_action_unknown",
     "provider_action_arguments_invalid_json",
     "provider_action_arguments_not_object",
-    "provider_action_working_plan_payload_invalid",
+    "provider_action_plan_payload_invalid",
+    "provider_action_todo_payload_invalid",
     "provider_action_tool_payload_invalid",
     "provider_action_agent_payload_invalid",
     "provider_action_answer_result_payload_invalid",
     "provider_action_clarification_payload_invalid",
     "provider_action_restriction_payload_invalid",
-    "provider_action_multiple_working_plans",
+    "provider_action_multiple_controls",
     "provider_action_exclusive",
     "provider_action_definition_invalid",
 ]
@@ -379,31 +376,35 @@ class ModelInvocationUnavailable(RuntimeError):
     def __init__(
         self,
         operation: str,
-        category: ModelInvocationFailureCategory,
+        failure: ProviderFailure,
         *,
         model: str | None = None,
         provider_host: str | None = None,
-        status_code: int | None = None,
-        retryable: bool = False,
         diagnostics: ProviderFailureDiagnostics | None = None,
         provider_response_complete: bool = False,
-        attempt_id: str | None = None,
+        stop_reason: ModelRetryStop = "terminal_failure",
     ) -> None:
         self.operation = operation
-        self.category = category
+        self.failure = failure
         self.model = model
         self.provider_host = provider_host
-        self.status_code = status_code
-        self.retryable = retryable
+        self.stop_reason = stop_reason
         self.diagnostics = diagnostics
-        self.attempt_id = attempt_id
         # A complete rejected ChatCompletion can carry actual usage. This does
         # not assert usage fields are present, nor that the request succeeded.
         self.provider_response_complete = provider_response_complete
         # Completed responses before a later transport failure remain billable.
         self.response: "StructuredModelResponse[Any] | None" = None
         self.prior_responses: tuple[StructuredModelResponse[Any], ...] = ()
-        super().__init__(f"{operation} model provider unavailable ({category})")
+        super().__init__(f"{operation} model provider unavailable ({failure.reason})")
+
+    @property
+    def status_code(self) -> int | None:
+        return self.failure.status_code
+
+    @property
+    def attempt_id(self) -> str | None:
+        return self.failure.attempt_id
 
 
 class StructuredOutputFailure(ValueError):
@@ -503,11 +504,16 @@ class ModelAttemptRecord(BaseModel):
     attempt_id: str = Field(pattern=r"^[0-9a-f]{32}$")
     dispatched: bool = False
     dispatched_at: ProcessInstant | None = None
-    transport_retry: bool | None = None
     route: ModelDispatchRoute | None = None
+    wire_request_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$",
+                                           description="SHA-256 of the canonical outbound JSON body")
+    protocol_repair_no: int | None = Field(default=None, ge=0)
+    retry_of_attempt_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
+    retry_deadline_at: AwareDatetime | None = None
     caller_timed_out: bool = False
+    caller_timed_out_at: AwareDatetime | None = None
     caller_deadline_ms: AttemptMilliseconds | None = None
-    transport_error: ModelInvocationFailureCategory | None = None
+    failure: ProviderFailure | None = None
     original_write_failed: bool = False
     decode_status: ModelDecodeStatus | None = None
     capacity: ModelCapacityCheck | None = None
@@ -516,6 +522,21 @@ class ModelAttemptRecord(BaseModel):
     last_delta_ms: AttemptMilliseconds | None = None
     terminal_frame_ms: AttemptMilliseconds | None = None
     elapsed_ms: AttemptMilliseconds | None = None
+
+    @property
+    def transport_retry(self) -> bool:
+        return self.retry_of_attempt_id is not None
+
+    @model_validator(mode="after")
+    def _validate_attempt_evidence(self):
+        if self.retry_of_attempt_id == self.attempt_id:
+            raise ValueError("a transport retry cannot continue itself")
+        if self.failure is not None:
+            if self.failure.attempt_id != self.attempt_id or not self.dispatched:
+                raise ValueError("provider failure must refer to this dispatched attempt")
+            if self.failure.reason not in {"content_rejected", "unknown_result"} and self.decode_status is not None:
+                raise ValueError("a failed transport cannot also have a complete response")
+        return self
 
     def observe(self, observation: "ModelAttemptRecord") -> "ModelAttemptRecord":
         """Combine independent positive observations without replacing a settled fact."""
@@ -528,14 +549,13 @@ class ModelAttemptRecord(BaseModel):
                 update[name] = previous or value
             elif name == "decode_status" and (previous == "pending" or value == "pending"):
                 update[name] = value if previous in (None, "pending") else previous
+            elif name == "failure" and previous is not None and (
+                previous.reason == "unknown_result" or observation.failure.reason == "unknown_result"
+            ):
+                update[name] = value if observation.failure.reason != "unknown_result" else previous
             elif previous is not None and getattr(observation, name) != previous:
                 raise ValueError(f"model attempt {name} settlement conflict")
-        merged = ModelAttemptRecord.model_validate({**self.model_dump(), **update})
-        if merged.transport_error is not None and merged.decode_status is not None:
-            raise ValueError("a failed transport cannot also have a complete response")
-        if merged.caller_timed_out and merged.decode_status in ("decoded", "invalid", "error"):
-            raise ValueError("a late response cannot be used by the decoder")
-        return merged
+        return ModelAttemptRecord.model_validate({**self.model_dump(), **update})
 
 
 @dataclass(frozen=True, slots=True)
@@ -834,6 +854,7 @@ class ModelInvocationRecorder:
     archive: Callable[[ModelResponseRecord], None]
     receive: Callable[[ModelResponseRecord], None]
     observe: Callable[[ModelAttemptRecord], None]
+    archive_wire: Callable[[str, str], None] | None = None
 
     def __call__(self, record: ModelResponseRecord) -> None:
         self.receive(record)
@@ -850,7 +871,10 @@ class ModelInvocationContinuation(BaseModel):
     context_projection_ref: str = Field(min_length=1)
     response_records: tuple[ModelResponseRecord, ...] = ()
     attempts: tuple[ModelAttemptRecord, ...] = ()
-    next_dispatch_is_transport_retry: bool = False
+    previous_step_attempts: tuple[ModelAttemptRecord, ...] = ()
+    pending_retry: ModelRetryPlan | None = None
+    durable_retry: bool = False
+    deadline_at: AwareDatetime | None = None
 
     @model_validator(mode="after")
     def _record_binding(self) -> "ModelInvocationContinuation":
@@ -858,6 +882,10 @@ class ModelInvocationContinuation(BaseModel):
         observations = {attempt.attempt_id: attempt for attempt in self.attempts}
         if len(observations) != len(self.attempts):
             raise ValueError("invocation attempt IDs must be unique")
+        if self.pending_retry is not None:
+            attempt = observations.get(self.pending_retry.failure.attempt_id)
+            if not self.durable_retry or attempt is None or not attempt.dispatched:
+                raise ValueError("pending retry must belong to this durable invocation")
         for record in self.response_records:
             if (
                 record.invocation_id != self.invocation_id
@@ -885,6 +913,10 @@ class ModelInvocationContinuation(BaseModel):
         invocation_id: str,
         response_records: tuple[ModelResponseRecord, ...] = (),
         attempts: tuple[ModelAttemptRecord, ...] = (),
+        previous_step_attempts: tuple[ModelAttemptRecord, ...] = (),
+        pending_retry: ModelRetryPlan | None = None,
+        durable_retry: bool = False,
+        deadline_at: AwareDatetime | None = None,
     ) -> "ModelInvocationContinuation":
         return cls(
             invocation_id=invocation_id,
@@ -893,6 +925,10 @@ class ModelInvocationContinuation(BaseModel):
             context_projection_ref=request.context_projection_ref,
             response_records=response_records,
             attempts=attempts,
+            previous_step_attempts=previous_step_attempts,
+            pending_retry=pending_retry,
+            durable_retry=durable_retry,
+            deadline_at=deadline_at,
         )
 
     def validate_request(self, request: StructuredModelRequest[Any]) -> None:
@@ -1092,7 +1128,6 @@ __all__ = [
     "ModelInvocationDenial",
     "ModelInvocationGrant",
     "ModelReasoningEffort",
-    "ModelInvocationFailureCategory",
     "ModelInvocationUnavailable",
     "ModelCapacityCheck",
     "ModelCapacityRefused",

@@ -18,23 +18,13 @@ Procedure 只封装 prepare、confirm、commit、receipt、compensate 和 reconc
 
 执行事实、语义验证与结果契约完成按[根规范第 2.4 节](../../AGENTS.md#24-决策执行与完成不得混装)分离。以下规定 Plan 与最终交付如何接入这三类责任。
 
-### 2.1 Plan 控制与具体工具不得混装
+### 2.1 Plan 审阅、Todo 进度与具体工具分开
 
-**新增或修改 Plan 与 ToolCall 协议时，模型只在工作状态发生变化时更新 Plan，具体工具只接收完成业务动作所需的参数。** 禁止要求模型在每次搜索、读取、写入或智能体调用中重复提交 canonical Plan 已经拥有的步骤标识；这种镜像字段不能增加语义信息，只会扩大服务提供方 Schema、Admission 和恢复失败面。
+**Plan Mode 记录用户的规划选择、送审原文和审核决定。Todo 记录模型报告的执行进度。** 具体工具只接收完成业务动作所需的参数。Todo 条目和修订由系统在派发时绑定，模型无需在业务参数中复述这些身份。
 
-普通进度清单可以直接创建和更新。用户要求先审阅时，模型须在相关执行前登记审阅限制。已生效的审阅限制只允许 Policy 投影为 planning-safe 的业务调用。没有该限制时仍按各业务调用的授权执行，先于新计划开展的非 planning-safe 执行会关闭事前审阅迁移。[计划审阅与同批结算](../adr/0025-revisable-plan-progress.md#2026-12-02-送审与同批调用)
+用户要求事前审阅时，在相关执行前启用 Plan Mode。生效期间，只派发 Policy 标为 `planning_safe` 的业务调用。用户批准当前版本后才进入实施，具体工具仍按其授权和审批判定。已开始的非规划安全执行不能追认为事前审阅。[审阅和进度决定](../adr/0075-plan-mode-and-todo.md)
 
-Plan 协议必须遵守以下责任边界：
-
-1. 模型通过独立 Plan 控制 Proposal 创建、修订或终止工作项，可把当前推进的工作项标记为 `in_progress`；等待用户审阅时不得存在活动工作项。进度判断允许根据新证据修订，包括重开 completed；历史执行事实不可改写。
-2. `ConversationWorkingPlan` 或对应 Product Aggregate 唯一拥有 canonical 工作状态。Admission 只校验版本、引用、唯一活动项和合法迁移，不根据工具名、步骤顺序或自然语言猜测活动项。
-3. ToolCall 和 Agent Delegation 只表达具体业务动作。执行网关在 Admission 后读取 canonical `in_progress` 工作项，并把其标识写入内部 `Observation`、`AgentArtifact` 或等价执行事实；没有活动项时关联为空，不得以 Plan 进度代替权限或禁止本来合法的工具调用。多个活动项仍由 Plan Admission 确定性拒绝。
-4. 同一活动项下可以连续执行多个动作，不要求逐动作更新 Plan。模型只有在验收条件满足、用户改变目标、新事实要求修订，或需要切换工作项时才提交 Plan 变更。
-5. 与 canonical Plan 完全一致的 Proposal 是幂等 no-op，不创建新版本，也不得阻塞同一 Proposal 中其他合法动作；幂等接受不能替模型完成、切换或改写工作项。
-
-空参数读取清单。提交步骤默认替换，合并模式按现有步骤 ID 更新并追加。Journal 保存清单与原生调用回执。同一未交付任务的修订保留身份，新计划边界以 Journal 已接纳的 answer 为准。整体决定见 [ADR 0025](../adr/0025-revisable-plan-progress.md)。
-
-工具或 Command 的成功只产生 Execution Fact。模型可以根据执行事实提出中间工作项完成，但 Admission 只能校验状态迁移；它不能用 Receipt 自动生成语义完成事实。
+`todo_write` 提交同一任务的完整成员集合。系统校验冻结版本、条目引用及唯一进行中项。相同内容复用版本，可重新打开已完成项。同一活动项可关联多个工具调用；缺少活动项时不影响合法动作。工具和 Command 的成功产生执行事实。任务交付时保留模型最后上报的 Todo 状态，模型根据已有证据独立判断是否更新进度。
 
 ### 2.2 FinalMessage 才触发整体结果验收
 

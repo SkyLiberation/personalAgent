@@ -41,6 +41,7 @@ from .models import (
 )
 from .control_tools import ControlToolCall
 from .file_tools import project_file_actions, select_file_source
+from personal_agent.application.workspace.files import WORKSPACE_EDIT, WORKSPACE_READ
 from .tool_requests import DIRECT_BRANCH, ToolRequestCompiler, project_tool_action, project_tool_branch
 
 _MODEL_INTEGER_MAX_DIGITS = 18
@@ -68,16 +69,17 @@ def build_model_action_definitions(
     experiment_run: bool = False,
     control_actions: tuple[ModelActionDefinition, ...] = (),
     answer_actions: tuple[ModelActionDefinition, ...] = (),
-    task_workspace: bool = False,
     prompts: PromptCatalog = DEFAULT_PROMPTS,
     repeatable_tools: frozenset[str] = frozenset(),
 ) -> tuple[ModelActionDefinition, ...]:
     """Project visible business operations and typed control actions."""
     definitions: list[ModelActionDefinition] = []
     file_definitions, file_actions = project_file_actions(
-        capabilities.tools, task_workspace=task_workspace, prompts=prompts,
+        capabilities.tools, prompts=prompts,
     )
     for capability in capabilities.tools:
+        if capability.name in {WORKSPACE_READ, WORKSPACE_EDIT}:
+            continue
         if file_action := file_definitions.get(capability.name):
             definitions.append(file_action)
             continue
@@ -483,7 +485,7 @@ def decode_model_action_invocations(
     if sum(definition.control is not None for definition in declared) > 1:
         raise StructuredOutputFailure(
             "agent_interaction_turn", "a model step may contain at most one local control",
-            reason_code="provider_action_multiple_working_plans",
+            reason_code="provider_action_multiple_controls",
         )
 
     bind = tool_binder if tool_binder is not None else partial(bind_tool_call, prompts=prompts)

@@ -8,7 +8,7 @@ from typing import Literal
 
 from personal_agent.kernel.contracts.answer_result import ConversationAnswerSegment
 from personal_agent.application.conversation.errors import ConversationWriterBusy
-from personal_agent.application.conversation.models import ConversationMessage, FinalMessage, InteractionTrace
+from personal_agent.application.conversation.models import DelegatedTurnSource, FinalMessage, InteractionTrace
 from personal_agent.application.conversation.resource_projection import readable_resource_refs
 from personal_agent.application.conversation.service import ConversationService
 from personal_agent.application.conversation.session_inbox import submitted_turn_id
@@ -71,15 +71,11 @@ class LocalChildAgent:
             checkpoint()
             service: ConversationService = self._build_conversation(activation, checkpoint)
             with self._workspace.activate(activation, can_dispatch):
-                if self._journal.get(turn_id) is None:
-                    new_session = self._journal.last_turn(principal=principal, session_id=session_id) is None
-                    view = service.respond(session_id=session_id, principal=principal,
-                        source_platform=activation.source_platform, client_request_id=activation.id,
-                        message=ConversationMessage(role="user", content=activation.message + self._workspace.instructions(activation)),
-                        input_artifact_refs=activation.input_refs, create_session=new_session)
-                else:
-                    view = service.respond(session_id=session_id, principal=principal,
-                        source_platform=activation.source_platform, turn_id=turn_id)
+                view = service.run_delegated_turn(
+                    DelegatedTurnSource(activation_id=activation.id, child_session_id=session_id, parent=activation.parent),
+                    source_platform=activation.source_platform, task=activation.message + self._workspace.instructions(activation),
+                    input_artifact_refs=activation.input_refs,
+                )
                 record = self._journal.get(turn_id)
                 if not current_lease():
                     return None

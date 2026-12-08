@@ -14,6 +14,8 @@
 
 **同轮补充。** Web 用户在运行中追加的消息按原文进入下一步，位置在此前已完成的助手和工具交换之后。用户可以补充或纠正当前工作。更改会话 Goal 须经过该 Goal 的写入口。[同轮补充指令](../adr/0054-session-run-step-journal.md#同轮补充指令)
 
+**具名问题答复。** [ADR 0077](../adr/0077-conversation-user-interactions.md) 定义的目标顺序是原助手提问调用、与该调用配对的工具结果、认证用户的答复原文。原轮下一次请求消费这段历史一次，沿用原任务与预算。计划审阅和工具审批各自绑定原版本或命令，决定由对应能力消费。实现与实发核对见[交互方案](../optimization/completed/conversation-user-interactions.md)。
+
 **历史原话去重回放。** LongDS Task 3 第 34 轮曾在用户消息之外重复发送 24,571 字节的带行号原话。该旧版的补丁引用和回放范围如下。[请求样本](../../.tmp/nyc3u-1120/c/sdk/2efc03d42dd442e5bfe5b4026af033b0.http.request.json)
 
 定向验收对 Task 3 第 2 轮首请求和第 34 轮末次请求分别作一次离线布局对照。在已交付答复去重的基线上，核对消失的原话区、同步更新的稳定指令及逐字保留的 `user` 消息。复用第 5 轮实际跨轮目标补丁走现有解码及准入，核对第 4 轮来源仍可绑定。执行中英文 Catalog 注册检查和适用静态检查。此验收覆盖确定性布局与引用契约。
@@ -24,11 +26,9 @@ MCP 工具将 Server 的 `inputSchema` 交给模型工具定义和动作解码�
 
 MCP 工具结果在请求内展示一份正文。工具调用与结果按原顺序配对。[普通 MCP 回执投影](tool.md#普通-mcp-回执正文去重)
 
-工作清单的调用条件与读写规则随 `control_working_plan` 的工具描述进入请求。每次成功读取或更新的原生工具回执绑定该次看到的清单和版本。只要当前版本的完整回执仍在可见历史中，主模型就沿原生历史读取计划。首条 System Prompt 只提供通用规则。[工作清单参数](local-tools.md#5-conversation-直接声明的本地动作)
+每个会话控制调用按本步封存的声明解码。Plan Mode 在本步上下文尾部提示规划约束。`exit_plan_mode` 的原生回执绑定本次送审版本，恢复时带原文与用户决定。所有同批调用结算后才向用户公开待审卡，实际派发按当前 `planning_safe` 约束。[方案与进度决定](../adr/0075-plan-mode-and-todo.md)
 
-工作计划、澄清和执行限制使用原工具名和声明顺序。每个调用按本步封存的绑定找到会话能力。计划审阅在所有同批调用结算后对用户可见，派发继续按 Journal 中生效的限制判定。[会话控制工具设计与实发对照](../optimization/to_verify/conversation-control-tools.md)
-
-当压缩覆盖当前版本的回执，或当前任务的 Journal 状态更新后尚无同版本回执，Runtime 在原生历史之后的 Step Context 从当前清单派生接续信息。接续信息保留计划 ID、修订号、未完成事项、完成数量和进行中项。下一步取当前进行中项。尚无进行中项时由模型选择。模型可用空参数读回完整清单。跨轮时，已提交最终答复的计划留在历史中，尚未交付的计划可在后续轮接续。
+`todo_write` 的原生工具回执提供当前任务的清单版本和条目引用。压缩覆盖当版回执时，步骤上下文恢复清单、版本及全部成员状态。完整正文超过预算时，随同成员引用提供可读取的 Artifact 快照。首条 System Prompt 只包含通用规则，已绑定任务的 Todo 在恢复和结果轮接续。[本地工具参数](local-tools.md#5-conversation-直接声明的本地动作)
 
 `tool_load_skill` 可执行时，Step Context 附加技能目录。完整正文按原调用 ID 在工具历史中接续，重复调用提醒随对应批次回执发送。[Skill 请求、回执与历史保留](skill.md)
 
@@ -40,7 +40,7 @@ MCP 工具结果在请求内展示一份正文。工具调用与结果按原顺�
 
 已注册工具和子 Agent 的候选定义在每次能力投影时消费当前入口主体和渠道的部署拒绝规则。模型输入只物化剩余候选。派发仍独立校验实际调用的策略与参数。[能力可见性契约](../mcpDesign/README.md#522-身份入口与能力可见性)
 
-评测入口在首轮对话前上传本题原件，随用户请求提供 Artifact 引用。模型通过[现有附件访问入口](tool.md#会话附件)发现和读取原件。绑定共享卷时直接使用卷内的工作文件，额外只读输入为当前任务中的用户附件与通过[Skill 加载回执](skill.md#21-随包脚本)获得的脚本文件。[共享输入契约](../optimization/to_verify/python-data-analysis-tool.md#共享工作区的命令输入) · [评测原件准备](../evals/04-running-and-release.md#测试原件准备)
+评测入口在首轮对话前上传本题原件，随用户请求提供 Artifact 引用。模型通过[现有附件访问入口](tool.md#会话附件)发现和读取原件。绑定共享卷时直接使用卷内的工作文件，额外只读输入为当前任务中的用户附件与通过[Skill 加载回执](skill.md#21-随包脚本)获得的脚本文件。[共享输入契约](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/python-data-analysis-tool.md#L116) · [评测原件准备](../evals/04-running-and-release.md#测试原件准备)
 
 工作区的原模型调用由实际执行回执配对。每条回执证据同时包含状态和完整路径，供模型引用实际结果。审批事实与执行回执在后续快照保留。[工作区确认契约](../mcpDesign/README.md#523-工作区变更确认与接续)
 
@@ -68,7 +68,7 @@ The ordinary tool-call limit for this turn has been reached. The tools are still
 
 ## 2. 每轮接续顺序
 
-模型缺少只能由用户提供的信息时，通过当次已声明的独立 `control_request_clarification` 提问。Runtime 记录工具调用、处置和实际发给用户的问题，同一会话的后续用户回复继续进入主循环。模型能用现有材料或工具解决的缺口，继续执行相应动作。明确无法继续时，模型可单独调用 `control_report_turn_status` 报告限制或失败。
+模型缺少只能由用户提供的信息时，通过当次已声明的独立 `control_request_clarification` 提问。Runtime 记录工具调用、处置和实际发给用户的问题，用户按该问题引用作答后，原轮将答复交回主循环。模型能用现有材料或工具解决的缺口，继续执行相应动作。明确无法继续时，模型可单独调用 `control_report_turn_status` 报告限制或失败。
 
 普通答复由模型直接输出完整 Markdown。运行时保存实际提交，核对待答澄清、计划审阅、工作区确认与后台结果等交接边界。绑定检索实验的轮次还须接受原业务的确定性交付检查。研究报告缺少所需实验凭据时，反馈随原提交进入下一步。[正式交付入口](../../src/personal_agent/application/conversation/research_delivery.py)
 
@@ -78,7 +78,7 @@ LongDS 的测试模式在步骤投影撤下会话本地流程控制和轮次状�
 
 ### 2.1 会话 Goal 与系统续轮
 
-常驻 Web 宿主为顶层会话提供 `get_goal`、`create_goal` 和 `update_goal`。工具可用时，首条 `system` 消息说明模型何时创建目标、推进当前工作或报告终态。普通问答使用同一首步工具列表，可以直接回答。CLI、飞书和子 Agent 按其入口装配普通工具。[会话工具](local-tools.md#5-conversation-直接声明的本地动作)
+启用 Goal 的 Web 宿主为顶层会话提供 `get_goal`、`create_goal` 和 `update_goal`。随工具贡献组装的首条 `system` 消息说明模型何时创建目标、推进当前工作或报告终态。关闭 Goal 的评测进程在能力装配时省去这三个工具和它们的专用指引。普通问答可以直接交付。CLI、飞书和子 Agent 按其入口装配普通工具。[会话工具](local-tools.md#5-conversation-直接声明的本地动作) · [Goal 装配契约](../adr/0066-session-goal.md#web-装配与评测选择)
 
 用户通过 `/goal` 命令或顶层模型的工具调用管理同一目标。自动轮的目标版本和来源在入场时冻结。模型报告完成或阻塞后，下一步受限于收尾交付，Runtime 以 `system` 消息提供目标的终态。暂停、替换或用户接管使过期自动轮停止。
 #### 同一对话中的任务切换
@@ -120,7 +120,7 @@ Toolathlon `notion-hr` 第 16 至 17 次请求曾在工具历史前重复发送�
 
 原生调用在执行前被拒时，主模型依次收到原调用和配对的 Runtime 反馈。反馈说明哪个动作被拒、原因和当前可以采取的下一步。原调用已在同一交换提供时，反馈不再附一份相同参数。未形成可配对交换时，继续从原反馈恢复可用的提议。Journal 保留完整原调用与拒绝事实，投影不改变原始记录。
 
-普通参数校验失败继续原生配对。Runtime 从当次 Schema 校验结果读取字段、实际结构和期望类型。字段要求数组且实际对象只有一个数组属性时，反馈指出该数组的位置，并说明如何直接提交数组。属性位置沿用原有字段名披露规则。反馈由当次参数生成，原调用仍提供完整参数供检查。依据与验收见[动作拒绝反馈设计](../optimization/to_verify/conversation-loop-boundaries.md#312-动作协议拒绝的事实反馈)。
+普通参数校验失败继续原生配对。Runtime 从当次 Schema 校验结果读取字段、实际结构和期望类型。字段要求数组且实际对象只有一个数组属性时，反馈指出该数组的位置，并说明如何直接提交数组。属性位置沿用原有字段名披露规则。反馈由当次参数生成，原调用仍提供完整参数供检查。依据与验收见[动作拒绝反馈设计](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/conversation-loop-boundaries.md#L601)。
 
 全部被拒调用已在原生交换中、且修复说明已覆盖每个类型错误位置时，工具消息正文直接发送该说明。模型可以沿源路径把整个内层数组原样交给目标字段，再重新提交。诊断和原调用仍由 Journal 保留。未配对调用或修复说明不足的历史记录继续提供原诊断，避免因投影省略恢复所需信息。
 
@@ -128,7 +128,7 @@ Toolathlon `notion-hr` 第 16 至 17 次请求曾在工具历史前重复发送�
 
 历史快照用于恢复上下文。工作区变更按实际拒绝原因反馈，获准清单须经用户确认。目标工具的过期版本由会话 Goal 服务拒绝；模型可重新读取当前状态后决定是否继续。[Runtime 拦截反馈](runtime-feedback.md)
 
-旧版目标和回答判决的短记录曾按真实判决身份投影。其历史验证范围保存在[旧版通过记录精简](../optimization/completed/verification-context-goal-binding.md)。
+旧版目标和回答判决的短记录曾按真实判决身份投影。其历史验证范围保存在[旧版通过记录精简](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/verification-context-goal-binding.md)。
 
 ## 3. 角色、历史与压缩边界
 
@@ -141,7 +141,7 @@ Toolathlon `notion-hr` 第 16 至 17 次请求曾在工具历史前重复发送�
 - 单次超限回执的预览和窗口续读见[工具输出超限的处理](tool.md)。原生回执被历史压缩覆盖后，按下节投影原件定位。
 - 摘要覆盖以 run 和模型决策范围绑定，跨轮同号反馈不互相消费。历史已交付回答可由有来源的摘要替代，用户原话保持原文；当前轮尾部交换及其反馈保留配对原件。卸载只改变模型投影，不改变执行、核验、授权或完成事实；原件通过现有读搜工具按需恢复。
 - 原生历史与压缩直接读取 Journal 的主决策记录及其对应结果。`invocation_id` 定位该次调用，Turn 内的 `step_no` 提供历史顺序和摘要覆盖边界。[生命周期 Spec](../optimization/to_verify/conversation-loop-boundaries.md#320-sessionturn-与-step-生命周期)
-- 在主请求组装完毕后，模型 Port 对最终 Provider 请求无网络计量。达到[压力阈值](context-management.md#1-历史压缩)先尝试缩短模型可见的旧工具回执，重测仍达压时摘要安全前缀，最多两次。摘要选区为当前轮保留约 16% 近期原生交互且至少最近两次决定。无可压缩前缀时，硬容量内可继续，硬容量外明确停止。裁剪和摘要均须缩小完整请求估算才激活，摘要原件保存失败时沿原失败路径处理。[完整交互压缩规格](../optimization/to_verify/analysis-goal-maintenance.md#920-结果卸载与完整交互压缩)
+- 在主请求组装完毕后，模型 Port 对最终 Provider 请求无网络计量。达到[压力阈值](context-management.md#1-历史压缩)先尝试缩短模型可见的旧工具回执，重测仍达压时摘要安全前缀，最多两次。摘要选区为当前轮保留约 16% 近期原生交互且至少最近两次决定。无可压缩前缀时，硬容量内可继续，硬容量外明确停止。裁剪和摘要均须缩小完整请求估算才激活，摘要原件保存失败时沿原失败路径处理。[完整交互压缩规格](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/analysis-goal-maintenance.md#L1354)
 
 **LOOP-CTX-9 已交付答复只重放一次。** LongDS Task 3 第 34 轮的末次主请求同时发送了前 33 轮各自的原生答复和会话答复，增加 136,797 字节正文。DeepSeek Harness 固定版本每次结算将助手消息追加至会话，后续请求直接从会话投影读取该消息。本 Agent 在主请求组装时按来源 Turn 和 `SubmittedFinal` 绑定的 Step 确认原生普通答复。仅在该交换仍可见、无工具调用、会话槽和原生正文均等于已交付正文时，省略会话中的第二份正文并重定位后续历史。原生协议字段、同轮较早的候选及其反馈、已压缩的会话槽和没有成对原生交换的交付均按原可见性投影。Journal 与会话界面仍使用原记录。[LongDS 实发诊断](../../.tmp/nyc3-context-20261120/report.json) · [Harness 会话追加](https://github.com/deepseek-ai/deepseek-harness/blob/2e39e70496aa02986ca6a820c5d497e816b69d7e/packages/core/agent-loop/src/agent.ts#L581-L588) · [Harness 请求组装](https://github.com/deepseek-ai/deepseek-harness/blob/2e39e70496aa02986ca6a820c5d497e816b69d7e/packages/core/agent-loop/src/agent.ts#L734-L749)
 
@@ -167,7 +167,7 @@ Toolathlon `notion-hr` 第 16 至 17 次请求曾在工具历史前重复发送�
 
 原件定位按运行和决策逐项列出原调用、可用工具和文件路径。读取建议从本步可执行的读搜工具与已提交的可用来源生成。工作摘要只说明覆盖范围，恢复指引由原件定位区提供。两个消费者读取同一压缩检查点，Journal、快照内容与执行许可仍由原责任主体维护。
 
-摘要模型接收上一摘要、本轮输入的原角色与内容、交付状态及新增覆盖的交互。持久快照保留原生调用与执行事实。工具产生的会话目标变更随其调用和回执保存。[摘要源](../../src/personal_agent/application/conversation/history_compaction_source.py)
+摘要模型接收上一摘要、本轮输入的原角色与内容、交付状态及新增覆盖的交互。Todo 提供已接纳的事项及状态，精确引用由步骤尾部按任务恢复。持久快照保留原生调用与执行事实。工具产生的会话目标变更随其调用和回执保存。[摘要源](../../src/personal_agent/application/conversation/history_compaction_source.py)
 
 ### 3.3 移除主请求的前置执行输入
 
@@ -220,6 +220,6 @@ Netflix Task 2 的 2 GiB 正式轨迹在第 1 轮末次请求与第 2 轮首请�
 
 真实整例重跑一次，使用 MiniMax-M3.1-Flash，沿用原题、grader、材料、MCP 映射及 2,000,000 token、36 轮、64 次工具调用上限。PDF 和只读检查通过。第 10 轮将 `case4.pdf` 的页码 `start_page`、`end_page` 传成字符串，Runtime 在调用 MCP 前拒绝。第 11 轮的实际请求包含相应的整数示例，模型仍原样重试，Runtime 停止交互。共完成 11 轮决策、12 次工具调用，已知用量 244,739 token。未触发历史压缩，也未生成 `revised_terms.csv`，官方 grader 判失败。本次整例验证未到达内联回执恢复，不能用于衡量恢复路径对重复读取的影响。运行与对照审计见 `.tmp/tool-inline-history-locators-20261110/`。
 
-压缩后的原件定位已接入主循环。Toolathlon `detect-revised-terms` 真实归档的第 17 轮回放仍显示原生回执，第 18 轮和第 27 轮回放均显示第 3 轮读取 `case1.pdf` 第 1–4 页的原件定位。用定位中的 ID 通过现行读工具分两个窗口取回完整结果，与归档原文逐行一致。关闭读搜路由的回放中，主请求省略定位区块。这组验证覆盖请求投影及归档读取，使用新逻辑的模型选择与整例交付尚待实跑验证。[验收与回放记录](../optimization/to_verify/analysis-goal-maintenance.md#920-结果卸载与完整交互压缩)
+压缩后的原件定位已接入主循环。Toolathlon `detect-revised-terms` 真实归档的第 17 轮回放仍显示原生回执，第 18 轮和第 27 轮回放均显示第 3 轮读取 `case1.pdf` 第 1–4 页的原件定位。用定位中的 ID 通过现行读工具分两个窗口取回完整结果，与归档原文逐行一致。关闭读搜路由的回放中，主请求省略定位区块。这组验证覆盖请求投影及归档读取，使用新逻辑的模型选择与整例交付尚待实跑验证。[验收与回放记录](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/analysis-goal-maintenance.md#L1354)
 
 本页保留的 WiDS、LongDS 和 Toolathlon 结果各自对应原运行版本。可选会话 Goal 的验证口径和新运行证据由[替换方案](../optimization/to_verify/analysis-goal-maintenance.md#同一会话的可选长任务-goal)维护。

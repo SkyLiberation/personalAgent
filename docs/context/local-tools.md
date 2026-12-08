@@ -16,8 +16,9 @@
 | 对话条件 | 对工具声明的影响 |
 | --- | --- |
 | 当前有获准读取的原件 | 文件读取与搜索接收材料或回执提供的 `file_path`。历史恢复快照继续受自身读取边界约束。 |
-| 已获准执行 Bash 或检索实验 | 两者分别依赖已装配服务和当前运行的授权绑定。`bash` 检查执行预算。绑定了 MCP 工作区的部署在工具说明给出可写目录和只读输入根。独立分析任务在 `/tmp` 保存工作文件，附件和任务资料按授权只读挂载，Bash 的运行原件随回执路径读取。 |
-| 顶层 Web 会话 | 宿主为跨轮工作提供三个原生 Goal 工具。首个模型请求可直接选择已授权业务工具。 |
+| 已绑定工作区 | `tool_read_file` 和 `tool_edit` 按当前授权投影读写根，通过直接文件端口读写。任务盘支持 `/tmp`，共享目录的精确编辑要求部署具备单写者条件。编辑前需读取目标以取得观察版本。 |
+| 已获准执行 Bash 或检索实验 | 两者分别依赖已装配服务和当前运行的授权绑定。`bash` 检查执行预算，声明说明当前读写目录。附件和任务资料按授权只读挂载，Bash 的运行原件随回执路径读取。 |
+| 启用 Goal 的顶层 Web 会话 | 宿主为跨轮工作提供三个原生 Goal 工具。首个模型请求可直接选择已授权业务工具。[部署配置](../env.md) |
 | 提交回答 | 模型以完整 Markdown 交付答复。绑定检索实验时，业务用例核对报告与必要执行证据。 |
 
 网页读取依赖网页抓取服务，搜索依赖可用搜索配置。各入口只投影其已装配的能力。[Conversation 投影](../../src/personal_agent/application/conversation/service.py)
@@ -30,7 +31,7 @@
 | --- | --- |
 | `bash` | 已获准的隔离 Bash |
 | `files_and_artifacts` | 文件读取、搜索、创建和编辑，实际读写范围由原件权限及工作区授权决定 |
-| `conversation_control` | 工作清单、执行限制、澄清、受限状态，以及常驻 Web 顶层会话可用的 Goal 工具 |
+| `conversation_control` | 方案送审、任务进度、执行限制、澄清和受限状态。Goal 工具还要求宿主已启用 Goal。 |
 | `network`、`workspace_changes`、`retrieval_experiment` | 网页、受确认的工作区变更及授权检索实验 |
 | `skills` | 已安装技能的发现和加载 |
 | `extensions`、`delegation` | MCP 等额外注册工具、子 Agent |
@@ -90,9 +91,10 @@ LongDS Task 3 第 34 轮第 6 步的原始请求声明了仍使用 `resource_id`
 | `get_goal` | 查询常驻 Web 顶层会话的目标。 | 空对象 `{}`。无目标时返回 `{"goal":null}`。 |
 | `create_goal` | 根据直接用户委托创建需要跨轮继续的目标。 | 必填 `objective`。可选正整数 `max_goal_rounds`，默认 256。 |
 | `update_goal` | 按 ID 和修订更新目标。 | 必填 `goal_id`、`revision`、`action`。动作为 `edit`、`pause`、`resume`、`complete` 或 `blocked`。编辑传 `objective` 或 `max_goal_rounds`，报告阻塞传 `blocked_reason`。 |
-| `control_restrict_execution` | 独占提交本轮执行限制。 | 必填 `mode`，取 `read_only`、`plan_review` 或 `paused`。已经接纳的限制可以叠加。 |
-| `control_working_plan` | 读取或维护工作清单。用于复杂、跨阶段、跨轮任务，或用户要求展示计划时。 | 空参数读取。首次创建传 `goal`（目标）和非空 `steps`（最多 12 项）。更新传 `steps`，默认替换，`merge: true` 按已有 `step_id` 合并并追加新项。每项传 `description`（结果与完成条件），可选 `step_id` 和 `status`（`pending`、`in_progress`、`completed`、`cancelled`）。新项默认 `pending`。可选 `grounding` 记录事实依据。送审设 `wait_for_user: true`，本步结算后返回待审计划。同批业务调用各自受当前执行限制、权限与审批约束。 |
-| `control_request_clarification` | 单独提交一个后续所需的澄清问题，本轮返回 `clarification_required`。 | 必填 `question`（1–2,000 字符，含非空白字符）。 |
+| `control_restrict_execution` | 提交本轮的只读或暂停限制，或在用户明确要求时进入事前规划。 | 必填 `mode`，取 `read_only`、`plan_review` 或 `paused`。单独提交限制，派发按生效状态复核。 |
+| `exit_plan_mode` | 活动规划的 Web 主轮提交方案给用户审阅。 | `plan` 传完整 Markdown，或传当前版本的 `plan_id` 与 `revision` 引用。批次结算后公开待审卡。 |
+| `todo_write` | 在可实施的任务中报告进度。 | `todos` 全量替换，最多 12 项及一个 `in_progress`。新项传 `content` 和 `status`，现有项用完整 `ref` 与 `status`。空列表清空，状态为 `pending`、`in_progress`、`completed`。 |
+| `control_request_clarification` | 单独提交一个后续所需的澄清问题，原轮通过 `user-questions/request` 等待具名答复。 | 必填 `question`（1–2,000 字符，含非空白字符）。 |
 | `control_report_turn_status` | 单独报告本轮无法继续的明确限制或失败。 | 必填 `message`（原因及影响的非空正文）和 `disposition`（`limitation` 或 `failed`）。 |
 
 [读搜参数](../../src/personal_agent/application/conversation/file_reading.py) · [搜索参数](../../src/personal_agent/application/conversation/file_search.py) · [对话参数](../../src/personal_agent/application/conversation/models.py) · [工作区参数](../../src/personal_agent/application/conversation/workspace_changes.py) · [目标参数](../../src/personal_agent/application/conversation/session_goal.py) · [动作定义](../../src/personal_agent/application/conversation/model_actions.py) · [答复提交](../../src/personal_agent/application/conversation/answer_results.py)

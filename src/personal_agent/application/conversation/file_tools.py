@@ -12,9 +12,8 @@ from personal_agent.application.artifacts.models import (
     ARTIFACT_FILE_ROOT, TOOL_OUTPUT_ROOT, ArtifactResourceItem, CreateArtifact, EditArtifact,
     artifact_file_path, supports_text_snapshot,
 )
-from personal_agent.application.bash_execution.models import BASH_TEMP_DIR
-from personal_agent.application.bash_execution.workspace_edit import workspace_edit_command, workspace_read_command
 from personal_agent.application.text_edit import LiteralTextEdit
+from personal_agent.application.workspace.files import WORKSPACE_EDIT, WORKSPACE_READ
 from personal_agent.capabilities.contracts.model import (
     ModelActionDefinition, ModelToolBranch, ToolBranchKey, ToolPathRoot,
 )
@@ -33,7 +32,6 @@ _READ_ACTION = "tool_read_file"
 _GREP_ACTION = "tool_grep_file"
 _ARTIFACT_ROOT = f"{ARTIFACT_FILE_ROOT}/"
 _ARTIFACT_READ_ROOTS = (_ARTIFACT_ROOT, f"{TOOL_OUTPUT_ROOT}/")
-_WORKSPACE_ROOTS = (f"{BASH_TEMP_DIR}/",)
 _BRANCH_NOT_DECLARED = "The requested tool branch was not declared for this model step"
 
 
@@ -54,27 +52,15 @@ def attachment_address(resource: ArtifactResourceItem,
 class FileToolSource:
     key: ToolBranchKey
     target_name: str
-    roots: tuple[ToolPathRoot, ...]
+    roots: tuple[ToolPathRoot, ...] | None
     compile_request: ToolRequestCompiler
 
     def project(self, target: EffectiveToolCapability) -> ModelToolBranch:
-        return project_tool_branch(target, key=self.key, path_roots=self.roots)
+        return project_tool_branch(target, key=self.key, path_roots=self.roots if self.roots is not None else target.file_roots)
 
 
-def _preserve_read_arguments(payload: dict[str, Any], _prompts: PromptCatalog) -> dict[str, Any]:
-    # The Artifact gateway binds the path to an authorized ResourceRef
-    # and validates the physical tool request before reading.
+def _preserve_arguments(payload: dict[str, Any], _prompts: PromptCatalog) -> dict[str, Any]:
     return payload
-
-
-def _compile_workspace_read(payload: dict[str, Any], prompts: PromptCatalog) -> dict[str, Any]:
-    read = ReadFileArguments.model_validate(payload)
-    return workspace_read_command(**read.model_dump(), prompts=prompts).model_dump(mode="json")
-
-
-def _compile_workspace_edit(payload: dict[str, Any], prompts: PromptCatalog) -> dict[str, Any]:
-    edit = LiteralTextEdit.model_validate(payload)
-    return workspace_edit_command(edit, prompts=prompts).model_dump(mode="json")
 
 
 def _compile_artifact_create(payload: dict[str, Any], _prompts: PromptCatalog) -> dict[str, Any]:
@@ -87,18 +73,18 @@ def _compile_artifact_edit(payload: dict[str, Any], _prompts: PromptCatalog) -> 
 
 _FILE_SOURCES = {
     _READ_ACTION: (
-        FileToolSource("artifact_read.v1", READ_FILE_CAPABILITY, _ARTIFACT_READ_ROOTS, _preserve_read_arguments),
-        FileToolSource("workspace_read.v1", "bash", _WORKSPACE_ROOTS, _compile_workspace_read),
+        FileToolSource("artifact_read.v1", READ_FILE_CAPABILITY, _ARTIFACT_READ_ROOTS, _preserve_arguments),
+        FileToolSource("workspace_read.v1", WORKSPACE_READ, None, _preserve_arguments),
     ),
     _GREP_ACTION: (
-        FileToolSource("artifact_search.v1", GREP_FILE_CAPABILITY, _ARTIFACT_READ_ROOTS, _preserve_read_arguments),
+        FileToolSource("artifact_search.v1", GREP_FILE_CAPABILITY, _ARTIFACT_READ_ROOTS, _preserve_arguments),
     ),
     _CREATE_ACTION: (
         FileToolSource("artifact_create.v1", "write_artifact", (), _compile_artifact_create),
     ),
     _EDIT_ACTION: (
         FileToolSource("artifact_edit.v1", "write_artifact", (_ARTIFACT_ROOT,), _compile_artifact_edit),
-        FileToolSource("workspace_edit.v1", "bash", _WORKSPACE_ROOTS, _compile_workspace_edit),
+        FileToolSource("workspace_edit.v1", WORKSPACE_EDIT, None, _preserve_arguments),
     ),
 }
 
@@ -108,7 +94,7 @@ def _branches(
 ) -> tuple[ModelToolBranch, ...]:
     branches = tuple(
         source.project(targets[source.target_name]) for source in _FILE_SOURCES[action_name]
-        if source.target_name in targets
+        if source.target_name in targets and (source.roots is not None or targets[source.target_name].file_roots)
     )
     roots = tuple(root for branch in branches for root in branch.path_roots)
     if any(left.startswith(right) or right.startswith(left) for left, right in combinations(roots, 2)):
@@ -159,14 +145,10 @@ def _edit_definition(
 
 
 def project_file_actions(
-    capabilities: tuple[EffectiveToolCapability, ...], *, task_workspace: bool, prompts: PromptCatalog,
+    capabilities: tuple[EffectiveToolCapability, ...], *, prompts: PromptCatalog,
 ) -> tuple[dict[str, ModelActionDefinition], tuple[ModelActionDefinition, ...]]:
     """Replace physical file declarations in place and append facade-only actions."""
     targets = {capability.name: capability for capability in capabilities}
-    workspace = task_workspace and "bash" in targets
-    if not workspace:
-        targets.pop("bash", None)
-
     definitions: dict[str, ModelActionDefinition] = {}
     additional = []
     for name, wire_name in ((READ_FILE_CAPABILITY, _READ_ACTION), (GREP_FILE_CAPABILITY, _GREP_ACTION)):
@@ -178,7 +160,7 @@ def project_file_actions(
         schema = deepcopy(capability.input_schema) if capability is not None else ReadFileArguments.model_json_schema()
         schema["properties"]["file_path"]["pattern"] = _path_pattern(roots)
         suffix = " " + prompts.get("artifact.edit_action.workspace_read").template if (
-            wire_name == _READ_ACTION and workspace
+            wire_name == _READ_ACTION and any(branch.target_name == WORKSPACE_READ for branch in branches)
         ) else ""
         if capability is not None:
             definitions[name] = project_tool_action(
@@ -196,13 +178,16 @@ def project_file_actions(
         definitions[create[0].target_name] = _create_definition(create, prompts=prompts)
     edit = _branches(_EDIT_ACTION, targets)
     if edit:
-        additional.append(_edit_definition(edit, workspace=workspace, prompts=prompts))
+        additional.append(_edit_definition(
+            edit, workspace=any(branch.target_name == WORKSPACE_EDIT for branch in edit), prompts=prompts,
+        ))
     return definitions, tuple(additional)
 
 
 def _declared_source(action_name: str, branch: ModelToolBranch) -> FileToolSource:
     for source in _FILE_SOURCES.get(action_name, ()):
-        if (branch.key == source.key and branch.path_roots == source.roots
+        if (branch.key == source.key
+                and (branch.path_roots == source.roots if source.roots is not None else bool(branch.path_roots))
                 and branch.target_name == source.target_name
                 and branch.binding.operation_id == source.target_name):
             return source
@@ -216,8 +201,8 @@ def select_file_source(
     selected: list[tuple[ModelToolBranch, ToolRequestCompiler]] = []
     for branch in definition.tool_branches:
         source = _declared_source(definition.name, branch)
-        if not source.roots or (isinstance(path, str) and any(
-            path.startswith(root) and len(path) > len(root) for root in source.roots
+        if not branch.path_roots or (isinstance(path, str) and any(
+            path.startswith(root) and len(path) > len(root) for root in branch.path_roots
         )):
             selected.append((branch, source.compile_request))
     if len(selected) != 1:

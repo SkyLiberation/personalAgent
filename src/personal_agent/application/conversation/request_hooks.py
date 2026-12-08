@@ -35,6 +35,7 @@ class LoopDecisionBuilder(Protocol):
 
 DecisionCapacityMeter = Callable[[StructuredModelRequest[BaseModel]], ModelCapacityCheck | None]
 BeforeDecision = Callable[[str, LoopDecisionBuilder, Callable[[], None], DecisionCapacityMeter], LoopDecisionProjection]
+RecoverOverflow = Callable[[str, LoopDecisionBuilder, DecisionCapacityMeter, int, str | None], LoopDecisionProjection | None]
 GenerateContextModel = Callable[
     [StructuredModelRequest[Any], str, InvocationHistoryBinding], StructuredModelResponse[Any],
 ]
@@ -53,6 +54,7 @@ class ConversationContextHooks:
     before_decision: BeforeDecision = prepare_decision_direct
     read_history: LoopHistoryReader = read_loop_history
     validate_history_resource: Callable[[InteractionTrace, ResourceRef], None] | None = None
+    recover_overflow: RecoverOverflow | None = None
 
 
 class ContextHooksFactory(Protocol):

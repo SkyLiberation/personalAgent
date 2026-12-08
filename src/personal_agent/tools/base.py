@@ -218,6 +218,7 @@ def tool_definition(
 
     mcp = extras.get("mcp")
     return ToolDefinition(
+        approval_visible_arguments=extras.get("approval_visible_arguments"),
         name=name, description=description, input_schema=schema, governance=governance,
         binding=identity, validate_arguments=validate, execute=execute, group=declared_group,
         strict=strict, model_integer_string_fields=integer_fields, result_contract=result_contract,

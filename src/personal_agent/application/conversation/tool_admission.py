@@ -2,15 +2,19 @@
 
 from personal_agent.application.bash_execution.models import BashArgs, BashInputScope
 from personal_agent.application.retrieval_experiment.models import ExperimentToolArgs
+from personal_agent.application.text_edit import LiteralTextEdit
+from personal_agent.application.workspace.files import WORKSPACE_EDIT
+from personal_agent.application.workspace.sandbox import EffectiveSandboxPolicy
 from personal_agent.kernel.contracts.scope import ExecutionScope
 from personal_agent.kernel.contracts.tool import ToolBindingIdentity
 from personal_agent.kernel.contracts.tool_origin import ModelToolOrigin
 from personal_agent.kernel.contracts.tool_runtime import accepted_tool_request_digest
 
+from .todo import TodoItemRef
 from .errors import ConversationOperationConflict
 from .models import (
     AcceptedArtifactToolRequest, AcceptedBashToolRequest, AcceptedExperimentToolRequest, AcceptedToolRequest,
-    InteractionTrace, ToolCallInterval,
+    AcceptedWorkspaceEditToolRequest, InteractionTrace, ToolCallInterval,
 )
 from .ports import ConversationRevisionStore
 from .resource_projection import bash_workspace_files
@@ -28,10 +32,11 @@ class ConversationToolAdmission:
         action_id: str,
         origin: ModelToolOrigin,
         binding: ToolBindingIdentity,
-        arguments: WriteArtifactArgs | ExperimentToolArgs | BashArgs,
-        plan_step_id: str | None,
+        arguments: WriteArtifactArgs | ExperimentToolArgs | BashArgs | LiteralTextEdit,
+        todo_item: TodoItemRef | None,
         interval: ToolCallInterval,
         bash_input_scope: BashInputScope = "history",
+        sandbox_policy: EffectiveSandboxPolicy | None = None,
     ) -> AcceptedToolRequest:
         if isinstance(arguments, WriteArtifactArgs):
             tool_name, request_type = "write_artifact", AcceptedArtifactToolRequest
@@ -39,6 +44,8 @@ class ConversationToolAdmission:
             tool_name, request_type = "retrieval_experiment", AcceptedExperimentToolRequest
         elif isinstance(arguments, BashArgs):
             tool_name, request_type = "bash", AcceptedBashToolRequest
+        elif isinstance(arguments, LiteralTextEdit):
+            tool_name, request_type = WORKSPACE_EDIT, AcceptedWorkspaceEditToolRequest
         else:
             raise TypeError("unsupported accepted tool request")
         request = request_type(
@@ -53,7 +60,8 @@ class ConversationToolAdmission:
                 tool_name=tool_name,
                 arguments=arguments,
             ),
-            plan_step_id=plan_step_id,
+            todo_item=todo_item,
+            **({"sandbox_policy": sandbox_policy} if isinstance(arguments, (BashArgs, LiteralTextEdit)) else {}),
         )
         if execution_scope.task_id != action_id or binding.operation_id != tool_name:
             raise PermissionError("accepted action identity does not match its scope")
@@ -79,7 +87,8 @@ class ConversationToolAdmission:
                     or previous.arguments != request.arguments
                     or previous.request_digest != request.request_digest
                     or previous.binding != request.binding
-                    or previous.plan_step_id != request.plan_step_id
+                    or previous.todo_item != request.todo_item
+                    or _sandbox_policy(previous) != _sandbox_policy(request)
                 ):
                     raise ConversationOperationConflict(
                         "action_id is already bound to a different accepted request"
@@ -119,11 +128,7 @@ def check_tool_binding(
 ) -> None:
     if trace.execution_restrictions:
         raise PermissionError("当前轮次的执行限制禁止此操作")
-    if request.plan_step_id is not None and not any(
-        step.step_id == request.plan_step_id and step.status == "in_progress"
-        for step in (trace.working_plan.steps if trace.working_plan is not None else ())
-    ):
-        raise ConversationOperationConflict("tool request is bound to an inactive plan step")
+
 
 
 def accepted_tool_request(
@@ -177,8 +182,20 @@ def validate_accepted_tool_requests(previous: InteractionTrace, trace: Interacti
             or current.arguments != accepted.arguments
             or current.request_digest != accepted.request_digest
             or current.binding != accepted.binding
-            or current.plan_step_id != accepted.plan_step_id
+            or current.todo_item != accepted.todo_item
+            or _sandbox_policy(current) != _sandbox_policy(accepted)
         ):
             raise ConversationOperationConflict(
                 "accepted tool request is immutable"
             )
+        if isinstance(accepted, AcceptedWorkspaceEditToolRequest) and (
+            not isinstance(current, AcceptedWorkspaceEditToolRequest)
+            or accepted.command is not None and current.command != accepted.command
+            or accepted.receipt is not None and current.receipt != accepted.receipt
+            or accepted.failure is not None and current.failure != accepted.failure
+        ):
+            raise ConversationOperationConflict("工作区编辑的命令和回执不可改写。")
+
+
+def _sandbox_policy(request: AcceptedToolRequest) -> EffectiveSandboxPolicy | None:
+    return request.sandbox_policy if isinstance(request, (AcceptedBashToolRequest, AcceptedWorkspaceEditToolRequest)) else None

@@ -15,15 +15,16 @@ from personal_agent.capabilities.contracts.model import (
 from personal_agent.kernel.prompt_registry import PromptCatalog
 
 from .models import (
-    ConversationAnswerSegment,
-    ConversationWorkingPlan,
     DecisionFeedback,
-    FinalMessage,
     InteractionTrace,
     ModelCallDisposition,
     RequestClarificationArguments,
     RestrictExecutionArguments,
 )
+from .errors import ConversationOperationConflict
+from .user_questions import UserQuestion
+from .plan_mode import PlanModeState, enter_natural_plan_mode
+from .todo import TodoSnapshot, TodoVersionRef
 
 CLARIFICATION_TOOL = "control_request_clarification"
 
@@ -40,7 +41,9 @@ class ControlToolCall:
 @dataclass(frozen=True, slots=True)
 class ControlToolContext:
     trace: InteractionTrace
-    working_plan: ConversationWorkingPlan | None
+    todo: TodoSnapshot | None
+    bound_todo: TodoVersionRef | None
+    step_no: int
     has_business_calls: bool
 
 
@@ -48,7 +51,9 @@ class ControlToolContext:
 class ControlToolResult:
     disposition: ModelCallDisposition | None = None
     feedback: DecisionFeedback | None = None
-    final: FinalMessage | None = None
+    question: UserQuestion | None = None
+    plan_mode: PlanModeState | None = None
+    todo: TodoSnapshot | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,6 +62,10 @@ class ControlTool:
     arguments_type: type[BaseModel]
     settle: Callable[[ControlToolCall, ControlToolContext], ControlToolResult]
     review_in_order: Callable[[BaseModel], bool] | None = None
+    planning_safe: bool = True
+
+    def available(self, trace: InteractionTrace) -> bool:
+        return self.planning_safe or "plan_review" not in trace.execution_restrictions
 
     @property
     def key(self) -> ToolStepHandlerKey:
@@ -90,8 +99,7 @@ def clarification_tool(prompts: PromptCatalog) -> ControlTool:
         arguments = cast(RequestClarificationArguments, call.arguments)
         return ControlToolResult(
             disposition=ModelCallDisposition(call_id=call.call_id, operation="request_clarification", status="accepted"),
-            final=FinalMessage(disposition="clarification_required",
-                               segments=(ConversationAnswerSegment(text=arguments.question),)),
+            question=UserQuestion(call_id=call.call_id, step_no=context.step_no, question=arguments.question),
         )
 
     return ControlTool(control_definition(
@@ -104,13 +112,23 @@ def clarification_tool(prompts: PromptCatalog) -> ControlTool:
 def restriction_tool(prompts: PromptCatalog) -> ControlTool:
     def settle(call: ControlToolCall, context: ControlToolContext) -> ControlToolResult:
         arguments = cast(RestrictExecutionArguments, call.arguments)
+        plan_mode = None
+        if arguments.mode == "plan_review":
+            try:
+                plan_mode = enter_natural_plan_mode(context.trace)
+            except ConversationOperationConflict:
+                return ControlToolResult(feedback=DecisionFeedback(action_id=call.call_id,
+                    reason_code="plan_entry_refused", message=prompts.get("conversation.plan_mode.entry_refused").template))
+        elif context.has_business_calls:
+            return ControlToolResult(feedback=DecisionFeedback(action_id=call.call_id,
+                reason_code="execution_restriction_exclusive", message=prompts.get("conversation.plan_mode.restriction_alone").template))
         return ControlToolResult(disposition=ModelCallDisposition(
             call_id=call.call_id, operation="restrict_execution", status="accepted", restriction=arguments.mode,
-        ))
+        ), plan_mode=plan_mode)
 
     return ControlTool(control_definition(
         "control_restrict_execution", "restrict_execution",
         prompts.get("conversation.execution_restriction.description").template,
         RestrictExecutionArguments.model_json_schema(),
-        failure="provider_action_restriction_payload_invalid", exclusive=True,
+        failure="provider_action_restriction_payload_invalid",
     ), RestrictExecutionArguments, settle)

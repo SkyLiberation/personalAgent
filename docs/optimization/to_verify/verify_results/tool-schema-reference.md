@@ -1,6 +1,6 @@
 # MiMo工具引用参数修复与task2完整验证
 
-2026-10-28。机制由[引用投影固化方案](../../completed/tool-schema-reference-projection.md)拥有，先行规格与用户调整保存在`.tmp/tool-schema-ref-20261028/approved-spec-installed.md`。引用投影后原段已交付4/34轮、Pro评分3/4，第5轮因意图阶段criterion长度约束停止；4次写文件均成功且request为对象。长度阻塞已按[完整字符串承载](../../completed/intent-criterion-length.md)关闭，接续又交付3轮且评分3/3，第8轮服务方过滤后停止，两段累计6/7正确，完整task2未完成。
+2026-10-28。机制由[引用投影固化方案](../../completed/tool-schema-reference-projection.md)拥有，先行规格与用户调整保存在`.tmp/tool-schema-ref-20261028/approved-spec-installed.md`。引用投影后原段已交付4/34轮、Pro评分3/4，第5轮因意图阶段criterion长度约束停止；4次写文件均成功且request为对象。长度阻塞已按[完整字符串承载](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/intent-criterion-length.md)关闭，接续又交付3轮且评分3/3，第8轮服务方过滤后停止，两段累计6/7正确，完整task2未完成。
 
 ## 问题、采用方案与参考
 
@@ -45,4 +45,4 @@ MiMo Pro只评分实际四轮：3/4正确，轮次1、2、4通过、3失败；�
 
 接续于北京时间19:42:20启动、约20:35停止，实际worker PID33428，原第5轮的新run为`irun_7300fd445d4b405a8af068a8108f5764`。实际intent请求criterion Schema无maxLength且minLength=1、仍只允许一次结构纠正。500份canonical文件复制核对通过，同会话、原53,693,887许可与截止保持。新段交付第5—7轮，Pro评分3/3；第8轮先超时、同请求技术重试后返回content_filter，后26轮未执行。服务方未返回命中片段或规则，具体触发内容未确定；审计为`.tmp/task2-content-filter-20261028/audit.json`。
 
-新段39次物理请求、3,452,710已知tokens／未知1，3188.438秒；新评分16,362，Pro共享账本268,348／未知0。两段累计交付7/34、正确6/7；全部生成活动累计6,989,201已知／未知6。原件为`.tmp/ir28/final.json`及封存捕获。新段出现2次request字符串拒绝及6次对象接纳，因此原8/8局部证据不能推广为已经消除整任务的同类错误；本次仅留证，不追加MiMo补丁。用户随后要求[切回MiniMax重新执行](../prompt-language-selection.md#12-切回-minimax-后重新执行-task22026-10-28)，旧答案与评分不重跑。
+新段39次物理请求、3,452,710已知tokens／未知1，3188.438秒；新评分16,362，Pro共享账本268,348／未知0。两段累计交付7/34、正确6/7；全部生成活动累计6,989,201已知／未知6。原件为`.tmp/ir28/final.json`及封存捕获。新段出现2次request字符串拒绝及6次对象接纳，因此原8/8局部证据不能推广为已经消除整任务的同类错误；本次仅留证，不追加MiMo补丁。用户随后要求[切回MiniMax重新执行](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/prompt-language-selection.md#L122)，旧答案与评分不重跑。

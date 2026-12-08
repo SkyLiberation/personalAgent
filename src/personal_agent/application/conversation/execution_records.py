@@ -4,26 +4,108 @@ from hashlib import sha256
 
 from personal_agent.application.artifacts.models import ArtifactWriteReceipt
 from personal_agent.application.bash_execution.models import (
-    BashExecutionCommand, BashExecutionFact, BashExecutionReceipt, BashJournalView, BashTaskWorkspaceAccess,
+    BashExecutionCommand, BashExecutionFact, BashExecutionReceipt, BashJournalView,
     BashWorkspaceFile,
 )
 from personal_agent.application.bash_execution.ports import BashBackgroundJobPort
 from personal_agent.application.retrieval_experiment.models import (
     ExperimentActionReceipt, ExperimentCommand, ExperimentExecutionFact, ExperimentJournalView, ExperimentRecord,
 )
+from personal_agent.application.workspace.files import (
+    WORKSPACE_EDIT, WorkspaceEditCommand, WorkspaceEditReceipt, WorkspaceFileTarget,
+)
+from personal_agent.application.workspace.sandbox import TaskWorkspaceAccess
 from personal_agent.kernel.contracts.scope import ExecutionScope
 
-from .analysis_tasks import task_traces
+from .analysis_tasks import TaskHistorySource, task_traces
 from .artifact_sources import trace_resource_refs
 from .budget import execution_budget
 from .errors import ConversationOperationConflict
 from .model_history import prior_analysis_turns
 from .models import (
     AcceptedArtifactToolRequest, AcceptedBashToolRequest, AcceptedExperimentToolRequest, ActionObservation,
-    InteractionTrace, MCPWriteDispatch,
+    AcceptedWorkspaceEditToolRequest, InteractionTrace, MCPWriteDispatch,
 )
 from .ports import ConversationRevisionStore
 from .tool_admission import accepted_tool_request, check_tool_binding
+
+
+def task_workspace_access(trace: InteractionTrace, history: TaskHistorySource) -> TaskWorkspaceAccess:
+    predecessors = tuple(item.turn_id for item in prior_analysis_turns(trace, task_traces(trace, history)))
+    return TaskWorkspaceAccess(task_id=f"session:{trace.session_id}", predecessor_turn_ids=predecessors)
+
+
+class WorkspaceEditExecutionRecords:
+    def __init__(self, journal: ConversationRevisionStore) -> None:
+        self._journal = journal
+
+    @staticmethod
+    def accepted(trace: InteractionTrace, scope: ExecutionScope, request_digest: str | None = None) -> AcceptedWorkspaceEditToolRequest:
+        if scope.task_id is None:
+            raise PermissionError("工作区编辑需要明确的调用标识。")
+        request = accepted_tool_request(trace, scope, scope.task_id, request_digest)
+        if not isinstance(request, AcceptedWorkspaceEditToolRequest):
+            raise PermissionError("当前请求未获得工作区编辑授权。")
+        return request
+
+    def begin(self, command: WorkspaceEditCommand) -> bool:
+        started = False
+
+        def claim(trace: InteractionTrace, accepted: AcceptedWorkspaceEditToolRequest) -> AcceptedWorkspaceEditToolRequest:
+            nonlocal started
+            if accepted.command is not None or accepted.failure is not None:
+                return accepted
+            check_tool_binding(trace, accepted)
+            if (command.request_digest != accepted.request_digest or command.policy != accepted.sandbox_policy
+                    or command.edit != accepted.arguments or command.target != WorkspaceFileTarget.resolve(
+                        accepted.arguments.file_path, accepted.sandbox_policy, write=True,
+                    )):
+                raise PermissionError("工作区命令与原始编辑请求不同。")
+            started = True
+            return accepted.model_copy(update={"command": command})
+
+        self._update(command.scope, claim)
+        return started
+
+    def settle(self, scope: ExecutionScope, receipt: WorkspaceEditReceipt) -> None:
+        def finish(_trace: InteractionTrace, accepted: AcceptedWorkspaceEditToolRequest) -> AcceptedWorkspaceEditToolRequest:
+            if accepted.command is None or receipt.command_digest != accepted.command.digest:
+                raise PermissionError("工作区回执与原始编辑命令不同。")
+            if accepted.receipt is not None:
+                if accepted.receipt != receipt:
+                    raise ConversationOperationConflict("工作区编辑回执已经提交。")
+                return accepted
+            return accepted.model_copy(update={"receipt": receipt})
+
+        self._update(scope, finish)
+
+    def reject(self, scope: ExecutionScope, failure: ActionObservation) -> None:
+        def finish(_trace: InteractionTrace, accepted: AcceptedWorkspaceEditToolRequest) -> AcceptedWorkspaceEditToolRequest:
+            if accepted.command is not None or accepted.failure is not None:
+                return accepted
+            if (failure.action_id, failure.capability_id, failure.status) != (scope.task_id, WORKSPACE_EDIT, "failed"):
+                raise ValueError("工作区拒绝结果与原工具调用不同。")
+            return accepted.model_copy(update={"failure": failure})
+
+        self._update(scope, finish)
+
+    def _update(
+        self, scope: ExecutionScope,
+        change: Callable[[InteractionTrace, AcceptedWorkspaceEditToolRequest], AcceptedWorkspaceEditToolRequest],
+    ) -> None:
+        def update(trace: InteractionTrace) -> InteractionTrace:
+            accepted = self.accepted(trace, scope)
+            result = change(trace, accepted)
+            if result == accepted:
+                return trace
+            return trace.model_copy(update={
+                "revision": trace.revision + 1,
+                "accepted_tool_requests": tuple(
+                    result if item.action_id == accepted.action_id else item for item in trace.accepted_tool_requests
+                ),
+            })
+
+        self._journal.update(scope, update)
 
 
 class BashExecutionRecords:
@@ -47,24 +129,18 @@ class BashExecutionRecords:
         if accepted.execution is None and (accepted.command is None or accepted.command.background_parent is None):
             check_tool_binding(trace, accepted)
         workspace = accepted.command.task_workspace if accepted.command is not None else (
-            self._bash_task_workspace(trace) if retain_task_workspace else None
+            task_workspace_access(trace, self._journal) if retain_task_workspace else None
         )
         return BashJournalView(
             execution_scope=execution_scope, action_id=action_id,
             arguments=accepted.arguments, request_digest=request_digest,
+            sandbox_policy=accepted.sandbox_policy,
             deployment_digest=trace.bash_profile_digest, workspace_files=accepted.workspace_files,
             run_deadline_at=trace.run_deadline_at,
             remaining_execution_seconds=execution_budget(trace, self._journal, bash_jobs=self._jobs).remaining_seconds,
             command=accepted.command, execution=accepted.execution, receipt=accepted.receipt,
             task_workspace=workspace,
         )
-
-    def _bash_task_workspace(self, trace: InteractionTrace) -> BashTaskWorkspaceAccess:
-        candidates = task_traces(trace, self._journal)
-        predecessors = tuple(item.turn_id for item in prior_analysis_turns(trace, candidates))
-        if trace.bash_authorization_digest is None:
-            raise PermissionError("The session has no Bash workspace authorization")
-        return BashTaskWorkspaceAccess(task_id=f"session:{trace.session_id}", predecessor_turn_ids=predecessors)
 
     def _update_bash(
         self, scope: ExecutionScope, action_id: str,
@@ -103,10 +179,10 @@ class BashExecutionRecords:
                 raise PermissionError("Bash command binding mismatch")
             workspace_files = tuple(BashWorkspaceFile(name=item.name, resource_ref=item.resource_ref) for item in command.inputs)
             if (workspace_files != accepted.workspace_files or command.workdir != accepted.arguments.workdir
-                    or command.workspace_file != accepted.arguments.workspace_file
+                    or command.sandbox_policy != accepted.sandbox_policy
                     or (command.background_parent is not None) != accepted.arguments.run_in_background):
                 raise PermissionError("Bash command changed the authorized workspace")
-            if command.task_workspace is not None and command.task_workspace != self._bash_task_workspace(trace):
+            if command.task_workspace is not None and command.task_workspace != task_workspace_access(trace, self._journal):
                 raise PermissionError("Bash task workspace binding changed")
             code = accepted.arguments.command.encode("utf-8")
             if (command.program.content_digest != sha256(code).hexdigest()
@@ -356,8 +432,9 @@ def begin_mcp_write_dispatch(
             if existing != dispatch:
                 raise ConversationOperationConflict("MCP write dispatch already has a different binding")
             return latest
-        if latest.execution_restrictions:
-            raise PermissionError("当前轮次禁止外部写入")
+        permitted = {"read_only"} if dispatch.read_only else set()
+        if latest.execution_restrictions - permitted:
+            raise PermissionError("当前轮次禁止执行此 MCP 操作")
         registered = True
         return latest.model_copy(update={
             "revision": latest.revision + 1,

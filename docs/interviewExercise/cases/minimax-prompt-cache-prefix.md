@@ -15,8 +15,8 @@
 
 | 首处变化 | 处理与固定输入验证 |
 | --- | --- |
-| `academic-pdf-report` 首条系统提示持续刷新预算和剩余秒数。 | 实时预算移到原生工具历史之后的 Step Context。第 59 次测量请求由 **0.08%** 升至 **99.34%**。 [预算对照及实发用量](../../optimization/to_verify/conversation-loop-boundaries.md#319-对话预算治理的装配边界) |
-| `academic-pdf-report` 首次创建计划后，首条系统提示重复发送工具回执里的清单。 | 通过原生计划工具回执接续。当前版本的回执被覆盖时，由 Step Context 恢复进度。第 8 次测量请求由 **0.55%** 升至 **97.01%**。 [计划接续和缓存实测](../../optimization/completed/working-plan-context.md) |
+| `academic-pdf-report` 首条系统提示持续刷新预算和剩余秒数。 | 实时预算移到原生工具历史之后的 Step Context。第 59 次测量请求由 **0.08%** 升至 **99.34%**。 [预算对照及实发用量](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/conversation-loop-boundaries.md#L851) |
+| `academic-pdf-report` 首次创建计划后，首条系统提示重复发送工具回执里的清单。 | 通过原生计划工具回执接续。当前版本的回执被覆盖时，由 Step Context 恢复进度。第 8 次测量请求由 **0.55%** 升至 **97.01%**。 [计划接续和缓存实测](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/working-plan-context.md) |
 | `notion-hr` 在历史前的「执行输入」重发候选稿和 29 个引用。候选版本与 ID 的变化改写了前缀。 | 原生提交保留候选及反馈。历史覆盖原提交时使用恢复投影。第 17 次测量请求由 **0.11%** 升至 **99.10%**。 [主循环的候选稿去重](../../context/agent-loop.md#22-结果失败后持续修复) |
 | `filter-low-selling-products` 把新原件 ID 追加到四个工具参数的 `enum`。 | 正式链路改为在对应回执提供文件路径，Runtime 校验当前任务的访问权限。保留原消息、只移除枚举的对照中，第 18 次测量请求由 **0.11%** 升至 **95.00%**。 [会话文件契约与枚举消融](../../context/tool.md) |
 

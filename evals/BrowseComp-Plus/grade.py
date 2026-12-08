@@ -11,8 +11,8 @@ from types import SimpleNamespace
 import httpx
 from pydantic import BaseModel
 
-from evals.conversation_http import WebSettingsSnapshot
 from evals.longDS.run_longds_harness import write_record
+from personal_agent.kernel.config_models import InteractionLoopConfig
 
 from .agents import Delivery, RunBudget, personal_delivery
 from .data import Reference, select
@@ -28,6 +28,10 @@ class JudgeResult(BaseModel):
     confidence: float | None
     parse_error: bool
     judge_response: str
+
+
+class RecordedWebBudget(BaseModel):
+    budget: InteractionLoopConfig
 
 
 def upstream_rules(upstream: Path) -> SimpleNamespace:
@@ -57,7 +61,7 @@ def grade(client: httpx.Client, rules: SimpleNamespace, question: Reference, ans
 
 def budget_matched(case: Path) -> bool:
     try:
-        personal = WebSettingsSnapshot.model_validate_json((case / "personal/web-settings.json").read_bytes()).budget
+        personal = RecordedWebBudget.model_validate_json((case / "personal/web-settings.json").read_bytes()).budget
         deepseek = RunBudget.model_validate_json(
             (case / "deepseek/runtime-records/effective-budget.json").read_bytes(),
         )

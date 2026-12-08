@@ -89,22 +89,22 @@ committed user/assistant messages
 历史 assistant reply 只用于指代和会话连续性，不能作为事实证据。Tool/Agent observation 必须保留
 typed status、artifact/receipt ref 和错误分类；不能只压成一段无法区分来源的自然语言。
 
-2026-10-30 当前独立 Python 的 direct 分析合并理解与作答，不调用前置 Intent，也不向主循环传入上轮 criteria 或辅助条件区。完整原问答、执行事实、实际模型／工具交换与适用摘要继续滚动累积，由 Journal 与 Artifact 恢复，主模型在正常决策中解释当前目标。跨轮工具观察按同一分析授权、实际接纳请求及原生 call ID 归属恢复，包括读取和失败状态，不再只继承成功 Python／写入；旧观察不产生再次执行权限。已有提取消费者继续使用当前／历史 user 的 Markdown 标识及上轮真实条件匹配；助手解释与旧条件均不升级为用户要求。两种实际入口的范围及新六轮由 [SEM §7.5](../optimization/to_verify/longtask-semantic-consistency.md#75-独立分析由主模型直接理解并作答)拥有，旧六轮原件保持。
+2026-10-30 当前独立 Python 的 direct 分析合并理解与作答，不调用前置 Intent，也不向主循环传入上轮 criteria 或辅助条件区。完整原问答、执行事实、实际模型／工具交换与适用摘要继续滚动累积，由 Journal 与 Artifact 恢复，主模型在正常决策中解释当前目标。跨轮工具观察按同一分析授权、实际接纳请求及原生 call ID 归属恢复，包括读取和失败状态，不再只继承成功 Python／写入；旧观察不产生再次执行权限。已有提取消费者继续使用当前／历史 user 的 Markdown 标识及上轮真实条件匹配；助手解释与旧条件均不升级为用户要求。两种实际入口的范围及新六轮由 [SEM §7.5](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/longtask-semantic-consistency.md#L274)拥有，旧六轮原件保持。
 
 用户输入与自动轮使用不同消息来源。历史和压缩保留已执行的工具与配对结果。[会话 Goal](../adr/0066-session-goal.md)
 
 原生工具历史由 [model_history.py](../../src/personal_agent/application/conversation/model_history.py)从 Journal 决策及已物化、可见的事实派生。完整 assistant／思考字段和 ID 配对的结果共同进入同一 Model Port，工具产物路径随原回执提供。后续轮次匹配同一任务的原用户前缀和实际终答，将历史交换插入对应最终答复之前。当前轮继续在末尾续接。布局只由请求中的 `before_message_index` 表达，Adapter 校验范围、顺序及 host／model。工具引用按 `evidence_id|原文` 单份展示，完整 typed 记录和引用绑定保持，文件 owner 由 Runtime 恢复。控制接纳有独立 canonical 事实，反馈按决策轮归属，后轮复用 ID 不改写旧成功。压缩可见集控制结果重放，原件由 Journal／Artifact 保存。契约见 [ADR 0042](../adr/0042-native-model-tool-continuation.md)，当前布局见[主循环上下文](../context/agent-loop.md#33-移除主请求的前置执行输入)。
 
-早期曾从冻结 `ReviewCriteria.criteria` 派生“用户要求的辅助理解”，相关证据见 [SEM 首批记录](../optimization/to_verify/longtask-semantic-consistency.md#9-context-首批实施与真实用例观察)。现行主循环从用户原话和当前有效目标恢复任务要求。[主循环输入责任](../context/agent-loop.md#1-目标与输入责任)
+早期曾从冻结 `ReviewCriteria.criteria` 派生“用户要求的辅助理解”，相关证据见 [SEM 首批记录](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/longtask-semantic-consistency.md#L378)。现行主循环从用户原话和当前有效目标恢复任务要求。[主循环输入责任](../context/agent-loop.md#1-目标与输入责任)
 
 ### 整体窗口与历史增长的当前边界
 
 
 `LoopBudgetPolicy.max_total_tokens` 约束已提交的累计用量。[Provider 末端检查](../../src/personal_agent/infra/model_capacity.py)则按显式 host／model 配置估算本轮完整文本请求，加上输出和协议预留后接受或拒绝。两者分别控制总消费与单次容量；单条字符数、主循环原消息长度或输出 `max_tokens` 不能替代完整请求检查。
 
-主请求达到[压缩压力阈值](../context/context-management.md#1-历史压缩)时，先尝试裁剪可重读的旧回执并重测。仍达压时，[HistoryCompactor](../../src/personal_agent/application/conversation/history_compaction.py)对按 run 绑定的完整旧交互前缀生成摘要，保留用户原话、当前目标、未决反馈及近期配对尾部。Python 执行层已外置全文、限制预览；旧预览随已覆盖完整交互退出请求，原 stdout/stderr 引用仍可读取；已覆盖的模型交换和旧答复正文不再被历史重建恢复。纯请求构造同时服务候选和正式调用，经模型 Port 测量完整 wire 输入，严格缩小才激活。主决策最多尝试两次摘要，末端仍按输出和协议预留执行硬容量检查。原件快照及 lineage 只用于工作恢复，不取得业务证据资格。摘要沿用部署参数，当前实施和验收状态见[目标维护 Spec §9.20](../optimization/to_verify/analysis-goal-maintenance.md#920-结果卸载与完整交互压缩)，参数归属见[环境说明](../env.md#provider-选择与参数绑定)。
+主请求达到[压缩压力阈值](../context/context-management.md#1-历史压缩)时，先尝试裁剪可重读的旧回执并重测。仍达压时，[HistoryCompactor](../../src/personal_agent/application/conversation/history_compaction.py)对按 run 绑定的完整旧交互前缀生成摘要，保留用户原话、当前目标、未决反馈及近期配对尾部。Python 执行层已外置全文、限制预览；旧预览随已覆盖完整交互退出请求，原 stdout/stderr 引用仍可读取；已覆盖的模型交换和旧答复正文不再被历史重建恢复。纯请求构造同时服务候选和正式调用，经模型 Port 测量完整 wire 输入，严格缩小才激活。主决策最多尝试两次摘要，末端仍按输出和协议预留执行硬容量检查。原件快照及 lineage 只用于工作恢复，不取得业务证据资格。摘要沿用部署参数，当前实施和验收状态见[目标维护 Spec §9.20](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/analysis-goal-maintenance.md#L1354)，参数归属见[环境说明](../env.md#provider-选择与参数绑定)。
 
-LongDS 的 direct／none 流程已实际触发本地估算容量拒绝，完成摘要激活、后继消费和多次续跑；完整交付与答案正确性分别计分。本地估算压力不代表 Provider 实际 token 达到窗口极限，也不证明全文语义保真或净成本收益。较早的进程恢复不能证明压缩后检查点的跨进程复用。实际身份、分数及未覆盖项由 [Loop Schema §16](../optimization/to_verify/conversation-loop-schema.md#16-完整运行结果与实际边界)和[当前评测盘点](../evals/02-current-case-inventory.md)维护。
+LongDS 的 direct／none 流程已实际触发本地估算容量拒绝，完成摘要激活、后继消费和多次续跑；完整交付与答案正确性分别计分。本地估算压力不代表 Provider 实际 token 达到窗口极限，也不证明全文语义保真或净成本收益。较早的进程恢复不能证明压缩后检查点的跨进程复用。实际身份、分数及未覆盖项由 [Loop Schema §16](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/conversation-loop-schema.md#L494)和[当前评测盘点](../evals/02-current-case-inventory.md)维护。
 
 Intent 与主循环均在实际发送前使用同一容量门禁；因上下文容量拒绝时复用已有压缩器，重新物化适用摘要后继续。提取前先提交实际恢复输入，压缩仍绑定原 Journal 与 Artifact。原用户要求、当前条件和必要引用不由摘要改写；是否在某次运行触发压缩按实际记录报告，不以配置存在替代验证。
 
@@ -118,7 +118,7 @@ Intent 与主循环均在实际发送前使用同一容量门禁；因上下文�
 
 内置 HTML 提取的唯一 owner 是 `application/capture/utils.py`：页面有唯一外层 `main` 或 `role="main"` 时选择该区域，并移除其中明确的 `nav`／`role="navigation"`；位于 `script/style/noscript` 祖先中的区域不参与选择。无主区域或多个外层主区域时保留原全文范围，不按题目关键词、长度或站点规则猜测正文。正文内的 `header`、`footer` 不额外过滤。
 
-选定范围后，原解析器按原文顺序连接内联文本，以块、表格单元格和定义项为边界输出，普通段落只折叠 HTML 空白，`pre` 保留换行和缩进；不全局去重文本节点、词语或段落。`script/style/noscript` 仍排除。该实现不运行 JavaScript、不计算 CSS 可见性，不承担来源权威判断或事实校验。新正文使用自身 Artifact 身份和行坐标，不重写历史版本。确定性反事实、最终代码的正式 Capture 消费与精确读取检查点已成立；完整研究仍有修订、预算和成文解析阻塞，不能将局部验收写成 Product E2E 通过。验证与保留边界见[正文提取第 110 节](../optimization/source-extraction.md#110-唯一主区域选择的保真与正式消费验证)。
+选定范围后，原解析器按原文顺序连接内联文本，以块、表格单元格和定义项为边界输出，普通段落只折叠 HTML 空白，`pre` 保留换行和缩进；不全局去重文本节点、词语或段落。`script/style/noscript` 仍排除。该实现不运行 JavaScript、不计算 CSS 可见性，不承担来源权威判断或事实校验。新正文使用自身 Artifact 身份和行坐标，不重写历史版本。确定性反事实、最终代码的正式 Capture 消费与精确读取检查点已成立；完整研究仍有修订、预算和成文解析阻塞，不能将局部验收写成 Product E2E 通过。验证与保留边界见[正文提取第 110 节](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/source-extraction.md#L87)。
 
 `web_search(query, limit)` 的 `results/evidence` 只保存发现摘要，`WebSearchOutput` 同时保存执行使用的 `query/limit`，不再接受 `scrape` 或隐式抓取前两个结果。`web_read(url)` 由模型直接选择来源，经同一 `CaptureService` 返回 `WebReadOutput(source_url, provider, source_text)`；失败由 `ToolArtifact` 表达，不返回伪成功正文。
 
@@ -134,7 +134,7 @@ Intent 与主循环均在实际发送前使用同一容量门禁；因上下文�
 
 ### 拒稿后的完整基稿交接
 
-最新完整提交以 `SubmittedFinal` 保存在原交互日志中，后继请求展示其完整 `segments` 和带作用域的版本引用；旧提交保留供审计，不重复进入模型上下文。该提交是待核验数据，不是来源支持事实；完整稿及局部修订的消费边界见 [ADR 0031](../adr/0031-complete-final-revisions.md)。交接检查点及证据范围见[固化记录](../optimization/completed/complete-rejected-draft-handoff.md)，不据此声称模型修订稳定。
+最新完整提交以 `SubmittedFinal` 保存在原交互日志中，后继请求展示其完整 `segments` 和带作用域的版本引用；旧提交保留供审计，不重复进入模型上下文。该提交是待核验数据，不是来源支持事实；完整稿及局部修订的消费边界见 [ADR 0031](../adr/0031-complete-final-revisions.md)。交接检查点及证据范围见[固化记录](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/complete-rejected-draft-handoff.md)，不据此声称模型修订稳定。
 
 ### 可见证据的随文引用编号
 

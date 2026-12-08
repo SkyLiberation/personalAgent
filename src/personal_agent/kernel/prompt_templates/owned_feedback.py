@@ -303,8 +303,8 @@ PROMPTS = {
         template='权限域 {scope} 被策略禁止。',
     ),
     'policy.tool_confirmation': PromptSpec(
-        name='policy.tool_confirmation', version='2026-10-27.v1', owner='policy',
-        template='工具 {tool_name} 为高风险操作，需用户确认后执行。',
+        name='policy.tool_confirmation', version='2026-12-08.v1', owner='policy',
+        template='部署策略要求在执行工具 {tool_name} 前取得用户确认。',
     ),
     'policy.agent_confirmation': PromptSpec(
         name='policy.agent_confirmation', version='2026-10-27.v1', owner='policy',

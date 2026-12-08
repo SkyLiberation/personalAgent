@@ -10,7 +10,7 @@
 PERSONAL_AGENT_SKILL_SCOPES='{"projects":[{"session_id":"pdf-project","root":"D:/projects/pdf"}]}'
 ```
 
-Web 宿主为该会话装配 Goal 服务和自动续轮。服务重启后可用 `/goal resume` 重新激活。CLI、飞书提供普通回答。[会话 Goal](adr/0066-session-goal.md)
+`PERSONAL_AGENT_WEB_SESSION_GOAL` 在启动时选择 Web 会话 Goal 装配，接受 `enabled`（默认）或 `disabled`。关闭会省去 Goal 服务、自动续轮、模型工具和 HTTP 路由，普通 Web 会话仍可排队和交付。启用时，服务重启后可用 `/goal resume` 重新激活。CLI、飞书提供普通回答。[会话 Goal](adr/0066-session-goal.md)
 
 `PERSONAL_AGENT_ANSWER_RESULT` 的 JSON 字段 `test_mode` 默认 false，部署可显式开启回答测试模式。
 
@@ -54,19 +54,60 @@ token 边界按已提交用量检查，最后一次模型请求可能使实际�
 已有应用进程需要重启以重新加载配置；未配置上述环境变量时，代码默认仍为 8 轮、12 次工具和 32,000 tokens。
 历史评测继续保留原配置身份，新 profile 不等同于答案质量已验收。
 
-## 通用 Bash 执行许可
+## 会话工作区沙箱
 
-`PERSONAL_AGENT_BASH_EXECUTION_CONFIG` 指向通过 `BashExecutionDeploymentConfig` 校验的部署 JSON。文件包含 `authorization`，许可限定主体、会话和执行额度，随服务装配生效。撤销许可时停止原服务实例，更新配置后再启动。共享工作区还绑定具名 MCP 服务和同一宿主的可写目录。Bash 由 Linux 上的 `bwrap` 执行。Windows 上可在 WSL2 中启动 Agent。
+`PERSONAL_AGENT_WORKSPACE_SANDBOX_CONFIG` 指向受信部署管理的 JSON 文件。Runtime 在启动时读取文件并装配目录，更新部署后须重启。配置文件须为普通文件。未配置时没有部署提供的会话目录和通用 Bash 许可。[会话沙箱决定](adr/0076-session-workspace-sandbox.md)
 
-独立任务可在 `retain_task_workspace: true` 的许可上启用 `persistent_bash: true`。同一任务内的 Bash 进程和临时文件可跨轮复用，工作区关闭或服务关停时结束持久进程。旧的部署文件须移除 `expires_at` 后用于新会话，封存轮次和检查点继续使用其原版本。
+`bindings` 中每项以唯一的 `id` 将目录权和会话模式绑定到 `principal` 与 `session_id`。同一主体和会话只设一项。Web owner 使用 `{"tenant_id":"personal-agent","user_id":"owner"}`。`default_mode` 和 `maximum_mode` 均默认为 `read-only`。要允许会话所有者选择工作区内修改，部署须将 `maximum_mode` 设为 `workspace-write`。会话选择持久化，收紧部署上限后按新的上限生效。[会话沙箱 API](api.md)
 
-匹配许可的对话取得 `bash` 并聚合历轮已消费额度。它与 `PERSONAL_AGENT_RETRIEVAL_EXPERIMENT_CONFIG` 互斥。检索实验环境可基于其既有部署身份装配本机 Bash。工作区及执行契约见 [Bash 沙箱决定](adr/0056-bash-workspace.md#linux-原生沙箱迁移)。
+| 绑定字段 | 含义 |
+| --- | --- |
+| `task_workspace` | 为独立任务保留可跨轮访问的 `/tmp`。默认 `false`。复用时核对会话、任务前驱和冻结输入授权。 |
+| `directory.host_path` 与 `directory.root` | 将宿主上已存在的绝对目录映射到沙箱逻辑路径。普通共享目录使用 `/workspace` 下的路径，审批目录也可使用 `/case`。共享目录须与其他绑定和 Runtime 私有数据隔离。挂载共享目录时，冻结输入位于 `/workspace/inputs`。 |
+| `directory.access` | `read-only` 只读。`workspace-write` 在会话模式允许时开放写入。`approval` 在文件工具与 Bash 中仍为只读，用户批准清单后由具名 Filesystem MCP 执行对应操作。 |
+| `directory.single_writer` | 默认 `false`。共享目录的精确编辑还要求 `true`，表示部署能保证所有写入受同一执行边界约束。具有独立写入方的共享目录保持 `false`。 |
+
+`approval` 目录必须设置 `directory.mcp_server_id`。Runtime 核对 `docker start -ai <完整容器 ID>` 指向的 stdio 服务、真实宿主目录、对应可写挂载和目录重叠。该服务的 `env` 留空。部署负责 Filesystem 服务本身及 Runtime 外的单写者约束。每个 Runtime 至多配置一套审批文件系统。[工作区审批决定](adr/0053-workspace-change-approval.md)
+
+任务盘的生命周期独立于服务进程。正常关停会结束持久 Bash，任务盘仍可由匹配的部署和合法前驱在重启后读取。经认证的 `DELETE /api/conversation/sessions/{session_id}/workspace` 显式关闭该绑定的任务盘并释放任务文件、已挂载输入及文件观察版本。已上传的 Artifact 原件和旧回执仍可按原身份读取。仍有命令、写入或退出状态未知的进程时，服务返回占用状态。[任务盘实现](../src/personal_agent/infra/workspace/directories.py)
+
+### 通用 Bash 执行许可
+
+可选的 `bash` 使用 `binding_id` 引用一项工作区绑定，并配置任务累计额度、单轮与单条命令时限、双流上限、网络和宿主隐藏目录。Linux 上，直接工作区文件操作使用目录句柄定位，Bash 由 `bwrap` 执行。省略 `bash` 时，已授权的本地文件操作仍可独立使用。Windows 部署可在 WSL2 中运行 Agent。`bash` 与 `PERSONAL_AGENT_RETRIEVAL_EXPERIMENT_CONFIG` 互斥，检索实验使用其专用部署身份。[Bash 执行决定](adr/0056-bash-workspace.md#linux-原生沙箱迁移)
+
+下方配置允许 `analysis-session` 的独立任务盘跨轮保留文件和 Bash，默认以工作区内修改模式运行。
+
+```json
+{
+  "bindings": [
+    {
+      "id": "analysis",
+      "principal": {"tenant_id": "personal-agent", "user_id": "owner"},
+      "session_id": "analysis-session",
+      "default_mode": "workspace-write",
+      "maximum_mode": "workspace-write",
+      "task_workspace": true
+    }
+  ],
+  "bash": {
+    "binding_id": "analysis",
+    "max_total_tokens": 2000000,
+    "max_execution_seconds": 7200,
+    "turn_timeout_seconds": 1800,
+    "limits": {"timeout_seconds": 60},
+    "persistent_bash": true,
+    "allow_network": false
+  }
+}
+```
+
+旧部署迁移到这份 JSON 后启用新绑定。历史归档和检查点沿原版本查阅。
 
 ## 子会话与后台作业
 
 `PERSONAL_AGENT_DEFERRED_WORK` 接受 JSON。`local_agents: true` 开放本地子会话。`deadline_seconds` 默认 1200，`max_active_agents` 和 `max_active_jobs` 默认各 2。`child_tokens` 和 `child_steps` 默认 8000 与 3，每次激活从原轮的共享额度中预留。启用具名工具组时加入 `delegation` 才开放子会话工具。
 
-共享工作区使用 `workspace_dir` 和 `tool_workspace_root` 绑定同一目录。`workspace_writers` 和 `workspace_readers` 登记工具完整名称及需要检查的所有目标参数。`workspace_handles` 登记内存文档工具的句柄参数 `argument` 和目标后缀 `suffix`。其他可供子级读取的已隔离原件服务由 `child_read_tools` 选择。子会话只能用其授权路径操作生成中的工作区文件。
+子会话共享工作区使用 `workspace_dir` 和 `tool_workspace_root` 绑定同一目录。`workspace_writers` 和 `workspace_readers` 登记工具完整名称及需要检查的所有目标参数。`workspace_handles` 登记内存文档工具的句柄参数 `argument` 和目标后缀 `suffix`。其他可供子级读取的已隔离原件服务由 `child_read_tools` 选择。子会话只能用其授权路径操作生成中的工作区文件。委派共享工作区与审批文件系统的装配互斥。
 
 Bash 许可中的 `allow_background: true` 开放 `run_in_background` 和 `job_list`、`job_output`、`job_kill`。后台命令使用独立临时沙箱，与共享或持久 Bash 工作区互斥。`max_job_workers` 默认 2，限制同时占用的执行位。Web 进程从持久记录恢复可继续的工作。
 
@@ -154,7 +195,7 @@ instruction 提供给模型，Runtime 随后执行同一 Pydantic 校验；首�
 不会自动降级到 `json_schema` 或 plain text。`json_schema` 仍作为其他明确支持原生 strict Schema
 的 Provider capability profile 保留，必须由部署显式选择。
 
-2026-10-27按用户要求切换过MiMo Flash；2026-10-28又按用户要求切回`MiniMax-M3.1-Flash`并重新测试task2，计划由[切回MiniMax](optimization/to_verify/prompt-language-selection.md#12-切回-minimax-后重新执行-task22026-10-28)拥有。沿用现有`STRUCTURED_*`、Provider Policy、OpenAI兼容Adapter及配置装配，不增加生产模块。中国区订阅接口和模型标识按 [MiniMax 官方接入说明](https://platform.minimax.cn/docs/m-plan/other-tools)核对，接口为 `https://api.minimax.cn/v1`。思考沿用2026-10-24已选定的`adaptive + medium`；保留已有请求输出额度、超时和重试策略，容量声明绑定MiniMax host／model；原已核对容量为1,000,000上下文、524,288最大输出，来源为[官方 SDK 文档](https://platform.minimax.cn/docs/api-reference/text-openai-api)和[接口参数](https://platform.minimax.cn/docs/api-reference/text-chat-openai)。独立MiMo Pro评分器及其容量、凭据和有效资格保持。密钥仅放入被Git忽略的本地`.env`，示例和归档不保存密钥。
+2026-10-27按用户要求切换过MiMo Flash；2026-10-28又按用户要求切回`MiniMax-M3.1-Flash`并重新测试task2，计划由[切回MiniMax](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/prompt-language-selection.md#L122)拥有。沿用现有`STRUCTURED_*`、Provider Policy、OpenAI兼容Adapter及配置装配，不增加生产模块。中国区订阅接口和模型标识按 [MiniMax 官方接入说明](https://platform.minimax.cn/docs/m-plan/other-tools)核对，接口为 `https://api.minimax.cn/v1`。思考沿用2026-10-24已选定的`adaptive + medium`；保留已有请求输出额度、超时和重试策略，容量声明绑定MiniMax host／model；原已核对容量为1,000,000上下文、524,288最大输出，来源为[官方 SDK 文档](https://platform.minimax.cn/docs/api-reference/text-openai-api)和[接口参数](https://platform.minimax.cn/docs/api-reference/text-chat-openai)。独立MiMo Pro评分器及其容量、凭据和有效资格保持。密钥仅放入被Git忽略的本地`.env`，示例和归档不保存密钥。
 
 当时先核对 `Settings.from_env()` 中主模型、直接回答、Graphiti 和 LangExtract 的解析身份，再用实际 JSON Adapter 做一次真实环境连通性检查：中文输入、最多 4,096 输出 tokens、单次最多 120 秒、零 SDK／服务／结构重试，失败即停止。该检查只验证凭据和结构化调用，不计完整 Product E2E 或长任务成绩。当时发现 `HistoryCompactor` 的关闭思考覆盖与新模型冲突，现按用户后续指令移除该局部政策，统一继承部署参数。
 
@@ -224,6 +265,8 @@ Provider 由 Composition Root 静态绑定，不做运行时 fallback；AnySearc
 ## MCP 工具接入
 
 启用且声明工具映射的 Server 由 `AgentService` 连接。必需工具缺失或名称冲突会拒绝启动。服务结束会关闭所持连接和本地 stdio 进程。stdio Server 中途退出时，重启宿主以重新装配。详细责任见[连接生命周期 ADR](adr/0051-mcp-client-lifecycle.md)。
+
+需要人工审批的普通 MCP 操作，在工具映射上声明 `requires_confirmation` 和 `approval_visible_arguments`。后者列出允许在卡片上展示完整值的参数名。举例，采购映射可配置 `{"remote_name":"place_order","business_effect":"write","requires_confirmation":true,"approval_visible_arguments":["item","quantity","total_usd"]}`。部署方应选择适合用户查看的业务字段。实际调用含未列出的参数或当前渠道无法受理决定时，工具预检拒绝派发。批准后 Runtime 使用原命令及其摘要复核绑定，再执行。[会话审批契约](adr/0077-conversation-user-interactions.md)
 
 GitHub MCP 有一组一等配置，适合默认启用官方 Docker stdio server 的只读仓库能力：
 

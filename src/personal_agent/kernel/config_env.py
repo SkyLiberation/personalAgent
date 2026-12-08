@@ -34,7 +34,6 @@ from personal_agent.kernel.config_models import (
     StructuredConfig,
     WebApiConfig,
     WebSearchConfig,
-    WorkspaceChangesConfig,
 )
 
 
@@ -148,9 +147,9 @@ def settings_from_env(settings_cls: type):
         prompt_language=os.getenv("PERSONAL_AGENT_PROMPT_LANGUAGE", "zh"),
         skill_root=Path(skill_root) if (skill_root := os.getenv("PERSONAL_AGENT_SKILL_ROOT")) else None,
         skill_scopes=SkillScopesConfig.model_validate_json(os.getenv("PERSONAL_AGENT_SKILL_SCOPES") or "{}"),
-        bash_execution_config_path=(
-            Path(os.environ["PERSONAL_AGENT_BASH_EXECUTION_CONFIG"])
-            if os.getenv("PERSONAL_AGENT_BASH_EXECUTION_CONFIG")
+        workspace_sandbox_config_path=(
+            Path(os.environ["PERSONAL_AGENT_WORKSPACE_SANDBOX_CONFIG"])
+            if os.getenv("PERSONAL_AGENT_WORKSPACE_SANDBOX_CONFIG")
             else None
         ),
         openai=OpenAIConfig(
@@ -251,6 +250,7 @@ def settings_from_env(settings_cls: type):
         web=WebApiConfig(
             owner_key=os.getenv("PERSONAL_AGENT_WEB_OWNER_KEY", "").strip() or None,
             admin_key=os.getenv("PERSONAL_AGENT_WEB_ADMIN_KEY", "").strip() or None,
+            session_goal=os.getenv("PERSONAL_AGENT_WEB_SESSION_GOAL", "enabled"),
             origins=_parse_csv(os.environ["PERSONAL_AGENT_WEB_ORIGINS"])
             if "PERSONAL_AGENT_WEB_ORIGINS" in os.environ else DEFAULT_WEB_ORIGINS,
             development_origin=os.getenv("PERSONAL_AGENT_WEB_DEV_ORIGIN", "").strip() or None,
@@ -276,10 +276,6 @@ def settings_from_env(settings_cls: type):
             sample_rate=float(os.getenv("PERSONAL_AGENT_TRACE_SAMPLE_RATE", "1.0")),
         ),
         mcp=_mcp_config_from_env(),
-        workspace_changes=(
-            WorkspaceChangesConfig.model_validate_json(raw_workspace)
-            if (raw_workspace := os.getenv("PERSONAL_AGENT_WORKSPACE_CHANGES")) else None
-        ),
         enterprise_knowledge=EnterpriseKnowledgeConfig(
             raw_roots=tuple(
                 Path(item)

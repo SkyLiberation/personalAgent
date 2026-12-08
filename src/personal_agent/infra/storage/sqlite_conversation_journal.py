@@ -5,11 +5,13 @@ from __future__ import annotations
 import os
 import sqlite3
 from collections.abc import Callable, Iterator
-from contextlib import closing, contextmanager, nullcontext
+from contextlib import closing, contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from itertools import chain
 from pathlib import Path
+from typing import Literal
 
 from personal_agent.application.conversation.deferred_journal import DeferredTurnTransaction
 from personal_agent.application.conversation.deferred_results import DeferredTurnState
@@ -17,15 +19,19 @@ from personal_agent.application.conversation.errors import (
     ConversationOperationConflict, ConversationOperationNotFound, ConversationTurnBlocked,
 )
 from personal_agent.application.conversation.journal import (
-    SESSION_TITLE_LENGTH, InMemoryInteractionJournal, session_lock_key, validate_turn_ref,
+    SESSION_TITLE_LENGTH, InMemoryInteractionJournal, model_work_ready_at, session_lock_key, validate_turn_ref,
 )
 from personal_agent.application.conversation.journal_lock import exclusive_run_lock
 from personal_agent.application.conversation.injected_context import ContextDelivery, InjectedContext, eligible
 from personal_agent.application.conversation.models import (
-    ConversationMessage, ConversationSessionSummary, InteractionTrace, SessionId, StepModelBinding, TurnSteeringRequest,
+    ActionObservation, ConversationAnswerSegment, ConversationMessage, ConversationSessionSummary, FinalMessage, InteractionTrace,
+    SessionId, StepModelBinding, TurnSteeringRequest,
 )
-from personal_agent.application.conversation.observation.session_observation import Change
 from personal_agent.application.conversation.observation.turn_updates import deferred_changes
+from personal_agent.application.conversation.plan_mode import (
+    PlanChange, PlanModeCommand, PlanModeSelection, PlanModeState, PlanReviewResolution, PlanReviewVote,
+    direct_user_task, unsafe_execution_actions,
+)
 from personal_agent.application.conversation.session_inbox import (
     FollowupInput, PendingWebTurn, SessionInput, SessionInputConflict, SessionInputReceipt, submitted_turn_id,
 )
@@ -38,8 +44,10 @@ from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal, Execut
 
 from .conversation_revision import decode_revision, encode_revision
 from .sqlite_session_goal import SqliteSessionGoalStore, admit_goal_round
+from .sqlite_session_sandbox import SqliteSessionSandboxStore
 from .sqlite_task_outcome import SqliteTaskOutcomeReader
-from . import sqlite_context_inbox, sqlite_session_inbox, sqlite_session_model, sqlite_session_observation as observation
+from . import sqlite_context_inbox, sqlite_plan_mode, sqlite_session_inbox, sqlite_session_model, sqlite_session_sandbox
+from . import sqlite_session_observation as observation
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS turn (
@@ -68,6 +76,15 @@ CREATE TABLE IF NOT EXISTS turn_deferred (
     ready_at REAL
 );
 CREATE INDEX IF NOT EXISTS turn_deferred_ready ON turn_deferred(ready_at) WHERE ready_at IS NOT NULL;
+CREATE TABLE IF NOT EXISTS turn_model_work (
+    turn_id TEXT PRIMARY KEY REFERENCES turn(id),
+    ready_at REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS turn_model_work_ready ON turn_model_work(ready_at);
+CREATE TABLE IF NOT EXISTS turn_waiting_interaction (
+    turn_id TEXT PRIMARY KEY REFERENCES turn(id),
+    kind TEXT NOT NULL CHECK (kind IN ('question','plan-review','approval','workspace-approval'))
+);
 """
 
 _TIMELINE = """
@@ -110,12 +127,12 @@ class SqliteInteractionJournal(InMemoryInteractionJournal):
         with closing(self._connect()) as db:
             db.execute("PRAGMA journal_mode=WAL")
             db.executescript(_SCHEMA + sqlite_session_inbox.SESSION_INBOX_SCHEMA + sqlite_context_inbox.SCHEMA
-                             + sqlite_session_model.SCHEMA)
+                             + sqlite_session_model.SCHEMA + sqlite_plan_mode.SCHEMA + sqlite_session_sandbox.SCHEMA)
         self.observation = observation.SqliteSessionObservation(self)
         self.task_outcomes = SqliteTaskOutcomeReader(self._connect, self._at_revision, self._deferred_state)
 
     @staticmethod
-    def _require_model_session(db: sqlite3.Connection, scope: tuple[str, str, str]) -> None:
+    def _require_session(db: sqlite3.Connection, scope: observation.Scope) -> None:
         tenant_id, user_id, session_id = scope
         principal = AuthenticatedPrincipal(tenant_id=tenant_id, user_id=user_id)
         if (db.execute(_TAIL, scope).fetchone() is not None
@@ -128,11 +145,18 @@ class SqliteInteractionJournal(InMemoryInteractionJournal):
             return
         raise ConversationOperationNotFound("会话不存在")
 
+    def require_session(self, principal: AuthenticatedPrincipal, session_id: SessionId) -> None:
+        with self.observation.transaction(write=False) as tx:
+            self._require_session(tx.db, sqlite_session_inbox.scope_key(principal, session_id))
+
+    def session_sandbox_store(self) -> SqliteSessionSandboxStore:
+        return SqliteSessionSandboxStore(self._connect, self.observation, require_session=self._require_session)
+
     def read_session_model(self, principal: AuthenticatedPrincipal, session_id: SessionId) -> SessionModelFacts:
         scope = sqlite_session_inbox.scope_key(principal, session_id)
         with closing(self._connect()) as db, db:
             db.execute("BEGIN")
-            self._require_model_session(db, scope)
+            self._require_session(db, scope)
             choice = sqlite_session_model.read(db, scope)
             history = []
             for (turn_id,) in db.execute(
@@ -149,9 +173,9 @@ class SqliteInteractionJournal(InMemoryInteractionJournal):
     def update_session_model(self, principal: AuthenticatedPrincipal, session_id: SessionId,
                              request: SessionModelUpdate, check: Callable[[], None]) -> bool:
         scope = sqlite_session_inbox.scope_key(principal, session_id)
-        with closing(self._connect()) as db, db:
-            db.execute("BEGIN IMMEDIATE")
-            self._require_model_session(db, scope)
+        with self.observation.transaction(write=True) as tx:
+            db = tx.db
+            self._require_session(db, scope)
             current = sqlite_session_model.read(db, scope)
             if request.expected_revision != current.revision:
                 return False
@@ -160,14 +184,13 @@ class SqliteInteractionJournal(InMemoryInteractionJournal):
                 return True
             updated = SavedSessionModel(revision=current.revision + 1, selection=request.selection)
             sqlite_session_model.write(db, scope, updated)
-            observation.append(db, scope, (SessionModelChange(revision=updated.revision),))
-        self.observation.notify(scope)
+            tx.session(scope).append(SessionModelChange(revision=updated.revision))
         return True
 
     def begin_main_step(self, scope: ExecutionScope, default: ModelSelection | None,
                         transport_identity: Callable[[ModelSelection], str] | None = None) -> InteractionTrace:
-        with self.exclusive_run(scope.turn_id), closing(self._connect()) as db:
-            with self._deferred_turn(scope.turn_id, write=True, connection=db) as turn:
+        with self.exclusive_run(scope.turn_id):
+            with self._turn_transaction(scope.turn_id, write=True) as (turn, tx):
                 trace = turn.trace
                 if trace is None:
                     raise ConversationOperationNotFound("轮次不存在")
@@ -175,16 +198,178 @@ class SqliteInteractionJournal(InMemoryInteractionJournal):
                     raise PermissionError("模型步骤不属于当前会话")
                 if trace.preparing_model_step is not None or trace.pending_main_decision is not None:
                     return trace
+                trace = self._claim_plan_mode_at_step(trace, tx)
+                if trace.final_message is not None:
+                    turn.trace = trace
+                    return trace
                 binding = StepModelBinding()
                 if default is not None and not trace.session_id.startswith("child_"):
                     if transport_identity is None:
                         raise ValueError("session model steps require a transport identity reader")
-                    selected = sqlite_session_model.read(db, sqlite_session_inbox.scope_key(trace.principal, trace.session_id))
+                    selected = sqlite_session_model.read(tx.db, sqlite_session_inbox.scope_key(trace.principal, trace.session_id))
                     selection = selected.selection or default
                     binding = StepModelBinding(selection=selection, selection_revision=selected.revision,
                                                transport_id=transport_identity(selection))
                 turn.trace = trace.reserve_main_step(binding)
             return turn.trace
+
+    @staticmethod
+    def _plan_selection_change(selection: PlanModeSelection, trace: InteractionTrace | None = None,
+                               *, revision: int | None = None) -> PlanChange:
+        state = trace.plan_mode if trace is not None else None
+        phase = selection.state if selection.state != "applied" else state.phase if state else "planning"
+        return PlanChange(turn_id=selection.target_turn_id, plan_id=state.plan_id if state else None,
+                          plan_revision=state.revision if state else 0, phase=phase,
+                          trace_revision=revision or (trace.revision if trace else None), selection=selection)
+
+    def _settle_plan_selection(self, tx: observation._SessionTransaction, scope: observation.Scope,
+                               selection: PlanModeSelection, trace: InteractionTrace, *, revision: int | None = None) -> None:
+        sqlite_plan_mode.settle(tx.db, scope, selection)
+        tx.session(scope).append(self._plan_selection_change(selection, trace, revision=revision))
+
+    @staticmethod
+    def _unsafe_plan_reason(trace: InteractionTrace) -> str | None:
+        if trace.plan_mode is not None:
+            return None
+        actions = unsafe_execution_actions(trace)
+        if not actions:
+            return None
+        observed = {item.action_id: item.capability_id for item in trace.inputs if isinstance(item, ActionObservation)}
+        names = tuple(dict.fromkeys(observed.get(action_id, action_id) for action_id in actions))
+        return f"已开始非规划安全操作（{'、'.join(names)}），无法追认为事前审阅。"
+
+    @staticmethod
+    def _cancel_plan_turn(trace: InteractionTrace) -> InteractionTrace:
+        state = trace.plan_mode
+        if state is None or not state.active:
+            raise ConversationOperationConflict("当前任务没有可取消的规划")
+        return trace.model_copy(update={"revision": trace.revision + 1, "plan_mode": state.cancel(),
+            "final_message": FinalMessage(disposition="limitation",
+                segments=(ConversationAnswerSegment(text="用户已取消规划，本轮结束。"),))})
+
+    def request_plan_mode(self, principal: AuthenticatedPrincipal, session_id: SessionId,
+                          command: PlanModeCommand) -> PlanModeSelection:
+        if session_id.startswith("child_"):
+            raise ConversationOperationNotFound("会话不存在")
+        scope = sqlite_session_inbox.scope_key(principal, session_id)
+        with self.observation.transaction(write=True) as tx:
+            db = tx.db
+            if (replayed := sqlite_plan_mode.replay(db, scope, command)) is not None:
+                return replayed
+            tail_row = self._tail_row(db, principal, session_id)
+            tail = self._latest(db, tail_row[0]) if tail_row is not None else None
+            active = tail if (tail is not None and direct_user_task(tail) and tail.final_message is None) else None
+            if command.target_turn_id is not None and (active is None or active.turn_id != command.target_turn_id):
+                raise ConversationOperationNotFound("可规划的用户轮次不存在")
+            queued = sqlite_plan_mode.queued(db, scope)
+            target_turn_id = active.turn_id if active is not None else None
+            selection = PlanModeSelection(client_request_id=command.client_request_id, action=command.action,
+                                          target_turn_id=target_turn_id, state="queued")
+            if command.action == "enter":
+                if queued is not None:
+                    raise ConversationOperationConflict("会话已有待生效的规划选择")
+                if active is not None:
+                    if active.plan_mode is not None and active.plan_mode.active:
+                        selection = selection.model_copy(update={"state": "applied"})
+                    elif (reason := self._unsafe_plan_reason(active)) is not None:
+                        selection = selection.model_copy(update={"state": "refused", "reason": reason})
+            else:
+                if queued is not None and queued.action == "cancel":
+                    raise ConversationOperationConflict("当前规划正在等待取消")
+                if queued is not None:
+                    dropped = queued.model_copy(update={"state": "cancelled"})
+                    sqlite_plan_mode.settle(db, scope, dropped)
+                if active is not None and active.plan_mode is not None and active.plan_mode.active:
+                    if active.pending_main_decision is None and active.preparing_model_step is None:
+                        with self._turn_facts(active.turn_id, tx, write=True) as turn:
+                            active = turn.trace = self._cancel_plan_turn(turn.trace)
+                        selection = selection.model_copy(update={"state": "cancelled"})
+                else:
+                    selection = selection.model_copy(update={"state": "cancelled"})
+            sqlite_plan_mode.record(db, scope, command, selection)
+            tx.session(scope).append(self._plan_selection_change(selection, active))
+            return selection
+
+    def resolve_plan_review(self, scope: ExecutionScope, request_id: str, vote: PlanReviewVote, *,
+                            channel_available: bool) -> PlanReviewResolution:
+        if (prior := self._prior_plan_review(self.get(scope.turn_id), scope, request_id, vote)) is not None:
+            return prior
+        with self._turn_transaction(scope.turn_id, write=True) as (turn, tx):
+            selection = sqlite_plan_mode.queued(tx.db, sqlite_session_inbox.scope_key(scope.principal, scope.session_id))
+            if selection is not None and selection.action == "cancel" and selection.target_turn_id == scope.turn_id:
+                raise ConversationOperationConflict("本轮规划已有待生效的取消操作")
+            return self._write_plan_review(turn, scope, request_id, vote, channel_available=channel_available)
+
+    def _claim_plan_mode_at_step(self, trace: InteractionTrace, tx: observation._SessionTransaction) -> InteractionTrace:
+        if not direct_user_task(trace) or trace.final_message is not None:
+            return trace
+        scope = sqlite_session_inbox.scope_key(trace.principal, trace.session_id)
+        selection = sqlite_plan_mode.queued(tx.db, scope)
+        if selection is None or selection.target_turn_id != trace.turn_id:
+            return trace
+        revision = trace.revision + 1
+        if selection.action == "cancel":
+            cancelled = self._cancel_plan_turn(trace)
+            self._settle_plan_selection(tx, scope, selection.model_copy(update={"state": "cancelled"}), cancelled)
+            return cancelled
+        if (reason := self._unsafe_plan_reason(trace)) is not None:
+            refused = selection.model_copy(update={"state": "refused", "reason": reason})
+            self._settle_plan_selection(tx, scope, refused, trace, revision=revision)
+            return trace
+        state = trace.plan_mode
+        if state is None:
+            state = PlanModeState.enter(trace.turn_id, "explicit", trace.current_step_no)
+        elif state.phase == "approved":
+            state = state.reopen()
+        selected = trace.model_copy(update={"plan_mode": state})
+        self._settle_plan_selection(tx, scope, selection.model_copy(update={"state": "applied"}), selected, revision=revision)
+        return selected
+
+    def _bind_initial_plan(self, trace: InteractionTrace, tx: observation._SessionTransaction) -> InteractionTrace:
+        if not direct_user_task(trace):
+            return trace
+        scope = sqlite_session_inbox.scope_key(trace.principal, trace.session_id)
+        user_input = sqlite_session_inbox.head(tx.db, trace.principal, trace.session_id)
+        if user_input is None or trace.turn_id != submitted_turn_id(trace.principal, trace.session_id, user_input[1]):
+            return trace
+        pending = sqlite_plan_mode.queued(tx.db, scope)
+        one_shot = pending if pending is not None and pending.target_turn_id is None and pending.action == "enter" else None
+        if not (sqlite_session_inbox.requests_plan_mode(user_input) or one_shot is not None):
+            return trace
+        selected = trace.model_copy(update={"plan_mode": PlanModeState.enter(trace.turn_id, "explicit", 0)})
+        if one_shot is not None:
+            applied = one_shot.model_copy(update={"state": "applied", "target_turn_id": trace.turn_id})
+            self._settle_plan_selection(tx, scope, applied, selected)
+        return selected
+
+    def ready_plan_mode_sessions(self) -> tuple[tuple[AuthenticatedPrincipal, SessionId], ...]:
+        with closing(self._connect()) as db:
+            rows = db.execute("""SELECT tenant_id,user_id,session_id FROM session_plan_selection
+                WHERE json_extract(result,'$.state')='queued' AND json_extract(result,'$.target_turn_id') IS NOT NULL
+                ORDER BY sequence""").fetchall()
+        return tuple((AuthenticatedPrincipal(tenant_id=tenant, user_id=user), session) for tenant, user, session in rows)
+
+    def has_queued_plan_mode(self, trace: InteractionTrace) -> bool:
+        with closing(self._connect()) as db:
+            selection = sqlite_plan_mode.queued(db, sqlite_session_inbox.scope_key(trace.principal, trace.session_id))
+        return selection is not None and selection.target_turn_id == trace.turn_id
+
+    def settle_queued_plan_cancellation(self, trace: InteractionTrace) -> bool:
+        if not direct_user_task(trace) or trace.plan_mode is None or not trace.plan_mode.active:
+            return False
+        if not self.has_queued_plan_mode(trace):
+            return False
+        scope = sqlite_session_inbox.scope_key(trace.principal, trace.session_id)
+        with self._turn_transaction(trace.turn_id, write=True) as (turn, tx):
+            active = turn.trace
+            selection = sqlite_plan_mode.queued(tx.db, scope)
+            if (selection is None or selection.action != "cancel" or selection.target_turn_id != trace.turn_id
+                    or active is None or active.final_message is not None
+                    or active.pending_main_decision is not None or active.preparing_model_step is not None):
+                return False
+            turn.trace = self._cancel_plan_turn(active)
+            self._settle_plan_selection(tx, scope, selection.model_copy(update={"state": "cancelled"}), turn.trace)
+            return True
 
     def inject_context(self, principal: AuthenticatedPrincipal, session_id: SessionId,
                        fact: InjectedContext, *, goal_session_exists: bool = False) -> ContextDelivery:
@@ -209,10 +394,11 @@ class SqliteInteractionJournal(InMemoryInteractionJournal):
 
     def submit_session_input(self, principal: AuthenticatedPrincipal, session_id: SessionId, item: SessionInput,
                              *, goal_session_exists: bool = False) -> SessionInputReceipt:
-        with closing(self._connect()) as db, db:
-            db.execute("BEGIN IMMEDIATE")
+        scope = sqlite_session_inbox.scope_key(principal, session_id)
+        with self.observation.transaction(write=True) as tx:
+            db = tx.db
             existing = sqlite_session_inbox.read(db, principal, session_id, item.client_request_id)
-            tail_row = db.execute(_TAIL, sqlite_session_inbox.scope_key(principal, session_id)).fetchone()
+            tail_row = db.execute(_TAIL, scope).fetchone()
             if existing is not None:
                 sqlite_session_inbox.check_replay(existing, item)
                 return self._input_receipt(db, principal, session_id, existing, tail_row)
@@ -232,11 +418,8 @@ class SqliteInteractionJournal(InMemoryInteractionJournal):
                 state = self._deferred_state(db, item.target_turn_id)
                 self.ensure_steering_open(trace, state)
             row = sqlite_session_inbox.enqueue(db, principal, session_id, item)
-            scope = sqlite_session_inbox.scope_key(principal, session_id)
-            observation.append(db, scope, (observation.input_change(row),))
-            result = self._input_receipt(db, principal, session_id, row, tail_row)
-        self.observation.notify(scope)
-        return result
+            tx.session(scope).append(observation.input_change(row))
+            return self._input_receipt(db, principal, session_id, row, tail_row)
 
     def _input_receipt(self, db, principal, session_id, row, tail_row) -> SessionInputReceipt:
         trace = self._latest(db, row[5]) if row[5] is not None else None
@@ -277,26 +460,20 @@ class SqliteInteractionJournal(InMemoryInteractionJournal):
 
     def withdraw_session_input(self, principal: AuthenticatedPrincipal, session_id: SessionId,
                                request_id: str) -> SessionInputReceipt:
-        with closing(self._connect()) as db, db:
-            db.execute("BEGIN IMMEDIATE")
+        with self.observation.transaction(write=True) as tx:
+            db = tx.db
             before = sqlite_session_inbox.read(db, principal, session_id, request_id)
             row = sqlite_session_inbox.withdraw(db, principal, session_id, request_id)
-            scope = sqlite_session_inbox.scope_key(principal, session_id)
-            changed = before[3] != row[3] and observation.append(db, scope, (observation.input_change(row),))
-            result = sqlite_session_inbox.receipt(row, session_id)
-        if changed:
-            self.observation.notify(scope)
-        return result
+            if before[3] != row[3]:
+                tx.session(sqlite_session_inbox.scope_key(principal, session_id)).append(observation.input_change(row))
+            return sqlite_session_inbox.receipt(row, session_id)
 
     def reject_session_input(self, principal: AuthenticatedPrincipal, session_id: SessionId,
                              request_id: str, reason: str) -> None:
-        with closing(self._connect()) as db, db:
-            db.execute("BEGIN IMMEDIATE")
-            row = sqlite_session_inbox.reject(db, principal, session_id, request_id, reason)
-            scope = sqlite_session_inbox.scope_key(principal, session_id)
-            changed = row is not None and observation.append(db, scope, (observation.input_change(row),))
-        if changed:
-            self.observation.notify(scope)
+        with self.observation.transaction(write=True) as tx:
+            row = sqlite_session_inbox.reject(tx.db, principal, session_id, request_id, reason)
+            if row is not None:
+                tx.session(sqlite_session_inbox.scope_key(principal, session_id)).append(observation.input_change(row))
 
     def pending_followup(self, principal: AuthenticatedPrincipal, session_id: SessionId) -> PendingWebTurn | None:
         with closing(self._connect()) as db:
@@ -319,6 +496,20 @@ class SqliteInteractionJournal(InMemoryInteractionJournal):
                 if reason in {None, "running"} or (reason == "waiting_results" and sqlite_session_inbox.steers(db, tail.turn_id)):
                     ready.append((principal, session_id))
             return tuple(ready)
+
+    def ready_model_retry_sessions(self) -> tuple[tuple[AuthenticatedPrincipal, SessionId], ...]:
+        with closing(self._connect()) as db:
+            rows = db.execute("""SELECT DISTINCT tenant_id, user_id, session_id
+                FROM turn_model_work JOIN turn ON turn.id=turn_model_work.turn_id
+                WHERE ready_at<=? ORDER BY ready_at""", (datetime.now(UTC).timestamp(),)).fetchall()
+        return tuple((AuthenticatedPrincipal(tenant_id=tenant, user_id=user), session) for tenant, user, session in rows)
+
+    def waiting_interaction_sessions(self) -> tuple[tuple[AuthenticatedPrincipal, SessionId, Literal["question", "plan-review", "approval", "workspace-approval"]], ...]:
+        with closing(self._connect()) as db:
+            rows = db.execute("""SELECT tenant_id, user_id, session_id, kind FROM turn_waiting_interaction
+                JOIN turn ON turn.id=turn_waiting_interaction.turn_id""").fetchall()
+        return tuple((AuthenticatedPrincipal(tenant_id=tenant, user_id=user), session, kind)
+                     for tenant, user, session, kind in rows)
 
     def is_bound_followup(self, turn_id: TurnId) -> bool:
         with closing(self._connect()) as db:
@@ -351,7 +542,7 @@ class SqliteInteractionJournal(InMemoryInteractionJournal):
         return db
 
     def session_goal_store(self) -> SqliteSessionGoalStore:
-        return SqliteSessionGoalStore(self._connect, self.observation.notify)
+        return SqliteSessionGoalStore(self._connect, self.observation)
 
     def _remember(self, trace: InteractionTrace) -> None:
         session = self._decoded_session.get()
@@ -440,60 +631,76 @@ class SqliteInteractionJournal(InMemoryInteractionJournal):
             self._save_deferred(db, trace.turn_id, turn.state, ready_at)
 
     @contextmanager
-    def _deferred_turn(self, turn_id: TurnId, *, write: bool = False,
-                       connection: sqlite3.Connection | None = None) -> Iterator[DeferredTurnTransaction]:
+    def _deferred_turn(self, turn_id: TurnId, *, write: bool = False) -> Iterator[DeferredTurnTransaction]:
+        with self._turn_transaction(turn_id, write=write) as (turn, _):
+            yield turn
+
+    @contextmanager
+    def _turn_transaction(self, turn_id: TurnId, *, write: bool) -> Iterator[tuple[DeferredTurnTransaction, observation._SessionTransaction]]:
+        with self.observation.transaction(write=write) as tx:
+            with self._turn_facts(turn_id, tx, write=write) as turn:
+                previous = turn.trace
+                yield turn, tx
+        if write and turn.trace is not None and turn.trace != previous:
+            self._remember(turn.trace)
+
+    @contextmanager
+    def _turn_facts(
+        self, turn_id: TurnId, tx: observation._SessionTransaction, *, write: bool,
+    ) -> Iterator[DeferredTurnTransaction]:
         validate_turn_ref(turn_id)
-        with (closing(self._connect()) if connection is None else nullcontext(connection)) as db:
-            with db:
-                db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
-                previous = self._latest(db, turn_id)
-                origin_id = previous.job_result.origin.turn_id if previous is not None and previous.job_result else turn_id
-                origin = self._latest(db, origin_id) if origin_id != turn_id else None
-                saved = self._deferred_state(db, origin_id)
-                state = saved if saved is not None else DeferredTurnState()
-                result_open = lambda ref: self._is_result_turn_open(db, ref)
-                source = self._goal_job_source(db, previous)
-                source_state = source.state if source is not None else None
-                turn = DeferredTurnTransaction(previous, state, origin=origin, result_turn_open=result_open,
-                    workspace_writer=lambda path: self._find_workspace_writer(db, path),
-                    goal_source=source)
-                yield turn
-                if not write:
-                    return
-                trace = turn.trace
-                changes: list[Change] = []
-                revision_changed = trace is not None and trace != previous
-                if trace is not None and revision_changed:
-                    if previous is None:
-                        turn.goal_source = self._goal_job_source(db, trace)
-                    self._write_revision(db, turn, trace, previous, changes)
-                if turn.new_result is not None:
-                    new_result = turn.new_result
-                    self._write_revision(db, DeferredTurnTransaction(new_result, turn.state, origin=turn.source),
-                                         new_result, None, changes)
-                    changes.extend(observation.turn_updates(db, new_result, None, state=None, prior_state=None))
-                now = datetime.now(UTC)
-                if source is not None and source.state != source_state:
-                    self._save_deferred(db, source.trace.turn_id, source.state, source.ready_at(now))
-                ready_at = turn.ready_at(now)
-                if turn.state != state or (revision_changed and (saved is not None or ready_at is not None)):
-                    self._save_deferred(db, origin_id, turn.state, ready_at)
-                if (turn.source is not None and turn.goal_source is None and
-                        (turn.state.deliveries != state.deliveries or turn.state.closed_parents != state.closed_parents)):
-                    self._refresh_goal_readiness(db, turn.source, now)
-                if trace is not None and trace.source_platform == "web" and not trace.session_id.startswith("child_"):
-                    changes.extend(observation.turn_updates(db, trace, previous, state=turn.state, prior_state=state))
-                    changes.extend(deferred_changes(state, turn.state, trace))
-                    if source is not None and source.state != source_state:
-                        changes.extend(deferred_changes(source_state, source.state, trace))
-                changed = False
-                if changes and trace is not None:
-                    scope = sqlite_session_inbox.scope_key(trace.principal, trace.session_id)
-                    changed = observation.append(db, scope, changes)
-            if changed:
-                self.observation.notify(scope)
-            if trace is not None and revision_changed:
-                self._remember(trace)
+        db = tx.db
+        previous = self._latest(db, turn_id)
+        origin_id = previous.job_result.origin.turn_id if previous is not None and previous.job_result else turn_id
+        origin = self._latest(db, origin_id) if origin_id != turn_id else None
+        saved = self._deferred_state(db, origin_id)
+        state = saved if saved is not None else DeferredTurnState()
+        result_open = lambda ref: self._is_result_turn_open(db, ref)
+        source = self._goal_job_source(db, previous)
+        source_state = source.state if source is not None else None
+        turn = DeferredTurnTransaction(previous, state, origin=origin, result_turn_open=result_open,
+            workspace_writer=lambda path: self._find_workspace_writer(db, path), goal_source=source)
+        yield turn
+        trace = turn.trace
+        if not write or trace is None:
+            return
+        scope = sqlite_session_inbox.scope_key(trace.principal, trace.session_id)
+        session = tx.session(scope)
+        revision_changed = trace != previous
+        if revision_changed:
+            if previous is None:
+                trace = self._bind_initial_plan(trace, tx)
+                turn.trace = trace
+                turn.goal_source = self._goal_job_source(db, trace)
+            self._write_revision(db, turn, trace, previous, session)
+            if trace.final_message is not None:
+                selection = sqlite_plan_mode.queued(db, scope)
+                if selection is not None and selection.target_turn_id == trace.turn_id:
+                    settled = selection.model_copy(update={"state": "refused", "reason": "原任务已结束"})
+                    self._settle_plan_selection(tx, scope, settled, trace)
+        if turn.new_result is not None:
+            new_result = turn.new_result
+            result_session = tx.session(sqlite_session_inbox.scope_key(new_result.principal, new_result.session_id))
+            self._write_revision(db, DeferredTurnTransaction(new_result, turn.state, origin=turn.source),
+                                 new_result, None, result_session)
+            for change in observation.turn_updates(db, new_result, None, state=None, prior_state=None):
+                result_session.append(change)
+        now = datetime.now(UTC)
+        if source is not None and source.state != source_state:
+            self._save_deferred(db, source.trace.turn_id, source.state, source.ready_at(now))
+        ready_at = turn.ready_at(now)
+        if turn.state != state or (revision_changed and (saved is not None or ready_at is not None)):
+            self._save_deferred(db, origin_id, turn.state, ready_at)
+        if (turn.source is not None and turn.goal_source is None and
+                (turn.state.deliveries != state.deliveries or turn.state.closed_parents != state.closed_parents)):
+            self._refresh_goal_readiness(db, turn.source, now)
+        if trace.source_platform == "web" and not trace.session_id.startswith("child_"):
+            for change in chain(observation.turn_updates(db, trace, previous, state=turn.state, prior_state=state),
+                                deferred_changes(state, turn.state, trace)):
+                session.append(change)
+            if source is not None and source.state != source_state:
+                for change in deferred_changes(source_state, source.state, trace):
+                    session.append(change)
 
     @staticmethod
     def _is_result_turn_open(db: sqlite3.Connection, turn_id: TurnId) -> bool:
@@ -510,7 +717,7 @@ class SqliteInteractionJournal(InMemoryInteractionJournal):
                    (turn_id, state.model_dump_json(), ready_at))
 
     def _commit_job_outputs(self, db: sqlite3.Connection, turn: DeferredTurnTransaction,
-                            trace: InteractionTrace, previous: InteractionTrace | None, changes: list[Change]) -> None:
+                            trace: InteractionTrace, previous: InteractionTrace | None, session: observation.SessionAppend) -> None:
         for item in trace.inputs[len(previous.inputs) if previous is not None else 0:]:
             notice = getattr(item, "job_output_notice", None)
             if notice is None:
@@ -524,30 +731,55 @@ class SqliteInteractionJournal(InMemoryInteractionJournal):
             delivery = DeferredTurnTransaction(source, state, result_turn_open=lambda key: self._is_result_turn_open(db, key))
             delivery.consume_job_output(notice, trace)
             if source.source_platform == "web" and not source.session_id.startswith("child_"):
-                changes.extend(deferred_changes(state, delivery.state, trace))
+                for change in deferred_changes(state, delivery.state, trace):
+                    session.append(change)
             self._save_deferred(db, notice.parent.turn_id, delivery.state, delivery.ready_at(datetime.now(UTC)))
 
     def _write_revision(
         self, db: sqlite3.Connection, turn: DeferredTurnTransaction,
-        trace: InteractionTrace, previous: InteractionTrace | None, changes: list[Change],
+        trace: InteractionTrace, previous: InteractionTrace | None, session: observation.SessionAppend,
     ) -> None:
         self._check_revision(trace, previous, turn.expected_revision)
         queued = sqlite_session_inbox.steers(db, trace.turn_id) if (
             trace.final_message is not None or trace.steering != (previous.steering if previous else ())
         ) else ()
         self.check_steering_commit(trace, previous, queued)
-        self._commit_job_outputs(db, turn, trace, previous, changes)
+        self._commit_job_outputs(db, turn, trace, previous, session)
         turn.close_after_workspace_rejection()
         turn.check_final(previous)
         turn.check_delivery_inputs(previous)
         if previous is None:
-            self._insert_turn(db, trace, changes)
+            self._insert_turn(db, trace, session)
         db.execute("INSERT INTO revision VALUES (?, ?, ?)", (
             trace.turn_id, trace.revision, encode_revision(trace, previous),
         ))
+        ready_at = model_work_ready_at(trace)
+        def interaction_kind(turn: InteractionTrace | None):
+            if turn is not None and turn.pending_question is not None:
+                return "question"
+            if turn is not None and turn.pending_plan_review is not None:
+                return "plan-review"
+            if turn is not None and turn.pending_workspace_approval is not None:
+                return "workspace-approval"
+            return "approval" if turn is not None and turn.pending_mcp_approval is not None else None
+
+        kind = interaction_kind(trace)
+        if kind != interaction_kind(previous):
+            if kind is None:
+                db.execute("DELETE FROM turn_waiting_interaction WHERE turn_id=?", (trace.turn_id,))
+            else:
+                db.execute("""INSERT INTO turn_waiting_interaction VALUES (?, ?)
+                    ON CONFLICT(turn_id) DO UPDATE SET kind=excluded.kind""", (trace.turn_id, kind))
+        if ready_at != (model_work_ready_at(previous) if previous is not None else None):
+            if ready_at is None:
+                db.execute("DELETE FROM turn_model_work WHERE turn_id=?", (trace.turn_id,))
+            else:
+                db.execute("""INSERT INTO turn_model_work VALUES (?, ?)
+                    ON CONFLICT(turn_id) DO UPDATE SET ready_at=excluded.ready_at""", (trace.turn_id, ready_at))
         sqlite_context_inbox.commit(db, trace, previous)
         if queued:
-            changes.extend(observation.input_change(row) for row in sqlite_session_inbox.finish_steers(db, trace, previous))
+            for row in sqlite_session_inbox.finish_steers(db, trace, previous):
+                session.append(observation.input_change(row))
 
     def ready_deferred_turns(self, *, principal: AuthenticatedPrincipal | None = None,
                              session_id: SessionId | None = None) -> tuple[ParentTaskBinding, ...]:
@@ -590,7 +822,7 @@ class SqliteInteractionJournal(InMemoryInteractionJournal):
         with closing(self._connect()) as db:
             return sqlite_session_inbox.steers(db, run_ref)
 
-    def _insert_turn(self, db: sqlite3.Connection, trace: InteractionTrace, changes: list[Change]) -> None:
+    def _insert_turn(self, db: sqlite3.Connection, trace: InteractionTrace, session: observation.SessionAppend) -> None:
         queued = sqlite_session_inbox.claim(db, trace)
         scope = (trace.principal.tenant_id, trace.principal.user_id, trace.session_id)
         tail = db.execute(_TAIL, scope).fetchone()
@@ -620,10 +852,10 @@ class SqliteInteractionJournal(InMemoryInteractionJournal):
             parent_id, parent_revision, parent_reply,
         ))
         if queued is not None:
-            changes.append(observation.input_change(sqlite_session_inbox.bind(db, queued, trace.turn_id)))
+            session.append(observation.input_change(sqlite_session_inbox.bind(db, queued, trace.turn_id)))
         if trace.goal_round is not None:
-            admit_goal_round(db, trace.principal, trace.session_id, trace.goal_round, trace.turn_id, trace.goal_job_origin)
-            changes.append(observation.goal_change(db, scope, "round_started"))
+            admit_goal_round(db, trace.principal, trace.session_id, trace.goal_round, trace.turn_id, trace.goal_job_origin,
+                             session=session)
 
     def _tail_row(self, db: sqlite3.Connection, principal: AuthenticatedPrincipal, session_id: SessionId):
         return db.execute(_TAIL, sqlite_session_inbox.scope_key(principal, session_id)).fetchone()

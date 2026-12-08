@@ -123,7 +123,7 @@ class GoalToolCall:
 
 
 class GoalTransaction(Protocol):
-    written: SessionGoalView | None
+    recorded_view: SessionGoalView | None
 
     def current(self) -> SessionGoal | None: ...
     def direct_user_turn(self, turn_id: TurnId) -> bool: ...
@@ -182,7 +182,7 @@ class SessionGoalService:
         with self._lock:
             with self._store.transaction(scope, write=True) as tx:
                 yield tx
-                view = tx.written
+                view = tx.recorded_view
             if view is not None:
                 if view.goal and view.activation == "armed":
                     self._armed[scope] = view.goal.ref

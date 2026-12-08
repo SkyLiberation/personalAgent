@@ -49,7 +49,6 @@ def personal(prompt: str, out: Path, config: MCPServerConfig, model_env: Path, m
         auth = env["PERSONAL_AGENT_WEB_OWNER_KEY"]
         env.update(
             PERSONAL_AGENT_PROMPT_LANGUAGE="en",
-            PERSONAL_AGENT_WORKSPACE_CHANGES="",
             PERSONAL_AGENT_CONVERSATION_TOOLS='{"enabled_groups":["conversation_control","extensions"]}',
             PERSONAL_AGENT_INTERACTION_MAX_MODEL_TURNS=str(BUDGET.max_model_steps),
             PERSONAL_AGENT_INTERACTION_MAX_TOTAL_TOKENS=str(BUDGET.max_total_tokens),
@@ -83,7 +82,7 @@ def personal(prompt: str, out: Path, config: MCPServerConfig, model_env: Path, m
                               timeout=30).raise_for_status()
             (out / "turn-trace.json").write_bytes(trace.content)
     expected = {mcp_tool_name(SERVER_ID, tool.remote_name) for tool in config.tools}
-    controls = {"control_working_plan", "control_request_clarification", "control_report_turn_status"}
+    controls = {"todo_write", "control_request_clarification", "control_report_turn_status"}
     requests = [json.loads(path.read_bytes()) for path in sorted((out / "sdk").glob("*.http.request.json"))]
     inventory = [{tool["function"]["name"] for tool in row.get("tools", ())} for row in requests]
     return Delivery(reason=turn.disposition, session_id=turn.session_id, answer=turn.message.content,

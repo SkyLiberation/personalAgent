@@ -1,5 +1,7 @@
 # ADR 0055 统一 Conversation 答复提交
 
+2026-12-08，现行 Web 问答与操作审批提交契约见[会话用户交互](0077-conversation-user-interactions.md)。
+
 2026-12-02 更新。每轮目标维护、通用语义核验及其实验开关已由[会话 Goal 决定](0066-session-goal.md)取代。下文保留本决定作出时的契约。
 
 状态为采用，2026-11-15。2026-11-18 更新主循环的普通答复、状态报告和工具选择契约。
@@ -19,7 +21,7 @@
 | EVAL-1 | LongDS、Toolathlon 和后续新增的 Conversation 结果采集评测共用 `evals/conversation_http.py` 启动正式 Web 应用、检查就绪并提交 Conversation HTTP 请求。各数据集只拥有材料准备、运行调度、归档和上游评分适配。 |
 | EVAL-2 | 本轮两套评测均使用 `goal_verification=false`、`answer_verification=false`。归档记录两项开关及 `unverified_flow_capture`，独立评分按各数据集的契约记录。生产核验按部署配置装配，默认开启。 |
 
-Conversation 负责接收答复、评估当前 Goal 和接续已有交付链。MiniMax 主循环每个阶段都提交已声明的工具并省略 `tool_choice`。只有目标就绪后才能交付普通答案，业务工具由既有准入约束。目标更新、目标读取、澄清与状态报告各自独占一次模型决策。混批在解码前期拒绝，反馈配对原调用并给出可独立提交的动作。独立核验继续使用各自的输出契约。机制证据与验收见 [Loop Spec §17.7](../optimization/to_verify/conversation-loop-schema.md#177-普通正文与按用途装配的终答)。
+Conversation 负责接收答复、评估当前 Goal 和接续已有交付链。MiniMax 主循环每个阶段都提交已声明的工具并省略 `tool_choice`。只有目标就绪后才能交付普通答案，业务工具由既有准入约束。目标更新、目标读取、澄清与状态报告各自独占一次模型决策。混批在解码前期拒绝，反馈配对原调用并给出可独立提交的动作。独立核验继续使用各自的输出契约。机制证据与验收见 [Loop Spec §17.7](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/conversation-loop-schema.md#L573)。
 
 ### 澄清由独立工具提交
 

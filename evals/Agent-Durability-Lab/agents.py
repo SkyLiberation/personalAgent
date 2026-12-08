@@ -128,7 +128,6 @@ def personal_agent(
         env = product_environment(output, postgres_url(database), [_server(endpoint)], model_env)
         auth = env["PERSONAL_AGENT_WEB_OWNER_KEY"]
         env.update(
-            PERSONAL_AGENT_WORKSPACE_CHANGES="",
             PERSONAL_AGENT_E2E_TRACE_DIR=str(output / "e2e"),
             PERSONAL_AGENT_PRODUCT_EVIDENCE_DIR=str(output / "product"),
         )

@@ -11,11 +11,12 @@ from __future__ import annotations
 from dataclasses import dataclass
 from hashlib import sha256
 import json
-from typing import Protocol
+from typing import Any, Protocol
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field
 
-from personal_agent.kernel.contracts.tool import ToolAuditCall, ToolExecutionAttempt, ToolInvocationEvent
+from personal_agent.kernel.contracts.tool import ToolAuditCall, ToolBindingIdentity, ToolExecutionAttempt, ToolInvocationEvent
+from personal_agent.kernel.contracts.derivation import canonical_digest
 from personal_agent.kernel.contracts.tool_origin import ModelToolOrigin, ToolInvocationOrigin
 from personal_agent.kernel.contracts.scope import ExecutionScope
 from personal_agent.kernel.contracts.resource import ResourceRef
@@ -73,8 +74,31 @@ class ToolGatewayContext:
             raise ValueError("model tool invocation requires a turn-bound execution scope")
 
 
+class ApprovedToolDispatch(BaseModel):
+    """An execution owner's authorization for one exact dispatch."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    command_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
+    scope: ExecutionScope
+    origin: ModelToolOrigin
+    tool_call_id: str
+    tool_name: str
+    binding: ToolBindingIdentity
+    arguments_digest: str
+    policy_digest: str
+
+    def matches(self, name: str, binding: ToolBindingIdentity, arguments: dict[str, Any],
+                context: ToolGatewayContext) -> bool:
+        return (context.execution_mode == "direct" and context.source_platform == "web"
+                and self.scope == context.execution_scope and self.origin == context.origin
+                and self.tool_call_id == context.tool_call_id and self.tool_name == name
+                and binding.accepts_recorded(self.binding)
+                and self.arguments_digest == canonical_digest(arguments))
+
+
 __all__ = [
     "accepted_tool_request_digest",
+    "ApprovedToolDispatch",
     "ToolAuditSink",
     "ToolGatewayContext",
 ]

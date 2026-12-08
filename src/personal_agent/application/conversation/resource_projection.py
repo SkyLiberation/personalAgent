@@ -9,11 +9,12 @@ from .artifact_sources import bash_audit_artifact_refs, trace_resource_refs
 from .model_history import prior_analysis_turns
 from .models import ActionObservation, InteractionTrace
 from .skills import LOAD_SKILL_CAPABILITY
+from .todo_tools import readable_todo_artifact_refs
 
 
 def readable_resource_refs(trace: InteractionTrace, history: TaskHistorySource) -> tuple[ResourceRef, ...]:
     sources = _resource_source_traces(trace, history)
-    return _readable_branch_refs(sources)
+    return (*_readable_branch_refs(sources), *readable_todo_artifact_refs(trace, history))
 
 def _readable_branch_refs(sources: tuple[InteractionTrace, ...]) -> tuple[ResourceRef, ...]:
     return tuple(dict.fromkeys(ref for item in sources for ref in trace_resource_refs(item)))

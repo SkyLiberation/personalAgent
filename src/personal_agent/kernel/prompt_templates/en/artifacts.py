@@ -14,22 +14,40 @@ TRANSLATIONS = {
         "Success returns a new draft reference. Use tool_edit to edit an existing draft.",
     ),
     "artifact.edit_action.description": PromptTranslation(
-        "v3-literal-edit-newlines", "v3-literal-edit-newlines-en.1",
+        "v4-workspace-file-edit", "v4-workspace-file-edit-en.1",
         "Edit an existing UTF-8 file by exact text replacement. Use its actual file_path. Allowed prefixes: {paths}. "
         "Use text from a read result or a recent write in this session. Matching preserves space and indentation "
         "and treats CRLF and LF as equivalent. The default requires exactly one match. "
         "Set replace_all to true to replace every match. "
-        "Artifact edits return a new snapshot path. Task workspace files are updated in place.",
+        "Artifact edits return a new snapshot path. Workspace edits update the file in place and return the "
+        "replacement count and new version.",
     ),
     "artifact.edit_action.workspace_guard": PromptTranslation(
-        "v1", "v1-en.1",
-        "Before editing a /tmp file, read that path with tool_read_file. A successful edit records the new "
-        "version for the next edit. After Bash creates or changes a file, use tool_read_file to obtain its current version.",
+        "v2", "v2-en.1",
+        "Before editing a workspace file, read that path with tool_read_file. A successful edit records the new "
+        "version for the next edit. If another operation changes the file, read its current version before editing.",
     ),
     "artifact.edit_action.workspace_read": PromptTranslation(
-        "v1", "v1-en.1",
-        "You can also read task workspace files under /tmp. This read records the file version used by tool_edit.",
+        "v2", "v2-en.1",
+        "Reading a workspace file at an allowed path records its version. If the result includes next_read, use it to continue.",
     ),
+    **{
+        f"workspace.file.{name}": PromptTranslation("v1", "v1-en.1", message)
+        for name, message in {
+            "invalid_path": "Use a complete workspace file path from the tool declaration.",
+            "permission": "The current session permission or directory binding does not allow this file operation.",
+            "regular_file": "Specify a regular text file in the workspace.",
+            "unobserved": "FS_NOT_OBSERVED: Read the file with tool_read_file, then submit the edit.",
+            "stale": "FS_STALE_VERSION: The file changed or disappeared. Read it again with tool_read_file before editing.",
+            "platform": "This environment cannot verify the workspace directory identity.",
+            "directory": "The workspace directory is unavailable.",
+            "unreadable": "The workspace file is unreadable.",
+            "busy": "The workspace is busy. Retry after the current operation finishes.",
+            "deadline": "The current turn has reached its deadline. A new workspace edit cannot start.",
+            "utf8": "Choose a UTF-8 text file.",
+            "unknown": "The result of this workspace edit could not be confirmed. Read the file and check its current content.",
+        }.items()
+    },
     **{
         f"artifact.edit_action.field.{name}": PromptTranslation("v1", "v1-en.1", description)
         for name, description in {

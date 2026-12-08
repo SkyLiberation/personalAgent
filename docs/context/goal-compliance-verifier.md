@@ -6,7 +6,7 @@
 
 ## 1. 目标与责任
 
-在旧实验组中，`features.answer_verification` 决定是否在 Python 执行前和回答交付前调用核验模型。该模型消费绑定目标和稿件的执行记录。[旧版统一主循环规格](../optimization/to_verify/analysis-goal-maintenance.md#统一-conversation-主循环)
+在旧实验组中，`features.answer_verification` 决定是否在 Python 执行前和回答交付前调用核验模型。该模型消费绑定目标和稿件的执行记录。[旧版统一主循环规格](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/analysis-goal-maintenance.md#L172)
 
 唯一业务判据是当前待验动作或待交付回答绑定的生效 goal。历史 goal、判决、反馈和执行结果按原归属展示，供核对前序做法、修订和依赖。原始用户问题、背景、无关工具历史及原始数据文件留在拥有它们的环节。核验器不能调用主循环工具。
 

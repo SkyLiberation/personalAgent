@@ -7,7 +7,7 @@
 | 记录 | 责任主体 | 可以证明 | 不能证明 |
 | --- | --- | --- | --- |
 | `InteractionTrace` | Conversation | 本轮输入、上下文组成、执行顺序、用量和最终消息 | Artifact 字节或子 Agent 运行状态 |
-| 会话变更索引 | Turn、Inbox 和 Goal 的 SQLite 事务 | 用户可见提交的顺序、类型及来源引用 | 模型请求派发、网关尝试或业务完成 |
+| 会话变更索引 | [共用 SQLite 会话追加事务](../adr/0074-session-append-transaction.md) | 用户可见提交的顺序、类型及来源引用 | 模型请求派发、网关尝试或业务完成 |
 | 任务交付查询 | 已接纳的原用户轮及各领域 | 原任务收到的轮次、作业回执与交付物来源 | 浏览器实际展示及逐项验收 |
 | 调用历史来源 | Journal 的历史激活与调用登记 | 某次冻结调用的节点版本、请求区块和直接替换 | 模型采用哪个事实及交付是否正确 |
 | 工具审计与历史通用幂等记录 | 工具网关记录派发，持久化 Adapter 保留历史查询 | 调用是否获准和执行。旧账本保留已记录的重复与副作用引用，其中的确认字段来自当时的调用参数 | 用户目标已经完成 |
@@ -59,7 +59,7 @@
 
 | 开发者要查什么 | DeepSeek Harness 与本工程的对应关系 |
 | --- | --- |
-| 一共跑了几轮、几步 | `sessionStats.turns/steps` 分别计有已关闭主步骤的轮数及关闭的步骤数。上游以 `step/end` 为准，包含失败或取消后结束的步骤。本工程以 Journal 中主步骤被消费为关闭点。可恢复且尚未关闭的步骤留在快照中，步骤内重试归同一步。 |
+| 一共跑了几轮、几步 | `sessionStats.turns/steps` 分别计有已关闭主步骤的轮数及关闭的步骤数。Journal 以当前主调用被消费作为步骤关闭点。步骤内的普通重试及窗口重建仍归同一步。运行指标按调用列出全部原件、实发尝试和可用用量。 |
 | 模型等待与生成各用了多久 | `llmMs` 对应主步骤开始至助手消息组装完成的累计时间。`ttftMs/ttftSteps` 给出首个有效增量的累计等待和样本数。平均等待除以有观测值的步数。吞吐率用同一组步骤的 `decodeTokens / (decodeMs / 1000)`。物理尝试另按发送至首增量、首末增量计时。 |
 | 工具并行时怎样算时间 | `toolMs` 对应原生工具调用至结果交回的逐项耗时之和。`tool.wall_ms` 在同一步内合并相交区间，`tool.executor_elapsed_ms` 累加实际进入执行器的尝试。按工具名可查调用次数、调用方超时，另有错误数、未配对调用及工具结果实际进入下一请求的 UTF-16 长度。 |
 | 步骤之间的时间花在哪里 | `step.wall_ms` 累加已关闭步骤的起止间隔，`step.inter_step_idle_ms` 表示轮内相邻步骤间的空档，`turn.main_span_ms` 从第一主步开始到末步关闭。整轮受理至终答另见 `turn.elapsed_ms`。并行工具的累计时间可超过单步经过时间。 |
@@ -86,6 +86,10 @@
 模型只能提出动作 `Proposal`。策略与 Admission 判断权限、风险、预算和确认要求，执行网关产生执行事实，Verifier 与 Completion Gate 分别判断语义满足和结果契约。观测组件只记录这些阶段的输入、输出和错误，不修改决策。
 
 工具的曝光、授权、结果结构、审计和幂等边界见 [工具设计](tools.md)。运行装配与 `InteractionTrace` 见 [当前 Runtime](runtime.md)。全局权力边界见 [当前核心架构](../architecture/core-architecture-current-state.md)。
+
+现行会话通过 `ToolExecutor.validate_interaction_call` 取得工具准入校验结果。拒绝由 Conversation 转为自己的 `DecisionFeedback`，沿原调用交回模型。[工具准入入口](../../src/personal_agent/governance/registry.py) · [会话反馈契约](../../src/personal_agent/application/conversation/models.py)
+
+提交 `ba618980` 删除了旧阶段准入契约的最后一个引用方。清理范围为旧契约模块及仅含包声明的入口。验收要求是旧模块和专用类型在源码、工程脚本与评测入口的引用归零，CLI、Web 和 Runtime 可加载，现行工具准入结果与会话反馈的 Schema 前后一致。若发现实际消费者或 Schema 差异，撤回删除并复核边界。 引用检查、入口加载和两份 Schema 的前后对照均已通过。
 
 ## 5. 评测与发布
 

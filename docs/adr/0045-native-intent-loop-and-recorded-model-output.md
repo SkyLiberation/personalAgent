@@ -1,16 +1,16 @@
 # ADR 0045：Loop 使用原生意图与可恢复模型响应
 
-状态：原生协议已接入，替代 ADR 0017 的 `prepare_final`＋独立 Final JSON 协议。首版第 17 轮失败后的修订、真实生成、连续交付和恢复结果见 [Loop Spec §16](../optimization/to_verify/conversation-loop-schema.md#16-完整运行结果与实际边界)；流程验证与语义正确性分别报告。执行、核验和 Completion 责任保持。
+状态：原生协议已接入，替代 ADR 0017 的 `prepare_final`＋独立 Final JSON 协议。首版第 17 轮失败后的修订、真实生成、连续交付和恢复结果见 [Loop Spec §16](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/conversation-loop-schema.md#L494)；流程验证与语义正确性分别报告。执行、核验和 Completion 责任保持。
 
 ## 背景与问题
 
-真实 LongDS 第14轮已完成计算并调用空 prepare_final，后续两次 JSON-mode 成文均返回完整 Markdown，导致未交付；应用又将本地输出错误统一暴露为 HTTP 503。实际模型在原生工具阶段已表达合法动作，不能把问题归为 MiniMax 一般能力不足。原件及完整输入构造见[唯一设计](../optimization/to_verify/conversation-loop-schema.md#1-目标范围与真实依据)。
+真实 LongDS 第14轮已完成计算并调用空 prepare_final，后续两次 JSON-mode 成文均返回完整 Markdown，导致未交付；应用又将本地输出错误统一暴露为 HTTP 503。实际模型在原生工具阶段已表达合法动作，不能把问题归为 MiniMax 一般能力不足。原件及完整输入构造见[唯一设计](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/conversation-loop-schema.md#L7)。
 
 同一循环还把内部身份、修订 union 和完成相位暴露到模型 Schema；内层修复只交回末份响应，无法完整留存与续接。以上属于模型交互和恢复协议的跨模块调整，故记录本 ADR。
 
 ## 决定与责任
 
-主循环使用原生消息及工具调用。合法调用按动作处理，纯正文可直接形成回答候选。首版强制所有正文先提交工具，被第 17 轮真实反例否定。空准备动作与第二次普通成文已删除。拒稿后由原循环补证或完整重提。现行结构化提交及旧 claim 路径退出由 ADR 0055 记录。[Loop 设计](../optimization/to_verify/conversation-loop-schema.md) · [开源机制对照](https://github.com/SkyLiberation/personalAgent/blob/4aab7722c20c1bad60632bc56e48177ae040b62c/docs/agentRef/model-interaction-protocols.md) · [完整重提](0049-answer-regeneration-in-original-loop.md) · [统一答复](0055-unified-conversation-answer.md)
+主循环使用原生消息及工具调用。合法调用按动作处理，纯正文可直接形成回答候选。首版强制所有正文先提交工具，被第 17 轮真实反例否定。空准备动作与第二次普通成文已删除。拒稿后由原循环补证或完整重提。现行结构化提交及旧 claim 路径退出由 ADR 0055 记录。[Loop 设计](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/conversation-loop-schema.md) · [开源机制对照](https://github.com/SkyLiberation/personalAgent/blob/4aab7722c20c1bad60632bc56e48177ae040b62c/docs/agentRef/model-interaction-protocols.md) · [完整重提](0049-answer-regeneration-in-original-loop.md) · [统一答复](0055-unified-conversation-answer.md)
 
 模型决定语义、工具、代码及正文。Runtime 恢复身份／范围／版本，Admission 只接纳或拒绝，执行 owner 写事实，Verifier 与 Completion 各守原职责。原生终止和研究操作独占批次，执行前检查，不根据模型自述批准自己。
 

@@ -182,6 +182,7 @@ class ToolDefinition(Generic[ToolArgs, ToolResult]):
     conversation_only: bool = False
     tool_loading: ToolLoading | None = None
     resource_locator_arg: str | None = None
+    approval_visible_arguments: tuple[str, ...] | None = None
 
 
 class ToolArtifact(BaseModel):

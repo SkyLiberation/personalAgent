@@ -37,7 +37,6 @@ from personal_agent.infra.structured_model import (
     ObservedStructuredModelClient,
     OpenAIModelClient,
     RedactedTracePayloadPolicy,
-    RetryingStructuredModelClient,
     TracePayloadPolicy,
     recover_chat_model_response,
 )
@@ -318,27 +317,16 @@ class _PreparedSessionCall:
             self._submitted = True
         if request.kind != "tool_calling":
             raise ValueError("session model dispatch requires a native action request")
-        retries_left = self._route.transport_retry_limit
         if continuation is not None:
             continuation.validate_request(request)
-            dispatched = tuple(attempt for attempt in continuation.attempts if attempt.dispatched)
             if any(attempt.route is not None and (
                     attempt.route.transport_id != self._route.transport_id
                     or attempt.route.route_id != self._selection.route_id
                     or attempt.route.model_id != self._selection.model_id
                     or attempt.route.explicit_effort != self._selection.explicit_effort)
-                   for attempt in dispatched):
+                   for attempt in (*continuation.previous_step_attempts, *continuation.attempts)):
                 raise ModelSelectionUnavailable(self._selection, "model_route_changed")
-            if dispatched and dispatched[0].route is not None:
-                retries_left = min(retries_left, dispatched[0].route.transport_retry_limit)
-            retries_left -= sum(1 for attempt in dispatched if attempt.transport_retry)
-            responded = {record.attempt_id for record in continuation.response_records}
-            if dispatched and dispatched[-1].attempt_id not in responded:
-                if retries_left <= 0:
-                    raise ModelSelectionUnavailable(self._selection, "model_retry_budget_exhausted")
-                retries_left -= 1
-                continuation = continuation.model_copy(update={"next_dispatch_is_transport_retry": True})
-        client: StructuredModelClient = RetryingStructuredModelClient(self._dispatch, max_retries=retries_left)
+        client: StructuredModelClient = self._dispatch
         if self._trace_payload_policy is not None:
             client = ObservedStructuredModelClient(client, self._trace_payload_policy)
         return client.generate(request, continuation=continuation, response_sink=response_sink, before_send=before_send)

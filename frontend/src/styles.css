@@ -287,7 +287,8 @@ input {
   background: rgba(255, 255, 255, 0.03);
 }
 
-.session-model {
+.session-model,
+.session-sandbox {
   padding: 12px 20px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
   font-size: 0.84rem;
@@ -320,7 +321,8 @@ input {
   cursor: pointer;
 }
 
-.session-model-controls {
+.session-model-controls,
+.session-sandbox-controls {
   display: flex;
   flex-wrap: wrap;
   align-items: end;
@@ -328,13 +330,15 @@ input {
   margin-top: 8px;
 }
 
-.session-model-controls label {
+.session-model-controls label,
+.session-sandbox-controls label {
   display: grid;
   min-width: 0;
   gap: 4px;
 }
 
-.session-model-controls select {
+.session-model-controls select,
+.session-sandbox-controls select {
   max-width: 100%;
   padding: 6px 8px;
   border: 1px solid rgba(255, 255, 255, 0.18);
@@ -344,7 +348,8 @@ input {
   font: inherit;
 }
 
-.session-model-notice {
+.session-model-notice,
+.session-sandbox-notice {
   margin: 8px 0 0;
   color: #d7e4ff;
 }
@@ -718,6 +723,66 @@ input {
 
 .file-input-hidden {
   display: none;
+}
+
+.plan-review-card,
+.plan-review-feedback {
+  display: grid;
+  gap: 8px;
+}
+
+.plan-review-feedback textarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 8px 10px;
+  border: 1px solid var(--border-soft);
+  border-radius: 8px;
+  background: var(--glass-bg);
+  color: inherit;
+  font: inherit;
+}
+
+.plan-review-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.plan-history-version {
+  margin-top: 6px;
+  padding-inline-start: 12px;
+}
+
+.plan-review-note,
+.todo-progress li > span {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.todo-progress ul {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+}
+
+.todo-progress li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 0;
+}
+
+.todo-status {
+  flex-shrink: 0;
+}
+
+.todo-status-in_progress {
+  color: #ffdcb4;
+}
+
+.todo-status-completed {
+  color: #a6e7c5;
 }
 
 .pending-file-bar {

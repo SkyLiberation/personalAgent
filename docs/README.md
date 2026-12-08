@@ -17,6 +17,7 @@ personalAgent 是个人知识智能体 Runtime。用户表达目标，系统协�
 | [`problems/longds/lite-24-summary.md`](problems/longds/lite-24-summary.md) | LongDS Lite 24 题整体对比、逐题评分与运行用量 |
 | [`problems/longds/nyc-restaurants.md`](problems/longds/nyc-restaurants.md) | LongDS 同题对照、最新复跑与逐轮证据 |
 | [`problems/toolathlon/agent-comparison.md`](problems/toolathlon/agent-comparison.md) | 最新 Toolathlon 无 Goal、无核验配对成绩、逐题状态与阻塞 |
+| [DelegationBench 审批请求问题与验证结果](problems/DelegationBench/approval-comparison.md) | personalAgent 与 DeepSeek Harness 在业务操作前请求授权的表现、逐题回执与复跑记录 |
 | [`context/`](context/README.md) | 按模型任务维护上下文模式、输入顺序、反馈修复与源码检索入口；预期要求、实现及验证状态分开记录 |
 | [`budge/`](budge/README.md) | 对话、模型请求与专项任务的预算速查，链接对应配置和执行契约 |
 | [`architecture/`](architecture/README.md) | 现行全局架构、代码地图与横切机制的权威正文；作为后续设计和开发的框架基线 |
@@ -84,6 +85,7 @@ personalAgent 是个人知识智能体 Runtime。用户表达目标，系统协�
 | 共享会话消息、冻结调用来源与指标审计样本 | [ADR 0070](adr/0070-observation-read-model.md) |
 | 会话运行活动、批准边界和并行回执交接 | [ADR 0071](adr/0071-session-activity.md) |
 | 会话选模、步骤绑定及重试再准备 | [ADR 0072](adr/0072-session-model-selection.md) |
+| 会话沙箱、工作区文件与进程隔离 | [ADR 0076](adr/0076-session-workspace-sandbox.md) |
 | Conversation 委派外部 GPT Researcher | [workflow/gpt-researcher-a2a-workflow.md](workflow/gpt-researcher-a2a-workflow.md) |
 
 ## 运维与参考

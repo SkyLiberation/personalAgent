@@ -3,12 +3,13 @@ from __future__ import annotations
 from contextlib import ExitStack
 from typing import TYPE_CHECKING
 
-from personal_agent.application.conversation.models import ConversationSessionSummary
+from personal_agent.application.conversation.models import ConversationSessionSummary, ConversationTurnView
 from personal_agent.application.conversation.observation.session_observation import ObservedTurn
 from personal_agent.application.conversation.session_goal import SessionGoalView
+from personal_agent.application.workspace.sandbox import SandboxModeChange, SandboxModeView
 from personal_agent.kernel.config import Settings
 from personal_agent.kernel.contracts.policy import EntrySource
-from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal, ExecutionScope, SessionId
+from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal, ExecutionScope, SessionId, TurnId
 from personal_agent.kernel.prompts import create_prompt_catalog
 from personal_agent.orchestration.mcp_bindings import bind_mcp_tools
 from personal_agent.orchestration.runtime import AgentRuntime
@@ -27,7 +28,7 @@ class AgentService:
 
     def __init__(
         self, settings: Settings | None = None,
-        *, skill_catalog: "SkillCatalog | None" = None, host_web_goals: bool = False,
+        *, skill_catalog: "SkillCatalog | None" = None, host_web_sessions: bool = False,
     ) -> None:
         resolved_settings = settings or Settings.from_env()
         prompts = create_prompt_catalog(resolved_settings.prompt_language)
@@ -40,7 +41,7 @@ class AgentService:
                 prompts=prompts,
                 mcp_sources=mcp_sources,
                 skill_catalog=skill_catalog,
-                host_web_goals=host_web_goals,
+                host_web_sessions=host_web_sessions,
             )
             self.diagnostics = self.runtime.diagnostics
             self.session_models = self.runtime.session_models
@@ -138,14 +139,28 @@ class AgentService:
     ) -> tuple[ObservedTurn, ...]:
         return self.runtime.conversation_session_history(session_id, principal=principal)
 
+    @property
+    def session_goal_enabled(self) -> bool:
+        return self.runtime.session_goal_enabled
+
     def session_goal(self, session_id: SessionId, *, principal: AuthenticatedPrincipal, command: str | None = None) -> SessionGoalView:
         return self.runtime.session_goal(session_id, principal=principal, command=command)
 
-    def resolve_plan_review(self, *args, **kwargs):
-        return self.runtime.resolve_plan_review(*args, **kwargs)
+    def answer_plan_review(self, **kwargs):
+        return self.runtime.answer_plan_review(**kwargs)
+
+    def answer_question(self, **kwargs):
+        return self.runtime.answer_question(**kwargs)
+
+    def set_plan_mode(self, *args, **kwargs):
+        return self.runtime.set_plan_mode(*args, **kwargs)
 
     def submit_session_input(self, *args, **kwargs):
         return self.runtime.submit_session_input(*args, **kwargs)
+
+    def stop_web_turn(self, principal: AuthenticatedPrincipal, session_id: SessionId,
+                      turn_id: TurnId) -> ConversationTurnView:
+        return self.runtime.stop_web_turn(principal, session_id, turn_id)
 
     def session_inputs(self, *args, **kwargs):
         return self.runtime.session_inputs(*args, **kwargs)
@@ -165,5 +180,13 @@ class AgentService:
     def subscribe_session(self, *args, **kwargs):
         return self.runtime.subscribe_session(*args, **kwargs)
 
-    def decide_workspace_changes(self, **kwargs):
-        return self.runtime.decide_workspace_changes(**kwargs)
+    def decide_approval(self, **kwargs):
+        return self.runtime.decide_approval(**kwargs)
+
+    def session_sandbox_mode(
+        self, session_id: SessionId, *, principal: AuthenticatedPrincipal, change: SandboxModeChange | None = None,
+    ) -> SandboxModeView:
+        return self.runtime.session_sandbox_mode(session_id, principal=principal, change=change)
+
+    def close_task_workspace(self, session_id: SessionId, *, principal: AuthenticatedPrincipal) -> None:
+        self.runtime.close_task_workspace(session_id, principal=principal)

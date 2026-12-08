@@ -134,7 +134,7 @@ flowchart TD
 | 发请求前，准备已可见的材料 | 对当前工具可读的文本附件，用 `artifact_file_path(ref)` 生成地址，保留原文件名。工具外置结果沿用 `tool-output/...`。任务工作区可用时，才在读取声明中加入 `/tmp/...`。 | 引用可见性先于路径生成。已可见材料的读取方式按当步可用操作表达。若所有合法读取方式都不可用，只说明材料状态。不可见材料连名称也不披露。 |
 | 收到 `tool_read_file(file_path, ...)` | 对 `artifacts/...` 和 `tool-output/...`，用现有 `resolve_artifact_file` 将地址精确匹配到允许的 `ResourceRef`。对 `/tmp/...`，绑定本步的 `workspace_read`，沿用 `workspace_read_command`。 | 分支决定原有授权、并发与回执。Artifact 执行前复核主体与资源，工作区分支经受治理的 Bash 路径执行。未知地址、未声明来源或撤权均按原调用 ID 拒绝，不改试同名文件。 |
 
-例如“对比我上传的验收单和你刚生成的结果文件”。模型拿到附件地址 `artifacts/art_…` 和此前工作区产物的路径 `/tmp/结果.txt`，按需分别调用同一个 `tool_read_file`。两份内容各由自己的执行端读取，再各自配对返回。若 Bash 没有开放，附件仍可读，模型不能把临时文件当成已读材料。确实需要用 Python 处理附件时，沿用 `bash_workspace_files` 提供的授权输入清单和已有 Bash 装载流程。普通读附件不触发复制或启动沙箱。Artifact 继续保存原件，Bash 继续管理工作区，文件模块只持有本步派生信息。[资源路径与匹配](../../../src/personal_agent/application/artifacts/models.py) · [Bash 输入映射](../../../src/personal_agent/application/conversation/resource_projection.py) · [工作区读取编译](../../../src/personal_agent/application/bash_execution/workspace_edit.py)
+例如“对比我上传的验收单和你刚生成的结果文件”。模型持 `artifacts/art_…` 和 `/tmp/结果.txt` 分别调用 `tool_read_file`。附件由 Artifact 读取，任务盘文件由工作区文件能力读取。Bash 可以停用，两份已授权文件仍可读。用 Python 处理附件时，Bash 通过当前输入清单另行只读挂载。[资源路径与匹配](../../../src/personal_agent/application/artifacts/models.py) · [Bash 输入映射](../../../src/personal_agent/application/conversation/resource_projection.py) · [工作区读取](../../../src/personal_agent/application/conversation/workspace_file_tools.py)
 
 #### 文件来源的作者契约
 

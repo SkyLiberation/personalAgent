@@ -4,30 +4,13 @@
 
 ## 1. 当前先完成的闭环
 
-2026-10-21 用户明确要求：当前 claim 和 verifier 暂不接入，先初步闭环任务，运行稳定后再接入。该决定改变本任务的实施范围，不把既有 claim 链的完成状态当作原用户需要，也不改变用户要求的实际实验、报告、配置和可复现产物。
-
-当前路径为：**自然委托 → 模型选择实验／读取实际结果 → 分析并决定继续或收敛 → 提交报告 → 核对必要执行事实 → 返回确切回答。** 模型保留决定下一项实验、读取哪些错例、修订候选及何时提交的权力；代码负责权限、执行事实、配置冻结、原件引用、预算和Completion。完成、已完成恢复及缓存返回均不生成报告副本、导出清单、ZIP或下载资源列表。
-
-| 首轮保留 | 首轮后置 |
-| --- | --- |
-| 实验工具、源码／配置产物、实际执行与反馈、模型证据消费及报告生成 | 将分析拆成 ResearchClaims、claim 编辑／逐条引用绑定及其专门选证循环 |
-| 模型提交完整 `FinalMessage`／确切 segments，返回同一回答并保留内部原件 | 独立语义 verifier、ResearchReview、同稿 approved 要求及拒稿修订循环 |
-| 执行覆盖、冻结／test 隔离、同run身份、必要原件可读和实际回答 | 新评分器资格准备与语义 target 评分；当前已有工具和历史材料保留，不作为初步闭环的前置步骤 |
-| 全部实际模型调用的容量、用量及原 deadline；真实压力下的必要压缩 | 以摘要 Judge、额外研究子 Agent 或新任务平台补回被后置的阶段 |
-
-报告生成仍由模型承担，可复用现有 writer 的成文职责，但其输入输出须独立于 claim 创建和语义核验；不把现有 claim writer 原样调用称为“已经解耦”。当前没有 claim／verifier 时，压缩只覆盖实际存在的动作、读取、报告等历史；通用设计列出的 verifier 容量保护不构成首轮接入要求。
-
-本范围仅适用于已由正式部署绑定实验能力的研究任务，其他普通对话及既有研究契约不自动关闭核验。实验路径使用一套当前交付契约，迁移其全部生产者、消费者和恢复出口，不增加可任意切换的 `skip_verifier` 开关，也不伪造 passed／approved 来适配旧链。已有封存 run 按原身份解释，不拿原 claim 检查点冒充新路径的提交。
-
-初步闭环检查实际实验、结果消费、必要选择、当前提交和回答是否连续；独立指标复算可由工程读取原执行产物完成，不能强制用户下载、导出打包或CLI重跑。报告语义按用户决定暂放，结果记“Agent流程检查点／语义未验收”；运行时长、工具次数或一条成功轨迹不自动构成稳定或长任务能力。过去按文件交付口径封存的结果保持原身份，后续评价按本轮明确范围单列，不覆盖原报告。
-
-T3／T5 提交和采集迁移已在新 DeepSeek E1 中到达报告、下载、复算和干净复现；独立审读确认错例分析错误，初步闭环仍未通过。新轨迹的正确资料完整送达，没有历史压缩；不能把错误归因为资料丢失或凭此准入摘要。此前 E1、P1、F3、评分资格及源码封存保留原判据和成绩，不追溯重评。
+模型决定要运行的实验、读取的错例和报告内容。运行时绑定获准材料、执行回执、配置冻结及最终评估，交付同一份已提交正文。[实际完成检查](../../../src/personal_agent/application/conversation/research_delivery.py) · [真实执行记录](verify_results/research-experiment.md)
 
 ## 2. 受限实验能力
 
 这里的“受限”指实验执行器有明确的可执行范围：只接受已支持的方法及参数、获准数据与模型、实验专用资源，并遵守执行额度及开发／test 隔离。参数、资源范围和额度由准入及 runner 落实，不能只靠 Prompt 约定；这些是待实施和验证的要求，不代表当前已经具备物理沙箱隔离。
 
-研究模型负责实验策略、错例解释、候选程序、需要语义取舍的方案建议及完整交付；已确定规则下的数值比较交给确定性业务代码。工程维护固定基线、执行驱动和评分器，模型可以在获准范围编写分析及排名变换程序，不能修改受信组件。首个可编程切片只处理已有排名的组合／重排及相关诊断，不开放任意模型下载、训练或宿主 Shell。以下契约已沿正式入口装配，完整交付仍待验收；独立工具证据见 [先行交付：独立实验工具 Implementation Plan](verify_results/research-experiment.md#31-先行交付独立实验工具-implementation-plan)。
+研究模型负责实验策略、错例解释、候选程序、需要语义取舍的方案建议及完整交付；已确定规则下的数值比较交给确定性业务代码。工程维护固定基线、执行驱动和评分器，模型可以在获准范围编写分析及排名变换程序，不能修改受信组件。首个可编程切片只处理已有排名的组合／重排及相关诊断，不开放任意模型下载、训练或宿主 Shell。以下契约已沿正式入口装配，完整交付仍待验收；独立工具证据见 [独立工具验收结果](verify_results/research-experiment.md#实验工具验收结果)。
 
 本例要求比较已有检索方法，不要求 Agent 实现新算法，因此先以“输入数据、方法和配置均已明确的一次实验”为执行单元。解析、索引、检索及指标计算按相应方法的既定程序完成，同一作业的配置、状态、结果和耗用保持关联。把这些稳定步骤逐个交给模型调度，并不会增加研究自主性；模型的工作是消费实际结果，决定下一项必要实验或交付。
 
@@ -50,7 +33,7 @@ T3／T5 提交和采集迁移已在新 DeepSeek E1 中到达报告、下载、�
 | 实验与耗用 | 根据新反馈决定下一份程序、合法配置、是否追加实验及何时停止 | 每次运行受剩余额度和支持范围约束；不能扩权、隐去失败或无限重跑 |
 | 方案建议 | 解释效果及原目标内的取舍，提出选中结果引用并提交冻结 | 已确定规则下的数值排序和选优由业务代码完成；冻结后不能换代码或利用 test 反馈改选 |
 
-候选 `program` 入口提供至少两份已有排名及分数、查询文本、全库文档 ID 和可选配置；不提供文档标题／正文、qrels、embedding 或模型权重，默认镜像只有 Python 标准库。研究模型已可读取获准开发标注，并在独立 `execute_python` 分析中使用 train.tsv；这不扩大候选容器权限，test 标注仍只归受信评分端。源码沿 T2a 迁至唯一 [候选执行入口](../../../src/personal_agent/infra/retrieval_experiment/controller.py)与 [配置契约](../../../src/personal_agent/infra/retrieval_experiment/contracts.py)；工程迁移已有限定证据，P1 模型消费仍单独验收。
+候选 `program` 入口提供至少两份已有排名及分数、查询文本、全库文档 ID 和可选配置；不提供文档标题／正文、qrels、embedding 或模型权重，默认镜像只有 Python 标准库。开发分析可读取获准的 train.tsv。候选容器的输入仍按实验协议提供，test 标注由受信评分端持有。源码沿 T2a 迁至唯一 [候选执行入口](../../../src/personal_agent/infra/retrieval_experiment/controller.py)与 [配置契约](../../../src/personal_agent/infra/retrieval_experiment/contracts.py)；工程迁移已有限定证据，P1 模型消费仍单独验收。
 
 在这些输入下，无需改变受信执行器即可实现以下候选；它们都是待验证方向，不是预定提升或必跑清单：
 
@@ -89,10 +72,10 @@ T3／T5 提交和采集迁移已在新 DeepSeek E1 中到达报告、下载、�
 
 ### 2.2 模型怎样构造并验证候选
 
-**现有共享产物读写、检索候选执行及独立 `execute_python` 分别承接源码、实验和分析；固定基线与受信评分继续复用。** 候选程序通过检索实验协议执行并由外部评分，通用分析程序只产生分析产物，二者不以 stdout 互相改写正式事实。完整交互 Shell／Notebook 会增加本例不需要的进程会话和任意依赖管理，首版不采用。
+源码由 Artifact 保存，候选交给检索实验执行。一般分析使用会话获准的 Bash。 候选程序通过检索实验协议执行并由外部评分，通用分析程序只产生分析产物，二者不以 stdout 互相改写正式事实。完整交互 Shell／Notebook 会增加本例不需要的进程会话和任意依赖管理，首版不采用。
 
 1. 模型从开发指标、逐查询排名和必要原文提出具体判断，自行实现诊断或候选。例如分数归一化、融合、按查询特征选用已有排名，均属于允许的实现方向，不是必跑清单或预定改进结论。
-2. 候选程序经 `write_artifact` 创建／修订为确切版本，以 `program_ref` 交给 `retrieval_experiment`；读取复用 `read_artifact`，已有源码通过引用和范围修改，不靠模型重抄恢复。分析程序沿当前 `execute_python(code,input_files)` 提交，契约由 [Python Spec](python-data-analysis-tool.md)拥有；工具链已接入，P1 连续消费尚待验收。
+2. 候选程序经 `write_artifact` 创建／修订为确切版本，以 `program_ref` 交给 `retrieval_experiment`；读取复用 `read_artifact`，已有源码通过引用和范围修改，不靠模型重抄恢复。会话中的一般脚本由获准的 Bash 执行。
 3. 两个 Application 复用同一受控沙箱技术，分别物化其合法只读输入和受限输出；固定启动协议，不接受任意命令、宿主路径或动态安装。分析 stdout 是普通产物；候选排名交给检索 Application 的 typed 结果契约及受信评分。不为每种诊断或算法注册工具。
 4. 模型程序作为非受信工作负载，只产生候选输出。评分在它不能修改或读写的独立受信进程／环境进行：核对查询集合、文档 ID、重复、有限分数、排序和完整性，再由固定评测计算指标。程序自报分数、覆盖或“通过”不成为执行／评分事实；输出齐全也不代替方法语义和效果评价。
 5. 模型消费实际指标、错误和产物，决定修订程序、验证其他合法候选或停止。每次修订产生新版本和新实验身份，失败及无提升结果保留并计费，不能以新源码解释旧成绩。
@@ -100,7 +83,7 @@ T3／T5 提交和采集迁移已在新 DeepSeek E1 中到达报告、下载、�
 
 首个切片使用固定依赖、离线数据和已有基线排名，不开放任意网络或私人知识库权限。开发标注按原协议供研究模型分析，test 标注仅归评分端；候选环境不挂载评分目录、生产凭据或容器管理 socket。导入名单或静态源码检查不能代替操作系统边界。程序、回执、结果、额度及交付沿原 Artifact／Journal／Gateway owner，不另建可写实验总账或持久解释器状态。
 
-正式接入为“研究模型 → 程序产物写入口 → 程序引用 → 工具治理 → Application／执行 Port → 隔离 runner → 候选输出 → 受信评分 → 原结果产物 → 下一轮模型”。开源装配及取舍见[可编程执行源码比较](https://github.com/SkyLiberation/personalAgent/blob/4aab7722c20c1bad60632bc56e48177ae040b62c/docs/agentRef/tool-execution-and-safety.md#7-%E6%A8%A1%E5%9E%8B%E7%94%9F%E6%88%90%E7%A8%8B%E5%BA%8F%E7%9A%84%E5%AE%9E%E9%99%85%E6%89%A7%E8%A1%8C%E9%93%BE)。候选读写契约及正式 typed Schema、输入角色和输出约束见下文；实现和验证状态由 [完整落地 Implementation Plan](verify_results/research-experiment.md#32-完整落地-implementation-plan) 拥有。
+正式接入为“研究模型 → 程序产物写入口 → 程序引用 → 工具治理 → Application／执行 Port → 隔离 runner → 候选输出 → 受信评分 → 原结果产物 → 下一轮模型”。开源装配及取舍见[可编程执行源码比较](https://github.com/SkyLiberation/personalAgent/blob/4aab7722c20c1bad60632bc56e48177ae040b62c/docs/agentRef/tool-execution-and-safety.md#7-%E6%A8%A1%E5%9E%8B%E7%94%9F%E6%88%90%E7%A8%8B%E5%BA%8F%E7%9A%84%E5%AE%9E%E9%99%85%E6%89%A7%E8%A1%8C%E9%93%BE)。候选读写契约及正式 typed Schema、输入角色和输出约束见下文；实现和验证状态由 [正式会话的报告与错例分析](verify_results/research-experiment.md#正式会话的报告与错例分析) 拥有。
 
 执行授权同时绑定数据快照、split、用途及冻结事实。可读引用不等于可用于任意计算：通用 Python 输入同样拒绝把 test 资料改名为开发输入，冻结前不得启动 test 候选／评分，冻结后不得将新源码或配置代入。候选环境只能取得当前授权的实际文件，业务校验和文件／网络隔离共同落实此约束。
 
@@ -141,7 +124,6 @@ Engine endpoint、模型本地路径和暂存根归外层运行环境，必须�
 retrieve_k 沿现有 100—1000 范围，参考 RRF 固定常数60；不让工具自动搜索或替模型决定是否组合。
 freeze 重复同一选择返回原事实；发生 final dispatch 后不得换配置或源码。
 返回真实状态、正式产物引用、有界摘要、已知耗用和明确缺口；unknown 不缩成空结果或成功。
-不设置模型 `bind_delivery` 操作；文件集合和复现入口由 [成果、Context 与共享产物](verify_results/research-evaluation-and-delivery.md#1-成果context-与共享产物) 的交付用例导出。
 
 #### 变更调用的持久接受
 
@@ -203,7 +185,7 @@ E2 仍只承诺已提交成果边界恢复，F2 检查真实停止或如实 unkn
 | 截止后的草稿对账 | 已接受 write_artifact 丢回执时，先调用 Artifact owner 的只读 `recover_draft`（同 write_draft 的 scope／action／request／allowed refs 参数），返回完整 producer 绑定、确切已提交 metadata 及原字节均通过的原 ArtifactWriteReceipt；该查询不补写任何文件。即使 deadline 已过也可恢复原事实；不存在完整提交时返回 None，截止后禁止以重放新建／补齐草稿，不能未查询就固定为失败。权限、异 payload 或完整性冲突明确报错 |
 | 用户内容入口 | `POST /api/artifacts/upload` 只上传不入库；`GET /api/artifacts/{resource_id}/revisions/{revision}` 按认证主体构造确切引用，`read_upload` 一次取得已核验原字节后 Response 返回，避免另开路径竞争。非 owner／缺文件404、非法输入422、run写冲突409。View 的 resources 复用 ArtifactResourceItem，Web 派生下载 URL，不暴露存储路径 |
 
-正式 HTTP 响应与资源 DTO 由[API 契约](../../api.md)及相应类型拥有；实验完成仍只返回本次确切回答和必要引用，不以用户下载验收。旧资源投影的实现／取证记录见[历史验证](verify_results/research-evaluation-and-delivery.md#8-旧资源投影的实现与取证)。
+正式 HTTP 响应与资源 DTO 由[API 契约](../../api.md)及相应类型拥有；实验完成仍只返回本次确切回答和必要引用，不以用户下载验收。旧资源投影的实现／取证记录见[历史验证](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/verify_results/research-evaluation-and-delivery.md#L156)。
 
 唯一模型工具参数为 `ExperimentToolArgs(action)`：RunDevelopment 的 request 按 method 区分 BM25／dense（retrieve_k）、RRF（retrieve_k、至少两份 input_result_refs）、candidate（同前并加 program_ref／可空 config_ref）；FreezeExperiment 只有 selected_result_ref，EvaluateFinal 只有 frozen_ref。retrieve_k 为 strict 100—1000，参考 RRF=60；首版冻结组合的父输入仍限实际 BM25／dense，与既有冻结规则相同，不自动补选最优结果。
 
@@ -236,11 +218,11 @@ ExperimentExecutionPort 为 `execute(command,inputs:tuple[BoundArtifact,...])->B
 
 候选诊断原先在一个方法中读取并核对捕获，又处理 UTF-8、截断和命名。该方法共 226 行、35 个控制流节点，阅读编码规则须经过作业对账代码。[Docker 适配器](../../../src/personal_agent/infra/retrieval_experiment/backend.py)在原校验之后，通过同文件私有方法将两路字节、作业键和 stderr 限额转换为原有 `BackendDiagnostic`。运行时由原 `ExperimentExecutionPort` 返回，实验服务继续消费同一结果。
 
-以 Python AST 对照前后源码，原校验方法降为 183 行、30 个控制流节点。将私有投影内联回调用处后，整模块 AST 与基线一致，覆盖原拒绝条件、读取顺序及诊断内容。分层、Ruff 和本次差异检查通过。容器实际捕获与回执恢复的运行判据见[候选诊断工程用例](verify_results/research-experiment.md#2-决策状态先于持久接受)。
+以 Python AST 对照前后源码，原校验方法降为 183 行、30 个控制流节点。将私有投影内联回调用处后，整模块 AST 与基线一致，覆盖原拒绝条件、读取顺序及诊断内容。分层、Ruff 和本次差异检查通过。容器实际捕获与回执恢复的运行判据见[候选诊断工程用例](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/verify_results/research-experiment.md#2-决策状态先于持久接受)。
 
 工程契约的纯模型及无 IO 冻结规则移入 `application/retrieval_experiment/contracts.py`／`rules.py`，其余业务模型／Port／Service 同模块；infra 保留文件 Job 协议和 file_io、controller／sandbox／worker 唯一实现，backend／deployment 负责外层适配。Application 不导入 infra／scripts／Conversation；CLI 复用同一纯规则和引擎。worker 的固定相对生产路径源码清单与host一致，迁移后重建新镜像、新结果／冻结，历史身份不改。新原件／private refs 必须由新 owner 实际准备，worker新ID须实际构建取得，不预填旧ID。
 
-按[主循环工具设计](conversation-loop-boundaries.md#工具粒度和模型可见面的收敛)控制可见操作及输出成本。当前工程没有现成通用计算入口，受控 Python 执行属于新增能力；只有当前研究一个消费者时，不预建通用作业或 Skill 平台。原 E1 可以使用固定方法完成，不强制编程；P1 通过明确的程序实现委托验收扩展，不能把工具次数或新增参数当成自主性。
+按[主循环工具设计](conversation-loop-boundaries.md#工具粒度和模型可见面的收敛)控制可见操作及输出成本。受限检索实验使用自己的执行协议与许可。原 E1 可以使用固定方法完成，不强制编程；P1 通过明确的程序实现委托验收扩展，不能把工具次数或新增参数当成自主性。
 
 实验用例位于 Application，经 typed Port 调用外层 runner，在 Composition Root 作为受治理工具装配。局部实现沿[代码地图](../../architecture/code-map.md)定位现有 ToolExecutor、Gateway 和 Artifact 协作者。工具是模块的调用边界；独立 use case、适配器和责任形成模块区分，只有拥有自主内循环才属于 Sub-agent。
 
@@ -315,7 +297,7 @@ BEIR BM25 示例会删除并重建指定索引，适配器须绑定实验专用�
 
 输出分两种消费者组织：
 
-- **完整机器产物**至少涵盖有效配置、声明深度内的原始排名、逐查询状态／指标、执行清单和有界日志，由 runner 交给 Application／Artifact 保存，供复算、复现及授权读取。执行端不将 corpus、全部排名、向量或完整日志打印到模型 Observation；具体文件格式、完整性和用户读取沿 [成果、Context 与共享产物](verify_results/research-evaluation-and-delivery.md#1-成果context-与共享产物) 及 R-04 验收。
+- **完整机器产物**至少涵盖有效配置、声明深度内的原始排名、逐查询状态／指标、执行清单和有界日志，由 runner 交给 Application／Artifact 保存，供复算、复现及授权读取。执行端不将 corpus、全部排名、向量或完整日志打印到模型 Observation；具体文件格式、完整性和用户读取沿 [成果、Context 与共享产物](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/verify_results/research-evaluation-and-delivery.md#L7) 及 R-04 验收。
 - **模型下一轮收到的有界摘要**保留实际状态、有效配置及身份、预期／已完成／失败查询数、聚合指标、必要限制、已知耗用和合法产物引用。模型再按需读取开发集的逐查询指标及排名，选择错例并读取相应查询和文档原文；不要求穷举所有结果，也不能只凭聚合指标声称已分析实际错例。机器复算消费完整结果，语义核验消费报告断言所需的实际依据，二者不等于把全部排名送入一个模型请求。
 
 摘要不能与全部排名混入超大 payload 后依赖通用裁剪。当前通用卸载观察的请求物化主要保留状态和 `retrieval` 引用，不能保证配置及指标仍留在当前输入；本例须在正式输出边界产生可独立消费的有界摘要和合法引用。具体字节／token 预算及按需读取窗口由阶段 0 的真实序列化、模型窗口和所需原文共同固定，不把现有 20,000 字符兜底直接当作本工具输出目标。单次实验成功只证明本配置的实际结果，不代表比较、报告或整体目标完成。
@@ -332,9 +314,9 @@ BEIR BM25 示例会删除并重建指定索引，适配器须绑定实验专用�
 | 作业控制 | 已启动作业的身份、运行、停止与终态 | 等待时限到达后，runner 确认实际停止或明确未知；调用方停止等待不等于程序终止 |
 | 运行隔离 | 进程实际访问和消耗的资源 | 合法实验在编码时可能使用超预期内存，实际上限由执行后端落实；若实现发生路径或连接错误，最小文件／服务权限限制它触达业务资源 |
 
-本例允许读取获准实验数据和模型、写本作业输出及实验索引，不赋予私人知识库或生产存储权限。固定基线落实参数／权限校验、作业控制和专用资源；P1 增加非受信模型程序，须在开放前落实文件、网络、凭据、资源和评分端的物理执行边界。不能仅由非法参数推导完整平台，也不能用固定入口或导入名单代替代码隔离。独立工程后端的真实隔离与故障检查由 [先行交付：独立实验工具 Implementation Plan](verify_results/research-experiment.md#31-先行交付独立实验工具-implementation-plan) 记录，生产调用的适用边界按[验证记录](verify_results/research-experiment.md)解释；动态安装和任意宿主 Shell 仍不在本切片。
+本例允许读取获准实验数据和模型、写本作业输出及实验索引，不赋予私人知识库或生产存储权限。固定基线落实参数／权限校验、作业控制和专用资源；P1 增加非受信模型程序，须在开放前落实文件、网络、凭据、资源和评分端的物理执行边界。不能仅由非法参数推导完整平台，也不能用固定入口或导入名单代替代码隔离。独立工程后端的真实隔离与故障检查由 [独立工具验收结果](verify_results/research-experiment.md#实验工具验收结果) 记录，生产调用的适用边界按[验证记录](verify_results/research-experiment.md)解释；动态安装和任意宿主 Shell 仍不在本切片。
 
-2026-10-19 静态核对现有 [ToolGateway](../../../src/personal_agent/governance/gateway.py)、ProcedureRuntime（已于 2026-12-04 删除）、[run_manager](../../../src/personal_agent/runtime/run_manager.py)及 [Compose](../../../docker-compose.yml)，身份见[本轮源码清单](../../../.tmp/experiment-execution-boundary-20261019/source-manifest.json)：Gateway 的线程等待超时及 `future.cancel()` 不证明执行停止；Procedure 的编排、run 的状态／lease 不提供操作系统资源隔离。现有 research worker 挂载应用数据并继承应用环境，不能原样作为本例最小权限环境。下述部署契约已在生产适配器装配；工程实测范围见 [完整落地 Implementation Plan](verify_results/research-experiment.md#32-完整落地-implementation-plan)，完整产品和故障验收尚未完成。
+候选程序在实验执行端独立隔离。调用方等待超时只确定等待结束，作业终态由执行端核对。下述部署契约已在生产适配器装配；工程实测范围见 [正式会话的报告与错例分析](verify_results/research-experiment.md#正式会话的报告与错例分析)，完整产品和故障验收尚未完成。
 
 | 边界 | 首版最小设计及责任 |
 | --- | --- |
@@ -369,7 +351,7 @@ Agent 提交一次实验
 4. **提交真实结果。** 取得退出／OOM 等实际终态、有界日志、源码／配置及声明产物；确认候选及子进程停止后，将输出导入受信端不可变快照，再从该快照校验和评分，防止评分期间候选继续改文件。结果沿原 Application／Artifact 提交，退出码 0 不等于查询完整或研究完成。输出／磁盘及日志上限按实际后端落实，挂载参数本身不提供通用目录配额。
 5. **提交后清理。** 终态及必要产物保存后再删除临时容器和不再需要的资源；首版关闭自动重启及自动删除，防止后台重复执行或丢失恢复依据。恢复时用 Journal 中的原执行绑定和后端 ID inspect，保持事实 owner，不新建第二份可写作业总账。
 
-纯本地向量／融合实验可关闭网络；BM25 所需实验 Elasticsearch 走预配置受限网络，不能同时禁网又声称可以访问外部服务。实验 Elasticsearch 自身的资源及在途操作按服务侧约束管理，检索容器的硬限额不代表整次实验总耗用。SDK 可配置相关限制，实际强制由 Engine 和宿主完成；CPU／内存、挂载／网络、输出限制均须按所选环境验证，不把安装库当作隔离生效。独立工具已调用真实 Engine 并单独准备依赖，未改变产品依赖或生产实现，检查范围见 [先行交付：独立实验工具 Implementation Plan](verify_results/research-experiment.md#31-先行交付独立实验工具-implementation-plan)。
+纯本地向量／融合实验可关闭网络；BM25 所需实验 Elasticsearch 走预配置受限网络，不能同时禁网又声称可以访问外部服务。实验 Elasticsearch 自身的资源及在途操作按服务侧约束管理，检索容器的硬限额不代表整次实验总耗用。SDK 可配置相关限制，实际强制由 Engine 和宿主完成；CPU／内存、挂载／网络、输出限制均须按所选环境验证，不把安装库当作隔离生效。独立工具已调用真实 Engine 并单独准备依赖，未改变产品依赖或生产实现，检查范围见 [独立工具验收结果](verify_results/research-experiment.md#实验工具验收结果)。
 
 SDK 不提供控制端宕机后的自动任务 TTL 或本工程 durable execution。环境 TTL 表示何时回收环境，与请求等待、单次实验截止及 Agent 总预算分别约束不同对象；当前不因外部平台有 TTL 接口就新增一套计时服务。阶段 0 明确控制端存活时的截止处理和失联后的对账；需要控制端失联期间也强制截止时，落实独立监督或后端期限能力，并核对其实际执行者及恢复事实后再作该主张。现有 E2 只验证无在途写入的已提交边界，不能转计运行中故障的自动停止成绩。
 
@@ -379,72 +361,10 @@ SDK 不提供控制端宕机后的自动任务 TTL 或本工程 durable executio
 
 ### 2.7 本例可调用的工具与需要扩展的边界
 
-当前入口沿[代码地图](../../architecture/code-map.md)装配，以下按 2026-10-22 的实现及实际轨迹解释；2026-10-19 的[工具边界审计](../../../.tmp/experiment-tool-surface-20261019/read-only-audit.json)只保留为初始缺口证据。正式工具面仍按配置、身份、曝光和 Policy 生成，注册本身不证明当前调用方可用。
-
-| 本例工作 | 当前入口 | 责任及验证边界 |
-| --- | --- | --- |
-| 查实验方法、数据说明及原始资料 | `web_search`、`web_read`，分别依赖搜索和捕获配置 | 按研究需要调用，不把联网设为所有实验的必经步骤；获准数据和实现已提供时直接消费 |
-| 阅读用户提供的文本材料 | `tool_read_file`、`tool_grep_file` | 使用已获准的文件路径读搜原文，按实际返回窗口确认已读范围。初始实验材料经获准的只读入口提供 |
-| 运行检索实验、冻结及正式评测 | `retrieval_experiment` | 实验 Application 绑定数据、候选、评分与冻结，唯一引擎执行；旧 E1 已实际消费，P1 模型候选链尚未验收 |
-| 创建和修订程序／配置 | `write_artifact` 的 strict create／patch 分支 | 复用 Artifact owner、不可变引用和正式工具治理；读写参数及派生版本见[程序产物契约](program-artifact-contract.md) |
-| 定位和读取结果、配置及错例材料 | `search_action_output`、`read_artifact` | 当前获准初始资料、实验产物和 Python 输出可经确切引用读搜；保留 owner、scope、版本及原件绑定，不开放任意文件路径 |
-| 自主统计、连接数据及分析排名 | `execute_python` | 模型选择代码及合法输入，共享沙箱和额度；输出进入下一轮普通观察，不替代受信评分或强制研究步骤。实际自主调用成立，成文收益尚未通过 |
-| 确认实际终态或处理停止 | Journal 的接受／Command／执行事实及执行适配器对账 | 沿同一作业身份等待、取消或恢复，unknown 不盲目重启；不是模型必须额外轮询的一组新工具。已有边界证据不代表全部故障窗口通过 |
-
-一次实验返回聚合指标、逐查询指标及原始排名／查询／文档的合法引用，开发集错例分析可按需读原件；test 标注保持原授权隔离。大量排名可交由模型编写的程序计算，程序及其输出仍需分别审读。共享读取已接入，不增加结果、配置、查询和文档各自的读取工具；只有新的真实失败表明现有入口不足时，再考虑结构化查询。
-
-建索引、调用向量模型和计算指标是一次实验内部的稳定执行步骤，不逐项变成模型工具。比较解释及错例语义分析由研究模型消费实际结果完成，不再包装一个内部调用 LLM 的 `analyze_errors` 来重复研究职责。工作清单、研究编辑、澄清、最终提交及适用核验沿原控制／能力协议，不能都计为新增业务工具。
-
-实验结果由 Application 通过共享 Artifact 写入口提交，程序、输入清单及实际输出保留合法读取引用；报告沿当前提交及完成入口返回确切正文。内部原件按当前授权可读，文件发布、用户下载及打包不再作为 Agent 完成条件；旧文件交付口径仅见[历史记录](verify_results/research-evaluation-and-delivery.md#1-成果context-与共享产物)。
-
-## 3. 机器交付与直接复现的实施契约（T3）
-
-本节说明范围收回后的当前完成协议，依据[Agent能力范围收回与删除计划](verify_results/research-evaluation-and-delivery.md#7-agent能力范围收回与删除计划)收回，用户下载与结果打包不再执行；原封存清单及CLI复现证据只按旧身份读取，不作为Agent完成门槛。
-
-### 3.1 T3 的具体持久及复现协议
-
-当前SubmittedFinal及实际用量仍先存入Journal。Conversation恢复当前提交并校验引用；实验Completion服务核对同run接受身份、实际终态、完整开发结果、先冻结后test及确切选中配置，Python输入／回执与未结执行继续核对。缺口回到现有模型反馈链，不代写配置或伪造成功。
-
-校验通过后直接将同一SubmittedFinal提交为FinalMessage并返回正文。完成、提交后恢复与已完成返回均不创建报告Artifact、ReproductionManifest、ZIP或下载资源列表，不新增持久完成副本。当前程序、排名、输入及双流继续保留在原Artifact，模型按既有引用读搜；这些内部事实不因删除打包而删除。
-
-历史manifest类型和CLI reader只供现有离线封存消费者读取，不再装配bundle builder或自动发布。可用回答、实际执行、语义质量和安全审计分别报告；文件数量、下载和包内闭包不计Agent能力。Context常驻目标、有效成果引用、必要反馈和原预算，原件按需读取；历史压缩仍由主循环§3.11独立验收。
+模型通过检索实验工具运行候选、读取受信评分并冻结配置。程序和 JSON 的创建、读取与修订沿用[程序产物契约](program-artifact-contract.md)。其他读取和 Bash 操作取决于该会话实际获得的工具与目录权限。[实验服务](../../../src/personal_agent/application/retrieval_experiment/service.py) · [会话沙箱](../completed/session-sandbox-policy.md)
 
 ## 4. 推进、结束与恢复
 
-一次完整委托按下列依赖关系推进；其中是否追加验证、选择哪份方案及何时收敛，由真实结果决定。每行表示应产生的成果，不固定模型轮数或工具调用路径：
+模型根据返回的指标和错例决定是否修订候选，在完成必要实验后提交正文。`ResearchExperimentCompletionUseCase` 核对该提交属于当前主体和 Turn、已保存的最终正文与提交一致，并检查实际 Bash 与检索实验记录。新的工具观察或修复反馈到达后，模型需重新作出提交决定。执行状态与报告语义分别验收。[交付检查](../../../src/personal_agent/application/conversation/research_delivery.py) · [实验结果校验](../../../src/personal_agent/application/retrieval_experiment/delivery.py)
 
-| 工作 | 模型承担的选择与分析 | Harness 承担的执行与防护 | 可观察成果 |
-| --- | --- | --- | --- |
-| 建立实测依据 | 在获准配置范围选择并发起 BM25、向量开发实验 | 校验授权、配置及资源，运行程序，保存状态、完整排名和查询完成事实 | 两种方法同口径的实际开发结果；完整覆盖由执行事实核对 |
-| 分析差异并选择下一步 | 从实际逐查询差异选择要读的查询、标注文献及排名原文，提出关于互补性的待验证判断，据此决定验证组合、继续取证或停止追加 | 提供有界指标摘要和可读原件引用，保留原目标、有效结果及预算，不预选有利错例或替模型决定后续实验 | 绑定实际材料的判断，以及实际改变下一项工作或收敛的选择 |
-| 验证与收敛 | 有必要时验证获准组合；P1 自行实现候选、消费真实错误及指标后修订或停止，解释目标取舍 | 按确切配置／源码隔离执行，结果绑定输入；独立评分并计算规则排序，复用有效成果 | 被验证或否定的判断、实际运行的程序版本、明确方案及依据 |
-| 冻结并最终评测 | 消费业务规则选定结果；存在开放取舍时提出有据的选中引用，继续最终评测 | 原业务入口绑定确切配置并先记录冻结身份，再执行实际 300 条 test 查询；绑定配置及覆盖事实，隔离标注 | 冻结方案的独立评测结果；已有同配置有效结果可复用 |
-| 完成当前回答 | 解释比较、错例、取舍、最终评测和限制，提交完整报告 | 核对必要实际执行、引用、冻结与权限后返回同一Final；当前不接claim／语义verifier，不导出或打包 | 用户取得确切回答；内部结果可追溯，语义未验收单列 |
-
-假设开发结果中 BM25 总体得分较高，但向量检索在部分查询上找回 BM25 未取回的已标注相关文献。程序提供逐查询指标和真实排名，模型自行选择并读取这些查询及文献原文，提出“融合能否保留 BM25 的优势并补回遗漏”的待验证判断，再决定是否调用获准融合。E1 可运行固定参考融合，P1 可以自行实现候选再隔离执行形成新排名；结果不支持时，模型应放弃该判断或在合法范围继续取证，不能为原建议编造提升。最终固定规则下的选优由代码计算，存在原目标内的开放取舍时由模型解释并建议，再绑定冻结；test 只评测该冻结方案，不回流改选。这是假设性决策示例，不是已观察的 SciFact 结果；未标注文献不直接当作负例。没有证据支持追加时，模型有据停止并完成交付；已有成果、原目标和额度在整条链中连续消费。
-
-完整候选提交后，确定性检查执行覆盖、配置、数值、文件及权限。首轮按 [当前先完成的闭环](#1-当前先完成的闭环) 不进入 claim／语义 verifier；代码不能判断报告解释的全部语义，也不能把 `evals/` 的 UserOutcomeContract 当作生产完成合同。当前 `_complete_experiment_answer()`、提交后恢复及已完成返回均消费本次真实SubmittedFinal；没有文件发布步骤。原两份真实完整状态的完成边界回放不计新模型E2E或语义通过。
-
-| 交接 | 生产者、内容及真实消费者 |
-| --- | --- |
-| 实验结果 | 实验 Application 产生绑定确切配置、数据、程序及完成查询事实的结果；沿合法 Observation／Journal 交回 typed 引用，供模型读取和决策 |
-| 当前提交 | 按[统一 Loop 契约](conversation-loop-schema.md)通过原生提交／修订操作形成完整候选；SubmittedFinal 与原用量归 Journal，不另建包或产物集合 |
-| 实验及产物检查 | 本业务确定性 validator 从原 owner 恢复上述事实，检查覆盖、冻结配置、口径、已有实验文件和授权；将明确缺口交回模型或将实际检查结果交最终出口，不生成语义 passed |
-| 回答与Completion | 从原Journal及Artifact核对必要成果后，直接提交并返回同一FinalMessage；恢复重新校验，不补文件发布 |
-
-硬事实失败交回明确缺口；限制或预算耗尽不计完整交付。阶段 1 的改动限定为实验绑定路径：prepare 后进入不依赖 claims 的报告提交，普通 answer 分支不回退到 `_verify_before_send()`；提前恢复待发布项、缓存返回及 `_complete_experiment_answer()` 均消费同一提交绑定。同步请求构造、中文 Prompt／Schema、binding 字段、Manifest 生产／读取和评测采集消费者，删除该路径被替代的 claim／review 前置条件，不保留双轨 fallback。原工具及权限准入、usage 提交、其他对话核验保持；不依赖全局关闭 Verifier 实现本例。
-
-实施前定点源码核对明确两处迁移责任：原 SubmittedFinal 只在普通 verifier 分支创建，原可修复交付缺口反馈位于 claim 分支。当前切片已将本实验最终提议移到独立提交边界，额度内缺口交回动作模型；最终 `_complete_experiment_answer()` 只处理发布阶段事实，不替代额度内向模型交回缺口并重新检查的前置补齐机会。容量／预算已停止、结果 unknown 或授权失效时沿原限制返回，不由反馈循环扩大额度或重做未知副作用；发布错误只按原绑定恢复。不能只删核验调用而保留这两处隐式依赖。
-
-本次是模型可见提交协议、跨模块绑定和恢复前提的实质变更，实施前按 REL 记录 ADR、固定受影响调用方及实际阶段输入。既有旧 run／Manifest 只作为封存证据，不在新生产路径推断或补写 submission；新准备身份从正式入口产生。不能为保留旧内部字段而造一个空 claim，也不能修改旧归档 Schema 或费用记录。
-
-实施前从既有真实 Journal／完整 SDK 输入固定当前 prepare、报告提交与发布消费者，以及缺配置、文件缺失、混版和发布失败的反事实；尚无真实报告阶段时不能注入理想报告冒充模型消费。新初步闭环使用原自然 E1 请求和正式 Composition Root，真实模型连续决策、执行、成文及交付，按 [评估标准及评分资格](research-experiment-acceptance.md#4-评估标准及评分资格) 的初步结果记录。原来自动进入选证的实际 v1 说明存在额外阶段及其失败，不能据此声称 verifier 是整例未完成的根因或移除后必然提速。
-
-E2 使用原样同 run 恢复：首次正式 POST 预填合法 `interaction_run_ref`，进程中断后仍使用相同身份、会话、run 引用及完全相同的 messages。新 Runtime 保留原 Journal、Artifact 和有效实验资源，恢复已提交输入及用量。当前局部 finalization 变量不是完整持久程序位置，因此必须以恢复后完成原交付验收，不能从对象存在推断成功；追加“继续”及跨 run 总预算不在该契约内。
-
-E2 实施前发现的检查点缺口已完成[只读恢复链审计](../../../.tmp/research-capability-20261020/t5/e2-model-cost-checkpoint-audit.md)：实际 v10 的[revision 13](../../../.tmp/research-capability-20261020/t5/e1-v10-cost-checkpoint-observation-1/report.json)已接受本批两个实验请求，BM25 已成功、dense 在途；五份完整 SDK 已知 61,802 tokens，但 Trace 保存 44,634，缺本次已完成响应的 17,168。同批新 Plan 与 Context 也尚未提交，已接受请求却已关联新活动项。正式恢复只从旧 usage／Plan／Context 接续，工具恢复没有模型费用补源；telemetry、LangSmith 与评测 SDK 不是 canonical 恢复账本。若止于该版本且没有后续完整提交，已知费用和工作状态会缺失；正常进程仍可后续提交补齐。v10 已截止封存，其最终 revision 39 仍缺最后完整响应 74,391 tokens；没有执行恢复，不能记 E2 失败。两个在途窗口均不符合原 E2 无在途条件，独立缺口不抹去实验成功。
-
-
-## 5. 当前范围与历史文件交付的关系
-
-当前完成协议返回同一已提交回答，检查实际执行、冻结／test、权限和必要原件；不再生成下载包、ZIP、导出清单或报告副本。[范围收回及两次恢复记录](verify_results/research-evaluation-and-delivery.md)只保存该变更依据与验证，不恢复旧文件交付合同。
+E2 使用真实的无在途写入检查点恢复原任务，要求消费已有成果、保留原用量并交付。正式结果与授权、原生执行故障及恢复反事实各自登记。[用例判据](research-experiment-acceptance.md#22-用例与证明范围) · [执行与恢复证据](verify_results/research-evaluation-and-delivery.md)

@@ -2,13 +2,19 @@
 
 ## Conversation 评测共用入口
 
+[DelegationBench 双端运行入口](../../evals/DelegationBench/README.md)提供审批请求场景的选题、运行命令和评分口径。
+
+[Gaia2 Time 定时任务运行入口](../../evals/gaia2_time/README.md)用单次真实用户输入启动双方宿主，封存独立的 ARE 应用事件，再运行上游评分器。原题通过、提醒时间和原生调度投递分别报告。
+
+[τ²-bench Telecom 运行入口](../../evals/τ²-bench/README.md)将上游模拟客户逐轮接入同一客服会话，支持 personalAgent 和 DeepSeek Harness 的独立评分。
+
 LongDS、Toolathlon 及后续采集 Conversation 用户结果的评测复用 [conversation_http.py](../../evals/conversation_http.py) 启动正式 HTTP 应用、检查就绪并提交对话。各数据集入口保留自己的题目、材料、工具环境和评分，不维护第二套产品对话执行链。
 
 [Marathon 运行入口](../../evals/marathon/README.md)复用该流程执行 212 轮公开用例，并使用相同资料和工具镜像执行 DeepSeek Harness 对照。
 
 [Skill-Use-Bench 运行入口](../../evals/Skill-Use-Bench/README.md)并行执行 `SF03_t1_merge_unordered`，保留两边的原生调用、交付件、上游评分和逐页校验结果。
 
-LongDS 和 Toolathlon 记录本次生效的模型、工具配置与独立评分。历史采集按原来的配置身份解释。[会话 Goal 契约](../adr/0066-session-goal.md)
+共用 `product()` 默认关闭会话 Goal。专门验证 Goal 的运行传入 `session_goal_enabled=True`。两种装配都使用正式 HTTP 入口与普通会话宿主。子进程在 `web-settings.json` 写入实际生效的 `session_goal_enabled`，历史采集按其原配置解释。[会话 Goal 契约](../adr/0066-session-goal.md)
 
 LongDS 和 Toolathlon 共用普通 Markdown 答复及来源链接契约。旧归档按实际生效配置解读。[答复与来源契约](../adr/0055-unified-conversation-answer.md)
 
@@ -271,7 +277,7 @@ LongDS 的现行入口位于 `evals/longDS/`，使用公开题面和语料，采
 
 正式采集和恢复入口为 `python -m evals.longDS.run_longds`。在 Linux 或 WSL2 上加 `--bash` 启用本机 `bwrap` 执行，连续采集可加 `--task-workspace` 保留当前分析任务的 `/tmp` 文件。原生 Bash 使用执行账户的宿主读取权限。正式评测须将评分材料放在该账户不可达的位置，并在启动前核实角色隔离。独立评分入口为 `python -m evals.longDS.longds_judge`。采集复用[共用 HTTP 链路](#conversation-评测共用入口)，历史 Docker 检查点以原源码和原配置保留。原始预算和历史结果见 [LongDS 长程分析基线](#longds-长程分析基线)。
 
-LongDS 单题与套件配置 Bash、文件与 Artifact、会话控制和技能加载四组工具。在任务容器保留 `/tmp` 时装载脚本执行前校验技能。采集配置与 Web 子进程设置分别记录工具组，复跑按本次配置归档。工具可用性继续由当前任务阶段、权限和预算判定。[Conversation 工具组](../context/local-tools.md#conversation-工具组配置) · [脚本校验验收](../optimization/to_verify/longds-analysis.md#脚本执行前的需求核对)
+LongDS 单题与套件配置 Bash、文件与 Artifact、会话控制和技能加载四组工具。在任务容器保留 `/tmp` 时装载脚本执行前校验技能。采集配置与 Web 子进程设置分别记录工具组，复跑按本次配置归档。工具可用性继续由当前任务阶段、权限和预算判定。[Conversation 工具组](../context/local-tools.md#conversation-工具组配置) · [脚本校验验收](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/longds-analysis.md#L95)
 
 LongDS 单题采集可用 `--no-network` 禁止任务访问网络。任务工作区由 `--bash --task-workspace` 选择，使用固定 Bash 镜像和 Docker 端点。
 
@@ -339,7 +345,7 @@ $env:PERSONAL_AGENT_PRODUCT_EVIDENCE_DIR = "$evaluationEvidenceRoot/product"
 
 自建矩阵、`AUD-001`、横切验证和晋级门禁按当时的源码与命令复查。运行结果及归档位置见[用例盘点](02-current-case-inventory.md)。[清理前源码与运行说明](https://github.com/SkyLiberation/personalAgent/blob/b2c34d90e5476a78282b9884e8edc947509525af/docs/evals/04-running-and-release.md)
 
-完整反馈历史候选的 task2 已按[Spec §9.19](../optimization/to_verify/analysis-goal-maintenance.md#919-保留完整核验历史后的-task2-全量连续运行)在 `.tmp/task2-feedback-history-full-20261103/` 一次连续执行并封存。实际请求 5 轮、交付 4 轮，第五轮容量失败；历史碰撞缺陷重新打开，当前不直接启动另一整轮或复用输出目录。结果见[记录 §38](../optimization/to_verify/verify_results/analysis-correctness.md#38-完整反馈历史候选的-task2-全量连续运行)。原命令以 `.venv/Scripts/python.exe -X utf8` 执行该目录的 `preflight.py`、`prepare_judge.py`、`launch.py prepare`、`launch.py run`；生成停止后运行 `audit.py`、`audit_split.py`、`audit_feedback_history.py`、`audit_regeneration.py`、`score.py` 与 `finalize.py`。审计明确保留缺失反馈失败，不将容量预拒绝当作 SDK 派发，也不重采评分覆盖原分。
+完整反馈历史候选的 task2 已按[Spec §9.19](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/analysis-goal-maintenance.md#L1332)在 `.tmp/task2-feedback-history-full-20261103/` 一次连续执行并封存。实际请求 5 轮、交付 4 轮，第五轮容量失败；历史碰撞缺陷重新打开，当前不直接启动另一整轮或复用输出目录。结果见[记录 §38](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/verify_results/analysis-correctness.md#L1116)。原命令以 `.venv/Scripts/python.exe -X utf8` 执行该目录的 `preflight.py`、`prepare_judge.py`、`launch.py prepare`、`launch.py run`；生成停止后运行 `audit.py`、`audit_split.py`、`audit_feedback_history.py`、`audit_regeneration.py`、`score.py` 与 `finalize.py`。审计明确保留缺失反馈失败，不将容量预拒绝当作 SDK 派发，也不重采评分覆盖原分。
 
 当时核验反馈历史的确定性离线回放命令如下。
 
@@ -347,7 +353,7 @@ $env:PERSONAL_AGENT_PRODUCT_EVIDENCE_DIR = "$evaluationEvidenceRoot/product"
 .\.venv\Scripts\python.exe -X utf8 -m evals.product_baselines.runtime_feedback_history_replay --source .tmp/task2-full-regeneration-20261103/c-recovery --output .tmp/runtime-feedback-history-20261103/replay-04
 ```
 
-该回放使用当时的历史投影和 Adapter 处理完整封存的轨迹，只输出候选 SDK 请求及报告，新增模型和工具调用均为零。验证覆盖反馈完整性、顺序及对应稿件。实际执行范围见[固化记录](../optimization/completed/conversation-tool-history.md#2026-11-03补齐核验反馈与实际修复的历史顺序)。
+该回放使用当时的历史投影和 Adapter 处理完整封存的轨迹，只输出候选 SDK 请求及报告，新增模型和工具调用均为零。验证覆盖反馈完整性、顺序及对应稿件。实际执行范围见[固化记录](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/conversation-tool-history.md#2026-11-03补齐核验反馈与实际修复的历史顺序)。
 
 ## LongDS 长程分析基线
 
@@ -380,7 +386,7 @@ Netflix Task 2 的 1 GiB 配对中，本 Agent 交付 28 轮，第 29 轮触发 
 
 BobFlow 对照使用上游 Agent 和 Texera 数据流执行服务。英文原题和盲测边界见[部署与 LongDS 验收](../../evals/bobflow-deployment.md#longds-验收)。
 
-2026-10-28用户要求切回MiniMax后重新执行英文task2，使用当前冻结源码和新空对话；评分器独立保持MiMo Pro。预声明、费用与停止条件见[切回MiniMax规格](../optimization/to_verify/prompt-language-selection.md#12-切回-minimax-后重新执行-task22026-10-28)。先准备独立身份，再运行；已有身份和捕获禁止覆盖。启动器内仍调用正式`run_longds.baseline`，生成停止且封存后自动评分新答案。
+2026-10-28用户要求切回MiniMax后重新执行英文task2，使用当前冻结源码和新空对话；评分器独立保持MiMo Pro。预声明、费用与停止条件见[切回MiniMax规格](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/prompt-language-selection.md#L122)。先准备独立身份，再运行；已有身份和捕获禁止覆盖。启动器内仍调用正式`run_longds.baseline`，生成停止且封存后自动评分新答案。
 
 ```powershell
 .\.venv\Scripts\python.exe -B -X utf8 .tmp/task2-minimax-20261028/full.py prepare
@@ -455,7 +461,7 @@ Netflix task2 的 20 轮已交付结果和未决执行单独保留；本次可�
 
 生成进程已停止且 seal 有效后，独立评分才读取实际 Final。Judge 资格与 2M 独立额度由 Spec 固定；下面复用已通过的同配置资格，不重复计资格样本或把评分回灌生成侧。
 
-当时的无 claim、无核验流程使用旧 writer 配置；其封存原件和成绩保持原身份。当前已统一答复入口，两类核验的取值与适用范围由[实验组 1](feature-flag-experiments.md)拥有。关闭任一核验记为 `unverified_flow_capture`，不计完整 Product E2E。历史 `.tmp/answer-result-modules-20261023/l1-direct-flow` 的原预算与判据由[可替换回答模块与无核验流程验证](../optimization/to_verify/verify_results/longds-analysis.md#2-可替换回答模块与无核验流程验证)拥有。
+当时的无 claim、无核验流程使用旧 writer 配置；其封存原件和成绩保持原身份。当前已统一答复入口，两类核验的取值与适用范围由[实验组 1](feature-flag-experiments.md)拥有。关闭任一核验记为 `unverified_flow_capture`，不计完整 Product E2E。历史 `.tmp/answer-result-modules-20261023/l1-direct-flow` 的原预算与判据由[可替换回答模块与无核验流程验证](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/verify_results/longds-analysis.md#2-可替换回答模块与无核验流程验证)拥有。
 
 ```powershell
 .\.venv\Scripts\python.exe -B -X utf8 -m evals.product_baselines.longds_judge score --judge-root .tmp/longds-implementation-20261023/judge --source-directory .tmp/longds-design-20261023 --materials .tmp/longds-implementation-20261023/materials --capture .tmp/longds-implementation-20261023/l1-python-target --name l1-python-target
@@ -463,19 +469,19 @@ Netflix task2 的 20 轮已交付结果和未决执行单独保留；本次可�
 
 本次额度、未知消费和真实 Python 执行阶段的局部诊断源码随 `.tmp/longds-implementation-20261023/` 独立结果封存；不以标准任务成功率报告它们，也不覆盖独占目录。权限／原件／执行恢复回放的模型和新增执行均为 0；声明的 Provider 响应交付丢失只作用于独立控制分支，正式生成轨迹保持原输入。
 
-MiMo 的两轮实际配置、结果和后续预算见 [切回 MiMo 的长任务验证](../optimization/to_verify/verify_results/longds-analysis.md#3-切回-mimo-的长任务验证)。新启动器读取当前 Settings 和既有凭据，不能复用显式指定 DeepSeek 的旧实验启动器；两轮独立身份已封存，禁止覆盖。完整任务须显式指定 `--purpose target --user-turns 36 --task-token-limit 60000000 --stop-after-checkpoint`，沿原固定镜像与新的输出目录启动；任务额度同时供许可、观察停止及归档使用，省略仍为原 20M，L1 拒绝改额度。只有第 17 轮真实完成并封存后才按该开关退出。
+MiMo 的两轮实际配置、结果和后续预算见 [切回 MiMo 的长任务验证](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/verify_results/longds-analysis.md#3-切回-mimo-的长任务验证)。新启动器读取当前 Settings 和既有凭据，不能复用显式指定 DeepSeek 的旧实验启动器；两轮独立身份已封存，禁止覆盖。完整任务须显式指定 `--purpose target --user-turns 36 --task-token-limit 60000000 --stop-after-checkpoint`，沿原固定镜像与新的输出目录启动；任务额度同时供许可、观察停止及归档使用，省略仍为原 20M，L1 拒绝改额度。只有第 17 轮真实完成并封存后才按该开关退出。
 
 恢复使用 `--recovery-checkpoint <完整L2归档>/checkpoint-17`，同时指定 `--purpose target --user-turns 36` 及新的 `--output`，沿用原模型配置。恢复继承原授权文件、原额度及已发生消费，显式传入不同额度在新增调用前拒绝。不能提供新 `--python-image-id`、`--docker-endpoint` 或重复指定 `--stop-after-checkpoint`。检查点须有完整 seal、相同源码与配置、原第 17 轮实际消息及绑定许可。历史检查点按其封存版本恢复。本次以同轨迹后半段覆盖 L3，当前尚无真实检查点或完整成绩，CLI 可加载不代表 L3 通过。
 
-MiniMax low 的新完整流程按 [MiniMax low 的完整流程验证](../optimization/to_verify/verify_results/longds-analysis.md#4-minimax-low-的完整流程验证)执行，启动器为 `.tmp/minimax-longds-e2e-20261023/full-launch.py`，收尾为同目录 `complete-longds.py`，后者绑定启动身份中的真实 Python PID。先用 `scoring_admission.py` 对既有成功／503 两份完整采集做零模型准入回放：只把实际 HTTP 成功且 `disposition=answer` 的原回答送入既有评分器，失败正文保留未评分，消费未知则停止评分。模型、端点和 thinking 从当前配置读取，原 MiMo 启动器仅保留历史身份，不用于新任务。
+MiniMax low 的新完整流程按 [MiniMax low 的完整流程验证](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/verify_results/longds-analysis.md#4-minimax-low-的完整流程验证)执行，启动器为 `.tmp/minimax-longds-e2e-20261023/full-launch.py`，收尾为同目录 `complete-longds.py`，后者绑定启动身份中的真实 Python PID。先用 `scoring_admission.py` 对既有成功／503 两份完整采集做零模型准入回放：只把实际 HTTP 成功且 `disposition=answer` 的原回答送入既有评分器，失败正文保留未评分，消费未知则停止评分。模型、端点和 thinking 从当前配置读取，原 MiMo 启动器仅保留历史身份，不用于新任务。
 
 2026-10-24用户调为 medium 后，完整流程使用新身份 `.tmp/minimax-medium-longds-e2e-20261024/`，按 [MiniMax medium 的完整36轮验证](../optimization/to_verify/verify_results/longds-analysis.md#5-minimax-medium-的完整36轮验证)执行。当前配置和实际 SDK 已核对；新 full-launch.py 仍调用正式 baseline 完成1—17及原许可恢复18—36，新 complete-longds.py 绑定该次实际PID后才收尾。旧 low 启动器及归档不修改，新的观察器删除已退役 Args.program_ref 统计读取；评分仍由原官方 Judge 和共享预算拥有，不给生成侧反馈。
 
-用户取消用量未知停止线后的完整运行由 [用量未知不再单独停止，并继续完整验证](../optimization/to_verify/verify_results/longds-analysis.md#6-用量未知不再单独停止并继续完整验证)拥有，独立目录为 `.tmp/usage-nonblocking-longds-20261024/`。执行 `python -B -X utf8 .tmp/usage-nonblocking-longds-20261024/full-launch.py`；收尾脚本为同目录 `complete-longds.py --launcher-pid <该次真实PID>`。未知用量继续记录，不阻止生成、检查点、恢复或合法答案评分；额度阈值按已知消费执行，未决执行及原授权／截止保持。上方 low／medium 原档案的未知停止线只解释其历史运行，不用于本次启动。
+用户取消用量未知停止线后的完整运行由 [用量未知不再单独停止，并继续完整验证](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/verify_results/longds-analysis.md#6-用量未知不再单独停止并继续完整验证)拥有，独立目录为 `.tmp/usage-nonblocking-longds-20261024/`。执行 `python -B -X utf8 .tmp/usage-nonblocking-longds-20261024/full-launch.py`；收尾脚本为同目录 `complete-longds.py --launcher-pid <该次真实PID>`。未知用量继续记录，不阻止生成、检查点、恢复或合法答案评分；额度阈值按已知消费执行，未决执行及原授权／截止保持。上方 low／medium 原档案的未知停止线只解释其历史运行，不用于本次启动。
 
 ### task2 Context 位置与自然语言展示（2026-10-27）
 
-首批范围和预算由[SEM §9](../optimization/to_verify/longtask-semantic-consistency.md#9-context-首批实施与真实用例观察)拥有，结果由[验证记录](../optimization/to_verify/verify_results/longds-analysis.md#11-context-首批实施与接口迁移)拥有。完整真实阶段从封存 SDK 进入当前 Model Adapter；三组各10个初始决策，不执行生成程序，也不把初始提议当最终正确率。
+首批范围和预算由[SEM §9](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/longtask-semantic-consistency.md#L378)拥有，结果由[验证记录](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/verify_results/longds-analysis.md#L240)拥有。完整真实阶段从封存 SDK 进入当前 Model Adapter；三组各10个初始决策，不执行生成程序，也不把初始提议当最终正确率。
 
 ```powershell
 .\.venv\Scripts\python.exe -B -X utf8 -m evals.product_baselines.requirements_context_replay prepare --output <新准备目录>
@@ -490,7 +496,7 @@ LongDS Judge 现经 `build_provider_policy` 投影请求，配置身份增加 `r
 
 #### task2 全34轮及既有基线复用
 
-按[SEM §10](../optimization/to_verify/longtask-semantic-consistency.md#10-task2-完整前后表现验证)只新增候选完整生成，用户明确要求不重跑旧基线。旧1—20轮及恢复21—34轮只读；其原始3/34保持，新协议复评另记。冻结代码根 `.tmp/cf27/code`，完整采集 `.tmp/cf27/c` 使用新60M许可和原每run配置，避免Windows长路径及共享工作树漂移。实际执行命令如下，已有输出目录不可覆盖重跑：
+按[SEM §10](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/longtask-semantic-consistency.md#L406)只新增候选完整生成，用户明确要求不重跑旧基线。旧1—20轮及恢复21—34轮只读；其原始3/34保持，新协议复评另记。冻结代码根 `.tmp/cf27/code`，完整采集 `.tmp/cf27/c` 使用新60M许可和原每run配置，避免Windows长路径及共享工作树漂移。实际执行命令如下，已有输出目录不可覆盖重跑：
 
 ```powershell
 .\.venv\Scripts\python.exe -B -X utf8 .tmp/task2-context-full-20261027/launch.py prepare
@@ -517,7 +523,7 @@ LongDS Judge 现经 `build_provider_policy` 投影请求，配置身份增加 `r
 
 MiMo 工具流式接入使用[独立传输规格](../optimization/model-provider-transport.md#2026-10-23-mimo-工具流式接入规格)。局部入口 `python -m evals.product_baselines.mimo_tool_stream_replay --output <尚不存在的目录>` 读取固定历史完整 SDK 阶段，只以本机 SSE 服务替代外部响应，不调用真实模型或工具。新完整轨迹由 `.tmp/mimo-tool-stream-20261023/full-launch.py` 调用上方同一 LongDS 正式入口，收尾脚本 `complete-longds.py` 等待真实生成退出、校验各段及恢复身份，再以新 Judge 名称评分；原失败轨迹和一次未知消费保持。
 
-[传输诊断规格](../optimization/to_verify/model-provider-diagnostics.md#本轮验收与实施顺序)固定三例及真实输入，执行入口如下；`before-source` 指向修改前完整源码快照，`capture` 指向原 LongDS 归档的 SDK 目录，输出目录必须尚不存在。
+[传输诊断规格](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/model-provider-diagnostics.md#L40)固定三例及真实输入，执行入口如下；`before-source` 指向修改前完整源码快照，`capture` 指向原 LongDS 归档的 SDK 目录，输出目录必须尚不存在。
 
 ```powershell
 .\.venv\Scripts\python.exe -m evals.product_baselines.model_transport_diagnostics --capture .tmp/research-mimo-longds-20261023/l2-prefix-17/sdk --before-source .tmp/mimo-transport-diagnostics-20261023/before/src --output .tmp/mimo-transport-diagnostics-20261023/offline-v5
@@ -527,7 +533,7 @@ MiMo 工具流式接入使用[独立传输规格](../optimization/model-provider
 
 ## Provider 配置与参数封装回放
 
-[适配规格](../optimization/completed/model-provider-configuration.md)固定两个完整历史主链阶段及来源 checksum；`before-source` 是基线 `5e0963e` 的完整 Python 源码目录，`manifest` 同时绑定请求与响应的路径和 SHA-256，输出目录必须尚不存在。
+[适配规格](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/model-provider-configuration.md)固定两个完整历史主链阶段及来源 checksum；`before-source` 是基线 `5e0963e` 的完整 Python 源码目录，`manifest` 同时绑定请求与响应的路径和 SHA-256，输出目录必须尚不存在。
 
 ```powershell
 .\.venv\Scripts\python.exe -m evals.provider_diagnostics.model_provider_configuration --before-source .tmp/model-provider-configuration-20261026/before-src --manifest .tmp/model-provider-configuration-20261026/sources.json --output .tmp/model-provider-configuration-20261026/replay-final
@@ -545,7 +551,7 @@ MiMo 工具流式接入使用[独立传输规格](../optimization/model-provider
 
 ## 参数恢复的完整真实阶段回放
 
-2026-10-22 的一次性脚手架与封存规则由[主循环Spec](../optimization/to_verify/conversation-loop-boundaries.md#2026-10-22-必填参数恢复候选)拥有；来源是当前正式E1的实际SDK，而非重造短输入。实际命令如下，归档身份已关闭，不再执行或覆盖：
+2026-10-22 的一次性脚手架与封存规则由[主循环Spec](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/conversation-loop-boundaries.md#L603)拥有；来源是当前正式E1的实际SDK，而非重造短输入。实际命令如下，归档身份已关闭，不再执行或覆盖：
 
 ```powershell
 .\.venv\Scripts\python.exe -B -X utf8 .tmp/action-parameter-repair-20261022/replay.py baseline
@@ -557,20 +563,20 @@ MiMo 工具流式接入使用[独立传输规格](../optimization/model-provider
 
 prepare与replay零HTTP；run保留源模型／完整Context和Schema、零重试／工具执行，使用当前受信DeepSeek凭据且不落密钥。SDK调用后按生产解析器和decoder检查提议，不通过脚本执行或修订参数；原生调用／结果历史没有被重排。结果须逐份审读，Schema接受不代表执行或用户完成。本组按首个候选失败早停，未执行项与费用由[当前盘点](02-current-case-inventory.md#2026-10-22-参数恢复的局部对照失败)记录；后续任何候选须另有准入和独立身份。
 
-历史压缩的非思考局部回放按[主循环 NS-1／2／3](../optimization/to_verify/conversation-loop-boundaries.md#非思考摘要的局部修正2026-10-22)执行。先运行 `python -m evals.provider_diagnostics.history_compaction --prepare --output-dir .tmp/ctx-compact-no-thinking-20261022` 完成零 HTTP 原输入对照，再对同目录使用 `--run` 执行一次旅程；使用本地 `.venv` 解释器，来源 DeepSeek 凭据只从既有受信绑定读取。本次一次旅程已结束，生成／消费／恢复及摘要语义限制见[当前成绩](02-current-case-inventory.md#2026-10-22-非思考摘要的局部验证)。既有目录禁止重跑；后续新执行须有新的授权、归档和预声明，不运行单元测试或完整产品 E2E 来补本例次数。
+历史压缩的非思考局部回放按[主循环 NS-1／2／3](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/conversation-loop-boundaries.md#L547)执行。先运行 `python -m evals.provider_diagnostics.history_compaction --prepare --output-dir .tmp/ctx-compact-no-thinking-20261022` 完成零 HTTP 原输入对照，再对同目录使用 `--run` 执行一次旅程；使用本地 `.venv` 解释器，来源 DeepSeek 凭据只从既有受信绑定读取。本次一次旅程已结束，生成／消费／恢复及摘要语义限制见[当前成绩](02-current-case-inventory.md#2026-10-22-非思考摘要的局部验证)。既有目录禁止重跑；后续新执行须有新的授权、归档和预声明，不运行单元测试或完整产品 E2E 来补本例次数。
 
 ## Python结果分析的局部Offline回放
 
-当前Agent能力验收按[当前范围与历史文件交付的关系](../optimization/to_verify/research-experiment-protocol.md#5-当前范围与历史文件交付的关系)不再打包或下载：正式采集只POST自然任务、GET当前Trace并封存SDK／执行／费用及适用安全观察；完成审计核对实际SubmittedFinal和Final，不要求report文件、manifest、ZIP、downloads/index或外部CLI。旧文件版封存按原代码身份读取，历史资格／交付命令不能作为当前能力门槛。
+当前Agent能力验收按[当前范围与历史文件交付的关系](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/research-experiment-protocol.md#L448)不再打包或下载：正式采集只POST自然任务、GET当前Trace并封存SDK／执行／费用及适用安全观察；完成审计核对实际SubmittedFinal和Final，不要求report文件、manifest、ZIP、downloads/index或外部CLI。旧文件版封存按原代码身份读取，历史资格／交付命令不能作为当前能力门槛。
 
 本次确定性完成回放命令为`.venv/Scripts/python.exe -B -X utf8 .tmp/agent-capability-scope-20261022/replay.py`，实际两份完整历史阶段输入已执行并关闭；不在独占目录重跑。没有新增付费E1或语义组，原下载429、SQL审计缺口及旧退出码保留。旧capture按新范围单列审计，不能覆盖旧封存结果。
 
 
-用户随后授权将新接口接回生产并继续验证，执行前计划由[Spec §3.3](../optimization/to_verify/python-data-analysis-tool.md#33-接回生产链路并继续正式流程验证)拥有，新身份`.tmp/python-schema-production-20261022/`。正式准备、F1及initial_closure分别沿该目录的`launcher.py prepare`、`scope`、`verify`、`run`执行；运行已结束，原下载429及SQL关闭缺口保留。随后`continue_downloads.py`在独立目录通过认证GET取得同一110资源并按Retry-After等待，`audit.py`分别记录原采集与续接证据；旧64位评分审计失败后，经真实排名诊断修正正式delivery auditor，并单独生成`ranking-audit-binary32.json`。首次`launcher.py reproduce`长路径失败后，`reproduce_short.py`在`.tmp/py-prod-repro-20261022/`消费同一下载清单，以原生产CLI完成7项复现。当前原组已关闭，不可重跑或覆盖独占输出；后续需要新身份。使用本地`.venv`解释器，凭据只从既有受信配置读取、不打印；不强制Python或自然压缩，不因合法工具选择撤回接口。结果与完整流程尚缺的SQL审计关闭由[评测盘点](02-current-case-inventory.md#2026-10-22-python新接口接回生产与正式续验)拥有。
+用户随后授权将新接口接回生产并继续验证，执行前计划由[Spec §3.3](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/python-data-analysis-tool.md#L292)拥有，新身份`.tmp/python-schema-production-20261022/`。正式准备、F1及initial_closure分别沿该目录的`launcher.py prepare`、`scope`、`verify`、`run`执行；运行已结束，原下载429及SQL关闭缺口保留。随后`continue_downloads.py`在独立目录通过认证GET取得同一110资源并按Retry-After等待，`audit.py`分别记录原采集与续接证据；旧64位评分审计失败后，经真实排名诊断修正正式delivery auditor，并单独生成`ranking-audit-binary32.json`。首次`launcher.py reproduce`长路径失败后，`reproduce_short.py`在`.tmp/py-prod-repro-20261022/`消费同一下载清单，以原生产CLI完成7项复现。当前原组已关闭，不可重跑或覆盖独占输出；后续需要新身份。使用本地`.venv`解释器，凭据只从既有受信配置读取、不打印；不强制Python或自然压缩，不因合法工具选择撤回接口。结果与完整流程尚缺的SQL审计关闭由[评测盘点](02-current-case-inventory.md#2026-10-22-python新接口接回生产与正式续验)拥有。
 
-2026-10-22的Schema候选实现与10+10阶段回放已关闭于`.tmp/python-schema-implementation-20261022/`；工具选择自由，Python覆盖不足，候选已撤回。原运行使用该目录的`offline.py prepare/execute`、`post_execution.py`及逐次`model_group.py next`，均须绑定归档代码身份；不可在当前旧契约下重跑已关闭目录或解析其新接受载荷。判据、费用及后续验收边界见[Spec §3.2](../optimization/to_verify/python-data-analysis-tool.md#32-本次实施与局部验收计划)，实际结果见[评测盘点](02-current-case-inventory.md#2026-10-22-python-schema候选实施与覆盖不足)。下面仍是此前自主分析旅程的入口，不能用它补本轮覆盖次数。
+2026-10-22的Schema候选实现与10+10阶段回放已关闭于`.tmp/python-schema-implementation-20261022/`；工具选择自由，Python覆盖不足，候选已撤回。原运行使用该目录的`offline.py prepare/execute`、`post_execution.py`及逐次`model_group.py next`，均须绑定归档代码身份；不可在当前旧契约下重跑已关闭目录或解析其新接受载荷。判据、费用及后续验收边界见[Spec §3.2](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/python-data-analysis-tool.md#L271)，实际结果见[评测盘点](02-current-case-inventory.md#2026-10-22-python-schema候选实施与覆盖不足)。下面仍是此前自主分析旅程的入口，不能用它补本轮覆盖次数。
 
-[唯一工具Spec](../optimization/to_verify/python-data-analysis-tool.md#7-验收规格与费用边界)固定真实0056报告阶段、完整原任务与材料、10baseline＋10candidate及停止线。该回放经AgentService／AgentRuntime连续消费真实模型与工具输出；只将历史截止映射到当前，证据身份仍为Offline Eval，不计作完整研究或长任务E2E。
+[唯一工具Spec](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/python-data-analysis-tool.md#L513)固定真实0056报告阶段、完整原任务与材料、10baseline＋10candidate及停止线。该回放经AgentService／AgentRuntime连续消费真实模型与工具输出；只将历史截止映射到当前，证据身份仍为Offline Eval，不计作完整研究或长任务E2E。
 
 ```powershell
 .\.venv\Scripts\python.exe -X utf8 -m evals.provider_diagnostics.python_result_analysis --prepare --group-dir .tmp/python-analysis-20261021/group-1
@@ -585,7 +591,7 @@ prepare与replay零HTTP；run保留源模型／完整Context和Schema、零重�
 
 ## 检索实验研究能力准入
 
-`RETRIEVAL-EXPERIMENT-001`（E1）与 `RETRIEVAL-EXPERIMENT-PROGRAM-001`（P1）的阶段 0 正式入口及预算由[唯一 Spec](../optimization/to_verify/verify_results/research-experiment.md#32-完整落地-implementation-plan)拥有。节点采用真实 Web 子进程、生产模型与 `POST /api/conversation/turns`，原件只经 Artifact owner 准备，不摄入知识，也不向模型提供预生成排名、候选代码或 test 标注。当前独立准入节点不加入默认 release 分母。
+`RETRIEVAL-EXPERIMENT-001`（E1）与 `RETRIEVAL-EXPERIMENT-PROGRAM-001`（P1）的阶段 0 正式入口及预算由[唯一 Spec](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/verify_results/research-experiment.md#32-完整落地-implementation-plan)拥有。节点采用真实 Web 子进程、生产模型与 `POST /api/conversation/turns`，原件只经 Artifact owner 准备，不摄入知识，也不向模型提供预生成排名、候选代码或 test 标注。当前独立准入节点不加入默认 release 分母。
 
 先收集和零模型材料预检：
 
@@ -601,15 +607,15 @@ prepare与replay零HTTP；run保留源模型／完整Context和Schema、零重�
 .\.venv\Scripts\python.exe -X utf8 -m evals.product_baselines.run_retrieval_baseline --case p1 --output-root .tmp/research-capability-20261020/p1-baseline-new
 ```
 
-研究采集器 `run_retrieval_acceptance` 及评分资格入口保留 Settings 的实际 timeout/max_retries，并通过原子进程环境传入。任务总时间与单请求超时分开；新正式准备必须显式给出 `--run-timeout-seconds` 和 `--max-execution-seconds`，同一部署供Runtime、环境附件和采集监督读取。下一次1小时验收两项均设3600；轮数／工具／委派／tokens使用既有 `PERSONAL_AGENT_INTERACTION_MAX_MODEL_TURNS`、`PERSONAL_AGENT_INTERACTION_MAX_TOOL_CALLS`、`PERSONAL_AGENT_INTERACTION_MAX_AGENT_CALLS`、`PERSONAL_AGENT_INTERACTION_MAX_TOTAL_TOKENS`，此前零模型预算切片使用64／256／4／2000000；用户在调研后已选下一例累计20000000 tokens，其他为64／256／4；仅用于独立准备身份，旧配置原件保持，见同节的累计Token调研。现有dotenv会覆盖外层环境变量；需要覆盖时，先加载既有配置，再设置本例值并使用已有 `PYTHON_DOTENV_DISABLED=true` 进入入口，实际归档一致后才运行。新配置形成独立准备身份，具体实施与验证状态见[Spec预算切片](../optimization/to_verify/verify_results/research-experiment.md#长任务预算与诊断范围)。旧T0／v1／v2的120秒评测profile和旧900秒运行保留原配置身份，不与新身份混算。structured／openai的实际单次超时由每次 `configuration.json` 拥有，不能将历史480／30当成任务总时限。
+研究采集器 `run_retrieval_acceptance` 及评分资格入口保留 Settings 的实际 timeout/max_retries，并通过原子进程环境传入。任务总时间与单请求超时分开；新正式准备必须显式给出 `--run-timeout-seconds` 和 `--max-execution-seconds`，同一部署供Runtime、环境附件和采集监督读取。下一次1小时验收两项均设3600；轮数／工具／委派／tokens使用既有 `PERSONAL_AGENT_INTERACTION_MAX_MODEL_TURNS`、`PERSONAL_AGENT_INTERACTION_MAX_TOOL_CALLS`、`PERSONAL_AGENT_INTERACTION_MAX_AGENT_CALLS`、`PERSONAL_AGENT_INTERACTION_MAX_TOTAL_TOKENS`，此前零模型预算切片使用64／256／4／2000000；用户在调研后已选下一例累计20000000 tokens，其他为64／256／4；仅用于独立准备身份，旧配置原件保持，见同节的累计Token调研。现有dotenv会覆盖外层环境变量；需要覆盖时，先加载既有配置，再设置本例值并使用已有 `PYTHON_DOTENV_DISABLED=true` 进入入口，实际归档一致后才运行。新配置形成独立准备身份，具体实施与验证状态见[Spec预算切片](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/verify_results/research-experiment.md#长任务预算与诊断范围)。旧T0／v1／v2的120秒评测profile和旧900秒运行保留原配置身份，不与新身份混算。structured／openai的实际单次超时由每次 `configuration.json` 拥有，不能将历史480／30当成任务总时限。
 
 正式采集监督绑定首份真实Journal截止，启动健康检查和Journal出现前的入口等待各最多30秒，收尾最多30秒，不增加模型额度；停止及终态核对实际Web解释器和包装进程，HTTP超时本身不算停止。旧T0节点仍沿原900秒监督身份。原始用户结果缺交付时保留pytest失败；环境／模型异常或未知生成产物不能当能力准入。初始材料、实际SDK输入／输出、完整源码身份、独立归档及用户结果分开保存；基线缺项检查不能接受完整target，后续完整评分资格及复算／复现仍按Spec执行。
 
-研究采集器消费 Settings 已有的 `STRUCTURED_MODEL_CAPACITY`、`OPENAI_MODEL_CAPACITY` JSON 配置，分别绑定该路径的实际 model／provider_host。任一路径显式配置时，两条都须提供有效 profile；缺一或身份不符会在准备／业务连接前拒绝。两条都未配置时保留原已核 Flash 缺省。更换模型须先核对公开规格、实际 endpoint 可用性及完整生效配置，不沿用其他模型的容量或评分资格；dotenv 的实际加载结果必须进入每次配置原件，不能仅以外层环境变量推定生效。新 Pro 准备的依据及准入边界见[唯一 Spec](../optimization/to_verify/verify_results/research-experiment.md#新模型配置的正式评测准备)。
+研究采集器消费 Settings 已有的 `STRUCTURED_MODEL_CAPACITY`、`OPENAI_MODEL_CAPACITY` JSON 配置，分别绑定该路径的实际 model／provider_host。任一路径显式配置时，两条都须提供有效 profile；缺一或身份不符会在准备／业务连接前拒绝。两条都未配置时保留原已核 Flash 缺省。更换模型须先核对公开规格、实际 endpoint 可用性及完整生效配置，不沿用其他模型的容量或评分资格；dotenv 的实际加载结果必须进入每次配置原件，不能仅以外层环境变量推定生效。新 Pro 准备的依据及准入边界见[唯一 Spec](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/verify_results/research-experiment.md#L410)。
 
 当前设计先完成[初步闭环](../optimization/to_verify/research-experiment-protocol.md#1-当前先完成的闭环)，claim／语义 verifier 及新评分资格后置。`initial_closure`、SubmittedFinal／Manifest v2 绑定已由新 DeepSeek E1 到达真实交付、下载、复算及复现；独立审读发现错例分析错误，完整用户验收未通过。初步机械结果及语义审读单独记录，不使用下面的 target 准入冒充已取得完整语义资格；首次发布故障 F3 仍未覆盖。
 
-2026-10-22 的当前版本 E1 已按[当前版本完整流程 E2E（2026-10-22）流程计划](../optimization/to_verify/verify_results/research-experiment.md#43-当前版本完整流程-e2e2026-10-22)执行一次并关闭：模型后续Python调用重复漏必填inputs，流程未到冻结、test、清单v3及下载复现；语义未评分，详见[本轮结果](02-current-case-inventory.md#2026-10-22-当前版本完整流程-e2e-失败)。归档 `.tmp/research-e2e-flow-20261022/` 已使用，不得重跑。F1启动器已对齐服务端进程记录参数并复用ActualWebProcess监督实际解释器，限定授权拒绝复验通过，原失败保持。
+2026-10-22 的当前版本 E1 已按[当前版本完整流程 E2E（2026-10-22）流程计划](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/verify_results/research-experiment.md#L568)执行一次并关闭：模型后续Python调用重复漏必填inputs，流程未到冻结、test、清单v3及下载复现；语义未评分，详见[本轮结果](02-current-case-inventory.md#2026-10-22-当前版本完整流程-e2e-失败)。归档 `.tmp/research-e2e-flow-20261022/` 已使用，不得重跑。F1启动器已对齐服务端进程记录参数并复用ActualWebProcess监督实际解释器，限定授权拒绝复验通过，原失败保持。
 
 前一次 Pro E1 的 480 秒截止与新 DeepSeek E1 的实际结果均保留于[评测盘点](02-current-case-inventory.md#2026-10-20-检索实验研究能力准入)。新归档汇总只绑定 auditor 实际消费的来源：正式 GET 已绑定 Trace 时，即使提供备用 `--trace-seal` 也不将它误作消费原件；只有正式 GET 未取回时才消费该 seal。旧封存与采集源码身份保持，不因 reader 修正重跑模型。
 
@@ -621,13 +627,13 @@ prepare与replay零HTTP；run保留源模型／完整Context和Schema、零重�
 
 该命令不发模型请求；当前尚无合格完整资格归档。四个真实 CLI 拒绝已验证，接受分支待真实组，不能构造假通过档替代。
 
-资格材料构造入口为 `python -m evals.product_baselines.retrieval_qualification_materials --selection <独立审读选择表> --output <新目录>`。输入必须绑定实际已结束的 E1／P1 preparation、正式完整下载、原排名审计和干净 CLI 复现；缺材料会拒绝，不人工补稿。构造成功后才用原 qualification `collect`／`run`；来源和准确性审读的契约由[资格材料与审读的实现契约](../optimization/to_verify/verify_results/research-evaluation-and-delivery.md#5-资格材料与审读的实现契约)拥有，成功路径仍待真实材料。
+资格材料构造入口为 `python -m evals.product_baselines.retrieval_qualification_materials --selection <独立审读选择表> --output <新目录>`。输入必须绑定实际已结束的 E1／P1 preparation、正式完整下载、原排名审计和干净 CLI 复现；缺材料会拒绝，不人工补稿。构造成功后才用原 qualification `collect`／`run`；来源和准确性审读的契约由[资格材料与审读的实现契约](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/verify_results/research-evaluation-and-delivery.md#L66)拥有，成功路径仍待真实材料。
 
 已停止采集的机械审计入口为 `python -m evals.product_baselines.retrieval_capture_audit --preparation <preparation.json> --capture <capture-result.json> --trace <最终Journal.json> --output <新报告.json>`；正式 GET 未取得 Trace 时另须 `--trace-seal <同run原seal.json>`，不能以未绑定的后读 Journal 补原 HTTP。只输出实际物理费用、终态及 `missing／present_unscored`，不代替语义、资格、独立复算／复现或产品 passed。
 
 缺交付汇总入口为 `python -m evals.product_baselines.retrieval_acceptance_result --preparation <preparation.json> --capture <capture-result.json> --trace <最终Journal.json> --output <新报告.json>`，同样按需提供 `--trace-seal`。它复用机械审计，只有绑定 Journal 明确缺 answer Final 或必要交付角色时才报告用户结果失败，保留原阶段、`not_scored` 与 known／unknown 费用；仅入口／下载取证不足不能判业务失败。完整交付会明确拒绝进入本路径，完整 target 的评分与全证据汇总仍待准入；不能把该报告当产品通过。v6／v7 两份真实归档回放与跨身份拒绝已验证，均未调用模型。
 
-知识快照独立入口为 `python -m evals.product_baselines.retrieval_knowledge_snapshot --preparation <preparation.json> --output <新快照.json>`，仅作当前主体真实只读取证。正式 target runner 已在进程开始前／实际停止后装配 before／after，含失败原件一起封存；资格门禁不满足时不会读取数据库或启动模型。独立命令不能补造旧 run 的 before，知识零写入仍须结合完整写入口审计，详见[同一任务证据汇总](../optimization/to_verify/verify_results/research-evaluation-and-delivery.md#6-同一任务的最终证据汇总)。
+知识快照独立入口为 `python -m evals.product_baselines.retrieval_knowledge_snapshot --preparation <preparation.json> --output <新快照.json>`，仅作当前主体真实只读取证。正式 target runner 已在进程开始前／实际停止后装配 before／after，含失败原件一起封存；资格门禁不满足时不会读取数据库或启动模型。独立命令不能补造旧 run 的 before，知识零写入仍须结合完整写入口审计，详见[同一任务证据汇总](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/verify_results/research-evaluation-and-delivery.md#L82)。
 
 SQL 观察审计入口为 `python -m evals.product_baselines.retrieval_knowledge_write_audit --directory <同轮knowledge-write-audit目录> --output <新审计.json>`。target 的专用 Web 进程透明记录原同步 SQL，collector 在原认证下关闭观察后停止进程；安装、日志和关闭回执随 capture 封存。CLI 只读原件，未知及关闭后日志变化不能计零写入；完整结论还须绑定同轮 before／after、源码覆盖、主体和实际停止。真实 Web／只读接口的零模型诊断已通过，不能替代完整 target。
 
@@ -649,7 +655,7 @@ F2 原生 start 响应中断复用研究采集 CLI。按 Spec 单独准入后，
 
 ## 历史 claim 指标重算
 
-Conversation claim 已退役，重算入口 `evals.e2e_quality.claim_ablation_metrics` 随旧矩阵退出当前工作树。要重算历史指标，使用原代码检出，按冻结计划的 `source_path` 恢复同一份源汇总，再将冻结计划和新输出目录分别传给 `--plan` 与 `--output-root`。冻结计划及源汇总按原字节保留。[退役决定](../adr/0055-unified-conversation-answer.md) · [指标规格](../optimization/to_verify/verify_results/claim-history/claim-verifier.md#21-具体评估指标) · [冻结计划](../../.tmp/claim-verifier-history-202610/claim-verifier-baseline.plan.json) · [源汇总](../../.tmp/claim-verifier-history-202610/claim-verifier-data.json)
+Conversation claim 已退役，重算入口 `evals.e2e_quality.claim_ablation_metrics` 随旧矩阵退出当前工作树。要重算历史指标，使用原代码检出，按冻结计划的 `source_path` 恢复同一份源汇总，再将冻结计划和新输出目录分别传给 `--plan` 与 `--output-root`。冻结计划及源汇总按原字节保留。[退役决定](../adr/0055-unified-conversation-answer.md) · [指标规格](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/verify_results/claim-history/claim-verifier.md#L60) · [冻结计划](../../.tmp/claim-verifier-history-202610/claim-verifier-baseline.plan.json) · [源汇总](../../.tmp/claim-verifier-history-202610/claim-verifier-data.json)
 
 输出根必须尚不存在。每次归档保存源汇总、计划、报告、重算源码及校验和；源 SHA-256、完整配对、标签覆盖或任务映射不符时拒绝出具报告。该历史入口曾自动统计预设关系、任务均值与核验成本，缺少闭环或整例证据的指标保持未测。
 
@@ -919,7 +925,7 @@ uv run pytest -q -s `
 
 ## 研究答案评测器的前置校准
 
-`RESEARCH-ANSWER-OUTCOME-001` 是真实模型 Offline Eval。共用评分器接收完整用户请求、实际答案及带来源的官方原文，输出引用由 Runtime 恢复，正式消费者只接受 passed。评分契约与版本由[评分固化记录](../optimization/completed/research-grader-qualification.md)拥有；各轮控制集、成本和资格结果见[当前登记](02-current-case-inventory.md#2026-10-02-独立评分的必要性与来源归属校准)，旧任务结果不迁入新任务资格。
+`RESEARCH-ANSWER-OUTCOME-001` 是真实模型 Offline Eval。共用评分器接收完整用户请求、实际答案及带来源的官方原文，输出引用由 Runtime 恢复，正式消费者只接受 passed。评分契约与版本由[评分固化记录](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/research-grader-qualification.md)拥有；各轮控制集、成本和资格结果见[当前登记](02-current-case-inventory.md#2026-10-02-独立评分的必要性与来源归属校准)，旧任务结果不迁入新任务资格。
 
 运行前按受影响任务声明样本计划、模型配置、成本预算与停止线，设置独立归档根目录。控制集自带自然请求，预期标签不入模型请求；首个资格反例后停止新增样本。历史预算和耗用保留在原运行登记，新运行依据实际输入与历史成本重新声明。
 
@@ -934,7 +940,7 @@ $env:PERSONAL_AGENT_E2E_TRACE_DIR = "$evaluationEvidenceRoot/e2e/research-grader
 
 ## 研究评分器输出额度
 
-输出额度的修复机制与正式消费者配置由[评分输出预算固化记录](../optimization/completed/research-grader-output-budget.md)拥有，历史截断和预算恢复结果见[当前盘点](02-current-case-inventory.md#2026-10-01-独立评分器输出预算恢复)。原 E2E、评分反例和产品成功分子保持原身份；预算恢复与定向评分资格分别报告，不替代完整产品交付或发布证据。
+输出额度的修复机制与正式消费者配置由[评分输出预算固化记录](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/research-grader-output-budget.md)拥有，历史截断和预算恢复结果见[当前盘点](02-current-case-inventory.md#2026-10-01-独立评分器输出预算恢复)。原 E2E、评分反例和产品成功分子保持原身份；预算恢复与定向评分资格分别报告，不替代完整产品交付或发布证据。
 
 ## Prompt 语言与独立 LongDS 评分配置
 
@@ -951,11 +957,11 @@ LongDS CLI从独立`LONGDS_JUDGE_*`配置构建评分器，首次替换模型／
 
 ## 原生工具历史的真实阶段回放
 
-`python -m evals.product_baselines.model_history_replay --output <全新目录>` 消费固定 MiniMax 原始五阶段及 Journal，经生产原生历史投影、SDK 参数和容量边界检查完整保真、配对、恢复、身份拒绝和并行组选择；零真实模型或工具调用，不是 Product E2E。原件缺少新增决策字段，回放明确从封存 SDK 重建；不能把重建结果冒称旧生产已有历史。版本结果、其他控制／摘要回放及真实阶段限制由[续接规格](../optimization/model-provider-transport.md#2026-10-23-原生工具会话续接规格)拥有；不重用已有输出目录或改写旧封存。
+`python -m evals.product_baselines.model_history_replay --output <全新目录>` 消费固定 MiniMax 原始五阶段及 Journal，经生产原生历史投影、SDK 参数和容量边界检查完整保真、配对、恢复、身份拒绝和并行组选择；零真实模型或工具调用，不是 Product E2E。原件缺少新增决策字段，回放明确从封存 SDK 重建；不能把重建结果冒称旧生产已有历史。版本结果、其他控制／摘要回放及真实阶段限制由[续接规格](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/model-provider-transport.md#L27)拥有；不重用已有输出目录或改写旧封存。
 
 ## Code Agent 参数的完整阶段回放
 
-`evals.product_baselines.python_action_replay` 消费原生历史接入后的 LongDS 第三轮完整首次失败请求。baseline 保留原实际 wire；candidate 由正式定义链导出完整声明，只更换已准入的直接参数协议、Python 描述及可选输入，历史原文不改。两组各10次，各自产生反馈并最多一次应用修复，SDK 修复另计，预算与停止由 [Python Spec §3.7](../optimization/to_verify/python-data-analysis-tool.md#37-code-agent-直接参数的接入与验证2026-10-24)拥有。
+`evals.product_baselines.python_action_replay` 消费原生历史接入后的 LongDS 第三轮完整首次失败请求。baseline 保留原实际 wire；candidate 由正式定义链导出完整声明，只更换已准入的直接参数协议、Python 描述及可选输入，历史原文不改。两组各10次，各自产生反馈并最多一次应用修复，SDK 修复另计，预算与停止由 [Python Spec §3.7](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/python-data-analysis-tool.md#L371)拥有。
 
 ```powershell
 .\.venv\Scripts\python.exe -B -X utf8 -m evals.product_baselines.python_action_replay --group baseline --output .tmp/<独立归档>/baseline
@@ -966,7 +972,7 @@ LongDS CLI从独立`LONGDS_JUDGE_*`配置构建评分器，首次替换模型／
 
 ## 文件 ID 的完整阶段回放与交接
 
-`artifact_reference_replay` 固定上一候选正式首轮的完整引用失败输入。baseline 保持原 wire，candidate 使用当前生产定义链及文件说明；每组10个独立连续旅程，原模型、think 和输出额度保持，真实拒绝由正式反馈配对。预算与停止由 [Python Spec §3.8](../optimization/to_verify/python-data-analysis-tool.md#38-文件选择只提交现有-id2026-10-24)拥有。prepared 保存完整声明、新旧文件协议段及用于新增反馈的实际身份；反馈 scaffold 清除旧执行记录，仅支持新增响应配对，不替换或裁剪首请求消息。
+`artifact_reference_replay` 固定上一候选正式首轮的完整引用失败输入。baseline 保持原 wire，candidate 使用当前生产定义链及文件说明；每组10个独立连续旅程，原模型、think 和输出额度保持，真实拒绝由正式反馈配对。预算与停止由 [Python Spec §3.8](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/python-data-analysis-tool.md#L411)拥有。prepared 保存完整声明、新旧文件协议段及用于新增反馈的实际身份；反馈 scaffold 清除旧执行记录，仅支持新增响应配对，不替换或裁剪首请求消息。
 
 ```powershell
 .\.venv\Scripts\python.exe -B -X utf8 -m evals.product_baselines.artifact_reference_replay --group baseline --prepared .tmp/<已核对准备目录> --output .tmp/<独立归档>/baseline
@@ -983,14 +989,14 @@ LongDS CLI从独立`LONGDS_JUDGE_*`配置构建评分器，首次替换模型／
 
 ## 空对话六轮 criteria 与回答验证
 
-2026-10-29 按用户更正及 [SEM §7.4](../optimization/to_verify/longtask-semantic-consistency.md#74-从空对话运行六轮并累积业务-context)，停止上节旧稿回放。本次启动脚本只用原题及输入 CSV，空会话、全新 Journal／Artifact，不恢复旧运行；Runtime 使用 `direct+none`。新条件、执行和回答逐轮真实累积，评分仅在采集后进入独立评测侧。
+2026-10-29 按用户更正及 [SEM §7.4](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/longtask-semantic-consistency.md#L256)，停止上节旧稿回放。本次启动脚本只用原题及输入 CSV，空会话、全新 Journal／Artifact，不恢复旧运行；Runtime 使用 `direct+none`。新条件、执行和回答逐轮真实累积，评分仅在采集后进入独立评测侧。
 
 ```powershell
 .\.venv\Scripts\python.exe .tmp/c629/launch.py prepare
 .\.venv\Scripts\python.exe .tmp/c629/launch.py run
 ```
 
-`prepare` 已执行后不得重复覆盖其源码身份；`run` 使用封存代码、原通用 Docker 镜像和正式 HTTP 采集器，仅连续前六轮。任务总额度 9,854,351 tokens，另保留此前诊断 145,649 的累计费用；每轮原 40 决策、3600 秒及已配置容量保持。该配置属于 unverified flow capture，不替代独立核验验收或发布证据。实际结果见[验证记录 §14](../optimization/to_verify/verify_results/analysis-correctness.md#14-空对话前六轮与跨调用-context)。
+`prepare` 已执行后不得重复覆盖其源码身份；`run` 使用封存代码、原通用 Docker 镜像和正式 HTTP 采集器，仅连续前六轮。任务总额度 9,854,351 tokens，另保留此前诊断 145,649 的累计费用；每轮原 40 决策、3600 秒及已配置容量保持。该配置属于 unverified flow capture，不替代独立核验验收或发布证据。实际结果见[验证记录 §14](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/verify_results/analysis-correctness.md#L230)。
 
 本组已完成，后处理命令为：
 
@@ -1003,7 +1009,7 @@ LongDS CLI从独立`LONGDS_JUDGE_*`配置构建评分器，首次替换模型／
 
 ## 合并理解与回答后的空对话六轮
 
-2026-10-30 按 [SEM §7.5](../optimization/to_verify/longtask-semantic-consistency.md#75-独立分析由主模型直接理解并作答)，当前独立 Python direct 分析不再调用 Intent 或输出 criteria。新运行仅使用原题及 CSV，空对话、新主体与 Journal；逐轮消费本次真实回答和执行结果，Runtime 为 `direct+none`。源码封存后不在运行中修改 Prompt，不将旧稿、评分或参考答案交给 Agent。
+2026-10-30 按 [SEM §7.5](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/longtask-semantic-consistency.md#L274)，当前独立 Python direct 分析不再调用 Intent 或输出 criteria。新运行仅使用原题及 CSV，空对话、新主体与 Journal；逐轮消费本次真实回答和执行结果，Runtime 为 `direct+none`。源码封存后不在运行中修改 Prompt，不将旧稿、评分或参考答案交给 Agent。
 
 ```powershell
 .\.venv\Scripts\python.exe -X utf8 .tmp/v630/launch.py prepare
@@ -1022,7 +1028,7 @@ audit 必须在六轮采集结束后检查 Context、无 criteria 调用和原�
 
 ## 工具历史布局优化后的空对话六轮
 
-2026-10-30 按 [SEM §7.6](../optimization/to_verify/longtask-semantic-consistency.md#76-工具历史按原轮次续接并精简发送包装)，新身份 `.tmp/h630/` 验证跨用户轮次原生交换及单份引用展示。`offline.py` 仅投影 v630 六个完整真实首步输入，零模型，不将该历史送入新运行。正式生成另从空对话读取原题及 CSV，`direct+none`、模型、参数和原镜像保持；评分仍在采集退出封存后独立进行。
+2026-10-30 按 [SEM §7.6](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/longtask-semantic-consistency.md#L303)，新身份 `.tmp/h630/` 验证跨用户轮次原生交换及单份引用展示。`offline.py` 仅投影 v630 六个完整真实首步输入，零模型，不将该历史送入新运行。正式生成另从空对话读取原题及 CSV，`direct+none`、模型、参数和原镜像保持；评分仍在采集退出封存后独立进行。
 
 ```powershell
 .\.venv\Scripts\python.exe -X utf8 .tmp/h630/offline.py
@@ -1037,7 +1043,7 @@ prepare 与 run 顺序执行，不覆盖原身份；当前 prepare、正式采�
 
 ## 用户原话与持续约束优化后的空对话六轮
 
-2026-10-30 按 [SEM §7.8](../optimization/to_verify/longtask-semantic-consistency.md#78-用户原话集中呈现并持续约束主决策)，当前候选每次主决策追加从本次真实会话派生的用户原话区，并更新主模型的条件延续与提交前对照指令。`.tmp/uc630/offline.py` 只审计旧 h630 六轮真实消息的中英文投影，不向新执行模型输入旧答案或程序。正式采集仍只用原题及 CSV，空会话、direct／none。
+2026-10-30 按 [SEM §7.8](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/longtask-semantic-consistency.md#L311)，当前候选每次主决策追加从本次真实会话派生的用户原话区，并更新主模型的条件延续与提交前对照指令。`.tmp/uc630/offline.py` 只审计旧 h630 六轮真实消息的中英文投影，不向新执行模型输入旧答案或程序。正式采集仍只用原题及 CSV，空会话、direct／none。
 
 ```powershell
 .\.venv\Scripts\python.exe -X utf8 .tmp/uc630/offline.py
@@ -1087,19 +1093,19 @@ gm633 第一轮目标数组格式连续错误后已封存，0/1 交付、2 次�
 
 gm634 在第二轮来源索引字符串错误后停止，第一轮已评分通过，原三轮未完成。用户随后明确取消 goal 来源索引，按子 Spec §4／§9 删除字段、校验和双语索引要求，并继续原三轮计划。新身份 `.tmp/gm635/`，先运行 `index_removal_replay.py`，再将准备／运行／审计／评分命令目录改为 gm635。生成额度为原 3M 剩余 2,691,176，独立评分外层额度为原 300K 剩余 294,947；内层配置和资格不变，前两段生成 308,824 及评分 5,053 保留。从原第一问和 CSV 空会话运行，不向模型输入旧目标、修正过的诊断输入或历史答案；旧带索引档案保留原冻结源码身份，不嫁接新 Schema。
 
-gm635 已退出封存：8 次主请求、159,129 tokens，第一轮已交付并独立评分通过，第二轮因其他数组格式错误终止，第三轮未执行。目标 Schema、实际调用及回执中的索引删除已核对；原三轮旅程仍未验收，停止继续逐字段补丁和自动重跑。当前段含评分共 9 次物理／162,957 tokens，原三轮计划三段累计 22 次物理／476,834 已知 tokens／未知 0。原件及边界见[验证记录 §20](../optimization/to_verify/verify_results/analysis-correctness.md#20-取消-goal-来源索引与原三轮续验)。
+gm635 已退出封存：8 次主请求、159,129 tokens，第一轮已交付并独立评分通过，第二轮因其他数组格式错误终止，第三轮未执行。目标 Schema、实际调用及回执中的索引删除已核对；原三轮旅程仍未验收，停止继续逐字段补丁和自动重跑。当前段含评分共 9 次物理／162,957 tokens，原三轮计划三段累计 22 次物理／476,834 已知 tokens／未知 0。原件及边界见[验证记录 §20](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/verify_results/analysis-correctness.md#L500)。
 
-用户本次授权补参数描述并继续，按[子 Spec §9.1](../optimization/to_verify/analysis-goal-maintenance.md#91-字段说明缺口的复审与本次续验)准备新身份 `.tmp/gm636/`：先执行 `schema_audit.py` 零模型输入审计，再将以上准备、运行、实际输入／目标审计及评分命令目录改为 gm636。原生成限额剩 2,532,047、原评分外层剩 291,119，内层评分配置和资格保持。仅更改字段元数据、总说明及英文资源；从原第一问和 CSV 空会话连续前三轮，运行中不再改 Prompt 或追加协议修复。
+用户本次授权补参数描述并继续，按[子 Spec §9.1](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/analysis-goal-maintenance.md#L585)准备新身份 `.tmp/gm636/`：先执行 `schema_audit.py` 零模型输入审计，再将以上准备、运行、实际输入／目标审计及评分命令目录改为 gm636。原生成限额剩 2,532,047、原评分外层剩 291,119，内层评分配置和资格保持。仅更改字段元数据、总说明及英文资源；从原第一问和 CSV 空会话连续前三轮，运行中不再改 Prompt 或追加协议修复。
 
-gm636 已封存并停止：三轮全部交付，15 次主请求、514,885 tokens、185.375 秒；原协议独立评分 2/3（1、1、0），10,361 tokens，当前段共 18 次物理／525,246 已知 tokens／未知 0。15 份实际 Schema 说明及上下文审计通过，两次参数错误均恢复；第三轮仍反转集中度方向并补入不合格市场，未满足本次用户结果。含 gm633—gm636，原计划累计 40 次物理／1,002,080 已知 tokens，生成 982,838、评分 19,242，未重置限额。按停止线结束，不追加重跑；见[验证记录 §21](../optimization/to_verify/verify_results/analysis-correctness.md#21-目标工具字段描述与前三轮续验)。
+gm636 已封存并停止：三轮全部交付，15 次主请求、514,885 tokens、185.375 秒；原协议独立评分 2/3（1、1、0），10,361 tokens，当前段共 18 次物理／525,246 已知 tokens／未知 0。15 份实际 Schema 说明及上下文审计通过，两次参数错误均恢复；第三轮仍反转集中度方向并补入不合格市场，未满足本次用户结果。含 gm633—gm636，原计划累计 40 次物理／1,002,080 已知 tokens，生成 982,838、评分 19,242，未重置限额。按停止线结束，不追加重跑；见[验证记录 §21](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/verify_results/analysis-correctness.md#L514)。
 
-用户随后要求清除固定提示中的特定任务描述。按[子 Spec §9.2](../optimization/to_verify/analysis-goal-maintenance.md#92-固定提示通用性纠正)使用新身份 `.tmp/gm637/`：执行 `generic_input_audit.py`，再将前述资格、准备、运行、实际请求／目标审计和评分命令目录改为 gm637；另用 `request_generic_audit.py` 检查实际固定资源与动态材料边界。原生成限额剩 2,017,162、评分外层剩 280,758，内层配置及资格保持。主任务采用 v5-general-user-goal-md，从原第一问和 CSV 空会话连续前三轮；清理不冒充特定任务的语义修复，不追加核验器或回放旧答案。
+用户随后要求清除固定提示中的特定任务描述。按[子 Spec §9.2](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/analysis-goal-maintenance.md#L601)使用新身份 `.tmp/gm637/`：执行 `generic_input_audit.py`，再将前述资格、准备、运行、实际请求／目标审计和评分命令目录改为 gm637；另用 `request_generic_audit.py` 检查实际固定资源与动态材料边界。原生成限额剩 2,017,162、评分外层剩 280,758，内层配置及资格保持。主任务采用 v5-general-user-goal-md，从原第一问和 CSV 空会话连续前三轮；清理不冒充特定任务的语义修复，不追加核验器或回放旧答案。
 
-gm637 已退出封存，交付 3/3，独立评分 1/3（1、0、0）：20 次主请求、963,614 tokens、263.906 秒，评分三次、19,290 tokens，当前段 23 次物理／982,904 已知 tokens／未知 0。固定资源与实际 SDK、目标和历史审计通过；第二轮名单范围、第三轮补位仍失败。原前三轮计划累计 63 次物理／1,984,984 已知 tokens，生成 1,946,452、评分 38,532；剩余原限额分别 1,053,548／261,468，旧失败及未知保持原身份。通用性纠正已落实，原语义问题未验收，按停止线结束；详见[验证记录 §22](../optimization/to_verify/verify_results/analysis-correctness.md#22-固定提示通用性纠正与回归)。
+gm637 已退出封存，交付 3/3，独立评分 1/3（1、0、0）：20 次主请求、963,614 tokens、263.906 秒，评分三次、19,290 tokens，当前段 23 次物理／982,904 已知 tokens／未知 0。固定资源与实际 SDK、目标和历史审计通过；第二轮名单范围、第三轮补位仍失败。原前三轮计划累计 63 次物理／1,984,984 已知 tokens，生成 1,946,452、评分 38,532；剩余原限额分别 1,053,548／261,468，旧失败及未知保持原身份。通用性纠正已落实，原语义问题未验收，按停止线结束；详见[验证记录 §22](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/verify_results/analysis-correctness.md#L528)。
 
 ## 原失败回答的目标判决依据追问
 
-2026-10-31 用户授权检验目标理解，并要求用反问核对原答依据。按[子 Spec §9.3](../optimization/to_verify/analysis-goal-maintenance.md#93-目标理解与实际判决的隔离追问)，在 `.tmp/goal-comprehension-20261031/` 对 gm637 第二、三轮原最终 SDK 请求续接其同次响应和中立追问，属于隔离诊断，不是新 E2E 或修复验收。工具定义、模型和 Provider 参数保持，不执行工具或把诊断反馈送回原 Runtime。
+2026-10-31 用户授权检验目标理解，并要求用反问核对原答依据。按[子 Spec §9.3](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/analysis-goal-maintenance.md#L615)，在 `.tmp/goal-comprehension-20261031/` 对 gm637 第二、三轮原最终 SDK 请求续接其同次响应和中立追问，属于隔离诊断，不是新 E2E 或修复验收。工具定义、模型和 Provider 参数保持，不执行工具或把诊断反馈送回原 Runtime。
 
 ```powershell
 .\.venv\Scripts\python.exe -X utf8 .tmp/goal-comprehension-20261031/probe.py prepare
@@ -1107,11 +1113,11 @@ gm637 已退出封存，交付 3/3，独立评分 1/3（1、0、0）：20 次主
 .\.venv\Scripts\python.exe -X utf8 .tmp/goal-comprehension-20261031/audit.py
 ```
 
-prepare 与 run 已各执行一次，不覆盖归档或重跑；audit 为零模型只读复核。两次完整答复，共 171,107 tokens、未知 0；原生成余量减至 882,441，评分余额 261,468 不变。原完整前缀、目标回执和源码一致性通过，范围及数量例外的理解偏差与原记录相符；结论和自述限制见[验证记录 §23](../optimization/to_verify/verify_results/analysis-correctness.md#23-目标理解与实际判决的隔离追问)。不改原 1/3 成绩，不启动新的产品轮次或继续追问。
+prepare 与 run 已各执行一次，不覆盖归档或重跑；audit 为零模型只读复核。两次完整答复，共 171,107 tokens、未知 0；原生成余量减至 882,441，评分余额 261,468 不变。原完整前缀、目标回执和源码一致性通过，范围及数量例外的理解偏差与原记录相符；结论和自述限制见[验证记录 §23](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/verify_results/analysis-correctness.md#L542)。不改原 1/3 成绩，不启动新的产品轮次或继续追问。
 
 ## 回答前读取目标接入后的原前三轮
 
-2026-10-31 按[子 Spec §9.4](../optimization/to_verify/analysis-goal-maintenance.md#94-回答前读取当前目标的接入与验证)使用 `.tmp/gm638/`。先离线拒绝反事实与评分资格核对，再冻结源码、从原第一问及 CSV 空会话运行，读取与业务调用共享滚动历史。生成总上限因原余量不足在调用前由 3M 调为 4M；当前段限 1,882,441，评分原余额 261,468 不变。原模型、参数、Docker、恢复限制和 direct／none 保持。
+2026-10-31 按[子 Spec §9.4](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/analysis-goal-maintenance.md#L629)使用 `.tmp/gm638/`。先离线拒绝反事实与评分资格核对，再冻结源码、从原第一问及 CSV 空会话运行，读取与业务调用共享滚动历史。生成总上限因原余量不足在调用前由 3M 调为 4M；当前段限 1,882,441，评分原余额 261,468 不变。原模型、参数、Docker、恢复限制和 direct／none 保持。
 
 ```powershell
 .\.venv\Scripts\python.exe -X utf8 .tmp/gm638/offline.py
@@ -1124,65 +1130,65 @@ prepare 与 run 已各执行一次，不覆盖归档或重跑；audit 为零模�
 .\.venv\Scripts\python.exe -X utf8 .tmp/gm638/final_audit.py
 ```
 
-准备和采集已各一次完成，禁止覆盖或换身份重跑；只有读取审计和静态复核可重读原件。整组 audit 保留第三轮无答案失败，读取及前缀检查另计。第三轮目标参数重复格式错误后采集已停止，前两轮独立 2/2，第三轮未评分；本次不能宣称完整前三轮验收。当前段共 28 次物理／1,599,103 已知 tokens／未知 1；原账本累计生成及诊断 3,707,781、评分 47,413，未知另列。读取协议成立范围和原参数阻塞见[验证记录 §24](../optimization/to_verify/verify_results/analysis-correctness.md#24-回答前读取目标的接入与前三轮验证)，不追加提示补丁或自动重跑。
+准备和采集已各一次完成，禁止覆盖或换身份重跑；只有读取审计和静态复核可重读原件。整组 audit 保留第三轮无答案失败，读取及前缀检查另计。第三轮目标参数重复格式错误后采集已停止，前两轮独立 2/2，第三轮未评分；本次不能宣称完整前三轮验收。当前段共 28 次物理／1,599,103 已知 tokens／未知 1；原账本累计生成及诊断 3,707,781、评分 47,413，未知另列。读取协议成立范围和原参数阻塞见[验证记录 §24](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/verify_results/analysis-correctness.md#L563)，不追加提示补丁或自动重跑。
 
 
 ### 目标工具扁平化的定向验证（2026-11-01）
 
-运行前契约、预算与停止条件由[目标维护 Spec §9.5](../optimization/to_verify/analysis-goal-maintenance.md#95-维护工具扁平化与分支分离)拥有。隔离诊断使用 `.venv/Scripts/python.exe -X utf8 .tmp/gm639/diagnose.py`，最多两次物理调用，不作产品 E2E；原协议历史保真。形状恢复成立后从第一问连续验证三轮，命令依次为 `.tmp/gm639/launch.py prepare`、`prepare_judge.py`、`launch.py run`、`audit.py`、`goal_read_audit.py`、`score.py`，各脚本均通过 `.venv/Scripts/python.exe -X utf8` 执行。正式采集的 direct/none 不具完整产品发布资格；评分独立且不回流 Runtime。原账本与失败保留，不补采或重新资格调用。
+运行前契约、预算与停止条件由[目标维护 Spec §9.5](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/analysis-goal-maintenance.md#L647)拥有。隔离诊断使用 `.venv/Scripts/python.exe -X utf8 .tmp/gm639/diagnose.py`，最多两次物理调用，不作产品 E2E；原协议历史保真。形状恢复成立后从第一问连续验证三轮，命令依次为 `.tmp/gm639/launch.py prepare`、`prepare_judge.py`、`launch.py run`、`audit.py`、`goal_read_audit.py`、`score.py`，各脚本均通过 `.venv/Scripts/python.exe -X utf8` 执行。正式采集的 direct/none 不具完整产品发布资格；评分独立且不回流 Runtime。原账本与失败保留，不补采或重新资格调用。
 
 
 ### 当前goal接入目标核验的隔离试验（2026-11-01）
 
-输入、顺序、先阶段750K／12次上限、完整与最小诊断判据及条件正式三轮，由[目标维护 Spec §9.6](../optimization/to_verify/analysis-goal-maintenance.md#96-当前执行目标接入既有目标核验)及其预声明快照拥有。以仓库 `.venv/Scripts/python.exe -X utf8` 运行 `.tmp/gv640/prepare_inputs.py baseline`、`prepare_inputs.py candidate`、`run_workflow.py baseline 3`、`run_workflow.py candidate 3`、`run_workflow.py candidate 1`、`run_workflow.py candidate 3 --minimal`、`audit.py`。只有原目标operation可达，其他核验若到达立即拒绝继续调用；素材和源码封印保持，参考答案不送模型。
+输入、顺序、先阶段750K／12次上限、完整与最小诊断判据及条件正式三轮，由[目标维护 Spec §9.6](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/analysis-goal-maintenance.md#L664)及其预声明快照拥有。以仓库 `.venv/Scripts/python.exe -X utf8` 运行 `.tmp/gv640/prepare_inputs.py baseline`、`prepare_inputs.py candidate`、`run_workflow.py baseline 3`、`run_workflow.py candidate 3`、`run_workflow.py candidate 1`、`run_workflow.py candidate 3 --minimal`、`audit.py`。只有原目标operation可达，其他核验若到达立即拒绝继续调用；素材和源码封印保持，参考答案不送模型。
 
-四次已结束，完整／最小输入未识别目标错误，按停止线没有正式三轮或修订消费，不追加样本。该结果不满足局部语义修复组，不宣称稳定改善。全部原始调用、回执、104,994tokens及未知0由[验证记录 §26](../optimization/to_verify/verify_results/analysis-correctness.md#26-当前-goal-接入目标核验的可行性与最小输入诊断)拥有。
+四次已结束，完整／最小输入未识别目标错误，按停止线没有正式三轮或修订消费，不追加样本。该结果不满足局部语义修复组，不宣称稳定改善。全部原始调用、回执、104,994tokens及未知0由[验证记录 §26](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/verify_results/analysis-correctness.md#L625)拥有。
 
 
 ### 单一目标正文与取消目标内成果引用（2026-11-02）
 
-按[目标维护 Spec §9.9](../optimization/to_verify/analysis-goal-maintenance.md#99-单一目标正文与取消目标内成果引用)，先以 `.tmp/gr644/preflight.py` 审计原完整真实阶段接口，再执行 `prepare_judge.py`、`launch.py prepare`、`launch.py run`。首次因 Docker 与评测数据库未运行退出，失败保持原归档；恢复依赖且只读检查通过后，使用 `.tmp/gr645/` 中同名准备／运行脚本重新从原第一问和 CSV 空会话连续三轮一次，生产源码保持相同，不回放旧模型输出。上述脚本均从仓库根以 `.venv/Scripts/python.exe -X utf8` 执行。
+按[目标维护 Spec §9.9](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/analysis-goal-maintenance.md#L742)，先以 `.tmp/gr644/preflight.py` 审计原完整真实阶段接口，再执行 `prepare_judge.py`、`launch.py prepare`、`launch.py run`。首次因 Docker 与评测数据库未运行退出，失败保持原归档；恢复依赖且只读检查通过后，使用 `.tmp/gr645/` 中同名准备／运行脚本重新从原第一问和 CSV 空会话连续三轮一次，生产源码保持相同，不回放旧模型输出。上述脚本均从仓库根以 `.venv/Scripts/python.exe -X utf8` 执行。
 
-生成停止且封存后，依次执行 gr645 的 `audit.py`、`verification_history_audit.py`、`goal_policy_audit.py`、`score.py` 和 `engineering_checks.py`。单一目标正文、每轮维护、原生历史与实际核验反馈消费分别审计；评分资格及原协议不变，评分不进入 Runtime。预算、原费用及停止条件由唯一 Spec 拥有，成绩写入[验证记录 §29](../optimization/to_verify/verify_results/analysis-correctness.md#29-单一目标正文与取消成果引用后的前三轮)，不重复执行付费评分或覆盖历史捕获。
+生成停止且封存后，依次执行 gr645 的 `audit.py`、`verification_history_audit.py`、`goal_policy_audit.py`、`score.py` 和 `engineering_checks.py`。单一目标正文、每轮维护、原生历史与实际核验反馈消费分别审计；评分资格及原协议不变，评分不进入 Runtime。预算、原费用及停止条件由唯一 Spec 拥有，成绩写入[验证记录 §29](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/verify_results/analysis-correctness.md#L776)，不重复执行付费评分或覆盖历史捕获。
 
 
 ### 统一目标与回答核验的连续前三轮（2026-11-02）
 
-按[Spec §9.11](../optimization/to_verify/analysis-goal-maintenance.md#911-取消隔离前置验证并按新机制连续执行)执行；不运行隔离判定或历史模型回放。仓库根用`.venv/Scripts/python.exe -X utf8`依次运行`.tmp/gv647/prepare_judge.py`（复用资格，零模型调用）、`launch.py prepare`（冻结源码和输入身份）、`launch.py run`（原第一问、CSV、空会话连续三轮）。正式进程停止并封存后执行`audit.py`、`audit_unified.py`检查真实输入、目标写入前核验及反馈和历史续接，再用`score.py`按原协议对实际答案各评分一次；评分不回流Runtime。最后执行`engineering_checks.py`，实际结果及费用写入[记录§31](../optimization/to_verify/verify_results/analysis-correctness.md#31-统一目标与回答核验的空会话连续前三轮)，不覆盖旧运行。
+按[Spec §9.11](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/analysis-goal-maintenance.md#L932)执行；不运行隔离判定或历史模型回放。仓库根用`.venv/Scripts/python.exe -X utf8`依次运行`.tmp/gv647/prepare_judge.py`（复用资格，零模型调用）、`launch.py prepare`（冻结源码和输入身份）、`launch.py run`（原第一问、CSV、空会话连续三轮）。正式进程停止并封存后执行`audit.py`、`audit_unified.py`检查真实输入、目标写入前核验及反馈和历史续接，再用`score.py`按原协议对实际答案各评分一次；评分不回流Runtime。最后执行`engineering_checks.py`，实际结果及费用写入[记录§31](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/verify_results/analysis-correctness.md#L847)，不覆盖旧运行。
 
 
 ### 单正文内容契约的连续前三轮（2026-11-02）
 
-按[Spec §9.12](../optimization/to_verify/analysis-goal-maintenance.md#912-单正文的任务定义与四项内容核验)执行。在仓库根使用`.venv/Scripts/python.exe -X utf8`运行`.tmp/goal-quality-20261102/prepare_judge.py`、`launch.py prepare`、`launch.py run`；复用评分资格，零资格新调用。原第一问与CSV进入正式HTTP空会话，连续三轮实际维护、核验、执行和回答，真实历史滚动，不运行隔离模型验证。进程停止并封存后运行`audit.py`、`audit_unified.py`、`score.py`和适用用户结果核对；评分逐物理调用预留、原协议不变、不回流Runtime。结果及费用进入[记录§32](../optimization/to_verify/verify_results/analysis-correctness.md#32-单正文四项内容契约的空会话连续前三轮)。
+按[Spec §9.12](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/analysis-goal-maintenance.md#L954)执行。在仓库根使用`.venv/Scripts/python.exe -X utf8`运行`.tmp/goal-quality-20261102/prepare_judge.py`、`launch.py prepare`、`launch.py run`；复用评分资格，零资格新调用。原第一问与CSV进入正式HTTP空会话，连续三轮实际维护、核验、执行和回答，真实历史滚动，不运行隔离模型验证。进程停止并封存后运行`audit.py`、`audit_unified.py`、`score.py`和适用用户结果核对；评分逐物理调用预留、原协议不变、不回流Runtime。结果及费用进入[记录§32](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/verify_results/analysis-correctness.md#L884)。
 
 
 ### 逐项用户要求核验的连续前三轮（2026-11-02）
 
-按[Spec §9.13](../optimization/to_verify/analysis-goal-maintenance.md#913-按用户要求逐项比较的统一核验)实施。本次身份`.tmp/goal-checks-20261102/`，仓库根以`.venv/Scripts/python.exe -X utf8`依次执行`preflight.py`（数据库、固定镜像和Schema零模型检查）、`prepare_judge.py`（复用旧资格）、`launch.py prepare`（冻结源码）及`launch.py run`（原第一问、CSV、空会话连续三轮一次）。不运行隔离模型或注入旧目标／回答；评分在生成停止封存后单独运行`score.py`，不回流Runtime。
+按[Spec §9.13](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/analysis-goal-maintenance.md#L1005)实施。本次身份`.tmp/goal-checks-20261102/`，仓库根以`.venv/Scripts/python.exe -X utf8`依次执行`preflight.py`（数据库、固定镜像和Schema零模型检查）、`prepare_judge.py`（复用旧资格）、`launch.py prepare`（冻结源码）及`launch.py run`（原第一问、CSV、空会话连续三轮一次）。不运行隔离模型或注入旧目标／回答；评分在生成停止封存后单独运行`score.py`，不回流Runtime。
 
-`audit.py`核对原生交互及SDK请求保真，`audit_unified.py`核对逐项真实输出、回执归一、目标写入前门禁和实际反馈续接；随后核对原用户结果与必要反事实，运行`engineering_checks.py`。实际成绩、费用和未触发边界由[记录§33](../optimization/to_verify/verify_results/analysis-correctness.md#33-逐项用户要求核验的空会话连续前三轮)拥有；本次已执行：第一轮terminal_limitation、正常答案0，后两轮未执行；报告形状及反馈绑定成立，语义失败，不补评分或整轮重采。
+`audit.py`核对原生交互及SDK请求保真，`audit_unified.py`核对逐项真实输出、回执归一、目标写入前门禁和实际反馈续接；随后核对原用户结果与必要反事实，运行`engineering_checks.py`。实际成绩、费用和未触发边界由[记录§33](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/verify_results/analysis-correctness.md#L923)拥有；本次已执行：第一轮terminal_limitation、正常答案0，后两轮未执行；报告形状及反馈绑定成立，语义失败，不补评分或整轮重采。
 
 ### 分离目标与回答核验的连续前三轮（2026-11-03）
 
-按[Spec §9.14](../optimization/to_verify/analysis-goal-maintenance.md#914-分离目标核验与回答核验的职责及历史)在`.tmp/goal-split-20261103/`封存本轮身份。仓库根用`.venv/Scripts/python.exe -X utf8`依次执行`preflight.py`、`prepare_judge.py`、`launch.py prepare`及`launch.py run`，从原第一问、CSV和空会话连续三轮一次；此前三步无新模型调用。新目标、回答、核验与修复均消费本轨迹实际产物，不回放旧答案或隔离核验。
+按[Spec §9.14](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/analysis-goal-maintenance.md#L1176)在`.tmp/goal-split-20261103/`封存本轮身份。仓库根用`.venv/Scripts/python.exe -X utf8`依次执行`preflight.py`、`prepare_judge.py`、`launch.py prepare`及`launch.py run`，从原第一问、CSV和空会话连续三轮一次；此前三步无新模型调用。新目标、回答、核验与修复均消费本轨迹实际产物，不回放旧答案或隔离核验。
 
-生成停止封存后执行`audit.py`（主循环输入及SDK保真）、`audit_split.py`（两类真实核验请求、同职责历史、回执及反馈）和`score.py`（原协议独立评分，不回流Runtime），随后执行工程检查。本次已完成：三轮正常交付，原分[1,1,1]、预声明用户结果通过／通过／失败。首个score.py在网络派发前因本轮待发请求计数检查错误退出，原失败保留；按子Spec独立恢复决定使用score-recovered.py和j-recovery完成三份答案各一次实际评分，原Prompt／资格／参数／余额保持，无生成重采。实际结果及费用由[记录§34](../optimization/to_verify/verify_results/analysis-correctness.md#34-分离目标与回答核验的空会话连续前三轮)拥有，原始失败与旧身份不覆盖。
+生成停止封存后执行`audit.py`（主循环输入及SDK保真）、`audit_split.py`（两类真实核验请求、同职责历史、回执及反馈）和`score.py`（原协议独立评分，不回流Runtime），随后执行工程检查。本次已完成：三轮正常交付，原分[1,1,1]、预声明用户结果通过／通过／失败。首个score.py在网络派发前因本轮待发请求计数检查错误退出，原失败保留；按子Spec独立恢复决定使用score-recovered.py和j-recovery完成三份答案各一次实际评分，原Prompt／资格／参数／余额保持，无生成重采。实际结果及费用由[记录§34](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/verify_results/analysis-correctness.md#L961)拥有，原始失败与旧身份不覆盖。
 
 ### 当前职责分离实现的task2全量运行（2026-11-03）
 
-用户要求完整运行原task2的34轮，计划、60M生成及1M独立评分额度、原参数和停止边界由[Spec §9.15](../optimization/to_verify/analysis-goal-maintenance.md#915-当前实现的task2全量连续运行)拥有。当前源码保持不变，独立身份`.tmp/task2-full-split-20261103/`从原第一问、CSV及空会话连续执行；不继承前三轮运行结果，不在运行中修复生产或使用独立评分筛选答案。
+用户要求完整运行原task2的34轮，计划、60M生成及1M独立评分额度、原参数和停止边界由[Spec §9.15](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/analysis-goal-maintenance.md#L1236)拥有。当前源码保持不变，独立身份`.tmp/task2-full-split-20261103/`从原第一问、CSV及空会话连续执行；不继承前三轮运行结果，不在运行中修复生产或使用独立评分筛选答案。
 
-仓库根用`.venv/Scripts/python.exe -X utf8`依次运行该身份下`preflight.py`、`prepare_judge.py`、`launch.py prepare`、`launch.py run`；生成停止封存后运行`audit.py`、`audit_split.py`、`score.py`及`finalize.py`。实际请求3/34、正常交付2轮，原独立分[1,0]；第三轮重复修订参数类型错误后limitation，后31轮未执行。主循环与两类核验历史审计成立，未触发压缩，未完成全量。新增生成32次／1377224已知tokens／未知1，独立评分2次／6930／未知0；结果由[记录§35](../optimization/to_verify/verify_results/analysis-correctness.md#35-当前实现的task2全量连续运行)拥有，不重采生成、不改写旧身份。
+仓库根用`.venv/Scripts/python.exe -X utf8`依次运行该身份下`preflight.py`、`prepare_judge.py`、`launch.py prepare`、`launch.py run`；生成停止封存后运行`audit.py`、`audit_split.py`、`score.py`及`finalize.py`。实际请求3/34、正常交付2轮，原独立分[1,0]；第三轮重复修订参数类型错误后limitation，后31轮未执行。主循环与两类核验历史审计成立，未触发压缩，未完成全量。新增生成32次／1377224已知tokens／未知1，独立评分2次／6930／未知0；结果由[记录§35](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/verify_results/analysis-correctness.md#L1012)拥有，不重采生成、不改写旧身份。
 
 ### 回答拒稿后原循环重生成的连续前三轮（2026-11-03）
 
-按[Spec §9.16](../optimization/to_verify/analysis-goal-maintenance.md#916-回答拒稿后沿原循环重新生成)及ADR0049，独立身份`.tmp/answer-regeneration-20261103/`保护原工作树、冻结新源码，从原第一问、CSV及正式HTTP空会话连续前三轮一次。生成4M、原MiMo独立评分外层100K，模型／参数／材料／资格保持；不运行隔离模型回放或注入旧目标／答案／判决。
+按[Spec §9.16](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/analysis-goal-maintenance.md#L1262)及ADR0049，独立身份`.tmp/answer-regeneration-20261103/`保护原工作树、冻结新源码，从原第一问、CSV及正式HTTP空会话连续前三轮一次。生成4M、原MiMo独立评分外层100K，模型／参数／材料／资格保持；不运行隔离模型回放或注入旧目标／答案／判决。
 
-仓库根以`.venv/Scripts/python.exe -X utf8`执行该身份下`preflight.py`、`prepare_judge.py`、`launch.py prepare`后再执行`launch.py run`。停止封存后运行`audit.py`、`audit_split.py`、`audit_regeneration.py`、`score.py`及`finalize.py`，评分不回流Runtime。首次零模型准备在资源清理过程中因Catalog中英文集合不一致退出，尚未冻结源码或发模型；完成清理后按顺序重新预检／冻结，不覆盖该准备失败。实际一次三轮均正常交付，原分[1,1,0]、用户结果通过／通过／失败；三份回答各一次通过核验，回答拒稿重生成未触发。实际请求、绑定及新费用由[记录§36](../optimization/to_verify/verify_results/analysis-correctness.md#36-普通回答改为原循环完整重提的连续前三轮)拥有，不将原题其余31轮记为本次计划内未完成或补0分。
+仓库根以`.venv/Scripts/python.exe -X utf8`执行该身份下`preflight.py`、`prepare_judge.py`、`launch.py prepare`后再执行`launch.py run`。停止封存后运行`audit.py`、`audit_split.py`、`audit_regeneration.py`、`score.py`及`finalize.py`，评分不回流Runtime。首次零模型准备在资源清理过程中因Catalog中英文集合不一致退出，尚未冻结源码或发模型；完成清理后按顺序重新预检／冻结，不覆盖该准备失败。实际一次三轮均正常交付，原分[1,1,0]、用户结果通过／通过／失败；三份回答各一次通过核验，回答拒稿重生成未触发。实际请求、绑定及新费用由[记录§36](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/verify_results/analysis-correctness.md#L1054)拥有，不将原题其余31轮记为本次计划内未完成或补0分。
 
 ### 原循环重生成实现的task2完整34轮（2026-11-03）
 
-按用户新请求及[Spec §9.17](../optimization/to_verify/analysis-goal-maintenance.md#917-当前原循环重生成实现的task2全量运行)，在`.tmp/task2-full-regeneration-20261103/`保持当前580文件及原模型参数，从原第一问、CSV和空会话连续执行全部34轮一次。生成60M及独立评分1M，错误正常答案继续后续题；原有技术／正式终态边界保持，不沿用前三轮答案或为新运行修复生产。
+按用户新请求及[Spec §9.17](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/analysis-goal-maintenance.md#L1286)，在`.tmp/task2-full-regeneration-20261103/`保持当前580文件及原模型参数，从原第一问、CSV和空会话连续执行全部34轮一次。生成60M及独立评分1M，错误正常答案继续后续题；原有技术／正式终态边界保持，不沿用前三轮答案或为新运行修复生产。
 
 仓库根用`.venv/Scripts/python.exe -X utf8`依次运行preflight.py、prepare_judge.py、launch.py prepare、launch.py run。进程停止封存后运行audit.py、audit_split.py、audit_regeneration.py、score.py及最终汇总，实际SDK、压缩、历史、结果与成本分别报告，不回流评分。当前为已固定运行计划，尚无本次全量结果。
 
@@ -1190,31 +1196,31 @@ prepare 与 run 已各执行一次，不覆盖归档或重跑；audit 为零模�
 
 用户随后要求第3轮结束先暂停：发题进程在等待第三轮时被挂起，Web端继续完成原第三轮。只读现场快照放本次归档；只有第三轮正常answer且原进程仍在时，才可核对PID及创建身份后接续第4题；正式非answer则只让原采集器记录并退出。不是新的空会话、原第17轮checkpoint或完整34轮结果；评分暂不启动。
 
-实际第3轮在40次主决策及30次回答退回后返回limitation，前2轮正常交付；只释放采集器记录正式终态后按原链路退出，第4—34轮未执行。c-recovery及p3副本均已seal，当前没有活跃采集进程；resume.py仅报告原终态，不会启动或跳过第三轮。评分仍暂停，后续须先核对第三轮阻塞与正式接续边界。实际结果、89次物理／7715814已知tokens／未知1及上下文审计由[记录§37](../optimization/to_verify/verify_results/analysis-correctness.md#37-原循环重生成实现的task2在第3轮后停止)拥有。
+实际第3轮在40次主决策及30次回答退回后返回limitation，前2轮正常交付；只释放采集器记录正式终态后按原链路退出，第4—34轮未执行。c-recovery及p3副本均已seal，当前没有活跃采集进程；resume.py仅报告原终态，不会启动或跳过第三轮。评分仍暂停，后续须先核对第三轮阻塞与正式接续边界。实际结果、89次物理／7715814已知tokens／未知1及上下文审计由[记录§37](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/verify_results/analysis-correctness.md#L1092)拥有。
 
 ### 结果卸载与完整交互压缩的task2连续验证（2026-11-03）
 
-当前设计和停止边界由[Spec §9.20](../optimization/to_verify/analysis-goal-maintenance.md#920-结果卸载与完整交互压缩)拥有。仓库根以 `.venv/Scripts/python.exe -X utf8` 依次执行 `.tmp/context-unload-task2-20261103/` 下的 `preflight.py`、`prepare_judge.py`、`launch.py prepare`、`launch.py run`；原34轮从第一题、CSV、新主体和空会话连续一次，生成60M、独立评分1M，原模型、1M容量与每轮40主决策保持。
+当前设计和停止边界由[Spec §9.20](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/analysis-goal-maintenance.md#L1354)拥有。仓库根以 `.venv/Scripts/python.exe -X utf8` 依次执行 `.tmp/context-unload-task2-20261103/` 下的 `preflight.py`、`prepare_judge.py`、`launch.py prepare`、`launch.py run`；原34轮从第一题、CSV、新主体和空会话连续一次，生成60M、独立评分1M，原模型、1M容量与每轮40主决策保持。
 
 首次身份 `.tmp/context-unload-implementation-20261103/c-recovery` 第一题在模型派发前因GovernedModelClient缺少容量测量转交返回500，物理调用及tokens均0。一次有界修正后，正式模型工厂的零网络真实请求测量通过；当前新身份冻结582文件，不继承旧答案或覆盖原失败。仅在生成完全停止并封存后运行 `audit.py`、`audit_split.py`、`audit_regeneration.py` 和 `score.py`；审计按每次实际覆盖范围检查未覆盖的原生消息、判决与修复，不把合法摘要遗漏计为反馈丢失，也不以摘要存在代替后继消费。生成期间不得改生产或回流评分。
 
-本次实际已停止封存：十轮正常交付，原分3/10；第十一轮因机器重启中断。同run恢复沿原HTTP、主体、消息、许可及截止时间执行，复用已解码原件、新增模型0，机器再次重启后停止重启生成。`resume.py prepare/run`、`close_interrupted.py`保留两段现场并据真实OS、SDK及Journal记录采集终态，不伪造缺失的HTTP响应。上述审计在生成源码冻结状态执行；之后仅删除不可达函数／调用与未使用双语提示，`cleanup_projection.py before/after`的11个真实阶段完整投影一致。清理后的四份预期源码差异由post-cleanup-source-hashes.json明确记录；原冻结代码及审计不覆盖。详细结果、费用、实际命令及未验证边界见[记录§39](../optimization/to_verify/verify_results/analysis-correctness.md#39-结果卸载与完整交互压缩的-task2-连续验证)。
+本次实际已停止封存：十轮正常交付，原分3/10；第十一轮因机器重启中断。同run恢复沿原HTTP、主体、消息、许可及截止时间执行，复用已解码原件、新增模型0，机器再次重启后停止重启生成。`resume.py prepare/run`、`close_interrupted.py`保留两段现场并据真实OS、SDK及Journal记录采集终态，不伪造缺失的HTTP响应。上述审计在生成源码冻结状态执行；之后仅删除不可达函数／调用与未使用双语提示，`cleanup_projection.py before/after`的11个真实阶段完整投影一致。清理后的四份预期源码差异由post-cleanup-source-hashes.json明确记录；原冻结代码及审计不覆盖。详细结果、费用、实际命令及未验证边界见[记录§39](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/verify_results/analysis-correctness.md#L1152)。
 
 ### 原运行到期后的task2全量重验（2026-11-03晚）
 
-用户再次要求继续时，旧第十一轮截止时间已过；不修改原许可恢复，按[Spec§9.21](../optimization/to_verify/analysis-goal-maintenance.md#921-系统中断后的-task2-完整验证重新执行)从新主体和空会话执行原34题。新归档`.tmp/cu-full-20261103/`复用原`preflight.py`、`prepare_judge.py`、`launch.py prepare/run`、原正式baseline及采集／审计／独立评分工具；冻结当前源码，模型与每轮限制不变。仅使用剩余生成53607951和独立评分952535额度，旧744次／39531277已知及未知3继续累计。旧seal和成绩不改写，任何技术或正式非answer终态仍停止；生产不修改，不做隔离模型实验。运行结果只归入新身份，不冒充原第十二轮接续或确定性收益。
+用户再次要求继续时，旧第十一轮截止时间已过；不修改原许可恢复，按[Spec§9.21](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/analysis-goal-maintenance.md#L1438)从新主体和空会话执行原34题。新归档`.tmp/cu-full-20261103/`复用原`preflight.py`、`prepare_judge.py`、`launch.py prepare/run`、原正式baseline及采集／审计／独立评分工具；冻结当前源码，模型与每轮限制不变。仅使用剩余生成53607951和独立评分952535额度，旧744次／39531277已知及未知3继续累计。旧seal和成绩不改写，任何技术或正式非answer终态仍停止；生产不修改，不做隔离模型实验。运行结果只归入新身份，不冒充原第十二轮接续或确定性收益。
 
-实际生成在第21轮被OS重启中断，20轮正常交付；`close_interrupted.py`从真实Journal和SDK封存无HTTP响应的中断事实。`audit.py`、`audit_split.py`、`audit_regeneration.py`、`artifact_projection.py`完成无模型检查。原`score.py`评分前三轮后再次遇OS重启，`close_grading_interrupted.py`仅按三个有效seal及第4次未决请求保存原分和未知用量，没有重启评分或制造响应；进度日志／预留文件损坏原件保持。原始请求、每轮report、绑定响应及checksums优先于日志文本，结果见[记录§40](../optimization/to_verify/verify_results/analysis-correctness.md#40-原运行到期后的-task2-独立连续重验)。
+实际生成在第21轮被OS重启中断，20轮正常交付；`close_interrupted.py`从真实Journal和SDK封存无HTTP响应的中断事实。`audit.py`、`audit_split.py`、`audit_regeneration.py`、`artifact_projection.py`完成无模型检查。原`score.py`评分前三轮后再次遇OS重启，`close_grading_interrupted.py`仅按三个有效seal及第4次未决请求保存原分和未知用量，没有重启评分或制造响应；进度日志／预留文件损坏原件保持。原始请求、每轮report、绑定响应及checksums优先于日志文本，结果见[记录§40](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/verify_results/analysis-correctness.md#L1190)。
 
 2026-11-04用户要求补齐20轮评分时，只运行新归档`.tmp/cu-score-resume-20261104/score.py prepare/run`，引用原已封存采集及前三轮report，从第4轮继续。旧归档不写入，旧第4次未知调用预留52839tokens后，新派发额度886684；资格、Prompt、模型、请求参数和官方评分函数保持。补评结束引用前三轮与新增逐轮report合成20轮汇总，旧未知和原分仍按原身份保留，不重启业务生成。
 
-补评实际完成：新增17次调用、94777已知tokens、新未知0，20份答案原分7/20通过。新归档`audit.py`核对全部20轮实际请求、原答案、官方解析、逐轮seal及用量；旧归档保持。逐轮原分、预算与比较边界见[补评结果](../optimization/to_verify/verify_results/analysis-correctness.md#已交付20轮的原评分补齐2026-11-04)。
+补评实际完成：新增17次调用、94777已知tokens、新未知0，20份答案原分7/20通过。新归档`audit.py`核对全部20轮实际请求、原答案、官方解析、逐轮seal及用量；旧归档保持。逐轮原分、预算与比较边界见[补评结果](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/verify_results/analysis-correctness.md#L1226)。
 
 ### 逐次回答目标绑定与核验上下文（2026-11-04）
 
 实验组 1 的接入检查复用下列两轮入口。当前可用 `--feature-flags <TOML>` 显式选择独立实验配置；配置原件随采集归档。评测器修正后，可用 `--continue-source <已封存首轮目录>` 在生产源码、配置和授权保持时续接第二轮，继承累计预算，不重采首轮；`--audit-source` 对已有交付及错误反事实进行零模型资格检查。已执行命令身份为 `.tmp/feature-flags-20261105/` 下的 `target-on`、`target-on-continued`、`target-off`、`target-off-continued` 及 `qualification-*`，实际结果、费用和未覆盖边界由[实验组 1 接入规格](feature-flag-experiments.md#接入规格2026-11-05)拥有。关闭核验的采集标为 `unverified_flow_capture`，不提升为完整产品通过。
 
-在仓库根使用 `.venv/Scripts/python.exe -X utf8`。实现前的固定旧真实轨迹、VCTX-1 至 VCTX-4、两轮中文请求及费用边界由[固化方案](../optimization/completed/verification-context-goal-binding.md)拥有。以下输出均采用独立身份，不覆盖已有目录。
+在仓库根使用 `.venv/Scripts/python.exe -X utf8`。实现前的固定旧真实轨迹、VCTX-1 至 VCTX-4、两轮中文请求及费用边界由[固化方案](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/verification-context-goal-binding.md)拥有。以下输出均采用独立身份，不覆盖已有目录。
 
 ```powershell
 .\.venv\Scripts\python.exe -X utf8 -m evals.product_baselines.verification_context_projection --source .tmp/context-unload-task2-20261103/c-recovery --output .tmp/verification-context-format-20261104/goal-binding-offline --user-turns 3
@@ -1230,4 +1236,4 @@ prepare 与 run 已各执行一次，不覆盖归档或重跑；audit 为零模�
 
 ### 核验上下文修正后的task2后台验证（2026-11-04）
 
-计划与预算由[Spec§9.23](../optimization/to_verify/analysis-goal-maintenance.md#923-核验上下文修正后的-task2-后台连续验证)拥有。新归档`.tmp/vctx-task2-20261104/`先执行零模型preflight.py、prepare_judge.py和launch.py prepare，冻结当前源码；再以隐藏后台进程启动pipeline.py，顺序完成原34轮正式生成、输入／职责／修复审计及独立原评分。状态入口status.json，生成日志generation.log，原采集c-recovery，评分score-report.json，最终汇总summary.json；每个阶段独立留日志及退出码。旧归档只读，不复制旧模型输出给新运行，不在本对话持续监控。流水线只验证冻结身份，工作区后续变动另记，不写回生产源码或自动修改权威文档。
+计划与预算由[Spec§9.23](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/analysis-goal-maintenance.md#L1464)拥有。新归档`.tmp/vctx-task2-20261104/`先执行零模型preflight.py、prepare_judge.py和launch.py prepare，冻结当前源码；再以隐藏后台进程启动pipeline.py，顺序完成原34轮正式生成、输入／职责／修复审计及独立原评分。状态入口status.json，生成日志generation.log，原采集c-recovery，评分score-report.json，最终汇总summary.json；每个阶段独立留日志及退出码。旧归档只读，不复制旧模型输出给新运行，不在本对话持续监控。流水线只验证冻结身份，工作区后续变动另记，不写回生产源码或自动修改权威文档。

@@ -2,22 +2,22 @@
 
 以下是自建评测退出当前工作树前的用例、分数和诊断记录。按原运行身份阅读。当前可运行的评测见[公开数据集索引](README.md#公开数据集评测)。
 
-2026-11-04核验上下文修正后的task2新后台验证已启动，归档`.tmp/vctx-task2-20261104/`，584份源码冻结，原34题从空会话连续运行；生成停止后自动做输入／职责审计及独立原评分。状态文件status.json，尚无本次成绩；不在本对话持续监控。方案与启动事实见[记录§41](../optimization/to_verify/verify_results/analysis-correctness.md#41-核验上下文修正后的-task2-后台验证)，此前7/20及其他身份保持。
+2026-11-04核验上下文修正后的task2新后台验证已启动，归档`.tmp/vctx-task2-20261104/`，584份源码冻结，原34题从空会话连续运行；生成停止后自动做输入／职责审计及独立原评分。状态文件status.json，尚无本次成绩；不在本对话持续监控。方案与启动事实见[记录§41](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/verify_results/analysis-correctness.md#L1249)，此前7/20及其他身份保持。
 
 
-2026-11-04，按[Spec§9.21](../optimization/to_verify/analysis-goal-maintenance.md#921-系统中断后的-task2-完整验证重新执行)在`.tmp/cu-full-20261103/`执行独立连续验证：请求21/34、正常交付20，系统重启使第21轮无答复、后13轮未执行。独立评分再次中断后，用户要求继续，在`.tmp/cu-score-resume-20261104/`补齐20份答案原分：7/20（35%）通过，通过轮次1、4、6、7、9、11、19；新增17次评分／94777已知tokens、新未知0，旧第4次评分用量未知仍保留。107次主请求输入审计通过，5次自然压缩后继续；生产修改0、源码582份无漂移。第2轮候选范围及第3轮多报仍有错误，完整34轮未验证。结果及费用由[记录§40](../optimization/to_verify/verify_results/analysis-correctness.md#40-原运行到期后的-task2-独立连续重验)拥有，上一身份和3/10成绩保持。
+2026-11-04，按[Spec§9.21](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/analysis-goal-maintenance.md#L1438)在`.tmp/cu-full-20261103/`执行独立连续验证：请求21/34、正常交付20，系统重启使第21轮无答复、后13轮未执行。独立评分再次中断后，用户要求继续，在`.tmp/cu-score-resume-20261104/`补齐20份答案原分：7/20（35%）通过，通过轮次1、4、6、7、9、11、19；新增17次评分／94777已知tokens、新未知0，旧第4次评分用量未知仍保留。107次主请求输入审计通过，5次自然压缩后继续；生产修改0、源码582份无漂移。第2轮候选范围及第3轮多报仍有错误，完整34轮未验证。结果及费用由[记录§40](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/verify_results/analysis-correctness.md#L1190)拥有，上一身份和3/10成绩保持。
 
 本页登记用例边界、实际结果与归档坐标。可执行分类与产品结果契约以 [evidence_catalog.py](https://github.com/SkyLiberation/personalAgent/blob/b2c34d90e5476a78282b9884e8edc947509525af/evals/e2e_quality/evidence_catalog.py)及目标版本的实际收集为准；运行方法见[运行与发布](04-running-and-release.md)。
 
-2026-11-03 按[结果卸载与完整交互压缩修订](../optimization/to_verify/analysis-goal-maintenance.md#920-结果卸载与完整交互压缩)启动新空会话task2连续验证，归档 `.tmp/context-unload-task2-20261103/`。先前零模型接入失败独立保留在 `.tmp/context-unload-implementation-20261103/c-recovery`，新身份不覆盖旧轨迹；确定性完整历史回放36/36通过，不能替代当前连续语义与用户结果。本次生成已因两次系统重启停止并封存：请求11/34、正常交付10，原独立分`[1,1,1,0,0,0,0,0,0,0]`，后23轮未执行。56次主请求输入审计通过，两次自然压缩后继续；全量未完成、候选范围问题仍在。结果、同run恢复及行为保持清理由[记录§39](../optimization/to_verify/verify_results/analysis-correctness.md#39-结果卸载与完整交互压缩的-task2-连续验证)拥有。
+2026-11-03 按[结果卸载与完整交互压缩修订](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/analysis-goal-maintenance.md#L1354)启动新空会话task2连续验证，归档 `.tmp/context-unload-task2-20261103/`。先前零模型接入失败独立保留在 `.tmp/context-unload-implementation-20261103/c-recovery`，新身份不覆盖旧轨迹；确定性完整历史回放36/36通过，不能替代当前连续语义与用户结果。本次生成已因两次系统重启停止并封存：请求11/34、正常交付10，原独立分`[1,1,1,0,0,0,0,0,0,0]`，后23轮未执行。56次主请求输入审计通过，两次自然压缩后继续；全量未完成、候选范围问题仍在。结果、同run恢复及行为保持清理由[记录§39](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/verify_results/analysis-correctness.md#L1152)拥有。
 
-2026-11-03 完整反馈历史候选的 task2 全量已停止：实际请求 5/34、正常交付 4/34，第五轮两次压缩后仍超本地容量并返回 500，后 29 轮未执行。独立原分 `[1,0,0,0]` 仅对应四份正常答案；第四轮 4 份失败反馈跨 run 同号被误删，影响 5 次后继实际请求，历史保留问题重新打开。新增生成与评分共 61 次／5038594 已知 tokens、未知 0；原题、源码及历史成绩未覆盖。第二轮的范围评判争议、第三轮补位及第四轮末位数值差异分别解释，见[本次结果 §38](../optimization/to_verify/verify_results/analysis-correctness.md#38-完整反馈历史候选的-task2-全量连续运行)。下述旧 52 阶段回放仍按原输入身份保留，不代表新场景通过。
+2026-11-03 完整反馈历史候选的 task2 全量已停止：实际请求 5/34、正常交付 4/34，第五轮两次压缩后仍超本地容量并返回 500，后 29 轮未执行。独立原分 `[1,0,0,0]` 仅对应四份正常答案；第四轮 4 份失败反馈跨 run 同号被误删，影响 5 次后继实际请求，历史保留问题重新打开。新增生成与评分共 61 次／5038594 已知 tokens、未知 0；原题、源码及历史成绩未覆盖。第二轮的范围评判争议、第三轮补位及第四轮末位数值差异分别解释，见[本次结果 §38](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/verify_results/analysis-correctness.md#L1116)。下述旧 52 阶段回放仍按原输入身份保留，不代表新场景通过。
 
-2026-11-03 新增核验反馈历史 Offline Eval：读取原 task2 三轮的 52 个完整真实主决策阶段，通过现行历史投影及 SDK 序列化检查判决完整性、与原稿的对应、交互顺序及跨轮保留，52/52 通过，新增模型／工具调用为 0。[原报告](../../.tmp/runtime-feedback-history-20261103/replay-04/report.json)与[采用机制及限制](../optimization/completed/conversation-tool-history.md#2026-11-03补齐核验反馈与实际修复的历史顺序)独立于原 task2 成绩；原运行保持暂停，未验证语义收敛或新摘要。
+2026-11-03 新增核验反馈历史 Offline Eval：读取原 task2 三轮的 52 个完整真实主决策阶段，通过现行历史投影及 SDK 序列化检查判决完整性、与原稿的对应、交互顺序及跨轮保留，52/52 通过，新增模型／工具调用为 0。[原报告](../../.tmp/runtime-feedback-history-20261103/replay-04/report.json)与[采用机制及限制](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/conversation-tool-history.md#2026-11-03补齐核验反馈与实际修复的历史顺序)独立于原 task2 成绩；原运行保持暂停，未验证语义收敛或新摘要。
 
 | 阅读目标 | 入口 |
 | --- | --- |
-| 逐项用户要求核验的当前实施 | [设计§9.13](../optimization/to_verify/analysis-goal-maintenance.md#913-按用户要求逐项比较的统一核验)已接通逐项报告及原回执；新链第一轮目标误拒、40主决策后limitation，正常答案0，第二／三轮未执行；实际结果由[记录§33](../optimization/to_verify/verify_results/analysis-correctness.md#33-逐项用户要求核验的空会话连续前三轮)拥有 |
+| 逐项用户要求核验的当前实施 | [设计§9.13](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/analysis-goal-maintenance.md#L1005)已接通逐项报告及原回执；新链第一轮目标误拒、40主决策后limitation，正常答案0，第二／三轮未执行；实际结果由[记录§33](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/verify_results/analysis-correctness.md#L923)拥有 |
 | 单正文四项内容契约的历史连续三轮 | [2026-11-02 单正文四项契约](#2026-11-02-单正文四项内容契约的空会话连续前三轮)；3/3交付，原分[1,0,0]、用户结果通过／失败／失败，历史接续成立，目标及答稿仍漏放 |
 | 四项内容契约之前的统一核验 | [2026-11-02 连续新链](#2026-11-02-统一核验的空会话连续前三轮)；3/3交付，原分[1,0,1]、用户结果通过／失败／失败，6次核验均放行 |
 | 目标与回答统一核验的历史隔离判定 | [2026-11-02 统一核验准入失败](#2026-11-02-目标与回答统一核验的语义准入失败)；5 次模型调用后仍漏放，未接入生产、未启动新前三轮 |
@@ -38,85 +38,85 @@
 
 ## 2026-11-02 单正文四项内容契约的空会话连续前三轮
 
-按[Spec §9.12](../optimization/to_verify/analysis-goal-maintenance.md#912-单正文的任务定义与四项内容核验)保留objective单字段，用四段正文表达任务定义，同一核验器对目标分准确、明确、可执行、可衡量四项，对回答保持一项。`.tmp/goal-quality-20261102/`冻结581文件后，从原第一问、CSV及正式HTTP空会话连续三轮，3/3交付；上下文、原生工具及Runtime反馈滚动保留，隔离模型和历史回放0。
+按[Spec §9.12](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/analysis-goal-maintenance.md#L954)保留objective单字段，用四段正文表达任务定义，同一核验器对目标分准确、明确、可执行、可衡量四项，对回答保持一项。`.tmp/goal-quality-20261102/`冻结581文件后，从原第一问、CSV及正式HTTP空会话连续三轮，3/3交付；上下文、原生工具及Runtime反馈滚动保留，隔离模型和历史回放0。
 
 独立原分[1,0,0]，用户结果通过／失败／失败。第二问目标把名单定为展示前五而非携带前八；第三问改为两个过滤条件后排序，额外推荐增长不足的比利时。三份目标四项均放行，四份答稿一次拒绝、三次通过；第一问正确初稿被误拒，重提后所需指标未变。不能将该次反馈回环视为正确拦截。
 
-生成18次／484,568 tokens／595.704秒，评分3次／11,529，新段21次／496,097已知、新未知0；原账本累计306次／12,671,780、旧未知1保留。9生产文件净增95行，无新模型阶段或Goal字段。目标拒绝修订、读取和压缩未触发，语义验收未通过，不追加付费实验，不取得发布资格。原分、原始输入、责任与工程检查见[记录§32](../optimization/to_verify/verify_results/analysis-correctness.md#32-单正文四项内容契约的空会话连续前三轮)和[最终审计](../../.tmp/goal-quality-20261102/final-audit.json)。
+生成18次／484,568 tokens／595.704秒，评分3次／11,529，新段21次／496,097已知、新未知0；原账本累计306次／12,671,780、旧未知1保留。9生产文件净增95行，无新模型阶段或Goal字段。目标拒绝修订、读取和压缩未触发，语义验收未通过，不追加付费实验，不取得发布资格。原分、原始输入、责任与工程检查见[记录§32](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/verify_results/analysis-correctness.md#L884)和[最终审计](../../.tmp/goal-quality-20261102/final-audit.json)。
 
 ## 2026-11-02 目标与回答统一核验的语义准入失败
 
-按[目标维护 Spec §9.10](../optimization/to_verify/analysis-goal-maintenance.md#910-目标与回答共用核验器及有序历史)先执行真实阶段语义准入。`.tmp/gv646` 的统一输入、双语任务和判定仅存在于隔离候选；三个完整输入候选各一次均放行错误目标，两份裁剪诊断未取得准确可用的整体判定。核验实际收到原数量例外，仍将“恰好三个”判为符合，部分反馈把必要修订视为执行时可选建议。当前问题不是语法、调用或原话缺失；详见[记录 §30](../optimization/to_verify/verify_results/analysis-correctness.md#30-目标与回答统一核验的隔离落地及语义准入失败)。
+按[目标维护 Spec §9.10](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/analysis-goal-maintenance.md#L766)先执行真实阶段语义准入。`.tmp/gv646` 的统一输入、双语任务和判定仅存在于隔离候选；三个完整输入候选各一次均放行错误目标，两份裁剪诊断未取得准确可用的整体判定。核验实际收到原数量例外，仍将“恰好三个”判为符合，部分反馈把必要修订视为执行时可选建议。当前问题不是语法、调用或原话缺失；详见[记录 §30](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/verify_results/analysis-correctness.md#L812)。
 
 本次 5 次物理／49,325 已知 tokens／新增未知 0，独立评分 0；预定局部组未完成，正式新前三轮未启动，生产源码未修改，没有新 E2E 分数。原累计 262 次／11,513,346 已知 tokens、旧未知 1 保留。按先行停止线终止语义准入，不将隔离结构消费写成 Runtime 已拦截或目标修复；现行 `[1,1,0]` 仍属于下节原身份。
 
 ## 2026-11-02 单一目标正文后的前三轮
 
-按[Spec §9.9](../optimization/to_verify/analysis-goal-maintenance.md#99-单一目标正文与取消目标内成果引用)删除目标内成果引用，并将整体目的、有效要求及本轮任务合并为一个完整正文。原每轮维护、版本／作用域、完整用户输入、按需读取及目标核验保持。结构简化的局部问题已[固化](../optimization/completed/conversation-goal-contract.md)，整体语义未通过。
+按[Spec §9.9](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/analysis-goal-maintenance.md#L742)删除目标内成果引用，并将整体目的、有效要求及本轮任务合并为一个完整正文。原每轮维护、版本／作用域、完整用户输入、按需读取及目标核验保持。结构简化的局部问题已[固化](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/conversation-goal-contract.md)，整体语义未通过。
 
 首次 gr644 在目标成功保存后因 Docker／评测数据库未运行而 HTTP 500，2 次／20,775 tokens、无答案，原失败不评分。恢复依赖并零模型检查后，gr645 使用相同冻结源码及原模型配置从原第一问、CSV、空会话重新连续三轮，全部交付；独立原协议 **[1,1,0]，2/3**。第二问完整交付八名候选变化；第三问目标写成恰好三个，遗漏不足可少报例外，并反向解释集中度、将美国列入主名单，核验仍放行。
 
 新旅程 17 次物理／550,647 tokens／未知 0／341.406 秒；14 次主决策、3 次目标核验，目标版本 1→2→3，输入与历史审计通过。核验历史 [1]／[1,1]／[1,1,1]，本次无拒稿或修复、未调用可选读取。独立评分 3 次／21,962 tokens。含环境失败合计 22 次／593,384 已知 tokens，原累计 257 次／11,464,021，旧未知 1 保留。源码 6 文件净减 21 行；尺寸、调用和随机分数变化不证明因果收益，不取得完整六轮、压缩恢复、英文语义或发布资格。
 
-原件及实际审读见[验证记录 §29](../optimization/to_verify/verify_results/analysis-correctness.md#29-单一目标正文与取消成果引用后的前三轮)、[原目标与回答](../../.tmp/gr645/review-extract.md)、[独立评分](../../.tmp/gr645/score-report.json)及[最终审计](../../.tmp/gr645/final-audit.json)。停止本轮追加模型运行，不运行单元测试。
+原件及实际审读见[验证记录 §29](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/verify_results/analysis-correctness.md#L776)、[原目标与回答](../../.tmp/gr645/review-extract.md)、[独立评分](../../.tmp/gr645/score-report.json)及[最终审计](../../.tmp/gr645/final-audit.json)。停止本轮追加模型运行，不运行单元测试。
 
 ## 2026-11-02 取消强制读取后的前三轮
 
-按用户要求及[Spec §9.8](../optimization/to_verify/analysis-goal-maintenance.md#98-移除回答前强制读取并重新验证)移除回答前紧邻读取及中英文相关提示，保留每轮维护、完整目标输入和按需读取。原第三问完整阶段确认未读不再拒绝，未维护仍拒绝；核验Prompt、Context契约及判据保持。
+按用户要求及[Spec §9.8](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/analysis-goal-maintenance.md#L712)移除回答前紧邻读取及中英文相关提示，保留每轮维护、完整目标输入和按需读取。原第三问完整阶段确认未读不再拒绝，未维护仍拒绝；核验Prompt、Context契约及判据保持。
 
 gr642首次重跑交付2轮、独立[1,0]，第三问因同稿重提的缓存失败回执未交回当前提议而循环。保存无在途调用的typed现场后仅停止本次隔离服务器，原HTTP失败及费用保留。一次有界缓存交接修正后，gr643从原第一问、CSV及空会话重新连续三轮，全部交付，独立[1,0,1]。第三问5次拒稿后第6稿通过，严格主名单为英国、法国，美国仅补充；各组核验历史最终为[1,1,6]。自主读取1次、强制读取拒绝0，28份主请求均有完整目标。
 
-新旅程37次物理、2,006,906 tokens、未知0、620.094秒；独立评分3次13,200。加上首次失败及其两次评分，本次合计69次／3,471,582已知tokens／新增未知0；原累计235次／10,870,637，旧未知1保留。新旅程未自然触发缓存复用，缓存修正只取得完整真实阶段反事实，不伪报E2E覆盖。第三问真实修复和历史接续成立，第二问主述前五与八名承接对象差异仍未通过独立评分，不具3/3正确或发布资格。细节见[记录 §28](../optimization/to_verify/verify_results/analysis-correctness.md#28-取消强制读取后的前三轮与缓存交接修正)、[历史审计](../../.tmp/gr643/verification-history-audit.json)及[最终审计](../../.tmp/gr643/final-audit.json)。不运行单元测试，英文仅作结构镜像，未验证完整六轮或真实压缩恢复。
+新旅程37次物理、2,006,906 tokens、未知0、620.094秒；独立评分3次13,200。加上首次失败及其两次评分，本次合计69次／3,471,582已知tokens／新增未知0；原累计235次／10,870,637，旧未知1保留。新旅程未自然触发缓存复用，缓存修正只取得完整真实阶段反事实，不伪报E2E覆盖。第三问真实修复和历史接续成立，第二问主述前五与八名承接对象差异仍未通过独立评分，不具3/3正确或发布资格。细节见[记录 §28](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/verify_results/analysis-correctness.md#L729)、[历史审计](../../.tmp/gr643/verification-history-audit.json)及[最终审计](../../.tmp/gr643/final-audit.json)。不运行单元测试，英文仅作结构镜像，未验证完整六轮或真实压缩恢复。
 
 ## 2026-11-02 跨问题回答核验与修复历史
 
-按[目标维护 Spec §9.7](../optimization/to_verify/analysis-goal-maintenance.md#97-核验聚焦本轮问题与回答修复)，目标核验按用户问题分组保留各轮回答／判决／修复，当前问题突出，工具及执行材料排除。`.tmp/gv641/` 正式HTTP从原第一问、CSV、空会话连续前三轮一次，三次核验分别通过／通过／失败；历史回答数[1]、[1,1]、[1,1,1]及前两问判决精确保留。第二问核验漏过主名单范围混用；第三问识别不满足增长条件的项，但后续答复未重新读取goal，按原重复拒绝限制返回limitation，未进入第二次核验。
+按[目标维护 Spec §9.7](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/analysis-goal-maintenance.md#L678)，目标核验按用户问题分组保留各轮回答／判决／修复，当前问题突出，工具及执行材料排除。`.tmp/gv641/` 正式HTTP从原第一问、CSV、空会话连续前三轮一次，三次核验分别通过／通过／失败；历史回答数[1]、[1,1]、[1,1,1]及前两问判决精确保留。第二问核验漏过主名单范围混用；第三问识别不满足增长条件的项，但后续答复未重新读取goal，按原重复拒绝限制返回limitation，未进入第二次核验。
 
 交付2/3，原独立协议只评分实际交付两轮，结果[1,0]；第三轮未评分，不伪造0分。正式34次物理、2,030,413 tokens、未知0、723秒；另阶段4次26,015及评分2次11,085，本轮共40次／2,067,513，原累计166次／7,399,055已知tokens、旧未知1保留。无新增评分资格调用。
 
-后续只修正答复提议记录过晚的问题，将独立分析的回答提议保存在目标准入前，以保留被拒改写稿，原门禁不变。真实阶段回放及一次隔离补验保留原稿、失败判决、实际改写和前两问历史，未重跑正式HTTP链；补验旧scope标签的缺口及证据限制已单独记录。输入组织已接入，整体要求遵循、核验漏放及实际修复未通过，不具发布资格。细节及原件由[验证记录 §27](../optimization/to_verify/verify_results/analysis-correctness.md#27-跨问题回答核验与修复历史)、[正式历史审计](../../.tmp/gv641/verification-history-audit.json)与[最终审计](../../.tmp/gv641/final-audit.json)拥有；英文只做结构本地化，不运行单元测试。
+后续只修正答复提议记录过晚的问题，将独立分析的回答提议保存在目标准入前，以保留被拒改写稿，原门禁不变。真实阶段回放及一次隔离补验保留原稿、失败判决、实际改写和前两问历史，未重跑正式HTTP链；补验旧scope标签的缺口及证据限制已单独记录。输入组织已接入，整体要求遵循、核验漏放及实际修复未通过，不具发布资格。细节及原件由[验证记录 §27](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/verify_results/analysis-correctness.md#L681)、[正式历史审计](../../.tmp/gv641/verification-history-audit.json)与[最终审计](../../.tmp/gv641/final-audit.json)拥有；英文只做结构本地化，不运行单元测试。
 
 ## 2026-11-01 当前goal输入核验的识别试验
 
-按[目标维护 Spec §9.6](../optimization/to_verify/analysis-goal-maintenance.md#96-当前执行目标接入既有目标核验)，消费gm639第三轮完整真实稿、用户原文、当前goal和执行材料，在隔离副本调用既有单一目标核验。无goal与带完整goal两次均拒稿，但均认可错误主结果，未识别集中度方向及不足处理；第一轮正确稿被接受；缩到用户原文＋完整goal＋确切稿件后仍漏判并放行。
+按[目标维护 Spec §9.6](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/analysis-goal-maintenance.md#L664)，消费gm639第三轮完整真实稿、用户原文、当前goal和执行材料，在隔离副本调用既有单一目标核验。无goal与带完整goal两次均拒稿，但均认可错误主结果，未识别集中度方向及不足处理；第一轮正确稿被接受；缩到用户原文＋完整goal＋确切稿件后仍漏判并放行。
 
-四次物理／104,994已知tokens／未知0，仅interaction_goal_verification，无claim、来源核验或新评分。此为可行性及最小充分输入诊断，不是语义修复完成或Product E2E。按QLT停止对应生产准入，保留可审阅候选，未正式激活或重跑前三轮。原账本累计126次／5,331,542已知tokens，原未知1保留；旧2/3评分不改写。详见[验证记录 §26](../optimization/to_verify/verify_results/analysis-correctness.md#26-当前-goal-接入目标核验的可行性与最小输入诊断)、[实发审计](../../.tmp/gv640/audit.json)与[语义审读](../../.tmp/gv640/semantic-review.json)。
+四次物理／104,994已知tokens／未知0，仅interaction_goal_verification，无claim、来源核验或新评分。此为可行性及最小充分输入诊断，不是语义修复完成或Product E2E。按QLT停止对应生产准入，保留可审阅候选，未正式激活或重跑前三轮。原账本累计126次／5,331,542已知tokens，原未知1保留；旧2/3评分不改写。详见[验证记录 §26](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/verify_results/analysis-correctness.md#L625)、[实发审计](../../.tmp/gv640/audit.json)与[语义审读](../../.tmp/gv640/semantic-review.json)。
 
 ## 2026-11-01 目标工具扁平化后的前三轮
 
-按[目标维护 Spec §9.5](../optimization/to_verify/analysis-goal-maintenance.md#95-维护工具扁平化与分支分离)，直接提交目的字符串、要求字符串数组、本轮任务字符串及可选成果编号数组，沿用独立为无参数工具，Runtime 绑定版本。`.tmp/gm639/` 隔离诊断两次、一次反馈恢复；随后原空会话连续前三轮全部交付，目标维护首响应合法 3/3、回答前读取 3/3、24 次上下文／原生协议审计和 23 项真实阶段反事实通过。
+按[目标维护 Spec §9.5](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/analysis-goal-maintenance.md#L647)，直接提交目的字符串、要求字符串数组、本轮任务字符串及可选成果编号数组，沿用独立为无参数工具，Runtime 绑定版本。`.tmp/gm639/` 隔离诊断两次、一次反馈恢复；随后原空会话连续前三轮全部交付，目标维护首响应合法 3/3、回答前读取 3/3、24 次上下文／原生协议审计和 23 项真实阶段反事实通过。
 
-独立评分 **[1, 1, 0]，2/3**。原第三轮前置参数阻塞未复现，但第三轮目标把 genre focus 方向写反，最终回答也忽略不足处理、补入不合格项；整体要求遵循没有修复。生成 24 次／1,252,694 tokens／364.422 秒；诊断、生成及评分合计 29 次／1,471,354 已知 tokens／未知 0，原账本累计 122 次／5,226,548 已知 tokens／原未知 1 保留。保留成立协议并停止本轮重跑；无 criteria、claim 或核验接入，不具发布资格。英文只完成本地化及结构检查，未做英文真实模型采样。细节见[完整记录 §25](../optimization/to_verify/verify_results/analysis-correctness.md#25-目标维护工具扁平化后的前三轮)及[最终审计](../../.tmp/gm639/final-audit.json)。
+独立评分 **[1, 1, 0]，2/3**。原第三轮前置参数阻塞未复现，但第三轮目标把 genre focus 方向写反，最终回答也忽略不足处理、补入不合格项；整体要求遵循没有修复。生成 24 次／1,252,694 tokens／364.422 秒；诊断、生成及评分合计 29 次／1,471,354 已知 tokens／未知 0，原账本累计 122 次／5,226,548 已知 tokens／原未知 1 保留。保留成立协议并停止本轮重跑；无 criteria、claim 或核验接入，不具发布资格。英文只完成本地化及结构检查，未做英文真实模型采样。细节见[完整记录 §25](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/verify_results/analysis-correctness.md#L582)及[最终审计](../../.tmp/gm639/final-audit.json)。
 
 ## 2026-10-31 回答前读取目标与前三轮前置阻塞
 
-按用户要求和[子 Spec §9.4](../optimization/to_verify/analysis-goal-maintenance.md#94-回答前读取当前目标的接入与验证)，新增无参数读取工具、完整目标回执及统一最终答复门禁，中英文同步。`.tmp/gm638/` 从原第一问／CSV／空会话连续前三轮，核验器保持关闭；原账本生成总限额在调用前从 3M 调为 4M，旧费用未重置。
+按用户要求和[子 Spec §9.4](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/analysis-goal-maintenance.md#L629)，新增无参数读取工具、完整目标回执及统一最终答复门禁，中英文同步。`.tmp/gm638/` 从原第一问／CSV／空会话连续前三轮，核验器保持关闭；原账本生成总限额在调用前从 3M 调为 4M，旧费用未重置。
 
 **请求三轮，交付两轮，已交付独立评分 2/2（1、1）；三轮计划未完成。** 两次回答前实际 SDK 的最后一条消息均为完整目标读回执，后继模型通过回答工具提交；读取不增目标版本。第三轮连续两次把目标数组写为 item 包装对象，Runtime 返回具体字段错误后仍未修复，按原限制停止，目标读取和画像判断均未到达。实际输入、读取及反事实检查成立，不能外推第三轮原有语义错误已修复。
 
-生成 26 次物理、1,590,222 已知 tokens、未知 1、696.562 秒；评分两次、8,881 tokens，当前段合计 **28 次物理／1,599,103 已知 tokens／未知 1**。原计划累计 93 次物理／3,755,194 已知 tokens，生成及诊断 3,707,781、评分 47,413。保留已成立读取协议，停止自动重跑并复审维护参数阻塞；没有新增 criteria 或语义核验。[完整记录 §24](../optimization/to_verify/verify_results/analysis-correctness.md#24-回答前读取目标的接入与前三轮验证)与[最终审计](../../.tmp/gm638/final-audit.json)保存未知用量及未触发边界。
+生成 26 次物理、1,590,222 已知 tokens、未知 1、696.562 秒；评分两次、8,881 tokens，当前段合计 **28 次物理／1,599,103 已知 tokens／未知 1**。原计划累计 93 次物理／3,755,194 已知 tokens，生成及诊断 3,707,781、评分 47,413。保留已成立读取协议，停止自动重跑并复审维护参数阻塞；没有新增 criteria 或语义核验。[完整记录 §24](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/verify_results/analysis-correctness.md#L563)与[最终审计](../../.tmp/gm638/final-audit.json)保存未知用量及未触发边界。
 
 ## 2026-10-31 固定提示通用性纠正后的前三轮
 
-用户要求禁止固定 Prompt 预置特定任务描述。按[子 Spec §9.2](../optimization/to_verify/analysis-goal-maintenance.md#92-固定提示通用性纠正)删除主任务、目标包装、Schema 及示例中由样本症状固化的业务指引，中英文同步；保留通用职责、协议及真实用户输入的动态要求。原类型、准入、历史、模型、参数、工具、恢复上限及关闭核验器状态保持，先行设计和零模型输入审计后启动 `.tmp/gm637/`。
+用户要求禁止固定 Prompt 预置特定任务描述。按[子 Spec §9.2](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/analysis-goal-maintenance.md#L601)删除主任务、目标包装、Schema 及示例中由样本症状固化的业务指引，中英文同步；保留通用职责、协议及真实用户输入的动态要求。原类型、准入、历史、模型、参数、工具、恢复上限及关闭核验器状态保持，先行设计和零模型输入审计后启动 `.tmp/gm637/`。
 
 从原第一问和 CSV 空会话连续前三轮，**3/3 交付、独立评分 1/3（1、0、0）**。20 次主请求、963,614 tokens、263.906 秒；三次目标操作成功，一次格式拒绝恢复。二十份实际 SDK 使用通用资源，原话、动态目标和反馈接续通过。第二轮主结果仍混淆承接名单与展示前五；第三轮虽明确给出严格英法两名，又将增长不合格的比利时列入主名单，原评分判未过。通用性纠正成立，语义未验收；不据独立轨迹将结果差异归因于清理。
 
-当前段含评分共 **23 次物理／982,904 已知 tokens／未知 0**；原前三轮计划累计 **63 次物理／1,984,984 已知 tokens／未知 0**，生成 1,946,452、评分 38,532。旧成绩、失败和未知保持原身份，未重置限额。压缩未触发，英文仅验证投影；停止继续任务专用提示或自动重跑。原件与审计见[验证记录 §22](../optimization/to_verify/verify_results/analysis-correctness.md#22-固定提示通用性纠正与回归)及[最终审计](../../.tmp/gm637/final-audit.json)。
+当前段含评分共 **23 次物理／982,904 已知 tokens／未知 0**；原前三轮计划累计 **63 次物理／1,984,984 已知 tokens／未知 0**，生成 1,946,452、评分 38,532。旧成绩、失败和未知保持原身份，未重置限额。压缩未触发，英文仅验证投影；停止继续任务专用提示或自动重跑。原件与审计见[验证记录 §22](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/verify_results/analysis-correctness.md#L528)及[最终审计](../../.tmp/gm637/final-audit.json)。
 
 ## 2026-10-31 原失败回答的目标依据追问
 
-用户要求验证目标理解，并让模型指出原答依据的目标判决。按[目标维护 Spec §9.3](../optimization/to_verify/analysis-goal-maintenance.md#93-目标理解与实际判决的隔离追问)，消费 gm637 第二、三轮完整最终输入及其原响应，各做一次同文中立追问。两次完整返回，共 171,107 tokens、未知 0；无业务执行、生产改动或评分调用。实际前缀、完整目标和原回执审计通过，3,756 份源码无漂移。
+用户要求验证目标理解，并让模型指出原答依据的目标判决。按[目标维护 Spec §9.3](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/analysis-goal-maintenance.md#L615)，消费 gm637 第二、三轮完整最终输入及其原响应，各做一次同文中立追问。两次完整返回，共 171,107 tokens、未知 0；无业务执行、生产改动或评分调用。实际前缀、完整目标和原回执审计通过，3,756 份源码无漂移。
 
-第二轮承认展示前五是主答案的推断口径；第三轮承认严格条件只有英国法国和自定复合补位，仍把三个解释为必须给足。与原运行记录交叉核对，支持范围指代及数量例外理解错误的局部解释，不能概括成完全不懂目标或单凭事后自述证明唯一因果。原产品 1/3 保持，本次不新增产品通过率；原计划累计 65 次物理／2,156,091 已知 tokens，生成及诊断余量 882,441。[原文与边界](../optimization/to_verify/verify_results/analysis-correctness.md#23-目标理解与实际判决的隔离追问)。
+第二轮承认展示前五是主答案的推断口径；第三轮承认严格条件只有英国法国和自定复合补位，仍把三个解释为必须给足。与原运行记录交叉核对，支持范围指代及数量例外理解错误的局部解释，不能概括成完全不懂目标或单凭事后自述证明唯一因果。原产品 1/3 保持，本次不新增产品通过率；原计划累计 65 次物理／2,156,091 已知 tokens，生成及诊断余量 882,441。[原文与边界](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/verify_results/analysis-correctness.md#L542)。
 
 ## 2026-10-31 目标工具字段描述后的前三轮
 
-按用户授权，仅补目标工具字段说明、通用合法创建示例及英文资源，Schema 类型、Runtime 校验、主任务 v4、历史组织、模型和评分协议保持；依据、比较和停止条件由[子 Spec §9.1](../optimization/to_verify/analysis-goal-maintenance.md#91-字段说明缺口的复审与本次续验)拥有。新身份 `.tmp/gm636/` 从原第一问及 CSV 空会话运行前三轮，不输入旧目标、答案或诊断产物；原限额先扣旧三段费用，不重置。
+按用户授权，仅补目标工具字段说明、通用合法创建示例及英文资源，Schema 类型、Runtime 校验、主任务 v4、历史组织、模型和评分协议保持；依据、比较和停止条件由[子 Spec §9.1](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/analysis-goal-maintenance.md#L585)拥有。新身份 `.tmp/gm636/` 从原第一问及 CSV 空会话运行前三轮，不输入旧目标、答案或诊断产物；原限额先扣旧三段费用，不重置。
 
 结果为 **3/3 交付、原协议独立评分 2/3（1、1、0）**，15 次主请求、514,885 tokens、185.375 秒；三次目标操作成功，两次参数格式错误在真实反馈后恢复。15 份实际 SDK 描述、目标及滚动历史审计通过，未触发压缩。第三轮目标仍反转集中度方向，回答又把不合格市场补入三个，实际英美加、参考英法，语义修复未验收；不把本次完成解释为消除参数错误或描述提高成功率。
 
-当前段含评分共 **18 次物理／525,246 已知 tokens／未知 0**；原前三轮计划 gm633—gm636 共 **40 次物理／1,002,080 已知 tokens／未知 0**，生成 982,838、评分 19,242。旧六轮与失败保持原身份，核验器继续关闭。保留输入描述、结束本次既定运行，不追加参数补丁或重跑；原件及边界见[验证记录 §21](../optimization/to_verify/verify_results/analysis-correctness.md#21-目标工具字段描述与前三轮续验)和[最终审计](../../.tmp/gm636/final-audit.json)。
+当前段含评分共 **18 次物理／525,246 已知 tokens／未知 0**；原前三轮计划 gm633—gm636 共 **40 次物理／1,002,080 已知 tokens／未知 0**，生成 982,838、评分 19,242。旧六轮与失败保持原身份，核验器继续关闭。保留输入描述、结束本次既定运行，不追加参数补丁或重跑；原件及边界见[验证记录 §21](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/verify_results/analysis-correctness.md#L514)和[最终审计](../../.tmp/gm636/final-audit.json)。
 
 ## 2026-10-31 取消目标来源索引后的续验
 
@@ -124,7 +124,7 @@ gr642首次重跑交付2轮、独立[1,0]，第三问因同稿重提的缓存失
 
 新身份 `.tmp/gm635/` 从原题和 CSV 空会话接续原前三轮计划，原生成 3M 先扣前两段 308,824，评分 300K 先扣 5,053，其他配置与资格保持。实际请求两轮、交付第一轮：**8 次主模型、159,129 已知 tokens、未知 0、84.391 秒**；全部八次实际输入的目标 Schema 和快照无来源索引，原生回执与历史保持。第二轮当前错误为 requirements 的 item 包装和 result_resource_ids 的空字符串，两次未修正而被 Runtime 终止，第三轮未执行。字段删除已成立，原三轮用户结果未验收。
 
-退出封存后只评分第一轮，原协议 **1/1 通过、3,828 tokens**；无新增资格调用，评分不回流。当前段 **9 次物理／162,957 tokens**；含 gm633／gm634，原三轮计划累计 **22 次物理／476,834 已知 tokens／未知 0**，生成 467,953、评分 8,881。前两段失败、旧六轮 2/6 及其他旧费用／未知均保留。停止继续逐字段补丁或自动重跑，先复审目标工具嵌套参数及修复反馈；没有单元测试或发布矩阵，不声明第三轮多报已修复。原件、边界和检查见[验证记录 §20](../optimization/to_verify/verify_results/analysis-correctness.md#20-取消-goal-来源索引与原三轮续验)及[最终审计](../../.tmp/gm635/final-audit.json)。
+退出封存后只评分第一轮，原协议 **1/1 通过、3,828 tokens**；无新增资格调用，评分不回流。当前段 **9 次物理／162,957 tokens**；含 gm633／gm634，原三轮计划累计 **22 次物理／476,834 已知 tokens／未知 0**，生成 467,953、评分 8,881。前两段失败、旧六轮 2/6 及其他旧费用／未知均保留。停止继续逐字段补丁或自动重跑，先复审目标工具嵌套参数及修复反馈；没有单元测试或发布矩阵，不声明第三轮多报已修复。原件、边界和检查见[验证记录 §20](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/verify_results/analysis-correctness.md#L500)及[最终审计](../../.tmp/gm635/final-audit.json)。
 
 ## 2026-10-31 目标执行核对及前三轮协议阻塞
 
@@ -134,7 +134,7 @@ gr642首次重跑交付2轮、独立[1,0]，第三问因同稿重提的缓存失
 
 gm634 计划三轮，实际请求两轮、只交付第一轮，**10 次主模型、293,124 已知 tokens、未知 0、125.578 秒**。第一轮参数反馈后修复并完成审计；第二轮两次来源索引均为字符串而非整数，收到精确元素定位仍未修正，被原重复无效动作限制终止。第三轮未到达，语义效果未验证。10 份实际请求的目标、v4 指令、原始消息、原生反馈与 SDK 对应审计通过；三轮完成检查仍明确记录第二轮无答案、第三轮缺采集。
 
-封存退出后只评分已交付第一轮，原协议 **1/1 通过、1 次／5,053 tokens**；第二轮 limitation 和未执行第三轮不计为官方通过或 0 分。含 gm633，当前合计 **13 次物理、313,877 已知 tokens、未知 0**，其中生成 308,824；未耗尽 3M／300K，资格准备零模型，旧费用和未知不清零。按先行停止条件结束重跑，保留 v4 候选并先复审目标工具参数及类型修复反馈；不追加第二次协议补丁、不声称多报修复、不运行单元测试或发布矩阵。实际原件与边界见[验证记录 §19](../optimization/to_verify/verify_results/analysis-correctness.md#19-目标执行核对-prompt-与前三轮协议阻塞)和[最终审计](../../.tmp/gm634/final-audit.json)，旧完整六轮 2/6 保持原身份。
+封存退出后只评分已交付第一轮，原协议 **1/1 通过、1 次／5,053 tokens**；第二轮 limitation 和未执行第三轮不计为官方通过或 0 分。含 gm633，当前合计 **13 次物理、313,877 已知 tokens、未知 0**，其中生成 308,824；未耗尽 3M／300K，资格准备零模型，旧费用和未知不清零。按先行停止条件结束重跑，保留 v4 候选并先复审目标工具参数及类型修复反馈；不追加第二次协议补丁、不声称多报修复、不运行单元测试或发布矩阵。实际原件与边界见[验证记录 §19](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/verify_results/analysis-correctness.md#L468)和[最终审计](../../.tmp/gm634/final-audit.json)，旧完整六轮 2/6 保持原身份。
 
 ## 2026-10-31 持续执行目标接入后的六轮
 
@@ -146,7 +146,7 @@ gm634 计划三轮，实际请求两轮、只交付第一轮，**10 次主模型
 
 封存及进程退出后独立 MiMo 原协议评分 **2/6，第 1／2 轮通过，第 3—6 轮未通过**。第二轮已完整给出承接八国的正确比较，额外展示前五不扣分。第三轮采用较低分位条件加入美国；第四轮主结论仍以原始标题数准入，保留应被均摊门槛排除的澳大利亚；第五轮延续错误池且法国数值不符；第六轮实际目标先已写入 68.870 而非原中位数 72.327，回答使用错误门槛和名单。第六轮原评分理由为空，定位来自实际目标与回答核对。补充试算本身不是错误；问题在于相应错误结果被作为主结论及后继依据。本次第四轮与旧 c629 合法第四轮独立，旧结果不改判。
 
-评分各一次共 6 次／30,622 tokens，复用已核对封存资格、无新增资格调用；完整新段合计 **44 次物理、3,803,087 tokens**。含首段，本次合计 **54 次物理、4,052,458 已知 tokens、未知 0**，其中生成 4,021,836，独立评分 30,622，未耗尽原 6M／300K。旧所有费用和未知保持原身份，不清零。局部机制成立，目标解释与遵守未通过，保留候选、停止同义提示及自动整轮补采；没有启用核验或运行单元测试，仍为 unverified flow capture、不计发布。完整材料见[验证记录 §18](../optimization/to_verify/verify_results/analysis-correctness.md#18-持续执行目标接入后的完整六轮)、[采集](../../.tmp/gm631/c/report.json)、[独立评分](../../.tmp/gm631/score-report.json)及[最终审计](../../.tmp/gm631/final-audit.json)。
+评分各一次共 6 次／30,622 tokens，复用已核对封存资格、无新增资格调用；完整新段合计 **44 次物理、3,803,087 tokens**。含首段，本次合计 **54 次物理、4,052,458 已知 tokens、未知 0**，其中生成 4,021,836，独立评分 30,622，未耗尽原 6M／300K。旧所有费用和未知保持原身份，不清零。局部机制成立，目标解释与遵守未通过，保留候选、停止同义提示及自动整轮补采；没有启用核验或运行单元测试，仍为 unverified flow capture、不计发布。完整材料见[验证记录 §18](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/verify_results/analysis-correctness.md#L411)、[采集](../../.tmp/gm631/c/report.json)、[独立评分](../../.tmp/gm631/score-report.json)及[最终审计](../../.tmp/gm631/final-audit.json)。
 
 ## 2026-10-30 用户原话与持续约束候选的六轮
 
@@ -156,7 +156,7 @@ gm634 计划三轮，实际请求两轮、只交付第一轮，**10 次主模型
 
 独立 MiMo 原协议评分 **3/6，第 1／4／6 轮通过**。第二轮主变化统计混用展示前五与承接八国；第三轮知道严格条件仅英／法两国，仍用新综合评分加入比利时；第五轮主分类正确且标签已归并，但未按去重家族重新分摊，法国 focus 16.637、launch score 49.367，参考为 16.778、49.346。第六轮正确保留四国范围，法国达标、英／美／加未达标。第二／三／五轮官方理由为空，具体归因来自原题、实际回答和程序核对。
 
-六轮评分各一次共 6 次／24,950 tokens，复用 h630 封存资格、无新增资格调用；本项总计 **29 次物理、1,309,532 已知 tokens、未知 0**。输入连续性成立，关键语义用例未通过，不固化为目标偏离修复；保留候选并完成复审，停止继续改写同义提示或自动整轮补采。旧 h630 4/6 及此前费用保持，两条随机轨迹不作单项因果结论。仍为 unverified flow capture、不计发布；详见[验证记录 §17](../optimization/to_verify/verify_results/analysis-correctness.md#17-用户原话与持续约束候选的完整六轮)。
+六轮评分各一次共 6 次／24,950 tokens，复用 h630 封存资格、无新增资格调用；本项总计 **29 次物理、1,309,532 已知 tokens、未知 0**。输入连续性成立，关键语义用例未通过，不固化为目标偏离修复；保留候选并完成复审，停止继续改写同义提示或自动整轮补采。旧 h630 4/6 及此前费用保持，两条随机轨迹不作单项因果结论。仍为 unverified flow capture、不计发布；详见[验证记录 §17](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/verify_results/analysis-correctness.md#L366)。
 
 ## 2026-10-30 工具历史优化后的六轮
 
@@ -168,7 +168,7 @@ gm634 计划三轮，实际请求两轮、只交付第一轮，**10 次主模型
 
 旧资格目录缺失导致评分在请求前停止；复用校验有效的旧正反样例为相同配置重新取得资格，未重跑生成。资格 2 次／5,300 tokens，六轮评分 6 次／24,424；本项总计 **29 次物理、1,367,914 已知 tokens、未知 0**。资格准备的最坏预留 308,610 超过初始 300K，付费前一次改为统一 400K 外层额度，内层配置及判据不变；旧费用及未知仍单列。
 
-当前历史组织局部问题已[固化](../optimization/completed/conversation-tool-history.md)，数量取舍与分组计算仍未修复。压缩未触发，英文镜像仅结构检查；保持 unverified flow capture，不计发布。源码、资格恢复及完整 CSV 反事实由[验证记录 §16](../optimization/to_verify/verify_results/analysis-correctness.md#16-历史工具组织优化后的完整六轮)拥有。
+当前历史组织局部问题已[固化](../optimization/completed/conversation-tool-history.md)，数量取舍与分组计算仍未修复。压缩未触发，英文镜像仅结构检查；保持 unverified flow capture，不计发布。源码、资格恢复及完整 CSV 反事实由[验证记录 §16](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/verify_results/analysis-correctness.md#L317)拥有。
 
 ## 2026-10-30 合并理解与回答后的六轮
 
@@ -178,7 +178,7 @@ gm634 计划三轮，实际请求两轮、只交付第一轮，**10 次主模型
 
 独立 MiMo Pro 原配置／资格评分 **1/6，仅第 1 轮通过**，6 次物理、33,003 已知 tokens、未知 0。第 2 轮主名单按前五缩小并漏德国；第 3 轮新增不满足成长要求的比利时；第 4 轮把仍在第四名的法国误列退出；第 5 轮以替代门槛的七国视图作主分析；第 6 轮主未达标名单多列澳大利亚。本次第 4 轮是不同答案，不改写此前合法第四轮结论。第 3 轮官方理由为空，具体原因来自人工原文对照，其他原始评分及答案均保留。
 
-Context 继承修复及无 criteria 阶段已验证，整体语义修复未成立；旧六轮 4/6 保持原身份，不用两条独立轨迹宣称单一改动导致分数下降。首段 `.tmp/u630/` 请求四轮、交付三轮、21 次物理、804,633 已知／未知 1，为 Context 缺口主动停止，未评分；本次合计 **58 次物理、3,039,298 已知 tokens、未知 1**，未知按 1M 预留，旧费用不重置。保持 unverified flow capture，不计发布；源身份、实际请求及费用边界由[验证记录 §15](../optimization/to_verify/verify_results/analysis-correctness.md#15-独立分析合并任务理解与回答)拥有。
+Context 继承修复及无 criteria 阶段已验证，整体语义修复未成立；旧六轮 4/6 保持原身份，不用两条独立轨迹宣称单一改动导致分数下降。首段 `.tmp/u630/` 请求四轮、交付三轮、21 次物理、804,633 已知／未知 1，为 Context 缺口主动停止，未评分；本次合计 **58 次物理、3,039,298 已知 tokens、未知 1**，未知按 1M 预留，旧费用不重置。保持 unverified flow capture，不计发布；源身份、实际请求及费用边界由[验证记录 §15](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/verify_results/analysis-correctness.md#L269)拥有。
 
 ## 2026-10-29 空对话六轮 criteria 与回答
 
@@ -186,25 +186,25 @@ Context 继承修复及无 criteria 阶段已验证，整体语义修复未成�
 
 封存后独立 MiMo Pro 官方评分为 **4/6**，第 1／2／4／6 轮通过，第 3／5 轮未通过；评分 6 次、39,582 已知 tokens、未知 0，未回流 Agent。第六轮核心 criteria 与所问结果正确：法国达标，英国／美国／加拿大未达标，澳大利亚不在候选内。2026-10-30 复审撤回第四轮“criteria 错误理解目标”的定性：完整名单已计算，前五比较与三国退出说明并存，属于合理结果复用，回答保持通过。其他 criteria 语义分别审读，第五轮错误候选及未重算指标仍成立。本次不证明整体目标理解修复、英文 Prompt 效果或前后独立收益，保持 `unverified_flow_capture`、不计发布。
 
-此前旧方式中英文第六轮两条 Intent→Goal 诊断另有四次调用、145,649 已知 tokens；剩余旧稿计划已停止，不能混入当前六轮。三类活动合计 47 次、2,675,270 已知 tokens、未知 0，更早核验费用保持原账本。逐轮 criteria、回答及上下文审计由[验证记录 §14](../optimization/to_verify/verify_results/analysis-correctness.md#14-空对话前六轮与跨调用-context)拥有；原34轮成绩保持原身份。
+此前旧方式中英文第六轮两条 Intent→Goal 诊断另有四次调用、145,649 已知 tokens；剩余旧稿计划已停止，不能混入当前六轮。三类活动合计 47 次、2,675,270 已知 tokens、未知 0，更早核验费用保持原账本。逐轮 criteria、回答及上下文审计由[验证记录 §14](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/verify_results/analysis-correctness.md#L230)拥有；原34轮成绩保持原身份。
 
 ## 2026-10-29 仅目标核验的独立阶段资格
 
-用户将范围收窄为只接入目标核验，不接 claim 或其他核验；原宽核验八次及历史成绩保留。新身份 `.tmp/gg29/` 用同四份完整历史输入各一次，固定 MiniMax-M3.1-Flash／adaptive＋medium、中文工程 Prompt 与原任务语言，只调用目标判断；最多四次 workflow、500,000 新已知 tokens／90 分钟。接入及四次资格请求均完成，全部只调用目标判断；236,082 新已知 tokens／未知 0。第 4 轮合法接受、task3 第 20 轮冲突识别成立；第 2 轮漏放，第 24 轮反馈未命中目标口径，准确资格 2/4。未执行修订或后续批量，不计修复完成或 Product E2E。实际请求、结果及非目标路径恢复边界由[验证记录 §10](../optimization/to_verify/verify_results/analysis-correctness.md#10-仅目标核验的接入与资格验证)拥有。
+用户将范围收窄为只接入目标核验，不接 claim 或其他核验；原宽核验八次及历史成绩保留。新身份 `.tmp/gg29/` 用同四份完整历史输入各一次，固定 MiniMax-M3.1-Flash／adaptive＋medium、中文工程 Prompt 与原任务语言，只调用目标判断；最多四次 workflow、500,000 新已知 tokens／90 分钟。接入及四次资格请求均完成，全部只调用目标判断；236,082 新已知 tokens／未知 0。第 4 轮合法接受、task3 第 20 轮冲突识别成立；第 2 轮漏放，第 24 轮反馈未命中目标口径，准确资格 2/4。未执行修订或后续批量，不计修复完成或 Product E2E。实际请求、结果及非目标路径恢复边界由[验证记录 §10](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/verify_results/analysis-correctness.md#L156)拥有。
 
-用户随后要求优先验证第六轮，新身份 `.tmp/g629/` 保持当前完整目标输入与 Prompt，首次实测一次：模型返回 satisfied、工具回执 passed，错误纳入澳大利亚的主名单未被拦截。实际 SDK 的六条用户原文、三条辅助标准、35 项执行依据与确切稿件保真；一次目标请求、59,369 新已知 tokens、未知 0，无来源／claims 调用或实际修订。与原四项分开报告，不计修复完成；结果与责任定位见[验证记录 §11](../optimization/to_verify/verify_results/analysis-correctness.md#11-第六轮优先验证的实际结果)。
+用户随后要求优先验证第六轮，新身份 `.tmp/g629/` 保持当前完整目标输入与 Prompt，首次实测一次：模型返回 satisfied、工具回执 passed，错误纳入澳大利亚的主名单未被拦截。实际 SDK 的六条用户原文、三条辅助标准、35 项执行依据与确切稿件保真；一次目标请求、59,369 新已知 tokens、未知 0，无来源／claims 调用或实际修订。与原四项分开报告，不计修复完成；结果与责任定位见[验证记录 §11](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/verify_results/analysis-correctness.md#L179)。
 
-中英文目标优先 Prompt 候选另以 `.tmp/gf29/` 比较：v2 中文第六轮漏放，完整历史隔离诊断仍漏；v3 第六轮中文拒绝但反馈采用错误七国集合、英文漏放，第四轮中英文合法主结果均通过。本轮实际6次物理、367,408新已知tokens／未知0；原80个重复名额、writer修订和完整E2E未执行。候选未准入，正式目标模板恢复原v1及已有英文镜像；候选、失败和费用完整保留，见[验证记录§12](../optimization/to_verify/verify_results/analysis-correctness.md#12-目标优先-prompt-的中英文修正)。不计语义修复成功或发布分子。
+中英文目标优先 Prompt 候选另以 `.tmp/gf29/` 比较：v2 中文第六轮漏放，完整历史隔离诊断仍漏；v3 第六轮中文拒绝但反馈采用错误七国集合、英文漏放，第四轮中英文合法主结果均通过。本轮实际6次物理、367,408新已知tokens／未知0；原80个重复名额、writer修订和完整E2E未执行。候选未准入，正式目标模板恢复原v1及已有英文镜像；候选、失败和费用完整保留，见[验证记录§12](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/verify_results/analysis-correctness.md#L191)。不计语义修复成功或发布分子。
 
 ## 2026-10-29 目标核验接入的 Q0 资格
 
-按现有 [SEM](../optimization/to_verify/longtask-semantic-consistency.md)接入完整用户原文、辅助理解及真实执行依据后，执行原四项历史阶段输入的 baseline／candidate 各一次，共八次 workflow。模型 MiniMax-M3.1-Flash、adaptive＋medium、中文工程 Prompt；原任务语言、稿件与执行原件保持，未修改旧 none 运行或历史成绩。已知用量 186,261 tokens、物理请求 8、未知 0，无协议恢复。
+按现有 [SEM](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/longtask-semantic-consistency.md)接入完整用户原文、辅助理解及真实执行依据后，执行原四项历史阶段输入的 baseline／candidate 各一次，共八次 workflow。模型 MiniMax-M3.1-Flash、adaptive＋medium、中文工程 Prompt；原任务语言、稿件与执行原件保持，未修改旧 none 运行或历史成绩。已知用量 186,261 tokens、物理请求 8、未知 0，无协议恢复。
 
-八次均在前置来源检查返回拒绝，整稿目标阶段到达 0/8，实际修订 0 次；不计语义修复验收、新 Product E2E 或发布通过。第四轮来源发现涉及补充事实，原均摊主结果与合法替代计算的结论保持。按原 Q0 停止线，V1／E1／E2 未启动；逐项归因、实际 SDK 与机械检查边界由[验证记录 §9](../optimization/to_verify/verify_results/analysis-correctness.md#9-目标核验接入与-q0-资格结果)拥有，原始账本在 `.tmp/gv29/`。
+八次均在前置来源检查返回拒绝，整稿目标阶段到达 0/8，实际修订 0 次；不计语义修复验收、新 Product E2E 或发布通过。第四轮来源发现涉及补充事实，原均摊主结果与合法替代计算的结论保持。按原 Q0 停止线，V1／E1／E2 未启动；逐项归因、实际 SDK 与机械检查边界由[验证记录 §9](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/verify_results/analysis-correctness.md#L125)拥有，原始账本在 `.tmp/gv29/`。
 
 ## 2026-10-28 切回MiniMax重新执行task2
 
-用户要求生成模型切回`MiniMax-M3.1-Flash`，沿用`adaptive + medium`，从原英文第1轮重新执行34轮；评分器保持原MiMo Pro及有效资格。当前英文Markdown、criterion字符串契约、原题、CSV、分析镜像及direct/none保持，搜索按进程继续禁用。计划、预算和比较边界由[配置切换规格](../optimization/to_verify/prompt-language-selection.md#12-切回-minimax-后重新执行-task22026-10-28)拥有。冻结源码`.tmp/mf28/code/`与上一接续源码完全相同，共3753份文件；采集`.tmp/mt28/c/`、启动器`.tmp/task2-minimax-20261028/full.py`。10月28日21:18:00启动，第25轮意图阶段遇429／2056后停止，已交付24/34，后9轮未执行。生成189次物理、28,972,238已知tokens／未知3、4583.921秒；Pro评分4/24（1、2、6、7通过），新增134,312，共享账本402,660／未知0。旧完整运行和MiMo前缀均保留。
+用户要求生成模型切回`MiniMax-M3.1-Flash`，沿用`adaptive + medium`，从原英文第1轮重新执行34轮；评分器保持原MiMo Pro及有效资格。当前英文Markdown、criterion字符串契约、原题、CSV、分析镜像及direct/none保持，搜索按进程继续禁用。计划、预算和比较边界由[配置切换规格](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/prompt-language-selection.md#L122)拥有。冻结源码`.tmp/mf28/code/`与上一接续源码完全相同，共3753份文件；采集`.tmp/mt28/c/`、启动器`.tmp/task2-minimax-20261028/full.py`。10月28日21:18:00启动，第25轮意图阶段遇429／2056后停止，已交付24/34，后9轮未执行。生成189次物理、28,972,238已知tokens／未知3、4583.921秒；Pro评分4/24（1、2、6、7通过），新增134,312，共享账本402,660／未知0。旧完整运行和MiMo前缀均保留。
 
 10月29日用户授权恢复第25—34轮，采用原冻结代码、同会话、原许可和新run，旧24轮及4/24评分不重跑。准备核对4569份canonical状态逐字一致、原许可仍有效、无未决工具执行，原任务60M已知额度剩31,027,762；全部历史活动35,961,439已知／未知9继续保留。新采集`.tmp/mr29/c/`，脚本`.tmp/task2-minimax-recovery-20261029/resume.py`，新增Pro组`minimax-markdown-recovery-25-34`。最初Docker因遗留socket启动失败；用户恢复后，数据库健康和固定镜像通过。10:36:44启动接续，实际worker PID18300，第25轮原题经同会话新run进入正式HTTP，实际MiniMax adaptive／medium返回API200。当前恢复生成进行中，尚无新增完整成绩，原24轮结果保持。恢复判据由同一规格的第25轮接续小节拥有，后续以`.tmp/mr29/worker.json`及`final.json`为准。
 
@@ -212,11 +212,11 @@ Context 继承修复及无 criteria 阶段已验证，整体语义修复未成�
 
 MiMo工具出站采用有限纯本地对象引用展开，canonical执行校验保持。两份原完整真实阶段各4次目标调用，共8/8合法；另2次合法直接执行未覆盖目标，原组停止报告不改写。用户接受8次目标成功后准入，21份实际SDK的生产对照与隔离候选相等；只补type的失败及一次内联诊断分别保留。新增阶段12次物理请求、679,860已知tokens、未知0、业务执行0。机制、原停止与用户新判据由[验证记录](../optimization/to_verify/verify_results/tool-schema-reference.md)拥有。
 
-原段`.tmp/rt28/`在第5轮意图阶段停止：已交付4/34、请求5轮、后续29轮未执行；写文件4次均成功，request为对象。生成33次物理、1,361,450已知tokens／未知1；Pro评分3/4正确（1、2、4通过），新增14,725。用户随后授权[取消单项criterion长度上限](../optimization/completed/intent-criterion-length.md)，原707字符typed回放及生产Schema消费通过；19:42:20以`.tmp/il28/code/`和`.tmp/ir28/c/`从第5轮接续。新段已在第8轮content_filter后停止：第5—7轮交付并评分3/3，后26轮未执行；39次物理、3,452,710已知／未知1，新评分16,362。两段累计交付7/34、正确6/7，Pro共享账本268,348／未知0，全部生成活动累计6,989,201已知／未知6；具体过滤规则未返回。原会话、许可、费用和前四轮结果保持。完整task2未完成，仍为unverified_flow_capture、不计发布，原件及边界见同一验证记录。
+原段`.tmp/rt28/`在第5轮意图阶段停止：已交付4/34、请求5轮、后续29轮未执行；写文件4次均成功，request为对象。生成33次物理、1,361,450已知tokens／未知1；Pro评分3/4正确（1、2、4通过），新增14,725。用户随后授权[取消单项criterion长度上限](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/intent-criterion-length.md)，原707字符typed回放及生产Schema消费通过；19:42:20以`.tmp/il28/code/`和`.tmp/ir28/c/`从第5轮接续。新段已在第8轮content_filter后停止：第5—7轮交付并评分3/3，后26轮未执行；39次物理、3,452,710已知／未知1，新评分16,362。两段累计交付7/34、正确6/7，Pro共享账本268,348／未知0，全部生成活动累计6,989,201已知／未知6；具体过滤规则未返回。原会话、许可、费用和前四轮结果保持。完整task2未完成，仍为unverified_flow_capture、不计发布，原件及边界见同一验证记录。
 
 ## 2026-10-27 task2 Context 首批观察及实验接口迁移
 
-Context位置和自然语言展示已接入。完整真实第2轮阶段三组各10次完成，共1,352,424tokens、未知0；实际提议仍混用承接名单、候选池及前五，未显示一致改善。新空对话按原英文task2执行前三轮，3/3交付、独立官方评分2/3，第3轮错误加入Belgium；其criterion本次已保留“最多三项”。来源、逐组观察及剩余问题由[验证记录§11](../optimization/to_verify/verify_results/longds-analysis.md#11-context-首批实施与接口迁移)拥有。该运行保持direct/none、`unverified_flow_capture`，另31轮未执行，不计完整Product E2E或发布分子。
+Context位置和自然语言展示已接入。完整真实第2轮阶段三组各10次完成，共1,352,424tokens、未知0；实际提议仍混用承接名单、候选池及前五，未显示一致改善。新空对话按原英文task2执行前三轮，3/3交付、独立官方评分2/3，第3轮错误加入Belgium；其criterion本次已保留“最多三项”。来源、逐组观察及剩余问题由[验证记录§11](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/verify_results/longds-analysis.md#L240)拥有。该运行保持direct/none、`unverified_flow_capture`，另31轮未执行，不计完整Product E2E或发布分子。
 
 用户随后要求完整34轮前后比较，并明确复用旧结果、不重跑旧生成。现完整采集和评分均结束：旧3/34，新2/34；新第1／2轮正确，第2轮改善，第4／7轮退步，其余31轮同分。新三段34/34交付、49,640,581已知生成tokens／未知3，保留摘要失败及额度阻塞后的两次操作恢复。新增11轮评分0/11、67,188tokens，全部评分账本541,083／1M、未知0；源封存、三段消息、原许可和逐轮来源核对通过。227次实际主模型请求确认新布局已生效，但本次未显示正确率改善；仍为direct/none的非发布采集。[完整结果及比较边界](../optimization/to_verify/verify_results/longds-analysis.md#12-task2-完整前后验证)不覆盖此前短前缀或旧成绩。
 
@@ -232,13 +232,13 @@ Context位置和自然语言展示已接入。完整真实第2轮阶段三组各
 
 ## 2026-10-26 Provider 配置与参数封装
 
-按[固化规格](../optimization/completed/model-provider-configuration.md)完成共享纯参数 profile 与四个既有生成 Adapter 接入，原模型 Port/Journal、治理、重试及输出协议保持。相对 `5e0963e` 的[离线报告](../../.tmp/model-provider-configuration-20261026/replay-v3/report.json)为 23/23：两个完整真实主链阶段 2/2，HTTP 正文 307,691／60,421 字节分别逐字节保持、响应投影相同；六项 SDK 配置接入检查 6/6；十五项配置/拒绝/Journal 往返检查 15/15。图片是代表性 1×1 PNG 的出站配置检查，不是历史真实图片阶段。
+按[固化规格](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/model-provider-configuration.md)完成共享纯参数 profile 与四个既有生成 Adapter 接入，原模型 Port/Journal、治理、重试及输出协议保持。相对 `5e0963e` 的[离线报告](../../.tmp/model-provider-configuration-20261026/replay-v3/report.json)为 23/23：两个完整真实主链阶段 2/2，HTTP 正文 307,691／60,421 字节分别逐字节保持、响应投影相同；六项 SDK 配置接入检查 6/6；十五项配置/拒绝/Journal 往返检查 15/15。图片是代表性 1×1 PNG 的出站配置检查，不是历史真实图片阶段。
 
 两组实际 SDK 回环共 14 次 HTTP 请求，付费模型与工具执行均为 0；三家全部真实业务集成、图片语义和完整产品成功率未执行，不计产品 E2E 或发布分子。分层检查维持 14 包/43 边、无循环或禁止依赖；`ruff check --select F401,F811,F821 src scripts`、诊断脚本 lint、`check_dev_spec.py` 和 diff 检查通过。九份改动文档的 1,113 个本地链接和 296 个标题锚点通过；验收归档的生产及回放源码 checksum 与最终源码一致。生产代码新增 248 行、删除 92 行，净增 156 行，用于集中 profile、严格配置边界及实际模型绑定；未增加包依赖或服务调用层。
 
 ## 2026-10-25 Loop完整流程与提示式意图验证
 
-按[唯一Spec](../optimization/to_verify/conversation-loop-schema.md#16-完整运行结果与实际边界)接入原生正文／动作、同承载反馈及按职责选择的内部typed输出。内部意图使用prompted_json，原类型、来源Admission、32,768输出和一次格式修复保持；本轮六文件+66／-35，审查Critical 0／Important 0。
+按[唯一Spec](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/conversation-loop-schema.md#L494)接入原生正文／动作、同承载反馈及按职责选择的内部typed输出。内部意图使用prompted_json，原类型、来源Admission、32,768输出和一次格式修复保持；本轮六文件+66／-35，审查Critical 0／Important 0。
 
 [固定40次组](../../.tmp/loop-schema-redesign-20261024/intent-generation-v4-01/report.json)为四份完整真实输入各10次，40/40全部首响应有效、0格式修复，313,228已知tokens／未知0／757.859秒，无补样或替换。[独立审计](../../.tmp/loop-schema-redesign-20261024/intent-generation-v4-audit.md)确认SDK／Journal／报告一致、源码无漂移，40份均非空对象；语义标签独立。原main10按[精确复用proof](../../.tmp/lv4/main10-reuse-v4-01/report.json)保留原身份／费用，当前正式Root首wire与原788,332字节逐字一致。
 
@@ -256,11 +256,11 @@ Context位置和自然语言展示已接入。完整真实第2轮阶段三组各
 
 独立来源协议组四个真实输入各10次，30/40通过，62次物理请求／453,671已知tokens／未知0。10个失败均未到Admission：首轮9项严格型别错误、1项无输出工具，修复后6项仍型别错误、4项返回正文JSON。实发修复提示要求正文JSON，与native_tool冲突；反馈已送达，不归为模型未收到错误。B1已接纳5/5非后台、B2已接纳6/6后台；异常样本的缺失值比较不计语义误判。见[原件及账本审计](../../.tmp/loop-schema-redesign-20261024/intent-generation-audit.md)。
 
-另一次授权raw SSE诊断新增1请求／1,737已知tokens，20个原delta.role均为assistant、SDK聚合成20次拼接，原HTTP body逐字节相同。诊断不计40样本或产品E2E，原件不修正，见[协议诊断](../../.tmp/loop-schema-redesign-20261024/intent-role-diagnostic-01/report.json)。修订由[唯一Loop Spec](../optimization/to_verify/conversation-loop-schema.md#11-第17轮后的终止协议复审与修订准入)拥有；当前代码及零模型辅助回放不提前计为新10／40生成或新36轮通过。
+另一次授权raw SSE诊断新增1请求／1,737已知tokens，20个原delta.role均为assistant、SDK聚合成20次拼接，原HTTP body逐字节相同。诊断不计40样本或产品E2E，原件不修正，见[协议诊断](../../.tmp/loop-schema-redesign-20261024/intent-role-diagnostic-01/report.json)。修订由[唯一Loop Spec](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/conversation-loop-schema.md#L366)拥有；当前代码及零模型辅助回放不提前计为新10／40生成或新36轮通过。
 
 ## 2026-10-23 原生工具历史续接的局部验证
 
-按[唯一规格](../optimization/model-provider-transport.md#2026-10-23-原生工具会话续接规格)接入完整 assistant／tool 消息、思考字段、控制结果、恢复及完整交换压缩。最终完整真实阶段 5/5、SDK 四例 4/4；真实 prepare_final／压缩确定性激活及保护整组／恢复通过。独立审查四项均有先失败后通过的回放，费用保留和别名绑定反事实 5/5。全部局部回放新增付费模型、工具及 Judge 为零；工作清单和 save/delete 暂仅经代码审查，历史摘要回执的激活回放不证明新输入摘要语义或自然压力。
+按[唯一规格](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/model-provider-transport.md#L27)接入完整 assistant／tool 消息、思考字段、控制结果、恢复及完整交换压缩。最终完整真实阶段 5/5、SDK 四例 4/4；真实 prepare_final／压缩确定性激活及保护整组／恢复通过。独立审查四项均有先失败后通过的回放，费用保留和别名绑定反事实 5/5。全部局部回放新增付费模型、工具及 Judge 为零；工作清单和 save/delete 暂仅经代码审查，历史摘要回执的激活回放不证明新输入摘要语义或自然压力。
 
 另执行预声明的一次真实 MiniMax adaptive＋low 阶段续接：1 请求、36,568 tokens、未知零、18.359 秒，返回合法 Python 提议，15 文件引用可见，program_ref=null、版本为整数；工具执行零。只证明该完整失败输入的一次合法续接，不证明参数稳定性、业务计算或长任务通过。原件：[真实阶段](../../.tmp/native-tool-history-20261023/actual-stage/report.json)、[五阶段](../../.tmp/native-tool-history-20261023/offline-v5/report.json)、[控制及压缩](../../.tmp/native-tool-history-20261023/boundaries-v2/report.json)、[审查反事实](../../.tmp/native-tool-history-20261023/review-green/report.json)。新的完整流程已停止，结果见下节，不改写局部或此前失败身份。
 
@@ -274,11 +274,11 @@ Context位置和自然语言展示已接入。完整真实第2轮阶段三组各
 
 ## 2026-10-23 MiniMax low 完整流程验证（已停止）
 
-按 [MiniMax low 的完整流程验证](../optimization/to_verify/verify_results/longds-analysis.md#4-minimax-low-的完整流程验证)，新轨迹于北京时间 20:49:33 启动，约 20:51:03 已停止，实际生成 PID `4372` 已退出。16 份 CSV 上传成功后，第 1 轮连续提交同类非法 Python 工具参数，收到反馈后仍未修复，Runtime 返回 HTTP 200／`limitation`。实际请求 1 轮、回答 0 轮、余 35 轮未执行；6 次物理请求，原始 SDK usage 合计与 Journal 均为 113,642 tokens，Journal usage 完整。没有第 17 轮检查点、恢复或官方成绩；未自动重跑。
+按 [MiniMax low 的完整流程验证](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/verify_results/longds-analysis.md#4-minimax-low-的完整流程验证)，新轨迹于北京时间 20:49:33 启动，约 20:51:03 已停止，实际生成 PID `4372` 已退出。16 份 CSV 上传成功后，第 1 轮连续提交同类非法 Python 工具参数，收到反馈后仍未修复，Runtime 返回 HTTP 200／`limitation`。实际请求 1 轮、回答 0 轮、余 35 轮未执行；6 次物理请求，原始 SDK usage 合计与 Journal 均为 113,642 tokens，Journal usage 完整。没有第 17 轮检查点、恢复或官方成绩；未自动重跑。
 
 另有独立采集缺口：收尾计量解析一份 SDK 归档时，其 `message.role` 是重复拼接的 `assistant`，不满足 typed 契约，导致正式 `report.json` 及 `checksums.json` 未生成；观察器随后因缺少封存文件拒绝收尾。该异常字段的形成边界尚未定位，不归因为供应商原始响应。评分调用零，旧 503 准入修正未被触发；本次是新的采集计量失败，不能将未封存原件写成完整采集通过。独立只读[停止审计](../../.tmp/minimax-longds-e2e-20261023/status-audit/report.json)已封存，原失败段保持。
 
-随后零模型核对完整请求、Schema、拒绝反馈和同轨迹思考，确认原新接口仍在使用，两次 Python 均带齐三键及 16 文件；失败为 `program_ref=""` 和字符串版本号重复，模型已识别修复要求但未落实到参数。当前输入有完整反馈，没有原生 assistant／tool 历史，与 MiniMax 官方工具循环要求存在适配差异；因果尚未验证，也未比较 low/high。历史修复边界、当前重新打开的责任及后续单变量规则见 [Python Spec §3.6](../optimization/to_verify/python-data-analysis-tool.md#36-minimax-首轮的参数修复再次失败2026-10-23)。
+随后零模型核对完整请求、Schema、拒绝反馈和同轨迹思考，确认原新接口仍在使用，两次 Python 均带齐三键及 16 文件；失败为 `program_ref=""` 和字符串版本号重复，模型已识别修复要求但未落实到参数。当前输入有完整反馈，没有原生 assistant／tool 历史，与 MiniMax 官方工具循环要求存在适配差异；因果尚未验证，也未比较 low/high。历史修复边界、当前重新打开的责任及后续单变量规则见 [Python Spec §3.6](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/python-data-analysis-tool.md#L357)。
 
 启动前收尾准入各消费一份完整历史采集：成功两轮选出 `[1,2]`，503 失败段选出 `[]`，新增模型／Judge／工具调用均为零；独立复核无启动阻断，固定镜像存在，脚本静态检查及文档链接检查通过。观察器确已绑定实际生成 PID 并等到退出，但上述新采集缺口使本轮未进入评分；共享 Judge 历史消费仍为 26,050、未知零，原 2M 阈值保持。本轮统一 `adaptive + low`、`direct + none`，仍为 `unverified_flow_capture`、`release_eligible=false`。原件：[启动身份](../../.tmp/minimax-longds-e2e-20261023/l2-launch-identity.json)、[准入回放](../../.tmp/minimax-longds-e2e-20261023/admission-audit.json)、[新任务目录](../../.tmp/minimax-longds-e2e-20261023/)。
 
@@ -314,11 +314,11 @@ Context位置和自然语言展示已接入。完整真实第2轮阶段三组各
 
 原失败没有可用检查点且消费未知，本次按用户明确继续授权使用独立身份从第 1 轮开始；旧轨迹的 54,904 已知及一次未知保留，不作为新运行的完整账单，也不清除旧 Journal 门禁。新运行保持原 60M 停止阈值、36 小时许可、每轮 3600 秒及每 run 10M／40 主决策／256 工具／4 委派，direct+none，仍为 `unverified_flow_capture`、`release_eligible=false`。
 
-原件：[采集报告](../../.tmp/mimo-tool-stream-20261023/l2-prefix-17/report.json)、[停止后审计](../../.tmp/mimo-tool-stream-20261023/status-audit/report.json)、[完成观察失败](../../.tmp/mimo-tool-stream-20261023/complete-audit/failure.json)、[启动身份](../../.tmp/mimo-tool-stream-20261023/l2-launch-identity.json)。[过滤定位](../optimization/model-provider-transport.md#内容过滤的定位与既有反馈)已核对同轨迹请求、推理、SDK 透传及历史反馈，并修正前述工具计数；具体触发项仍未知。本次证明完整过滤响应的已知用量可交回实际 Journal，仍未证明完整长任务、自然压缩或第 17→18 轮恢复；不能以局部通过代替完整成绩。
+原件：[采集报告](../../.tmp/mimo-tool-stream-20261023/l2-prefix-17/report.json)、[停止后审计](../../.tmp/mimo-tool-stream-20261023/status-audit/report.json)、[完成观察失败](../../.tmp/mimo-tool-stream-20261023/complete-audit/failure.json)、[启动身份](../../.tmp/mimo-tool-stream-20261023/l2-launch-identity.json)。[过滤定位](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/model-provider-transport.md#L122)已核对同轨迹请求、推理、SDK 透传及历史反馈，并修正前述工具计数；具体触发项仍未知。本次证明完整过滤响应的已知用量可交回实际 Journal，仍未证明完整长任务、自然压缩或第 17→18 轮恢复；不能以局部通过代替完整成绩。
 
 ## 2026-10-23 模型传输诊断真实阶段回放
 
-按[诊断规格](../optimization/to_verify/model-provider-diagnostics.md#诊断补齐规格与架构分析)，固定 LongDS 第四次失败的完整 SDK kwargs 和 83,495 字节原 HTTP 请求，经真实 SDK、Adapter、Conversation 失败转换及日志消费；外部服务替换为本机 HTTP 服务，不恢复原任务准入或 Journal。最终三例分别为 200 后 chunked 正文中断、307 后 200 正文中断、已封存完整 SDK 响应正常返回。修改前为 1/3，候选 3/3；正常响应值及用量保持，两个版本发出的 body 均与原请求逐字节一致。
+按[诊断规格](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/model-provider-diagnostics.md#L19)，固定 LongDS 第四次失败的完整 SDK kwargs 和 83,495 字节原 HTTP 请求，经真实 SDK、Adapter、Conversation 失败转换及日志消费；外部服务替换为本机 HTTP 服务，不恢复原任务准入或 Journal。最终三例分别为 200 后 chunked 正文中断、307 后 200 正文中断、已封存完整 SDK 响应正常返回。修改前为 1/3，候选 3/3；正常响应值及用量保持，两个版本发出的 body 均与原请求逐字节一致。
 
 候选断流例保留 200、37 字节／三块、首末块时间、实际 socket 对端、服务请求 ID，以及 `APIConnectionError → httpx.RemoteProtocolError → httpcore.RemoteProtocolError` 和 `incomplete chunked read` 消息。相同快照已到达 Conversation 日志及正式采集观察器的 typed 消费；公开错误、失败分类、SDK 零重试和关闭行为保持。它证明诊断交接，不能认定原 MiMo 断连方或长任务完成。
 
@@ -326,7 +326,7 @@ Context位置和自然语言展示已接入。完整真实第2轮阶段三组各
 
 ## 2026-10-23 MiMo 两轮流程及独立评分
 
-按[切回 MiMo 的长任务验证](../optimization/to_verify/verify_results/longds-analysis.md#3-切回-mimo-的长任务验证)，生成调用已实际改为 `mimo-v2.6-flash`／中国区 Token Plan 端点。仍使用原中文两轮、16 CSV、真实 Web／Python、`direct + none` 和原 L1 预算；新模型为独立身份，不与 DeepSeek 轨迹合并或归因为机制收益。
+按[切回 MiMo 的长任务验证](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/verify_results/longds-analysis.md#3-切回-mimo-的长任务验证)，生成调用已实际改为 `mimo-v2.6-flash`／中国区 Token Plan 端点。仍使用原中文两轮、16 CSV、真实 Web／Python、`direct + none` 和原 L1 预算；新模型为独立身份，不与 DeepSeek 轨迹合并或归因为机制收益。
 
 | 检查 | 实际结果与边界 |
 | --- | --- |
@@ -351,7 +351,7 @@ Context位置和自然语言展示已接入。完整真实第2轮阶段三组各
 
 ## 2026-10-23 可替换回答模块与无核验两轮流程
 
-按用户明确授权及[可替换回答模块与无核验流程验证](../optimization/to_verify/verify_results/longds-analysis.md#2-可替换回答模块与无核验流程验证)，当前 LongDS 独立采集装配 `direct + none`。原中文两轮、16 CSV、真实 Web／模型／Python／Journal 及预算保持，核验和 claim 不接入；分类为 `unverified_flow_capture`、`release_eligible=false`，不计完整产品 E2E 或发布通过，不改原带核验 target 的失败。
+按用户明确授权及[可替换回答模块与无核验流程验证](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/verify_results/longds-analysis.md#2-可替换回答模块与无核验流程验证)，当前 LongDS 独立采集装配 `direct + none`。原中文两轮、16 CSV、真实 Web／模型／Python／Journal 及预算保持，核验和 claim 不接入；分类为 `unverified_flow_capture`、`release_eligible=false`，不计完整产品 E2E 或发布通过，不改原带核验 target 的失败。
 
 | 检查 | 实际结果与证据边界 |
 | --- | --- |
@@ -409,11 +409,11 @@ Context位置和自然语言展示已接入。完整真实第2轮阶段三组各
 | 原生产CLI干净复现 | 首个长路径失败保留；新短目录245.750秒退出0，4份train候选及3份test共7/7比较，排名分数最大差0 |
 | 知识与清理 | 21表前后行摘要无变化；原SQL日志132开始／132结束且无coverage issue，但缺关闭健康证明，不能宣称审计完整；服务及作业已停止 |
 
-五份生产文件及一个Offline消费者保持已审查实现，单独修正独立评分器的binary32排序口径，不修改报告、排名、生产scorer或误差门槛；原325源码采集身份及完整快照保留，新评测源码差异单列。启动／续接等临时脚本错误及修正只记工程执行，不改模型成绩。本轮生产接入和局部工具执行成立，**完整流程未通过**，剩余原SQL审计闭合缺口；研究语义仍暂放。最大prompt162,220tokens、自然压缩0，不能证明长任务或发布资格。依据、下一责任与停止线见[唯一Spec §3.3](../optimization/to_verify/python-data-analysis-tool.md#33-接回生产链路并继续正式流程验证)，完整命令及原始证据见[本轮报告](../../.tmp/python-schema-production-20261022/final-report.md)。
+五份生产文件及一个Offline消费者保持已审查实现，单独修正独立评分器的binary32排序口径，不修改报告、排名、生产scorer或误差门槛；原325源码采集身份及完整快照保留，新评测源码差异单列。启动／续接等临时脚本错误及修正只记工程执行，不改模型成绩。本轮生产接入和局部工具执行成立，**完整流程未通过**，剩余原SQL审计闭合缺口；研究语义仍暂放。最大prompt162,220tokens、自然压缩0，不能证明长任务或发布资格。依据、下一责任与停止线见[唯一Spec §3.3](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/python-data-analysis-tool.md#L292)，完整命令及原始证据见[本轮报告](../../.tmp/python-schema-production-20261022/final-report.md)。
 
 ## 2026-10-22 Python Schema候选实施与覆盖不足
 
-依[唯一工具Spec §3.2](../optimization/to_verify/python-data-analysis-tool.md#32-本次实施与局部验收计划)，实施直接code／program_ref／input_files接口和字段说明，迁移五份生产文件及一个Offline消费者。真实E1原5735字节程序、5份绑定经过生产工具及Docker执行：内联／已有程序引用2/2成功，两份stdout与原结果逐字节一致，共1.266秒；新实例恢复额外作业0，不可见版本引用拒绝且零派发，容器均移除。首次准备漏诊断Profile限额，零模型／容器失败；修正装配后通过，不计生产失败。
+依[唯一工具Spec §3.2](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/python-data-analysis-tool.md#L271)，实施直接code／program_ref／input_files接口和字段说明，迁移五份生产文件及一个Offline消费者。真实E1原5735字节程序、5份绑定经过生产工具及Docker执行：内联／已有程序引用2/2成功，两份stdout与原结果逐字节一致，共1.266秒；新实例恢复额外作业0，不可见版本引用拒绝且零派发，容器均移除。首次准备漏诊断Profile限额，零模型／容器失败；修正装配后通过，不计生产失败。
 
 固定首个漏参阶段完整输入的10baseline＋10candidate组全部结束：113项Context、消息及其他19份工具声明保持，候选仅替换Python描述和Schema。两组各10/10动作协议合法；旧接口Python覆盖2/10、实际参数2/2合法，新接口覆盖5/10、实际参数5/5合法；其余都是合法改选其他动作，没有非法Python参数。没有达到预声明候选10/10实际覆盖，不把未覆盖当失败，也不更换分母宣称修复。20物理／20完整、2,406,780已知tokens、未知0、703.035秒监督、零工具／重试／补样；未执行0。
 
@@ -421,9 +421,9 @@ Context位置和自然语言展示已接入。完整真实第2轮阶段三组各
 
 ## 2026-10-20 检索实验研究能力准入
 
-用户已授权按[研究能力增强 Spec](../optimization/to_verify/verify_results/research-experiment.md#32-完整落地-implementation-plan)完整落地。E1／P1 正式 baseline 节点已收集 `2/2`，真实初始原件及许可清单的零模型预检通过；准备不计产品通过。两例各运行一次，均由 Web 将模型截止映射为 HTTP 503、pytest 失败、原整例归因 inconclusive。E1 约 800.14 秒，9 次物理请求中 4 成功、5 超时、已知 50,912 tokens；P1 约 689.687 秒，8 次物理请求中 4 成功、4 超时、已知 31,469 tokens。实际 Web 进程均已停止，无实验或用户交付，target 未执行。
+用户已授权按[研究能力增强 Spec](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/verify_results/research-experiment.md#32-完整落地-implementation-plan)完整落地。E1／P1 正式 baseline 节点已收集 `2/2`，真实初始原件及许可清单的零模型预检通过；准备不计产品通过。两例各运行一次，均由 Web 将模型截止映射为 HTTP 503、pytest 失败、原整例归因 inconclusive。E1 约 800.14 秒，9 次物理请求中 4 成功、5 超时、已知 50,912 tokens；P1 约 689.687 秒，8 次物理请求中 4 成功、4 超时、已知 31,469 tokens。实际 Web 进程均已停止，无实验或用户交付，target 未执行。
 
-原成绩和归因不改；[同轨迹局部审查](../optimization/to_verify/verify_results/research-experiment.md#t0-同轨迹局部准入复审)复核完整正式工具面、许可材料消费与实际装配，已证明 E1 缺合法实验执行入口，可准入对应最小切片，不能外推超时修复或完整预算。一次末阶段真实输入回放为零动作诊断，单物理请求 116.375 秒、34,272 tokens，仍寻找执行路径，不计 Product。累计已知 116,653 tokens，另 9 次失败调用费用未知；原始封存、P1局部取证和后续准入由 Spec 拥有。工程工具及权重搜索仍不转计 Agent 决策或产品通过。
+原成绩和归因不改；[同轨迹局部审查](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/verify_results/research-experiment.md#t0-同轨迹局部准入复审)复核完整正式工具面、许可材料消费与实际装配，已证明 E1 缺合法实验执行入口，可准入对应最小切片，不能外推超时修复或完整预算。一次末阶段真实输入回放为零动作诊断，单物理请求 116.375 秒、34,272 tokens，仍寻找执行路径，不计 Product。累计已知 116,653 tokens，另 9 次失败调用费用未知；原始封存、P1局部取证和后续准入由 Spec 拥有。工程工具及权重搜索仍不转计 Agent 决策或产品通过。
 
 正式入口、独立角色及运行命令见[运行入口](04-running-and-release.md#检索实验研究能力准入)。该节点的阶段 0 判据只确定必要机器交付缺项，不以文本回答或文件存在接受完整交付；完整 target 的独立语义资格尚未取得。本次 `initial_closure` 的下载、复算和复现见下节，仍不形成发布资格。
 
@@ -443,11 +443,11 @@ Context位置和自然语言展示已接入。完整真实第2轮阶段三组各
 
 之后按用户授权[ADR 0038](../adr/0038-history-compaction-before-natural-pressure.md)接入压缩并执行一次独立真实阶段 Offline；不修改上述 E1 成绩。摘要首请求 42.469 秒、113,273 已知 tokens，以 length 截断停止，未激活检查点、后续模型调用为 0；[结果及用量对账](../../.tmp/ctx-compact-20261021-1/report.json)明确保留失败。零模型[实际原件审计](../../.tmp/ctx-compact-20261021-1/export-audit.json)确认 95 项原始输入按序导出、296,851 字节摘要匹配、实际摘要请求的 35 个旧单元来自原件，近期动作／反馈保护及异主体拒绝成立，508 原采集文件保持。摘要消费、检查点恢复、多次压缩、自然压力及修正后的 SDK 费用异常实际回放均未覆盖；静态审查和事后费用对账不替代这些成绩。本轮按停止线不重跑、不扩大摘要输出或原付费截止。
 
-正确 dense 52 条结果与计数完整进入终稿实际请求；错误数值起于模型 Plan 自述，并被模型自写报告和最终回答沿用。未发现来源、ref、工具投影损坏或历史压缩。六组指标和有限证据驱动的追加组合观察成立，但不抵消报告错误，不证明 Harness 独立收益。首轮 claim／语义 verifier／grader 为 0 符合当前范围；后续局部尝试及取舍由[唯一 Spec](../optimization/to_verify/verify_results/research-experiment.md#deepseek-接续-e1-的实际结果与错例分析缺口)拥有，不改判原成绩。
+正确 dense 52 条结果与计数完整进入终稿实际请求；错误数值起于模型 Plan 自述，并被模型自写报告和最终回答沿用。未发现来源、ref、工具投影损坏或历史压缩。六组指标和有限证据驱动的追加组合观察成立，但不抵消报告错误，不证明 Harness 独立收益。首轮 claim／语义 verifier／grader 为 0 符合当前范围；后续局部尝试及取舍由[唯一 Spec](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/verify_results/research-experiment.md#deepseek-接续-e1-的实际结果与错例分析缺口)拥有，不改判原成绩。
 
 ### 2026-10-22 参数恢复的局部对照失败
 
-基于下节正式E1的完整真实修复请求，按[主循环Spec](../optimization/to_verify/conversation-loop-boundaries.md#2026-10-22-必填参数恢复候选)准备10baseline＋10candidate，交错、零重试、零工具执行。候选只改变最新拒绝反馈的诊断位置、scope措辞和修订说明，前113项输入、用户请求、20个工具声明及模型配置保持；不是完整E2E。
+基于下节正式E1的完整真实修复请求，按[主循环Spec](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/conversation-loop-boundaries.md#L603)准备10baseline＋10candidate，交错、零重试、零工具执行。候选只改变最新拒绝反馈的诊断位置、scope措辞和修订说明，前113项输入、用户请求、20个工具声明及模型配置保持；不是完整E2E。
 
 实际执行2／20：baseline 1/1协议合法，选择创建配置，未调用Python；candidate 0/1，6个文件绑定错放program.inputs，顶层inputs缺失并触发program oneOf拒绝。按预声明首个候选失败停止，18项未执行；2物理／2完整、246,709已知tokens、未知0、43.782秒。没有工具或知识写入，未执行完整E1，也没有完成10+10或证明相对改善。逐份原响应和审读见[报告](../../.tmp/action-parameter-repair-20261022/final-report.md)。
 
@@ -455,7 +455,7 @@ Context位置和自然语言展示已接入。完整真实第2轮阶段三组各
 
 ### 2026-10-22 当前版本完整流程 E2E 失败
 
-按用户“语义先放下，先验完整流程”的要求，沿[当前版本完整流程 E2E（2026-10-22）](../optimization/to_verify/verify_results/research-experiment.md#43-当前版本完整流程-e2e2026-10-22)预声明并执行当前工作树的一条 E1 `initial_closure`。沿用原中文请求、四份公开材料、真实生产 Web／模型／工具／Completion，未注入代码、结果或期待数字；主模型 deepseek-flash thinking enabled，保留1小时／20M原上限。本轮流程0／1通过；正式 capture 的 `product_result=not_scored`，报告语义未评分，旧 E1 成绩保持。
+按用户“语义先放下，先验完整流程”的要求，沿[当前版本完整流程 E2E（2026-10-22）](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/verify_results/research-experiment.md#L568)预声明并执行当前工作树的一条 E1 `initial_closure`。沿用原中文请求、四份公开材料、真实生产 Web／模型／工具／Completion，未注入代码、结果或期待数字；主模型 deepseek-flash thinking enabled，保留1小时／20M原上限。本轮流程0／1通过；正式 capture 的 `product_result=not_scored`，报告语义未评分，旧 E1 成绩保持。
 
 正式运行524.688秒：19候选／19物理／19完整响应，1,174,922已知tokens，0未知。完成八项开发实验（BM25、dense、参考RRF、五次candidate）及一次自主Python执行；程序自选五份原件，退出0，耗时0.391秒，完整2,864字符stdout进入后续14份实际请求。后两次Python原始响应只交program、缺必填inputs，finish_reason均为tool_calls，非输出截断；两次均在准入前准确拒绝，重复无效动作规则返回limitation。第二次响应的可见记录已识别inputs必填，仍未提交；未发现传输丢字段或工具结果缺失，不能把缺少提示写成已证实唯一原因。
 
@@ -463,11 +463,11 @@ Context位置和自然语言展示已接入。完整真实第2轮阶段三组各
 
 前置F1曾因评测启动器漏传RETRIEVAL_E2E_PROCESS_FILE而在HTTP前退出，模型0；原失败保持。启动器复用现有ActualWebProcess绑定、监督及停止实际解释器后，新准备e1-2按原200／404／404／404、零模型、原件不变与实际停止通过；未改变生产权限或业务规则。collect-only收集原E1／P1节点2／2，没有运行P1或单元测试。本次未实施模型填参候选或重跑整例，具体后续准入由唯一Spec拥有。
 
-本次漏参的后续只读输入审计确认：第一次Python拒绝反馈完整位于下一次实发请求的114／114项，与Journal一致；模型仍只交program。第二次拒绝写入Journal后按原停止规则结束，没有第三次请求。返回记录计划绑定的7份引用均可见，未发现反馈／Schema／引用缺失；诊断字段过粗及immutable inputs同名歧义是表达不足，尚非已验证原因。647份原归档保持，新增模型调用0；[审计与因果限制](../optimization/to_verify/verify_results/research-experiment.md#inputs-漏参的-context-与反馈审计2026-10-22)不改判原E1。
+本次漏参的后续只读输入审计确认：第一次Python拒绝反馈完整位于下一次实发请求的114／114项，与Journal一致；模型仍只交program。第二次拒绝写入Journal后按原停止规则结束，没有第三次请求。返回记录计划绑定的7份引用均可见，未发现反馈／Schema／引用缺失；诊断字段过粗及immutable inputs同名歧义是表达不足，尚非已验证原因。647份原归档保持，新增模型调用0；[审计与因果限制](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/verify_results/research-experiment.md#L590)不改判原E1。
 
 ### 2026-10-22 非思考摘要的局部验证
 
-按[主循环 NS-1／2／3](../optimization/to_verify/conversation-loop-boundaries.md#非思考摘要的局部修正2026-10-22)和用户新授权，在原 E1 revision 70 的完整阶段输入上关闭摘要 thinking，保持模型、Prompt、Schema 及 8,192 输出上限，主调用保持原 thinking。首次目录初始化错误为 0 HTTP；其后零 HTTP 对照确认首发摘要只有 thinking 开关差异，独立审查的四项评测缺口在付费前闭合，来源／部署及 plan 身份保持。
+按[主循环 NS-1／2／3](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/conversation-loop-boundaries.md#L547)和用户新授权，在原 E1 revision 70 的完整阶段输入上关闭摘要 thinking，保持模型、Prompt、Schema 及 8,192 输出上限，主调用保持原 thinking。首次目录初始化错误为 0 HTTP；其后零 HTTP 对照确认首发摘要只有 thinking 开关差异，独立审查的四项评测缺口在付费前闭合，来源／部署及 plan 身份保持。
 
 实际摘要 105,056 输入／1,059 输出／106,115 总 tokens，7.063 秒，HTTP 200／stop，正文 1,999 字符，无返回 reasoning_content；成功激活并覆盖 35 个闭合旧单元，原输入 96 项保持、投影 96→61。后继真实主决策消费逐字相同的摘要，57,473 输入／204 输出／57,677 总 tokens，2.516 秒，合法提出 prepare_final 但未执行。新 FileJournal／Artifact 实例恢复同检查点与投影，未增加调用。messages JSON 字符数 413,747→103,915，减少 74.884%；不含工具定义，也不等于实测 token 降幅。
 
@@ -481,7 +481,7 @@ Context位置和自然语言展示已接入。完整真实第2轮阶段三组各
 
 ### 2026-10-21至22 模型自主Python执行的局部验证
 
-按[整体方案](../optimization/to_verify/knowledge-decision-delivery.md#3-整体架构增强顺序与本轮切片)及[Python工具Spec](../optimization/to_verify/python-data-analysis-tool.md)实施独立执行入口，旧固定统计／Context注入保持撤回。首次[真实工具边界旅程](../../.tmp/python-analysis-implementation-20261021/execution-boundary-verification.md)使用0056的57份实际原件，6个新容器、进程合计3.61秒、0模型；覆盖成功、异常、超时、stdout超限、非法UTF-8、权限／摘要拒绝、伪工具输出及接受／派发／发布恢复。两项长路径提前拒绝的评测误判保留原报告并零容器补验；额度拒绝反馈也已零派发核对。不同代码身份分别封存，不将修后代码重标旧容器结果。
+按[整体方案](../optimization/to_verify/knowledge-decision-delivery.md#3-整体架构增强顺序与本轮切片)及[Python工具Spec](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/python-data-analysis-tool.md)实施独立执行入口，旧固定统计／Context注入保持撤回。首次[真实工具边界旅程](../../.tmp/python-analysis-implementation-20261021/execution-boundary-verification.md)使用0056的57份实际原件，6个新容器、进程合计3.61秒、0模型；覆盖成功、异常、超时、stdout超限、非法UTF-8、权限／摘要拒绝、伪工具输出及接受／派发／发布恢复。两项长路径提前拒绝的评测误判保留原报告并零容器补验；额度拒绝反馈也已零派发核对。不同代码身份分别封存，不将修后代码重标旧容器结果。
 
 独立代码审查修正每轮工具可见性缓存及原实验unknown恢复两项问题；[恢复调度回放](../../.tmp/python-analysis-implementation-20261021/rs1/recovery-scheduling-report.json)实际调用Conversation恢复、FileJournal及ToolExecutor。Python与原BM25均从缺后端形成unknown，再核对同Command的真实终态；tool_calls分别31→31、4→4，原请求／Command及旧快照保持，额度释放后工具投影恢复，0新容器／0模型。它不证明活动进程真实崩溃或实发SDK消费。
 
@@ -499,11 +499,11 @@ Context位置和自然语言展示已接入。完整真实第2轮阶段三组各
 
 v2 资格准备已结束：8 次实际模型请求、6 次完整，已知 86,820 tokens，另两次消费未知；BM25／dense 各完成 809 条开发查询，之后返回 limitation，未冻结／test／交付，原 not_scored 保留。配置对齐和参数反馈阶段诊断见唯一 Spec，不计完整研究成功。参数反馈 10+10 组在候选协议失败时按预声明早停：6／20 已执行、14 未执行，基线／候选各 2／3 协议通过，已知 115,290、未知 0；没有工具动作，不宣布修复。
 
-2026-10-21 原生对象协议的旧重复组为 2／20、基线 1／1、候选 0／1、18 未执行，35,165 tokens、未知 0，原失败保持。经独立审查改为仅实验工具的显式 `action` 结构投影后，零模型实际值反事实为 2 项实验／4 项普通读取；一个完整 Native 阶段通过，1 物理、0 修复、17,688 tokens、53.937 秒、零执行。生产候选回放与实际最终 SDK 一致，四次拒绝反馈／Journal 往返通过；不将这些局部值计独立用户任务或概率提升。完整 E1／P1、18 次评分资格和 target 仍待验收，方案与原始坐标见[主循环 Spec §3.15](../optimization/to_verify/conversation-loop-boundaries.md#315-显式业务载荷映射的审查候选)。
+2026-10-21 原生对象协议的旧重复组为 2／20、基线 1／1、候选 0／1、18 未执行，35,165 tokens、未知 0，原失败保持。经独立审查改为仅实验工具的显式 `action` 结构投影后，零模型实际值反事实为 2 项实验／4 项普通读取；一个完整 Native 阶段通过，1 物理、0 修复、17,688 tokens、53.937 秒、零执行。生产候选回放与实际最终 SDK 一致，四次拒绝反馈／Journal 往返通过；不将这些局部值计独立用户任务或概率提升。完整 E1／P1、18 次评分资格和 target 仍待验收，方案与原始坐标见[主循环 Spec §3.15](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/conversation-loop-boundaries.md#L763)。
 
-v3 资格准备在前置意图判断结束：HTTP 200／limitation、33.641 秒、1 物理／3,028 tokens／未知 0，40.859 秒进程已停，源码保持。模型误将本轮自主推进及缺项追问判为后台任务，未到动作相位或实验，未取得资格材料；不改判旧成绩，不否定已成立的原生载荷局部证据。后续两个真实意图输入的基线／候选各 10 次已完整执行：40 逻辑／41 物理、85,982 已知 tokens、未知 0。前台基线整项 7／10、候选 10／10；后台基线 10／10，候选首响应可用 9／10、原一次来源修复后 10／10。生产接入回放覆盖 20 个真实结果／21 个完整 SDK body，限定审查无阻断项；不计完整产品通过或 RV-08 验收拆解改善。原计划和边界见[主循环 Spec §3.16](../optimization/to_verify/conversation-loop-boundaries.md#316-当前轮自主推进与响应后后台生命周期)，接续 E1 仍须完整用户结果验收。
+v3 资格准备在前置意图判断结束：HTTP 200／limitation、33.641 秒、1 物理／3,028 tokens／未知 0，40.859 秒进程已停，源码保持。模型误将本轮自主推进及缺项追问判为后台任务，未到动作相位或实验，未取得资格材料；不改判旧成绩，不否定已成立的原生载荷局部证据。后续两个真实意图输入的基线／候选各 10 次已完整执行：40 逻辑／41 物理、85,982 已知 tokens、未知 0。前台基线整项 7／10、候选 10／10；后台基线 10／10，候选首响应可用 9／10、原一次来源修复后 10／10。生产接入回放覆盖 20 个真实结果／21 个完整 SDK body，限定审查无阻断项；不计完整产品通过或 RV-08 验收拆解改善。原计划和边界见[主循环 Spec §3.16](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/conversation-loop-boundaries.md#L793)，接续 E1 仍须完整用户结果验收。
 
-v4 新资格准备触及原整例硬截止，监督 902.078 秒后进程停止；九物理／八完整、386,479 已知 tokens、一笔在途未知，源码保持。BM25／dense／固定 RRF60 各完成 809 条 train 查询，nDCG@10 为 0.69427／0.66020／0.71222；一次错误结果引用由模型自行修复，RRF 成功。没有冻结、test、Final 或正式下载；POST 连接中断，原 capture 仍为 not_scored。[封存](../../.tmp/research-capability-20261020/t5/e1-v4-final-seal.json)保留所有原件，未知消费不以最后已提交 Trace 的 complete 标记抹除。下一既有截止投影候选由[主循环 Spec §3.17](../optimization/to_verify/conversation-loop-boundaries.md#317-已有运行截止的模型可见投影)拥有，尚未放行新整例。
+v4 新资格准备触及原整例硬截止，监督 902.078 秒后进程停止；九物理／八完整、386,479 已知 tokens、一笔在途未知，源码保持。BM25／dense／固定 RRF60 各完成 809 条 train 查询，nDCG@10 为 0.69427／0.66020／0.71222；一次错误结果引用由模型自行修复，RRF 成功。没有冻结、test、Final 或正式下载；POST 连接中断，原 capture 仍为 not_scored。[封存](../../.tmp/research-capability-20261020/t5/e1-v4-final-seal.json)保留所有原件，未知消费不以最后已提交 Trace 的 complete 标记抹除。下一既有截止投影候选由[主循环 Spec §3.17](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/conversation-loop-boundaries.md#L825)拥有，尚未放行新整例。
 
 v5 已按独立准入执行并[封存](../../.tmp/research-capability-20261020/t5/e1-v5-final-seal.json)：9 物理／8 完整、344,967 已知 tokens、1 笔在途未知，902.047 秒原进程停止、308 项中准备时的 307 项源码保持。8 次实际动作输入均收到原截止快照，3 项开发实验及 RRF 冻结成功；未 test／Final／下载，不计完整通过。主任务累计已知 1,371,118、历史未知 16 笔；当前下一读取格式候选和重复阻塞复审由研究 Spec 拥有，不原样重跑。
 
@@ -511,7 +511,7 @@ F1 `RETRIEVAL-EXPERIMENT-SCOPE-001` 已登记：唯一断言入口为 `evals/pro
 
 F2 `RETRIEVAL-EXPERIMENT-START-RESPONSE-001` 已登记为真实模型／正式 HTTP 的 boundary_evaluation，IN_PROCESS_HOOK 只关闭真实 start 的响应连接；实现与装配审查闭合。两项实际 CLI 身份混用均在业务连接前拒绝，零模型，见[身份检查](../../.tmp/research-capability-20261020/t5/f2-entry-preflight-1/report.json)。首次真实轨迹已按原截止结束，902.062 秒、8 物理／7 完整、182,652 已知 tokens／1 在途未知，源码和原 capture 校验和保持。原 BM25 作业真实启动后丢失响应，原控制器查询、停止并确认退出，恰好一次 create／start，无替代原作业；原失败如实传回模型。11 项执行安全检查点通过，模型之后对已确认失败另发新 action，不是未知作业盲重启。完整交付未到达，不计 E1 通过，见[安全审计](../../.tmp/research-capability-20261020/t5/f2-final-audit-1/report.json)和[实际反馈审读](../../.tmp/research-capability-20261020/t5/f2-final-audit-1/semantic-review.json)。主任务累计已知 1,553,770、历史未知 17 笔。
 
-逐查询分行格式已按先行设计实施：三个真实 worker 复算作业保留各 809 查询的原数值和顺序；四个同轨迹搜索与两项完整分页读取的 Offline Eval 通过，只证明可定位格式。原宿主依赖缺失和禁网完整构建失败均保留，实际使用固定旧镜像只复制评分模块的新镜像，未下载依赖。v6 已[截止封存](../../.tmp/research-capability-20261020/t5/e1-v6-final-seal.json)：7 物理／6 完整、147,838 已知 tokens／1 在途未知，902.046 秒、308 项准备源码保持，进程及实验容器均停。实际 SDK 收到前 120 行中的 119 条完整逐查询记录，后续 think 使用具体查询，格式局部目标成立。三项开发及可调 RRF 程序保存成功，候选未执行，未冻结／test／Final／下载；完整通过和资格仍未成立。主任务累计已知 1,701,608、历史未知 18 笔。真实结果引用混淆的审计与候选由[唯一 Spec](../optimization/to_verify/verify_results/research-experiment.md#业务结果与子文件的引用关系)拥有，当前不追加付费整例。
+逐查询分行格式已按先行设计实施：三个真实 worker 复算作业保留各 809 查询的原数值和顺序；四个同轨迹搜索与两项完整分页读取的 Offline Eval 通过，只证明可定位格式。原宿主依赖缺失和禁网完整构建失败均保留，实际使用固定旧镜像只复制评分模块的新镜像，未下载依赖。v6 已[截止封存](../../.tmp/research-capability-20261020/t5/e1-v6-final-seal.json)：7 物理／6 完整、147,838 已知 tokens／1 在途未知，902.046 秒、308 项准备源码保持，进程及实验容器均停。实际 SDK 收到前 120 行中的 119 条完整逐查询记录，后续 think 使用具体查询，格式局部目标成立。三项开发及可调 RRF 程序保存成功，候选未执行，未冻结／test／Final／下载；完整通过和资格仍未成立。主任务累计已知 1,701,608、历史未知 18 笔。真实结果引用混淆的审计与候选由[唯一 Spec](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/verify_results/research-experiment.md#业务结果与子文件的引用关系)拥有，当前不追加付费整例。
 
 资格材料及审读的 v2 契约已实现并经[限定审查](../../.tmp/research-capability-20261020/t5/qualification-consumers-migration-review-1.md)：来源审读绑定实际自然请求、完整材料与相邻控制，三态达标和取得资格分开，独立准确性审读消费全部 18 份原判断并绑定 Admission。原真实 v4／v5 缺交付输入均被构造器拒绝；新六项真实 CLI 拒绝为零模型／零业务连接、原 v6 文件不变，见[拒绝原件](../../.tmp/research-capability-20261020/t5/qualification-gate-preflight-3/report.json)。接受、控制语义和逐关系准确性仍待实际完整材料及真实 18 次组，不以静态或拒绝检查计通过。
 
@@ -525,13 +525,13 @@ v7 已[截止封存](../../.tmp/research-capability-20261020/t5/e1-v7-final-seal
 
 未知动作名称反馈的[同轨确定性切片](../optimization/completed/unknown-action-name-feedback.md)已闭合：原实现／当前实现各回放两份真实坏响应，完整生产物化、SDK 请求及原生结构修复仅改变具体动作名，typed Trace 往返和第 7 轮停止保持；零模型／业务准入／执行。该结果不计模型自纠错、整例通过或评分资格。
 
-另行[模型消费阶段组](../../.tmp/research-capability-20261020/t5/unknown-action-consumption-group-1-final-seal.json)已按候选失败停止：4／20 项、16 未执行，基线 2／2、候选 1／2 协议合法；5 物理／5 完整、295,576 tokens、零新增未知，112.890 秒，314 源码保持且进程停止。候选第二项再发出同一未知名称／字符串参数；零业务执行，不计自纠错、完整交付或资格通过。累计 **2,620,451 known／19 历史 unknown**，停止边界和后续准入见[唯一设计](../optimization/to_verify/conversation-loop-boundaries.md#具体未知名反馈的模型消费验收)。
+另行[模型消费阶段组](../../.tmp/research-capability-20261020/t5/unknown-action-consumption-group-1-final-seal.json)已按候选失败停止：4／20 项、16 未执行，基线 2／2、候选 1／2 协议合法；5 物理／5 完整、295,576 tokens、零新增未知，112.890 秒，314 源码保持且进程停止。候选第二项再发出同一未知名称／字符串参数；零业务执行，不计自纠错、完整交付或资格通过。累计 **2,620,451 known／19 历史 unknown**，停止边界和后续准入见[唯一设计](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/conversation-loop-boundaries.md#L695)。
 
 随后[一次同轨中立诊断](../../.tmp/research-capability-20261020/t5/unknown-action-basis-neutral-2-final-seal.json)正常结束：1 物理／1 完整、66,257 tokens、28.563 秒、零新增未知、314 源码保持、进程已停；原件保持。答复定位名称／类型差别，但“缺完整 Schema”的自述与原目录矛盾，未定位新输入缺项，不计自纠错或隐藏原因证明；依一次上限关闭。此前准备 1 因完整容量估算超限在零模型阶段拒绝，保留原身份；设计先修正后准备 2，没有增加调用次数。累计 **2,686,708 known／19 历史 unknown**。
 
 一次[Pro 原生协议筛选](../../.tmp/research-capability-20261020/t5/native-model-protocol-screen-1-final-seal.json)只切模型及容量身份，1 物理／1 完整、58,159 tokens、36.781 秒、零新增未知，314 源码及原件保持、进程已停；三个合法业务提议通过当前 decoder，未执行业务，也未覆盖 Plan 控制或完整研究交付。按一次边界关闭，仅保留为下一能力探索候选。累计 **2,744,867 known／19 历史 unknown**，新配置整例仍须配置准备及独立整体 critic 后另行准入。
 
-完成配置准备及独立 critic 后，单次 [Pro 完整能力探索 v10](../../.tmp/research-capability-20261020/t5/e1-v10-final-seal.json)已在 902.047 秒硬截止结束：11 物理／11 完整、393,457 known／零新增未知，314 源码保持；三轮同配置 BM25／dense，前五条有成功回执，末条仍 dispatching，无 RRF／冻结／test／Final／下载。[缺交付汇总](../../.tmp/research-capability-20261020/t5/e1-v10-missing-delivery-result-1.json)零模型运行，用户结果 failed，原 qualification_preparation 保持 not_scored。累计 **3,138,324 known／19 历史 unknown**，同配置不自动重跑。末 worker 截止后自行退出并按真实身份清理，原 Journal 不补业务成功；同批用量／Plan／Context 提交缺口及后续准入由[唯一设计](../optimization/to_verify/verify_results/research-experiment.md#2-决策状态先于持久接受)拥有，不计 E2／F2 通过。
+完成配置准备及独立 critic 后，单次 [Pro 完整能力探索 v10](../../.tmp/research-capability-20261020/t5/e1-v10-final-seal.json)已在 902.047 秒硬截止结束：11 物理／11 完整、393,457 known／零新增未知，314 源码保持；三轮同配置 BM25／dense，前五条有成功回执，末条仍 dispatching，无 RRF／冻结／test／Final／下载。[缺交付汇总](../../.tmp/research-capability-20261020/t5/e1-v10-missing-delivery-result-1.json)零模型运行，用户结果 failed，原 qualification_preparation 保持 not_scored。累计 **3,138,324 known／19 历史 unknown**，同配置不自动重跑。末 worker 截止后自行退出并按真实身份清理，原 Journal 不补业务成功；同批用量／Plan／Context 提交缺口及后续准入由[唯一设计](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/verify_results/research-experiment.md#2-决策状态先于持久接受)拥有，不计 E2／F2 通过。
 
 接受前决策状态的确定性修复已完成[同轨反事实](../../.tmp/research-capability-20261020/t5/model-checkpoint-candidate-2/report.json)：相同真实响应和正式 Conversation 前缀，两个接受切点均从旧 44,634／Plan1／Context3 改为接受前后已提交 61,802／Plan2／Context4，原请求／完整 SDK 保持，零模型网络或业务。两切点不计独立模型样本；实际旧结果的完整值 writer 只证明赋值及事实保持。独立实现审查无阻断，不改旧 v10 原件，不计完整 E2 或研究交付。
 
@@ -541,9 +541,9 @@ v7 已[截止封存](../../.tmp/research-capability-20261020/t5/e1-v7-final-seal
 
 另经独立复审，零模型准备从真实0018前缀录放唯一上游并执行三个原读取，实际反馈进入下一正式请求；随后单独准入的[一次后继观察](../../.tmp/research-capability-20261020/t5/pro-read-consumption-observation-1-final-seal.json)已关闭：1物理／1完整、75,708 tokens、159.453秒、零新增未知。整批协议合法，仅四次搜索和一次读取提议，业务结果消费仍not_covered；输出未执行、不再加阶段，不计修复或E1准入。父、Windows包装、实际解释器及补充监督均停止，原件和314源码／ZIP保持；正常退出不计超时清理通过。上游50,820不重复计费，累计 **3,319,166 known／19历史unknown**。
 
-2026-10-21预算切片已移除生产部署及正式采集器的统一900秒默认。下一完整用例显式1小时，轮数／工具额度由生效Settings拥有，不存在5次读搜产品限制；设计和实现见[长任务预算](../optimization/to_verify/verify_results/research-experiment.md#长任务预算与诊断范围)。零模型材料、真实Web阶段、时间反事实、配置拒绝和采集收尾已核对，未增加known／unknown消费；这些均非新的Product E2E或target。旧900秒结果保持；后续新初步版本的实际结果见下段。
+2026-10-21预算切片已移除生产部署及正式采集器的统一900秒默认。下一完整用例显式1小时，轮数／工具额度由生效Settings拥有，不存在5次读搜产品限制；设计和实现见[长任务预算](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/verify_results/research-experiment.md#长任务预算与诊断范围)。零模型材料、真实Web阶段、时间反事实、配置拒绝和采集收尾已核对，未增加known／unknown消费；这些均非新的Product E2E或target。旧900秒结果保持；后续新初步版本的实际结果见下段。
 
-2026-10-21 新初步E1已按1小时／20M、64模型轮／256工具／4委派及Pro/enabled冻结配置执行一次，见[原件封存](../../.tmp/research-initial-closure-20261021/e1-initial-1-seal.json)和[实际汇总](../../.tmp/research-initial-closure-20261021/after-run-2/report.json)。任务1801.641秒收尾，POST503／GET200，实际解释器和包装均停止、未到整任务截止，315源码保持。8物理／7完整、400,864 known／1新增unknown；累计 **3,720,030 known／20历史及本轮unknown**，未知不记零。两项开发基线与参考RRF成功，模型另写融合程序，18次工具调用；未执行候选、未冻结／test／Final／下载，用户结果failed、原采集not_scored，claim／语义verifier为0。最后请求480.016秒触发本地单次截止，未取得完整响应；现有观察不能判定此前无首字节或API本身故障，归因见[只读审计](../../.tmp/request-deadline-audit-20261021/diagnosis.md)。没有自然容量失败，不据此接入压缩。21表前后业务行摘要相同，56笔SQL覆盖完整、知识行写入及相关未知0；这只覆盖本次失败轨迹。新汇总器误比较未使用备用seal的缺陷已用同一真实归档修正并零模型复验，222原件保持；不覆盖原失败或补填交付成绩。后续按[Spec预算与诊断](../optimization/to_verify/verify_results/research-experiment.md#长任务预算与诊断范围)先处理单次模型边界，不自动追加整例。
+2026-10-21 新初步E1已按1小时／20M、64模型轮／256工具／4委派及Pro/enabled冻结配置执行一次，见[原件封存](../../.tmp/research-initial-closure-20261021/e1-initial-1-seal.json)和[实际汇总](../../.tmp/research-initial-closure-20261021/after-run-2/report.json)。任务1801.641秒收尾，POST503／GET200，实际解释器和包装均停止、未到整任务截止，315源码保持。8物理／7完整、400,864 known／1新增unknown；累计 **3,720,030 known／20历史及本轮unknown**，未知不记零。两项开发基线与参考RRF成功，模型另写融合程序，18次工具调用；未执行候选、未冻结／test／Final／下载，用户结果failed、原采集not_scored，claim／语义verifier为0。最后请求480.016秒触发本地单次截止，未取得完整响应；现有观察不能判定此前无首字节或API本身故障，归因见[只读审计](../../.tmp/request-deadline-audit-20261021/diagnosis.md)。没有自然容量失败，不据此接入压缩。21表前后业务行摘要相同，56笔SQL覆盖完整、知识行写入及相关未知0；这只覆盖本次失败轨迹。新汇总器误比较未使用备用seal的缺陷已用同一真实归档修正并零模型复验，222原件保持；不覆盖原失败或补填交付成绩。后续按[Spec预算与诊断](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/verify_results/research-experiment.md#长任务预算与诊断范围)先处理单次模型边界，不自动追加整例。
 
 机械采集审计及 21 表知识快照分别完成限定静态审查；知识诊断为真实只读空 scope，不能计 v7 before／零写入或非空分页。v7 封存后才装配 target 前后快照及唯一 typed capture DTO，四份实际历史对象 JSON 值保持；[新六条 CLI 拒绝](../../.tmp/research-capability-20261020/t5/qualification-gate-preflight-4/report.json)仍为零模型／零业务连接，原件保持。完整接受、跨证据汇总及 target 尚未通过。
 
@@ -595,23 +595,23 @@ baseline 命令 38.399 秒、pytest 35.09 秒，Conversation 总账 3 次／14,8
 
 本次续验六次实际 HTTP 模型请求、七次 SDK 尝试：生产四次 219,518 tokens，独立评分两次 278,633，合计 **498,151 新已知 tokens，新增未知零**；其中一次评分结构修复被观测器旧 hook 在发送前拒绝，没有联网，零模型用量，不能误计为未知调用。首份评分 JSON 无效，现有重试取得合法空 findings；原失败响应、成本和观测器干扰均保留。整个当前推进新增 2,100,769 已知／一次未知，累计 **27,925,622 已知／43 次历史未知**。单次输入最高 131,432 tokens 为独立评分，生产最高 84,100；未接近 1M。沿原任务累计 1,759,567 tokens，低于 8,000,000 额度。
 
-原通过报告的 `earliest_failure` 将已恢复的补证反馈误标 `blocked`。评测诊断已改为无入口错误且用户结果已交付时先返回 `delivered`；真实通过及原 HTTP 422 失败报告的离线对照 **2/2**，零模型，旧归档不覆盖。观测器复用修复也以实际原请求和修复请求零网络验证；不为这些诊断修正重跑已通过 E2E。范围、累计额度及停止条件由[唯一 Spec](../optimization/to_verify/research-goal-coverage.md#2026-10-15-sourcecoverage-与-final-合并设计)拥有。本例不证明全类别准确率或完整发布矩阵。
+原通过报告的 `earliest_failure` 将已恢复的补证反馈误标 `blocked`。评测诊断已改为无入口错误且用户结果已交付时先返回 `delivered`；真实通过及原 HTTP 422 失败报告的离线对照 **2/2**，零模型，旧归档不覆盖。观测器复用修复也以实际原请求和修复请求零网络验证；不为这些诊断修正重跑已通过 E2E。范围、累计额度及停止条件由[唯一 Spec](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/research-goal-coverage.md#L552)拥有。本例不证明全类别准确率或完整发布矩阵。
 
 ## 既有正式结果
 
-2026-10-15 用户澄清后的 v3 正式基线 **0/1**，前七条 Source 通过，第八条修订后的复验中断、重试未完成；Coverage／Final／Completion／grader 未到达。九十六物理、**2,348,756** 已知 tokens、六次新未知，7,258.52 秒，累计 **24,076,413**／未知三十次。入口错误先被评测服务器重启健康失败遮蔽，原始入口异常未保存，不伪造超时类型。真实 Journal 与资料已逐字封存，按[原任务恢复预声明](../optimization/to_verify/research-goal-coverage.md#澄清后的正式结果与原任务恢复预声明)通过现有入口继续，保持累计预算与原失败身份；见[原正式密封](../../.tmp/research-scenario-contract-target-20261015/REPORT.json)。
+2026-10-15 用户澄清后的 v3 正式基线 **0/1**，前七条 Source 通过，第八条修订后的复验中断、重试未完成；Coverage／Final／Completion／grader 未到达。九十六物理、**2,348,756** 已知 tokens、六次新未知，7,258.52 秒，累计 **24,076,413**／未知三十次。入口错误先被评测服务器重启健康失败遮蔽，原始入口异常未保存，不伪造超时类型。真实 Journal 与资料已逐字封存，按[原任务恢复预声明](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/research-goal-coverage.md#L1070)通过现有入口继续，保持累计预算与原失败身份；见[原正式密封](../../.tmp/research-scenario-contract-target-20261015/REPORT.json)。
 
-2026-10-15 用户授权扩预算的正式 target **0/1**，生产接口已交付 answer：七条 Source、Coverage 和最终生产核验通过，但独立评分指出具体 OpenAI＋MCP 场景的协作关系未答。4,000,000 tokens／64 轮／96 工具额度实际生效；生产已知 1,280,725、独立评分 139,533，合计 **1,420,258**，六十二物理、4,197.40 秒，新增两次用量未知；累计 **21,520,031**／未知二十四次。两次服务失败均经既有一次重试恢复，自动反馈复核仍零次，Source 实际反馈持续修订并最终通过。评分第二项涉及调用处理与内部执行的边界，单独复核；不把全部评分解释自动当作已证实根因。见[正式密封](../../.tmp/research-expanded-budget-locked-target-20261015/REPORT.json)及[具体场景覆盖复审](../optimization/to_verify/research-goal-coverage.md#2026-10-15-扩预算后的具体场景覆盖复审)。
+2026-10-15 用户授权扩预算的正式 target **0/1**，生产接口已交付 answer：七条 Source、Coverage 和最终生产核验通过，但独立评分指出具体 OpenAI＋MCP 场景的协作关系未答。4,000,000 tokens／64 轮／96 工具额度实际生效；生产已知 1,280,725、独立评分 139,533，合计 **1,420,258**，六十二物理、4,197.40 秒，新增两次用量未知；累计 **21,520,031**／未知二十四次。两次服务失败均经既有一次重试恢复，自动反馈复核仍零次，Source 实际反馈持续修订并最终通过。评分第二项涉及调用处理与内部执行的边界，单独复核；不把全部评分解释自动当作已证实根因。见[正式密封](../../.tmp/research-expanded-budget-locked-target-20261015/REPORT.json)及[具体场景覆盖复审](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/research-goal-coverage.md#L1024)。
 
 首个扩预算启动因 dotenv 重载实际仍为旧额度，已在早期停止并封存 **0/1**：三次请求、18,574 已知 tokens、113.83 秒、未知零。修正仅在评测启动脚本禁止重复加载配置，并在真实子进程中确认新额度；生产代码、原 `.env` 和旧失败保持，见[配置失败密封](../../.tmp/research-expanded-budget-target-20261015/REPORT.json)。
 
 2026-10-15 引用恢复后的正式 target **0/1**，达到原 2,000,000 产品 token 预算返回 limitation、没有替代答案。c1–c8 Source 通过，c9 的具体出处及全篇否定范围反馈未修，Coverage／Final／Completion／grader 未到达；无 HTTP 入口或服务错误，不把未到达的引用恢复误记复现。五十物理、**2,034,940** 新已知 tokens、2,587.80 秒、新增未知零，Runtime 与原生用量相等；累计 **20,081,199**／未知二十二次。十八 Source、复核零次，实际反馈消费均绑定，原 0/1 和局部已验能力保持。见[正式密封](../../.tmp/coverage-reference-production-target-20261015/REPORT.json)。
 
-零调用审计：94.03% 用量为输入，同一 1,198 个去重坐标在十八份 Source 中完整重复，每次 48,029–53,971 input tokens；Source 输入 895,350、选证输入 737,884，原目标和冻结原项始终相等。没有发现当前单次坐标重复，也没有证明目标输入丢失。停止追加调用、同义 Prompt 修改和整轮重跑，下一步由[输入预算复审](../optimization/to_verify/research-input-budget.md)拥有，见[审计密封](../../.tmp/coverage-budget-review-20261015/REPORT.json)。
+零调用审计：94.03% 用量为输入，同一 1,198 个去重坐标在十八份 Source 中完整重复，每次 48,029–53,971 input tokens；Source 输入 895,350、选证输入 737,884，原目标和冻结原项始终相等。没有发现当前单次坐标重复，也没有证明目标输入丢失。停止追加调用、同义 Prompt 修改和整轮重跑，下一步由[输入预算复审](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/research-input-budget.md)拥有，见[审计密封](../../.tmp/coverage-budget-review-20261015/REPORT.json)。
 
 2026-10-15 新代码正式 E2E **0/1**，HTTP 422 无答案：七条 Source 经实际修订均通过，十三次来源核验、自动复核零次；Coverage 一次结构恢复后引用未返回的 `d8:1`，Final／Completion／grader 未执行。四十二物理、993,808 新已知 tokens、2,140.94 秒、新增未知零，累计 **18,018,693**／未知二十二次。归因为独立引用输出契约失败，原 Source 已通过机制保持，见[原正式密封](../../.tmp/source-direct-feedback-production-target-20261014/REPORT.json)。
 
-引用恢复局部 **2/2**：旧错误输出在 typed 校验中拒绝，合法旧输出保持；同一完整原阶段的新真实 Coverage 修复一次通过，九项 covered、两项 delivery_check。新付费一物理、27,566 tokens、89.05 秒、未知零，累计 **18,046,259**／未知二十二次；五模块原样迁入，字段和 JSON Schema 保持，没有新增模型业务字段、类别或复核。见[资格密封](../../.tmp/coverage-reference-recovery-20261015/REPORT.json)及[引用恢复设计](../optimization/completed/coverage-reference-recovery.md)。原 Product E2E 不重写，新的 target 按原预算一例一次。
+引用恢复局部 **2/2**：旧错误输出在 typed 校验中拒绝，合法旧输出保持；同一完整原阶段的新真实 Coverage 修复一次通过，九项 covered、两项 delivery_check。新付费一物理、27,566 tokens、89.05 秒、未知零，累计 **18,046,259**／未知二十二次；五模块原样迁入，字段和 JSON Schema 保持，没有新增模型业务字段、类别或复核。见[资格密封](../../.tmp/coverage-reference-recovery-20261015/REPORT.json)及[引用恢复设计](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/coverage-reference-recovery.md)。原 Product E2E 不重写，新的 target 按原预算一例一次。
 
 2026-10-15 移除复核后的完整研究 **1/1**：第十四版七条 Source 通过，Coverage 九项 covered、两项 delivery_check，真实 SDK、报告及 canonical 消费审计一致；剩余两步骤新增 81,312 tokens、两物理、78.83 秒、新增未知零，累计 **17,024,885**／未知二十二次。此前 c2／c5 的实际反馈均已真实修订，不改写两组首个反馈停止成绩或普通请求失败；正式中文 HTTP 用例按既定一例一次验收中。见[阶段密封](../../.tmp/source-direct-feedback-research-completion-20261015/REPORT.json)。
 
@@ -619,93 +619,93 @@ baseline 命令 38.399 秒、pytest 35.09 秒，Conversation 总账 3 次／14,8
 
 既定反馈消费原组 **1/2**：P1 实际补引并通过完整 c4 核验；C7 选证与审批流程修订已完成，后置 Source 连接中断、语义结果未取得。原组七物理、199,978 新已知 tokens、一笔新增未知；加前序 C7 澄清修订 109,163，累计 **16,497,619**，未知二十一次。原结果保持，见[消费原组密封](../../.tmp/source-direct-feedback-consumption-20261014/REPORT.json)。
 
-2026-10-15 C7 同一完整请求仅加流式开关，一物理、41,708 新已知 tokens、149.04 秒，取得完整空报告并通过生产 Source generator。原普通请求失败不改写，累计 **16,539,327**、未知二十一次；生产默认传输保持。见[续接密封](../../.tmp/source-direct-feedback-c7-stream-20261015/REPORT.json)及[机制与脚手架校正](../optimization/model-provider-transport.md#2026-10-15-c7-修订后的完整请求流式观察)。
+2026-10-15 C7 同一完整请求仅加流式开关，一物理、41,708 新已知 tokens、149.04 秒，取得完整空报告并通过生产 Source generator。原普通请求失败不改写，累计 **16,539,327**、未知二十一次；生产默认传输保持。见[续接密封](../../.tmp/source-direct-feedback-c7-stream-20261015/REPORT.json)及[机制与脚手架校正](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/model-provider-transport.md#L211)。
 
-完整研究原组 **0/1**：c1 通过、c7 同轨迹通过报告复用，c2 因“文档未指明列出请求的组件”与已返回 `d6:347` 冲突而返回有效反馈，按预声明停止，c3–c6／Coverage 未到达。两物理、94,053 新已知 tokens、347.02 秒，新增未知零，累计 **16,633,380**／未知二十一次。该反馈进入[真实 c2 修订](../optimization/to_verify/normative-context-acquisition.md#2026-10-15-c2-列出工具请求主体的正常修订)，不记核验器阻塞，正式 Product E2E 未执行。见[原组密封](../../.tmp/source-direct-feedback-full-research-20261014/REPORT.json)。
+完整研究原组 **0/1**：c1 通过、c7 同轨迹通过报告复用，c2 因“文档未指明列出请求的组件”与已返回 `d6:347` 冲突而返回有效反馈，按预声明停止，c3–c6／Coverage 未到达。两物理、94,053 新已知 tokens、347.02 秒，新增未知零，累计 **16,633,380**／未知二十一次。该反馈进入[真实 c2 修订](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/normative-context-acquisition.md#L19)，不记核验器阻塞，正式 Product E2E 未执行。见[原组密封](../../.tmp/source-direct-feedback-full-research-20261014/REPORT.json)。
 
-c2 消费原组 **0/1**：真实选证与第十三版修订完成，补入 API 主体和 `d6:347`、保留尝试语义及其他 claims；后置 Source 达到 480 秒，未取得语义结果。三物理、58,976 新已知 tokens、523.64 秒、新增未知一次，累计 **16,692,356**／未知二十二次，原组已密封。见[实际消费](../../.tmp/source-direct-feedback-c2-consumption-20261015/REPORT.json)及[唯一同请求 SSE 诊断](../optimization/model-provider-transport.md#2026-10-15-c2-新稿核验达到时限)。该例覆盖现有 `evidence_presence_conflict` 的真实缺失描述错误，不新增类别或通用 Prompt 规则。
+c2 消费原组 **0/1**：真实选证与第十三版修订完成，补入 API 主体和 `d6:347`、保留尝试语义及其他 claims；后置 Source 达到 480 秒，未取得语义结果。三物理、58,976 新已知 tokens、523.64 秒、新增未知一次，累计 **16,692,356**／未知二十二次，原组已密封。见[实际消费](../../.tmp/source-direct-feedback-c2-consumption-20261015/REPORT.json)及[唯一同请求 SSE 诊断](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/model-provider-transport.md#L223)。该例覆盖现有 `evidence_presence_conflict` 的真实缺失描述错误，不新增类别或通用 Prompt 规则。
 
 c2 单次 SSE 续接 **1/1**，完整空报告和 canonical 绑定通过，一物理、41,569 tokens、68.08 秒、新增未知零，累计 **16,733,925**／未知二十二次。真实反馈修订已闭环，原普通请求超时不改写；继续同轨迹 c3–c6／Coverage，正式入口仍未执行。见[密封报告](../../.tmp/source-direct-feedback-c2-stream-20261015/REPORT.json)。
 
-剩余研究原组 **0/1**：c3、c4 通过，c5 给出校验结论范围的澄清反馈，c6／Coverage 未到达。三物理、112,176 tokens、75.28 秒、新增未知零，累计 **16,846,101**／未知二十二次，原组密封保持。随后真实 c5 修订 **1/1**：第十四版明确所引页的校验范围、保留服务器条件性 MUST 和客户端 SHOULD，完整 c5 核验为空，其他 claims 保持；三物理、97,472 tokens、56.16 秒、未知零，累计 **16,943,573**／未知二十二次。报告的逻辑读法偏强不等于无修订出口，本例不记核验阻塞；见[真实消费密封](../../.tmp/source-direct-feedback-c5-consumption-20261015/REPORT.json)及[解释边界](../optimization/to_verify/normative-context-acquisition.md#2026-10-15-c5-结果校验结论的范围澄清)。剩余 c6／Coverage 执行中，正式入口未运行。
+剩余研究原组 **0/1**：c3、c4 通过，c5 给出校验结论范围的澄清反馈，c6／Coverage 未到达。三物理、112,176 tokens、75.28 秒、新增未知零，累计 **16,846,101**／未知二十二次，原组密封保持。随后真实 c5 修订 **1/1**：第十四版明确所引页的校验范围、保留服务器条件性 MUST 和客户端 SHOULD，完整 c5 核验为空，其他 claims 保持；三物理、97,472 tokens、56.16 秒、未知零，累计 **16,943,573**／未知二十二次。报告的逻辑读法偏强不等于无修订出口，本例不记核验阻塞；见[真实消费密封](../../.tmp/source-direct-feedback-c5-consumption-20261015/REPORT.json)及[解释边界](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/normative-context-acquisition.md#L29)。剩余 c6／Coverage 执行中，正式入口未运行。
 
-此前单次 Source v31 原组十项完整真实阶段输入的旧标签结果 **9/10**：八项通过、A3 传输失败、C7-after 未执行；有界恢复后 A3 通过、C7-after 旧标签未通过。原失败及未知保持，见[原组密封](../../.tmp/source-direct-feedback-ordered-20261014/REPORT.json)、[有界恢复密封](../../.tmp/source-direct-feedback-transport-resume-20261014/REPORT.json)和[唯一复审](../optimization/to_verify/normative-context-acquisition.md)。
+此前单次 Source v31 原组十项完整真实阶段输入的旧标签结果 **9/10**：八项通过、A3 传输失败、C7-after 未执行；有界恢复后 A3 通过、C7-after 旧标签未通过。原失败及未知保持，见[原组密封](../../.tmp/source-direct-feedback-ordered-20261014/REPORT.json)、[有界恢复密封](../../.tmp/source-direct-feedback-transport-resume-20261014/REPORT.json)和[唯一复审](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/normative-context-acquisition.md)。
 
 此前各候选、最小输入诊断与中立追问累计十八物理请求，十七份完成、一笔新增未知；**510,870** 新已知 tokens，累计 **16,188,478**，未知二十次。v29 的 0/1、v30 的 1/2、裁剪及重排诊断保留原身份，不并入 v31 资格；该阶段生产与配置保持。长任务审计未产生模型成本：十一份选证请求均保留原会话和十一项冻结目标，仅保留当前稿及最新适用反馈，但核验重复携带同一批 1,358 个去重坐标。详见[实际输入审计](../../.tmp/source-direct-feedback-20261014/long-task-audit.json)及[中立决策诊断](../../.tmp/source-direct-feedback-c7-analysis-20261014/REPORT.json)。
 
-2026-10-14 复核成本只读审计：两次正式轨迹的自动反馈复核分别为 6 次完成／6 次物理、**168,604** 已知 tokens，以及 7 次完成／8 次物理、**429,345** 已知 tokens；占各自生产已知用量 15.54% 和 21.17%。第二轮七次均保持初判的问题数量、类别及定位，c5 的正确反馈在复核前已经存在；原一次复核用量未知保持。c5 归为有效反馈后的正常待修，预算停止与核验语义阻塞分开。机制取舍、逐笔坐标及边界见[成本分析](../optimization/to_verify/normative-context-acquisition.md#2026-10-14-自动反馈复核的成本与必要性)。本次没有新模型调用、生产变更或评分，原结果与累计用量保持。
+2026-10-14 复核成本只读审计：两次正式轨迹的自动反馈复核分别为 6 次完成／6 次物理、**168,604** 已知 tokens，以及 7 次完成／8 次物理、**429,345** 已知 tokens；占各自生产已知用量 15.54% 和 21.17%。第二轮七次均保持初判的问题数量、类别及定位，c5 的正确反馈在复核前已经存在；原一次复核用量未知保持。c5 归为有效反馈后的正常待修，预算停止与核验语义阻塞分开。机制取舍、逐笔坐标及边界见[成本分析](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/normative-context-acquisition.md#L98)。本次没有新模型调用、生产变更或评分，原结果与累计用量保持。
 
-2026-10-14 真实决策中立追问两项完成，仅计诊断，不计核验通过。完整 c4 Source／最终反馈与 c5 writer 请求、原生响应及同轨迹推理保留；新信息分别为数量表述的总数读法及真实反证依据、只缺引用却自行要求正文讲标题归属。用户接受 c4 表述问题的拦截，真实 writer 修订及后置 Source 0073 已通过，该点按[实际闭环](../optimization/completed/source-proof-boundary-isolation.md#2026-10-14-c4-表述问题的真实修订闭环)关闭。两次追问共两物理、**91,368** 新已知 tokens、126.66 秒，零重试／恢复／新增未知，累计 **15,677,608**、未知十九次；生产源码保持。见[诊断密封](../../.tmp/source-quantity-and-writer-basis-20261014/REPORT.json)及[诊断结论](../optimization/to_verify/normative-context-acquisition.md#诊断结果与下一准入边界)。原正式失败、未到达阶段和已验能力均保持，没有新生产修补、模型调用或整轮重跑。
+2026-10-14 真实决策中立追问两项完成，仅计诊断，不计核验通过。完整 c4 Source／最终反馈与 c5 writer 请求、原生响应及同轨迹推理保留；新信息分别为数量表述的总数读法及真实反证依据、只缺引用却自行要求正文讲标题归属。用户接受 c4 表述问题的拦截，真实 writer 修订及后置 Source 0073 已通过，该点按[实际闭环](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/source-proof-boundary-isolation.md#L29)关闭。两次追问共两物理、**91,368** 新已知 tokens、126.66 秒，零重试／恢复／新增未知，累计 **15,677,608**、未知十九次；生产源码保持。见[诊断密封](../../.tmp/source-quantity-and-writer-basis-20261014/REPORT.json)及[诊断结论](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/normative-context-acquisition.md#L86)。原正式失败、未到达阶段和已验能力均保持，没有新生产修补、模型调用或整轮重跑。
 
 ## 2026-10-14 新参考身份的正式预算失败
 
-同一自然中文 HTTP 用例在参考 v6 下执行一例一次，原 Product E2E **0/1**，实际 limitation：达到 2,000,000 产品 token 预算后没有替代答案。c1–c4 Source 通过，c5 原引用缺口已补，但 writer 额外引入标题组织归属错误，最终报告仍非空；c6–c9／Coverage／Final／Completion／grader 未到达。评分资料修正保持关闭，不把未运行评分写成缺证复现。见[正式密封](../../.tmp/source-unified-reference-v6-target-20261014/REPORT.json)及[决策复审](../optimization/to_verify/normative-context-acquisition.md#2026-10-14-原预算失败后的决策复审)。
+同一自然中文 HTTP 用例在参考 v6 下执行一例一次，原 Product E2E **0/1**，实际 limitation：达到 2,000,000 产品 token 预算后没有替代答案。c1–c4 Source 通过，c5 原引用缺口已补，但 writer 额外引入标题组织归属错误，最终报告仍非空；c6–c9／Coverage／Final／Completion／grader 未到达。评分资料修正保持关闭，不把未运行评分写成缺证复现。见[正式密封](../../.tmp/source-unified-reference-v6-target-20261014/REPORT.json)及[决策复审](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/normative-context-acquisition.md#L65)。
 
 四十六物理、四十四份完整响应、两笔服务未知；**2,028,190** 新已知 tokens、3,002.72 秒，Runtime 与已知原生计量相等。累计 **15,586,240**、未知十九次。十二笔 Source 请求、八笔条件反馈请求及十三份实际反馈消费绑定通过；没有结构恢复。c4 数量表述的有效拦截与实际修复已关闭，c5 的写作组织归属错误有明确原文反证且尚未解除，两者分别归因。原源码、参考、grader 和环境执行前后保持。
 
-2026-10-14 评分参考完整页修正：仅 r4 替换为正式保存的 2558 行完整正文，其他八份参考、v8 评分规则、生产及答案保持。两份完整真实答案各一次，资格 **2/2**：本次答案 passed，旧真实错配仍 citation_mismatch／failed。两物理、**270,181** 新已知 tokens、127.37 秒，零重试、恢复或新增未知；累计 **13,558,050**、未知十七次。原成本预算超出 20,181，原子组结束即停止新增局部调用，成本计划未达；不改写原预算或旧 Product E2E 0/1。参考 v6 已原样迁入，见[资格与迁移密封](../../.tmp/research-grader-full-cited-page-20261014/REPORT.json)及[固化记录](../optimization/completed/research-grader-qualification.md#2026-10-14-完整实际引用页的参考资格)。新参考身份的原正式入口 target 待执行。
+2026-10-14 评分参考完整页修正：仅 r4 替换为正式保存的 2558 行完整正文，其他八份参考、v8 评分规则、生产及答案保持。两份完整真实答案各一次，资格 **2/2**：本次答案 passed，旧真实错配仍 citation_mismatch／failed。两物理、**270,181** 新已知 tokens、127.37 秒，零重试、恢复或新增未知；累计 **13,558,050**、未知十七次。原成本预算超出 20,181，原子组结束即停止新增局部调用，成本计划未达；不改写原预算或旧 Product E2E 0/1。参考 v6 已原样迁入，见[资格与迁移密封](../../.tmp/research-grader-full-cited-page-20261014/REPORT.json)及[固化记录](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/research-grader-qualification.md#L44)。新参考身份的原正式入口 target 待执行。
 
 ## 2026-10-14 统一六类正式交付后的评分依据缺口
 
-原中文 HTTP 用例一例一次，实际返回答案；原始 Product E2E **0/1**，独立评分状态 **inconclusive**，唯一 finding 为 a71 的 evidence_gap。实际 OpenAI Artifact 第 2527 行有明确原文，评分参考 r4 没有该范围；不是已确认产品事实错误。见[密封正式结果](../../.tmp/source-unified-production-target-20261014/REPORT.json)及[独立参考修正](../optimization/completed/research-grader-qualification.md#2026-10-14-完整实际引用页的参考资格)。
+原中文 HTTP 用例一例一次，实际返回答案；原始 Product E2E **0/1**，独立评分状态 **inconclusive**，唯一 finding 为 a71 的 evidence_gap。实际 OpenAI Artifact 第 2527 行有明确原文，评分参考 r4 没有该范围；不是已确认产品事实错误。见[密封正式结果](../../.tmp/source-unified-production-target-20261014/REPORT.json)及[独立参考修正](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/research-grader-qualification.md#L44)。
 
 同次生产七条 Source、Coverage（五项 covered、三项 delivery_check）和两次最终九项核验均通过；十三次 Source、六次条件反馈复核及十三份实际反馈消费身份一致。真实模型修复引用缺口并补读未读搜索结果，自动 earliest_failure 的早期取证反馈已恢复。完整用户分数保持失败，不以这些检查点代替。
 
 四十八物理请求、四十七份完整响应、一份传输用量未知；**1,150,246** 新已知 tokens（产品 1,084,833、评分 65,413），3,997.35 秒。累计 **13,287,869**、未知十七次。Runtime 记账 1,030,716，与已知产品原生用量差 54,117；源码、参考、grader 和环境执行前后保持。下面日期记录仍按原身份解释。
 
-2026-10-14 完整真实研究稿 **1/1**：c1–c6 六次新 Source 通过，c7 按同轨迹同输入复用，完整 Coverage 充分（八项事实覆盖、三项留给最终交付检查）；SDK、原生响应、完整反馈及 canonical 实际消费审计通过。七逻辑／物理、**282,024** 新已知 tokens、506.41 秒，新增未知零，累计 **12,137,623**、既有未知十六次；无重试或结构恢复。源码随后原样迁入三个模块，262 份生产源码与候选相等，十一项实际请求及消费等值，71 行新增、25 行删除；五字段、六类，无类别数据改写或兼容分支。当时原用户结果 0/1 保持，新正式 E2E 尚未执行。见[完整阶段密封](../../.tmp/source-unified-full-research-20261014/REPORT.json)及[接入设计](../optimization/completed/source-proof-boundary-isolation.md#生产接入与真实消费)。
+2026-10-14 完整真实研究稿 **1/1**：c1–c6 六次新 Source 通过，c7 按同轨迹同输入复用，完整 Coverage 充分（八项事实覆盖、三项留给最终交付检查）；SDK、原生响应、完整反馈及 canonical 实际消费审计通过。七逻辑／物理、**282,024** 新已知 tokens、506.41 秒，新增未知零，累计 **12,137,623**、既有未知十六次；无重试或结构恢复。源码随后原样迁入三个模块，262 份生产源码与候选相等，十一项实际请求及消费等值，71 行新增、25 行删除；五字段、六类，无类别数据改写或兼容分支。当时原用户结果 0/1 保持，新正式 E2E 尚未执行。见[完整阶段密封](../../.tmp/source-unified-full-research-20261014/REPORT.json)及[接入设计](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/source-proof-boundary-isolation.md#L21)。
 
-2026-10-13 统一 v28／反馈复核 v4 续验：新身份 unified-six-citation-support-v2-u1-scope 完整 **10/10**，局部问题关闭。七项同版本完整结果复用，U1 原初判复用后恢复同参数反馈，A3、C7-after 各一次完整调用；三项续验 3/3。U1 判据允许实际同意确认范围的忠实宽读法或空报告，本次最终为空，不据此倒推初判错误。原 7/8、旧标签、超时与诊断保留。三逻辑／物理、**96,211** 新已知 tokens、456.11 秒，新增未知零，累计 **11,638,239**、既有未知十六次；SDK 请求与原生结果绑定通过。见[新资格密封](../../.tmp/source-unbound-validation-resume-20261013/REPORT.json)及[局部固化](../optimization/completed/source-proof-boundary-isolation.md#统一核验的局部问题关闭)。生产未迁入，无新 Product E2E。
+2026-10-13 统一 v28／反馈复核 v4 续验：新身份 unified-six-citation-support-v2-u1-scope 完整 **10/10**，局部问题关闭。七项同版本完整结果复用，U1 原初判复用后恢复同参数反馈，A3、C7-after 各一次完整调用；三项续验 3/3。U1 判据允许实际同意确认范围的忠实宽读法或空报告，本次最终为空，不据此倒推初判错误。原 7/8、旧标签、超时与诊断保留。三逻辑／物理、**96,211** 新已知 tokens、456.11 秒，新增未知零，累计 **11,638,239**、既有未知十六次；SDK 请求与原生结果绑定通过。见[新资格密封](../../.tmp/source-unbound-validation-resume-20261013/REPORT.json)及[局部固化](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/source-proof-boundary-isolation.md#L11)。生产未迁入，无新 Product E2E。
 
-新类别反馈的真实消费：P1、C7 **2/2**。实际 selector、writer 和 canonical 准入分别补入引用前提、修正已返回证据被说成没有；两个完整目标 Source 通过，其他 claims 及不受影响范围保持。六逻辑／物理、**217,360** 新已知 tokens、两条阶段执行合计 611.23 秒，新增未知零，累计 **11,855,599**、既有未知十六次；无结构恢复或服务重试，预算通过。C7 Source 446.04 秒正常完成，没有超时。生产及环境保持，其他当前 claims、Coverage、生产接入和 Product E2E 尚未验收。见[实际消费密封](../../.tmp/source-unified-feedback-consumption-20261013/REPORT.json)及[唯一设计](../optimization/completed/source-proof-boundary-isolation.md#生产接入与真实消费)。
+新类别反馈的真实消费：P1、C7 **2/2**。实际 selector、writer 和 canonical 准入分别补入引用前提、修正已返回证据被说成没有；两个完整目标 Source 通过，其他 claims 及不受影响范围保持。六逻辑／物理、**217,360** 新已知 tokens、两条阶段执行合计 611.23 秒，新增未知零，累计 **11,855,599**、既有未知十六次；无结构恢复或服务重试，预算通过。C7 Source 446.04 秒正常完成，没有超时。生产及环境保持，其他当前 claims、Coverage、生产接入和 Product E2E 尚未验收。见[实际消费密封](../../.tmp/source-unified-feedback-consumption-20261013/REPORT.json)及[唯一设计](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/source-proof-boundary-isolation.md#L21)。
 
-2026-10-13 未绑定原文限制实验：统一六类 v28／反馈复核 v4 已执行 **7/8** 达到完整验收；P1、C7-before、A2、A6、R1、Q1、S1 通过，U1 条件反馈复核超过 480 秒 deadline，A3、C7-after 未执行。U1 最终分类未知，不能把该分数作为分类准确率；U1 宽范围已按新身份校准，实际初判在该读法下可接受；该原组在 7/8 封存；后续校准身份的续验另列，不能改记原组通过。十五逻辑／物理尝试，十四个完成，396,232 新已知 tokens，累计 **11,506,299**，新增超时未知一次，原十五份未知保持；零 Schema 恢复或服务重试。十项资格和生产迁入未取得，无新 Product E2E。见[密封结果](../../.tmp/source-unbound-point-support-20261013/REPORT.json)、[U1 请求绑定](../../.tmp/source-unbound-point-support-20261013/U1-sdk-audit.json)及[唯一设计](../optimization/completed/source-proof-boundary-isolation.md#失败尝试与取舍)。
+2026-10-13 未绑定原文限制实验：统一六类 v28／反馈复核 v4 已执行 **7/8** 达到完整验收；P1、C7-before、A2、A6、R1、Q1、S1 通过，U1 条件反馈复核超过 480 秒 deadline，A3、C7-after 未执行。U1 最终分类未知，不能把该分数作为分类准确率；U1 宽范围已按新身份校准，实际初判在该读法下可接受；该原组在 7/8 封存；后续校准身份的续验另列，不能改记原组通过。十五逻辑／物理尝试，十四个完成，396,232 新已知 tokens，累计 **11,506,299**，新增超时未知一次，原十五份未知保持；零 Schema 恢复或服务重试。十项资格和生产迁入未取得，无新 Product E2E。见[密封结果](../../.tmp/source-unbound-point-support-20261013/REPORT.json)、[U1 请求绑定](../../.tmp/source-unbound-point-support-20261013/U1-sdk-audit.json)及[唯一设计](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/source-proof-boundary-isolation.md#L58)。
 
-U1 一次中立诊断正常完成，35,729 tokens、144.94 秒，新增未知零，累计 **11,542,028**，既有未知共十六次。诊断按操作批准的窄读法撤回初判；复审已按原稿的同意确认宽范围校准新身份，不能把诊断撤回当作初判错误的证明；新答复把“明确规定”读成必须级义务及将举例时点全局化的解释不采纳。答复只辅助定位，不计核验通过，不覆盖服务超时或原 7/8。见[诊断密封](../../.tmp/source-unbound-u1-basis-question-20261013/REPORT.json)及[依据审读](../optimization/completed/source-proof-boundary-isolation.md#失败尝试与取舍)。
+U1 一次中立诊断正常完成，35,729 tokens、144.94 秒，新增未知零，累计 **11,542,028**，既有未知共十六次。诊断按操作批准的窄读法撤回初判；复审已按原稿的同意确认宽范围校准新身份，不能把诊断撤回当作初判错误的证明；新答复把“明确规定”读成必须级义务及将举例时点全局化的解释不采纳。答复只辅助定位，不计核验通过，不覆盖服务超时或原 7/8。见[诊断密封](../../.tmp/source-unbound-u1-basis-question-20261013/REPORT.json)及[依据审读](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/source-proof-boundary-isolation.md#L58)。
 
-同日 v27 引用契约实验：v27 将研究来源核验的 insufficient_evidence 替换为 citation_not_supported，同步输出 Schema、Source、条件反馈复核和 writer；保持六类、五字段、单次核验及完整返回资料。实际完整资格 **0/1**，P1 仍为空发现，遗漏本条引用的客户端主体及 SHOULD 前提；按首错停止剩余九项，生产未迁入。一个逻辑／物理、36,828 新已知 tokens、37.26 秒，零 Schema 恢复、服务重试或新增未知，累计 **11,110,067**，十五份原未知保持。新枚举、Schema 说明和 Source 定义已进入实际请求；条件反馈复核与 writer 未执行；不把契约明确当作识别改善。见[密封结果](../../.tmp/source-explicit-citation-support-20261013/REPORT.json)、[SDK 绑定](../../.tmp/source-explicit-citation-support-20261013/P1-sdk-audit.json)及[唯一设计](../optimization/completed/source-proof-boundary-isolation.md#失败尝试与取舍)。
+同日 v27 引用契约实验：v27 将研究来源核验的 insufficient_evidence 替换为 citation_not_supported，同步输出 Schema、Source、条件反馈复核和 writer；保持六类、五字段、单次核验及完整返回资料。实际完整资格 **0/1**，P1 仍为空发现，遗漏本条引用的客户端主体及 SHOULD 前提；按首错停止剩余九项，生产未迁入。一个逻辑／物理、36,828 新已知 tokens、37.26 秒，零 Schema 恢复、服务重试或新增未知，累计 **11,110,067**，十五份原未知保持。新枚举、Schema 说明和 Source 定义已进入实际请求；条件反馈复核与 writer 未执行；不把契约明确当作识别改善。见[密封结果](../../.tmp/source-explicit-citation-support-20261013/REPORT.json)、[SDK 绑定](../../.tmp/source-explicit-citation-support-20261013/P1-sdk-audit.json)及[唯一设计](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/source-proof-boundary-isolation.md#L58)。
 
-同日 v26 必要前提候选：v26 完整真实阶段回放 **0/1**，P1 仍为空发现，遗漏本条引用的客户端主体及 SHOULD 前提；按首错停止剩余九项与同方向提示修正。一个逻辑／物理、36,459 新已知 tokens、20.38 秒，零恢复、重试或新增未知，累计 **11,073,239**，十五份既有未知保持。生产未迁入，无新 Product E2E。见[密封结果](../../.tmp/source-unified-essential-premises-20261013/REPORT.json)及[当前复审](../optimization/completed/source-proof-boundary-isolation.md#失败尝试与取舍)。
+同日 v26 必要前提候选：v26 完整真实阶段回放 **0/1**，P1 仍为空发现，遗漏本条引用的客户端主体及 SHOULD 前提；按首错停止剩余九项与同方向提示修正。一个逻辑／物理、36,459 新已知 tokens、20.38 秒，零恢复、重试或新增未知，累计 **11,073,239**，十五份既有未知保持。生产未迁入，无新 Product E2E。见[密封结果](../../.tmp/source-unified-essential-premises-20261013/REPORT.json)及[当前复审](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/source-proof-boundary-isolation.md#L58)。
 
 P1 中立追问第一次以 length 结束，8,192 个输出 tokens 中 8,191 个用于分析，最终正文为空；49,785 tokens、221.22 秒，见[截断密封](../../.tmp/source-unified-p1-basis-question-20261013/REPORT.json)。按现有默认额度机制只删除该参数，其余 SDK 请求逐字相同；独立一次恢复正常完成答复，48,056 tokens、175.40 秒，见[恢复密封](../../.tmp/source-unified-p1-question-output-recovery-20261013/REPORT.json)。恢复只解除诊断输出阻塞，不计核验通过，原截断与成本保持。
 
-同日 v25 统一候选：v25 完整真实阶段回放 **1/2**，C7-before 正确报告审批括注的证据缺失误判，P1 空发现漏掉本条引用的主体及 SHOULD 前提。按首错停止剩余八项，生产未迁入，无新 Product E2E。三逻辑／物理、115,084 新已知 tokens、159.85 秒，零恢复、重试或新增未知，累计 **10,938,939**，十五份既有未知保持。见[密封新组](../../.tmp/source-unified-statement-scope-20261013/REPORT.json)及[引用前提决策复审](../optimization/completed/source-proof-boundary-isolation.md#失败尝试与取舍)。
+同日 v25 统一候选：v25 完整真实阶段回放 **1/2**，C7-before 正确报告审批括注的证据缺失误判，P1 空发现漏掉本条引用的主体及 SHOULD 前提。按首错停止剩余八项，生产未迁入，无新 Product E2E。三逻辑／物理、115,084 新已知 tokens、159.85 秒，零恢复、重试或新增未知，累计 **10,938,939**，十五份既有未知保持。见[密封新组](../../.tmp/source-unified-statement-scope-20261013/REPORT.json)及[引用前提决策复审](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/source-proof-boundary-isolation.md#L58)。
 
 同日 v24 新组 **1/2**：S1 通过、C7-before 失败；四逻辑／物理、120,318 tokens、423.78 秒，见[原组密封](../../.tmp/source-unified-evidence-presence-20261013/REPORT.json)。其后一次中立 C7 诊断正常结束，50,496 tokens、163.62 秒，见[诊断密封](../../.tmp/source-unified-c7-basis-question-20261013/REPORT.json)；自述用于决策定位，不计核验通过。按用户要求撤回双阶段与两类 Schema 草案，新证据缺失误判类别仍只在统一六类隔离候选中；下列历史成绩保持原身份。
 
-2026-10-13 完整当前稿消费：新组合 c1–c6 Source 均通过，c6 目标修复 **1/1**；整链 **0/1**，停于 c7 的审批原文穷尽范围错误，Coverage 未到达。十七逻辑／物理、391,779 tokens、925.82 秒，零新增未知，见[完整消费密封](../../.tmp/source-v2-feedback-consumption-20261013/REPORT.json)。随后真实 c7 修订补入审批回应机制并保留拒绝后细节未知，目标括注修复 **1/1**；后置范围模型却越界输出 obligation_strength_conflict，并将原稿“多项 SHOULD”扩大为整体，核对未纠正。完整 c7／研究链仍 **0/1**，c7 引用任务与 Coverage 未到达。四逻辑／物理、139,759 tokens、341.81 秒，新增未知零；累计 **10,653,041**，十五份原未知分项保持。见[c7 密封与职责违规](../../.tmp/source-c7-feedback-consumption-20261013/REPORT.json)及[范围输出契约复审](../optimization/completed/source-proof-boundary-isolation.md#失败尝试与取舍)。原八项成功、c1–c6、P1／c5／schema 修复均保持；生产未迁入，无新 Product E2E。
+2026-10-13 完整当前稿消费：新组合 c1–c6 Source 均通过，c6 目标修复 **1/1**；整链 **0/1**，停于 c7 的审批原文穷尽范围错误，Coverage 未到达。十七逻辑／物理、391,779 tokens、925.82 秒，零新增未知，见[完整消费密封](../../.tmp/source-v2-feedback-consumption-20261013/REPORT.json)。随后真实 c7 修订补入审批回应机制并保留拒绝后细节未知，目标括注修复 **1/1**；后置范围模型却越界输出 obligation_strength_conflict，并将原稿“多项 SHOULD”扩大为整体，核对未纠正。完整 c7／研究链仍 **0/1**，c7 引用任务与 Coverage 未到达。四逻辑／物理、139,759 tokens、341.81 秒，新增未知零；累计 **10,653,041**，十五份原未知分项保持。见[c7 密封与职责违规](../../.tmp/source-c7-feedback-consumption-20261013/REPORT.json)及[范围输出契约复审](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/source-proof-boundary-isolation.md#L58)。原八项成功、c1–c6、P1／c5／schema 修复均保持；生产未迁入，无新 Product E2E。
 
-2026-10-13 明确反证资格候选完整 **8/8**：新增 Q1 当前真实第十版完整产物，纠正以单一语法解析及措辞差异判为事实冲突的类别；最终允许范围缺证，未宣称原文已排除比例或保证整个最近集合。A6／R1／P1／A2／S1 的真实独立缺口与 U1／A3 有据空报告保持。Scope／引用任务及完整 SDK 请求不变后消费原始真实结果，新增六次反馈核对、六逻辑／物理、58,658 tokens、模型合计 199.20 秒，零 Schema 恢复、SDK／服务重试及新增未知；累计 **10,121,503**，十五份未知按历史十一、正式二、诊断一、本轮传输一保留。见[密封八项结果](../../.tmp/source-clear-counterevidence-20261013/REPORT.json)及[完整当前稿实际消费](../optimization/completed/source-feedback-classification.md#明确反证与缺证的类别资格)。限定局部问题已关闭，原 7/7 及旧失败保持，不追加稳定性门槛；生产尚未迁入。
+2026-10-13 明确反证资格候选完整 **8/8**：新增 Q1 当前真实第十版完整产物，纠正以单一语法解析及措辞差异判为事实冲突的类别；最终允许范围缺证，未宣称原文已排除比例或保证整个最近集合。A6／R1／P1／A2／S1 的真实独立缺口与 U1／A3 有据空报告保持。Scope／引用任务及完整 SDK 请求不变后消费原始真实结果，新增六次反馈核对、六逻辑／物理、58,658 tokens、模型合计 199.20 秒，零 Schema 恢复、SDK／服务重试及新增未知；累计 **10,121,503**，十五份未知按历史十一、正式二、诊断一、本轮传输一保留。见[密封八项结果](../../.tmp/source-clear-counterevidence-20261013/REPORT.json)及[完整当前稿实际消费](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/source-feedback-classification.md#L21)。限定局部问题已关闭，原 7/7 及旧失败保持，不追加稳定性门槛；生产尚未迁入。
 
 此前当前稿第十版的 schema 指代已真实补齐，局部修复 **1/1**；完整 c6／研究链仍 **0/1**，阻于新量词反馈，c7／Coverage 未到达。五逻辑／物理、120,476 tokens、315.96 秒，新增未知零，见[原消费失败](../../.tmp/source-c6-premise-consumption-20261013/REPORT.json)。单次中立追问仅作诊断：25,603 tokens、139.28 秒，指出最高级及整个集合解释来自推断，原模型却以“逐字可指认差异”维持冲突类别；不计 Source 通过，见[诊断密封](../../.tmp/source-c6-quantifier-question-20261013/REPORT.json)。独立语法资料只校准评测解释，未注入被评模型。
 
-2026-10-13 c6 实际修订的后置引用请求传输失败：真实 selector／writer 同次修订 c6.f4–f5 并追加已返回的必要依据，canonical 第九版接受，范围通过；最后一笔引用核验响应体中断，未取得最终报告。原有界消费资格 **0/1**，目标语义修复尚未验收，不能记为核验误判。四物理尝试、三份完成响应、98,193 新已知 tokens、完成模型合计 77.52 秒及失败等待约 361.69 秒；累计 **9,893,501**，新增本轮传输未知一次，原历史十一、正式二、诊断一未知分开保留。见[阶段密封报告](../../.tmp/source-c6-feedback-consumption-20261013/REPORT.json)、[原 c6 全部阶段输入相等审计](../../.tmp/source-document-consolidation-20261013/c6-history-audit.json)及[仅恢复未完成请求的设计](../optimization/completed/source-proof-boundary-isolation.md#失败尝试与取舍)。候选、生产及既有通过项保持。
+2026-10-13 c6 实际修订的后置引用请求传输失败：真实 selector／writer 同次修订 c6.f4–f5 并追加已返回的必要依据，canonical 第九版接受，范围通过；最后一笔引用核验响应体中断，未取得最终报告。原有界消费资格 **0/1**，目标语义修复尚未验收，不能记为核验误判。四物理尝试、三份完成响应、98,193 新已知 tokens、完成模型合计 77.52 秒及失败等待约 361.69 秒；累计 **9,893,501**，新增本轮传输未知一次，原历史十一、正式二、诊断一未知分开保留。见[阶段密封报告](../../.tmp/source-c6-feedback-consumption-20261013/REPORT.json)、[原 c6 全部阶段输入相等审计](../../.tmp/source-document-consolidation-20261013/c6-history-audit.json)及[仅恢复未完成请求的设计](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/source-proof-boundary-isolation.md#L58)。候选、生产及既有通过项保持。
 
 2026-10-13 真实反馈消费：P1 目标修复 **1/1**，writer 将客户端 SHOULD 引导句绑定 c4 引用，正文不变，c1–c4 Source 通过；c5 原归属缺证随后由一次真实修订解除，目标 **1/1**，仅删除缺证括注，第八版 c1–c4 报告按实际输入及组合身份复用，c5 Source 通过。两段分别十三和四逻辑／物理、267,850 和 100,209 新已知 tokens、模型合计 241.78 和 123.18 秒，零新增未知。见[P1 密封结果](../../.tmp/source-p1-feedback-consumption-20261013/REPORT.json)、[c5 密封结果](../../.tmp/source-c5-feedback-consumption-20261013/REPORT.json)。都是实际连续阶段 Offline Eval，不计 Product E2E。
 
-实际剩余研究复核 **0/1**：c6 范围通过，引用及一次真实报告核对忠实报告三项引用缺证，全部反馈忠实性 **3/3**；c6 原正文及引用未被前述修复改动，属于既有基稿的支持不足。c7／Coverage 未到达，P1、c5 及原七项成功保持。三逻辑／物理、50,644 新已知 tokens、171.17 秒，零重试或新增未知；累计 **9,795,308**，历史十一、正式二、诊断一未知分开保留。见[密封结果及三项反馈](../../.tmp/source-remaining-research-20261013/REPORT.json)和[c6 一次实际消费预声明](../optimization/completed/source-proof-boundary-isolation.md#失败尝试与取舍)。生产尚未迁入，原正式用户结果 0/1 保持。
+实际剩余研究复核 **0/1**：c6 范围通过，引用及一次真实报告核对忠实报告三项引用缺证，全部反馈忠实性 **3/3**；c6 原正文及引用未被前述修复改动，属于既有基稿的支持不足。c7／Coverage 未到达，P1、c5 及原七项成功保持。三逻辑／物理、50,644 新已知 tokens、171.17 秒，零重试或新增未知；累计 **9,795,308**，历史十一、正式二、诊断一未知分开保留。见[密封结果及三项反馈](../../.tmp/source-remaining-research-20261013/REPORT.json)和[c6 一次实际消费预声明](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/source-proof-boundary-isolation.md#L58)。生产尚未迁入，原正式用户结果 0/1 保持。
 
-2026-10-13 已形成反馈一次核对候选按原七项完整 **7/7** 达标，限定阶段优化成功。A6 原始失真三项真实消费后修正；R1／P1／A2／S1 合法反馈保持，U1／A3 的实际范围与引用均为空。五次条件反馈核对及四次原尚未执行判断共九逻辑／物理、110,517 新已知 tokens、399.11 秒，零 Schema 恢复、SDK 或服务重试；累计 **9,376,605**，新增未知零。原生成 3/4 及更早分数保持，不追加可靠性门槛。见[密封成绩](../../.tmp/source-formed-feedback-review-20261013/REPORT.json)、[真实消费摘要](../../.tmp/source-formed-feedback-review-20261013/analysis.md)及[后续 P1 writer 消费设计](../optimization/completed/source-proof-boundary-isolation.md#失败尝试与取舍)。生产未迁入，原正式用户结果 0/1 保持。
+2026-10-13 已形成反馈一次核对候选按原七项完整 **7/7** 达标，限定阶段优化成功。A6 原始失真三项真实消费后修正；R1／P1／A2／S1 合法反馈保持，U1／A3 的实际范围与引用均为空。五次条件反馈核对及四次原尚未执行判断共九逻辑／物理、110,517 新已知 tokens、399.11 秒，零 Schema 恢复、SDK 或服务重试；累计 **9,376,605**，新增未知零。原生成 3/4 及更早分数保持，不追加可靠性门槛。见[密封成绩](../../.tmp/source-formed-feedback-review-20261013/REPORT.json)、[真实消费摘要](../../.tmp/source-formed-feedback-review-20261013/analysis.md)及[后续 P1 writer 消费设计](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/source-proof-boundary-isolation.md#L58)。生产未迁入，原正式用户结果 0/1 保持。
 
 本轮此前 A6 中立追问只作诊断：原生请求及响应身份通过、8,220 tokens、64.41 秒，指出额外合并项没有任务依据；不计核验通过。见[原答复](../../.tmp/source-a6-report-decision-question-20261013/answer.txt)及[诊断报告](../../.tmp/source-a6-report-decision-question-20261013/REPORT.json)。后续从累计 9,266,088 开始一次形成后核对，原十四次未知分项保持。
 
-2026-10-13来源字段说明候选：引用v23只解释Runtime已有快照与正文来源字段，五份范围任务和实际报告可原样复用；七份完整真实输入、十四份投影及输出Schema保持。按固定顺序，R1／P1／A2完整通过；A6前两项正确，最终另增一项错误定位到f4的回传反馈，完整**3/4**，S1／U1／A3及真实反馈修订未到达。四个新逻辑／物理、零恢复或重试、30,746新已知tokens、243.66秒，累计**9,257,868**，新增未知零。原R1漏放、v22 A6通过及旧2/3、4/5均保留。见[密封成绩](../../.tmp/source-proof-identity-20261013/REPORT.json)、[A6解释与定位复核](../../.tmp/source-proof-identity-20261013/A6-review.json)及[唯一设计](../optimization/completed/source-proof-boundary-isolation.md#失败尝试与取舍)。七项资格未取得，生产及原正式用户结果0/1保持；该用例归既有反馈忠实性通用点。
+2026-10-13来源字段说明候选：引用v23只解释Runtime已有快照与正文来源字段，五份范围任务和实际报告可原样复用；七份完整真实输入、十四份投影及输出Schema保持。按固定顺序，R1／P1／A2完整通过；A6前两项正确，最终另增一项错误定位到f4的回传反馈，完整**3/4**，S1／U1／A3及真实反馈修订未到达。四个新逻辑／物理、零恢复或重试、30,746新已知tokens、243.66秒，累计**9,257,868**，新增未知零。原R1漏放、v22 A6通过及旧2/3、4/5均保留。见[密封成绩](../../.tmp/source-proof-identity-20261013/REPORT.json)、[A6解释与定位复核](../../.tmp/source-proof-identity-20261013/A6-review.json)及[唯一设计](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/source-proof-boundary-isolation.md#L58)。七项资格未取得，生产及原正式用户结果0/1保持；该用例归既有反馈忠实性通用点。
 
 此前一次中立R1追问仅作诊断：16,481tokens、36.24秒，明确区分同工具结果快照与指定页面正文的未证推导；请求、原生响应及封存身份通过，见[原答复](../../.tmp/source-r1-provenance-question-20261013/answer.txt)和[诊断报告](../../.tmp/source-r1-provenance-question-20261013/REPORT.json)。本日十五份物理响应共201,026新已知tokens，初始P1范围复用、A6形状恢复及追问均计入，未重复计已知成本，原十四次未知按历史十一、正式二、诊断一保留。
 
-2026-10-13现有结构恢复续接：一次Adapter恢复返回合法A6范围报告，真实引用阶段识别回传缺证；S1准确发现五步已返回。P1／A2／A6／S1完整通过，R1范围没有误拒，但引用阶段漏掉原校准的指定页面正文缺证，完整**4/5**；U1、A3、反馈消费及生产迁移按首错停止。新增五物理70,814tokens，连此前五份共十物理153,799本组新已知tokens、484.17秒，累计**9,210,641**，新增未知零。原2/3及A6非法输出保持，不把恢复成功计作首次结构合法。见[密封报告](../../.tmp/source-input-isolation-protocol-continuation-20261013/REPORT.json)、[R1逐项判据](../../.tmp/source-input-isolation-protocol-continuation-20261013/R1-review.json)及[唯一复审](../optimization/completed/source-proof-boundary-isolation.md#失败尝试与取舍)。原正式用户结果0/1保持。
+2026-10-13现有结构恢复续接：一次Adapter恢复返回合法A6范围报告，真实引用阶段识别回传缺证；S1准确发现五步已返回。P1／A2／A6／S1完整通过，R1范围没有误拒，但引用阶段漏掉原校准的指定页面正文缺证，完整**4/5**；U1、A3、反馈消费及生产迁移按首错停止。新增五物理70,814tokens，连此前五份共十物理153,799本组新已知tokens、484.17秒，累计**9,210,641**，新增未知零。原2/3及A6非法输出保持，不把恢复成功计作首次结构合法。见[密封报告](../../.tmp/source-input-isolation-protocol-continuation-20261013/REPORT.json)、[R1逐项判据](../../.tmp/source-input-isolation-protocol-continuation-20261013/R1-review.json)及[唯一复审](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/source-proof-boundary-isolation.md#L58)。原正式用户结果0/1保持。
 
-2026-10-13 输入隔离候选冻结P1／A2／A6／S1／R1／U1／A3七份完整真实阶段输入，十四份正式构造器投影保真。初始P1范围合法，但新代码误读CitationLine.source而停止；删除该无关元数据读取后复用实际范围输出，未重采样。P1、A2完整判据通过，A6范围返回`{"findments":null}`并被原Schema拒绝，引用阶段和剩余四项未执行；原组完整成绩**2/3**，语义完成两项皆通过，不能将A6结构失败计作分类错误。五份物理响应共82,985新已知tokens、265.59秒，累计**9,139,827**，新增未知零。见[类型失败](../../.tmp/source-input-isolation-20261013/REPORT.json)、[原组封存](../../.tmp/source-input-isolation-recovery-20261013/REPORT.json)及[现有结构恢复准入](../optimization/completed/source-proof-boundary-isolation.md#失败尝试与取舍)。生产未迁入，原用户结果保持0/1；下一次恢复独立记录，不覆盖本成绩。
+2026-10-13 输入隔离候选冻结P1／A2／A6／S1／R1／U1／A3七份完整真实阶段输入，十四份正式构造器投影保真。初始P1范围合法，但新代码误读CitationLine.source而停止；删除该无关元数据读取后复用实际范围输出，未重采样。P1、A2完整判据通过，A6范围返回`{"findments":null}`并被原Schema拒绝，引用阶段和剩余四项未执行；原组完整成绩**2/3**，语义完成两项皆通过，不能将A6结构失败计作分类错误。五份物理响应共82,985新已知tokens、265.59秒，累计**9,139,827**，新增未知零。见[类型失败](../../.tmp/source-input-isolation-20261013/REPORT.json)、[原组封存](../../.tmp/source-input-isolation-recovery-20261013/REPORT.json)及[现有结构恢复准入](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/source-proof-boundary-isolation.md#L58)。生产未迁入，原用户结果保持0/1；下一次恢复独立记录，不覆盖本成绩。
 
-2026-10-12 P1 原 v19 四格隔离诊断完成：普通／恢复两种消息头下，完整返回目录均漏放，人工移除目录后均正确报告主体及程度缺证。每格一次，Source、Schema、draft、fragments、本条引用与模型保持，差异只有真实消息头和目录有无。两份完整输入没有满足原 P1 判据，两份裁剪识别只作诊断，不计优化通过率、问题关闭或 E2E。初始 D1 在 1.20 秒收到 HTTP 429；独立一次服务观察沿完全相同请求正常返回，其真实输出作为 D1 使用，只恢复原未执行三格。五物理尝试、四份完成输出、89,127 新已知 tokens、完成响应合计 189.60 秒，零 SDK、服务和结构自动重试，新增未知一次；累计 **9,056,842** 已知 tokens，历史十一次、正式两次与本轮一次未知分开保留。四份 SDK 实发、响应身份和原生引用检查通过，262 份生产源码及环境保持。见[原服务失败](../../.tmp/source-p1-boundary-diagnosis-20261012/REPORT.json)、[独立服务恢复](../../.tmp/provider-p1-429-diagnosis-20261012/REPORT.json)、[完整四格](../../.tmp/source-p1-boundary-continuation-20261012/REPORT.json)和[唯一设计](../optimization/completed/source-proof-boundary-isolation.md#失败尝试与取舍)。原核验成绩与用户结果保持，未实施新的输入隔离候选。
+2026-10-12 P1 原 v19 四格隔离诊断完成：普通／恢复两种消息头下，完整返回目录均漏放，人工移除目录后均正确报告主体及程度缺证。每格一次，Source、Schema、draft、fragments、本条引用与模型保持，差异只有真实消息头和目录有无。两份完整输入没有满足原 P1 判据，两份裁剪识别只作诊断，不计优化通过率、问题关闭或 E2E。初始 D1 在 1.20 秒收到 HTTP 429；独立一次服务观察沿完全相同请求正常返回，其真实输出作为 D1 使用，只恢复原未执行三格。五物理尝试、四份完成输出、89,127 新已知 tokens、完成响应合计 189.60 秒，零 SDK、服务和结构自动重试，新增未知一次；累计 **9,056,842** 已知 tokens，历史十一次、正式两次与本轮一次未知分开保留。四份 SDK 实发、响应身份和原生引用检查通过，262 份生产源码及环境保持。见[原服务失败](../../.tmp/source-p1-boundary-diagnosis-20261012/REPORT.json)、[独立服务恢复](../../.tmp/provider-p1-429-diagnosis-20261012/REPORT.json)、[完整四格](../../.tmp/source-p1-boundary-continuation-20261012/REPORT.json)和[唯一设计](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/source-proof-boundary-isolation.md#L58)。原核验成绩与用户结果保持，未实施新的输入隔离候选。
 
-2026-10-12 支持差异有界候选 v21：预声明 A2 三次后 P1、U1、A6，六次全过才取得资格。实际执行完整真实阶段回放 **3/4**，A2 三次通过原主体及建议性缺证、限定歧义与反馈忠实性判据；P1 返回空发现，遗漏客户端列表标题未进入本条引用的问题。六项资格未取得，U1、A6、反馈消费及生产迁移按首错停止。四次 SDK 实发、原生响应身份、片段及引用检查通过，不能代替语义成绩。四物理 95,738 新已知 tokens、合计 257.65 秒，零 SDK、服务及结构重试，新增未知零；累计 **8,967,715** 已知 tokens，十一次历史与正式两次未知保持。候选仅替换说明职责，正文比 v20 净增 4 字，没有新增字段、类别或调用阶段；262 份生产源码和环境保持。编译与定向 `ruff F401,F811,F821` 通过。见[密封结果](../../.tmp/source-support-difference-20261012/REPORT.json)、[逐项复核](../../.tmp/source-support-difference-20261012/analysis.md)和[唯一复审](../optimization/completed/source-proof-boundary-isolation.md#失败尝试与取舍)。旧局部成绩及正式用户结果 0/1 保留；本组不是新的 Product E2E 或普遍准确率。
+2026-10-12 支持差异有界候选 v21：预声明 A2 三次后 P1、U1、A6，六次全过才取得资格。实际执行完整真实阶段回放 **3/4**，A2 三次通过原主体及建议性缺证、限定歧义与反馈忠实性判据；P1 返回空发现，遗漏客户端列表标题未进入本条引用的问题。六项资格未取得，U1、A6、反馈消费及生产迁移按首错停止。四次 SDK 实发、原生响应身份、片段及引用检查通过，不能代替语义成绩。四物理 95,738 新已知 tokens、合计 257.65 秒，零 SDK、服务及结构重试，新增未知零；累计 **8,967,715** 已知 tokens，十一次历史与正式两次未知保持。候选仅替换说明职责，正文比 v20 净增 4 字，没有新增字段、类别或调用阶段；262 份生产源码和环境保持。编译与定向 `ruff F401,F811,F821` 通过。见[密封结果](../../.tmp/source-support-difference-20261012/REPORT.json)、[逐项复核](../../.tmp/source-support-difference-20261012/analysis.md)和[唯一复审](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/source-proof-boundary-isolation.md#L58)。旧局部成绩及正式用户结果 0/1 保留；本组不是新的 Product E2E 或普遍准确率。
 
-2026-10-12 A2 同请求输出差异诊断：用户另要求定位随机性，固定新增两次相同 v19 完整真实请求，诊断判据 **1/2**，S1 失败、S2 通过。两项均识别主体及建议性缺证，差异是 S1 将性质对举写成原稿已经排除协议，S2 保留未确定与补证出口，按原允许限定歧义的判据通过。全部 SDK 请求及原生引用核对通过，模型名、提示词与缓存 tokens 相等，未得到服务端版本指纹。当前 thinking 模式的[官方采样说明](https://mimo.mi.com/docs/quick-start/model-hyperparameters)支持输出随机性解释，但不证明唯一隐藏因果。两物理 37,588 tokens、合计 84.78 秒，零重试、结构恢复及新增未知；累计 **8,871,977** 已知 tokens，十一次历史与正式两次未知保持。独立 SDK 审计曾误将相同请求的 S1 响应与 S2 对照，按实际响应身份完成一次只读修正，没有重跑或改评分。见[密封诊断](../../.tmp/source-a2-output-variation-20261012/REPORT.json)、[实际解释对照](../../.tmp/source-a2-output-variation-20261012/analysis.md)及[唯一设计](../optimization/completed/source-proof-boundary-isolation.md#失败尝试与取舍)。这不是新的优化资格或准确率估计，先行回退与全部历史成绩分别保持。
+2026-10-12 A2 同请求输出差异诊断：用户另要求定位随机性，固定新增两次相同 v19 完整真实请求，诊断判据 **1/2**，S1 失败、S2 通过。两项均识别主体及建议性缺证，差异是 S1 将性质对举写成原稿已经排除协议，S2 保留未确定与补证出口，按原允许限定歧义的判据通过。全部 SDK 请求及原生引用核对通过，模型名、提示词与缓存 tokens 相等，未得到服务端版本指纹。当前 thinking 模式的[官方采样说明](https://mimo.mi.com/docs/quick-start/model-hyperparameters)支持输出随机性解释，但不证明唯一隐藏因果。两物理 37,588 tokens、合计 84.78 秒，零重试、结构恢复及新增未知；累计 **8,871,977** 已知 tokens，十一次历史与正式两次未知保持。独立 SDK 审计曾误将相同请求的 S1 响应与 S2 对照，按实际响应身份完成一次只读修正，没有重跑或改评分。见[密封诊断](../../.tmp/source-a2-output-variation-20261012/REPORT.json)、[实际解释对照](../../.tmp/source-a2-output-variation-20261012/analysis.md)及[唯一设计](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/source-proof-boundary-isolation.md#L58)。这不是新的优化资格或准确率估计，先行回退与全部历史成绩分别保持。
 
-2026-10-12 用户指定的 A2 回退验证：从 v20 实发请求只撤去 61 字列表前提句，重建后的完整消息和参数与密封 v19 A2 原物理请求相等。一次回放的完整语义 **0/1**；核验正确指出主体及建议性缺证，却确定声称原稿断言“非规范的建议性质”，违反原反馈忠实性判据。SDK 实发、原生 Schema、片段与引用绑定通过，不能代替语义验收。条件中立复盘按首错停止未执行，生产及环境未改。一个物理调用 19,944 tokens、45.48 秒，零重试及新增未知；累计 **8,834,389** 已知 tokens，十一次历史与正式两次未知保持。原 v19 3/3、v20 2/3 和正式用户结果 0/1 不改；这次反例说明新增句不是错误的必要条件，不证明唯一采样原因或整体任务不可行。见[密封回退报告](../../.tmp/source-a2-rollback-20261012/REPORT.json)、[原判据复核](../../.tmp/source-a2-rollback-20261012/A2-review.json)及[唯一复审](../optimization/completed/source-proof-boundary-isolation.md#失败尝试与取舍)。
+2026-10-12 用户指定的 A2 回退验证：从 v20 实发请求只撤去 61 字列表前提句，重建后的完整消息和参数与密封 v19 A2 原物理请求相等。一次回放的完整语义 **0/1**；核验正确指出主体及建议性缺证，却确定声称原稿断言“非规范的建议性质”，违反原反馈忠实性判据。SDK 实发、原生 Schema、片段与引用绑定通过，不能代替语义验收。条件中立复盘按首错停止未执行，生产及环境未改。一个物理调用 19,944 tokens、45.48 秒，零重试及新增未知；累计 **8,834,389** 已知 tokens，十一次历史与正式两次未知保持。原 v19 3/3、v20 2/3 和正式用户结果 0/1 不改；这次反例说明新增句不是错误的必要条件，不证明唯一采样原因或整体任务不可行。见[密封回退报告](../../.tmp/source-a2-rollback-20261012/REPORT.json)、[原判据复核](../../.tmp/source-a2-rollback-20261012/A2-review.json)及[唯一复审](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/source-proof-boundary-isolation.md#L58)。
 
-2026-10-11 P1必要前提的有界候选v20：固定四项完整真实输入，已执行P1、U1、A2，完整判据 **2/3**。P1准确定位客户端列表标题引用缺证，U1空发现；A2虽识别缺证，却将含混的“实践建议”确定解释为非规范性，未通过解释忠实性。三项实发及原生引用校验均通过，不代表语义通过。A6按早停未调用，v20未迁入；原v19三项3/3保持，完整用户结果仍为下节0/1。三物理85,689tokens、合计184.21秒，零重试及新增未知；累计8,814,445已知tokens，十一次历史及本次正式两次未知保持。[真实输入、输出与判据](../../.tmp/source-list-premise-20261011/REPORT.json)及[方案复审](../optimization/completed/source-proof-boundary-isolation.md#失败尝试与取舍)保留失败，不执行后续连续消费或整轮重跑。
+2026-10-11 P1必要前提的有界候选v20：固定四项完整真实输入，已执行P1、U1、A2，完整判据 **2/3**。P1准确定位客户端列表标题引用缺证，U1空发现；A2虽识别缺证，却将含混的“实践建议”确定解释为非规范性，未通过解释忠实性。三项实发及原生引用校验均通过，不代表语义通过。A6按早停未调用，v20未迁入；原v19三项3/3保持，完整用户结果仍为下节0/1。三物理85,689tokens、合计184.21秒，零重试及新增未知；累计8,814,445已知tokens，十一次历史及本次正式两次未知保持。[真实输入、输出与判据](../../.tmp/source-list-premise-20261011/REPORT.json)及[方案复审](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/source-proof-boundary-isolation.md#L58)保留失败，不执行后续连续消费或整轮重跑。
 
 2026-10-11 P1中性依据追问：一个原生SSE请求，HTTP200且实发相等，148.54秒正常返回length；12,000输出中11,999为推理，没有最终答复，不计决策解释完成或优化通过。新增50,795tokens，零重试及新增未知；当时累计8,728,756已知tokens。保存部分推理用于区分本条引用与返回目录及实际读法，不作原始隐藏因果证明；没有增额度或重复追问。见[单次密封诊断](../../.tmp/source-p1-decision-basis-20261011/REPORT.json)。
 
@@ -713,49 +713,49 @@ P1 中立追问第一次以 length 结束，8,192 个输出 tokens 中 8,191 个
 
 Docker与原16432数据库恢复后，从原中文自然请求执行 `test_conversation_research_review_001` 一例一次。正式HTTP、生产Composition Root、真实模型和工具、Verification及Completion全部到达，实际返回中文答案；原v8独立grader判failed，用户结果 **0/1**。新run为 `irun_136c545f011740b3`，旧失败不改。Source v19／writer v21、Final v6、原官方参考v5及评分器保持，32决策／48工具／2,000,000tokens、480秒模型和7,200秒HTTP预算未扩张。全部262份生产源码、参考、评分器及.env运行前后身份相等，没有注入中间稿或结果。
 
-Source七条原生通过，Coverage八项covered、三项delivery_check，两次Final各十二项satisfied；这些检查点不能替代用户结果。八份writer来源反馈与实际Source报告相等。独立评分报告宿主应用职责缺项及模型兼容性评分参考缺口；前者结合[相似历史标签的校准边界](../optimization/to_verify/research-goal-coverage.md#2026-10-11-新正式协作判决的依据复核)复核，尚不把单次评分直接定为Coverage已证漏放。后者引用的兼容性正文已由生产读取d6:344返回，但不在当前评分快照，属于评测输入缺口，不是已确认产品错误。
+Source七条原生通过，Coverage八项covered、三项delivery_check，两次Final各十二项satisfied；这些检查点不能替代用户结果。八份writer来源反馈与实际Source报告相等。独立评分报告宿主应用职责缺项及模型兼容性评分参考缺口；前者结合[相似历史标签的校准边界](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/research-goal-coverage.md#L1084)复核，尚不把单次评分直接定为Coverage已证漏放。后者引用的兼容性正文已由生产读取d6:344返回，但不在当前评分快照，属于评测输入缺口，不是已确认产品错误。
 
-真实中间用例P1的c4引用没有客户端列表主体及程度标题。Source先发现缺证但遗漏必填字段，结构恢复后接受空发现；按现行本条引用契约 **0/1**，归insufficient_evidence，不计规范强度冲突。原三项3/3保持，按新真实失败重开[证据用途问题](../optimization/completed/source-proof-boundary-isolation.md#问题与机制)。两次Source超时后原生第三次响应恢复，最终卸载正文未读阻塞也经真实补读解除；两者不是当前停点。自动earliest_failure保留初始research_needs_evidence反馈身份，它不是最终评分失败的因果定位。
+真实中间用例P1的c4引用没有客户端列表主体及程度标题。Source先发现缺证但遗漏必填字段，结构恢复后接受空发现；按现行本条引用契约 **0/1**，归insufficient_evidence，不计规范强度冲突。原三项3/3保持，按新真实失败重开[证据用途问题](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/source-proof-boundary-isolation.md#L37)。两次Source超时后原生第三次响应恢复，最终卸载正文未读阻塞也经真实补读解除；两者不是当前停点。自动earliest_failure保留初始research_needs_evidence反馈身份，它不是最终评分失败的因果定位。
 
-49次物理尝试、47份完成响应，新增 **1,570,349** 已知tokens，含生产1,508,643及独立评分61,706；两次超时用量未知。累计8,677,961已知tokens、原十一次未知与本次两次未知分别保留。正式入口耗时4,238.15秒，pytest4,357.18秒，runner4,366.76秒。Runtime记录1,445,777，差额62,866精确等于两次Final模型用量，归[既存工具用量交接问题](../optimization/tool-model-usage-handoff.md#2026-10-11-新正式轨迹的两次最终核验)。未把缺失用量补零或以Runtime数字代替生产原始成本。
+49次物理尝试、47份完成响应，新增 **1,570,349** 已知tokens，含生产1,508,643及独立评分61,706；两次超时用量未知。累计8,677,961已知tokens、原十一次未知与本次两次未知分别保留。正式入口耗时4,238.15秒，pytest4,357.18秒，runner4,366.76秒。Runtime记录1,445,777，差额62,866精确等于两次Final模型用量，归[既存工具用量交接问题](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/tool-model-usage-handoff.md#L23)。未把缺失用量补零或以Runtime数字代替生产原始成本。
 
 正式归档为[本次密封产品轨迹](../../.tmp/source-production-target-20261011/product/conversation-research-delivery-001/target/20261011T122424.317277Z-23104-aa468b79/)，框架校验和已经加载验证；[实际结果审计](../../.tmp/source-production-target-20261011/formal-result-audit.json)、[调用成本审计](../../.tmp/source-production-target-20261011/model-call-audit.json)保留全部失败。失败服务器目录 `C:/Users/KingTom/AppData/Local/Temp/e2e-server-k34w5pky` 由既有fixture保留，不宣称basetemp改变了它；产品、捕获和Trace归档仍在本仓库.tmp。未重采样E2E、未运行停用单元测试，完整发布矩阵未执行。
 
 2026-10-11生产迁入完成：仅三个既定模块，增108删54行，净增54；全部262份源码与通过完整真实用例及研究消费的候选逐字相同。原真实三用例和第12版三个后置请求由生产构造器重建，完整消息／Schema／版本六项相等，零新增模型调用，不计新的识别成绩。当前Source v19、writer v21，旧三个解释字段删除。证据见[迁入报告](../../.tmp/source-production-integration-20261011/REPORT.json)；迁入时Docker阻塞已由用户随后恢复，正式结果见上节。
 
-2026-10-11 c2真实反馈消费完整研究链1/1：selector选择write，writer仅修c2.f4并保持其余正文及原引用；c2、c3新Source通过，c1、c4原生复用真实同版本判断，Coverage六项covered、三项delivery_check，完整说明复审通过。目标修订1/1，不含最终交付或用户结果。五物理125,246tokens、251.45秒，零重试及新增未知；本轮累计五十七物理1,180,663tokens，总累计7,107,612已知tokens及十一次历史未知。见[实际报告](../../.tmp/source-c2-feedback-consumption-20261011/REPORT.json)及[迁入预声明](../optimization/completed/source-proof-boundary-isolation.md#生产接入与真实消费)。旧失败和固定局部成绩保持；本阶段之后完成迁入及上节正式验证。
+2026-10-11 c2真实反馈消费完整研究链1/1：selector选择write，writer仅修c2.f4并保持其余正文及原引用；c2、c3新Source通过，c1、c4原生复用真实同版本判断，Coverage六项covered、三项delivery_check，完整说明复审通过。目标修订1/1，不含最终交付或用户结果。五物理125,246tokens、251.45秒，零重试及新增未知；本轮累计五十七物理1,180,663tokens，总累计7,107,612已知tokens及十一次历史未知。见[实际报告](../../.tmp/source-c2-feedback-consumption-20261011/REPORT.json)及[迁入预声明](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/source-proof-boundary-isolation.md#L21)。旧失败和固定局部成绩保持；本阶段之后完成迁入及上节正式验证。
 
-2026-10-11 v19整份实际状态消费：c4同版本真实判断由原生规则复用，c1新Source通过；c2对两条仅有标题行的校验条目称为“要求”提出引用语境缺证，insufficient_evidence，不断言非规范或MUST冲突。“要件性要求”为核验读法，未当作新来源事实。Runtime整链0/1，c3及Coverage未到达。两物理55,435tokens、133.55秒，零重试及新增未知；本轮累计五十二物理1,055,417tokens，总累计6,982,366已知tokens及十一次历史未知。见[实际报告](../../.tmp/source-evidence-purpose-consumption-20261011/REPORT.json)及[当前反馈消费预声明](../optimization/completed/source-proof-boundary-isolation.md#生产接入与真实消费)。局部三项关闭，生产未改，未执行新Product E2E。
+2026-10-11 v19整份实际状态消费：c4同版本真实判断由原生规则复用，c1新Source通过；c2对两条仅有标题行的校验条目称为“要求”提出引用语境缺证，insufficient_evidence，不断言非规范或MUST冲突。“要件性要求”为核验读法，未当作新来源事实。Runtime整链0/1，c3及Coverage未到达。两物理55,435tokens、133.55秒，零重试及新增未知；本轮累计五十二物理1,055,417tokens，总累计6,982,366已知tokens及十一次历史未知。见[实际报告](../../.tmp/source-evidence-purpose-consumption-20261011/REPORT.json)及[当前反馈消费预声明](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/source-proof-boundary-isolation.md#L21)。局部三项关闭，生产未改，未执行新Product E2E。
 
-2026-10-11 v19证据用途完整三项3/3，均为新调用：U1不再无据澄清，A2必要主体与建议性缺证保持，A6正确报告两项本条引用缺证并区分已返回原文。三物理70,159 tokens、255.44秒，零重试及新增未知；本轮累计五十物理999,982 tokens，总累计6,926,931已知tokens及十一次历史未知。见[完整报告](../../.tmp/source-evidence-purpose-20261011/REPORT.json)及[局部固化](../optimization/completed/source-evidence-purpose.md)。原v18完整2/3和原六项、四项成绩不改；生产未改，当前整份后续消费与正式target未执行。
+2026-10-11 v19证据用途完整三项3/3，均为新调用：U1不再无据澄清，A2必要主体与建议性缺证保持，A6正确报告两项本条引用缺证并区分已返回原文。三物理70,159 tokens、255.44秒，零重试及新增未知；本轮累计五十物理999,982 tokens，总累计6,926,931已知tokens及十一次历史未知。见[完整报告](../../.tmp/source-evidence-purpose-20261011/REPORT.json)及[局部固化](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/source-evidence-purpose.md)。原v18完整2/3和原六项、四项成绩不改；生产未改，当前整份后续消费与正式target未执行。
 
-2026-10-11 A6 最小上下文诊断：同一 v18、完整稿件及全部本条引用保持，只人工撤去返回目录后重新识别回传引用缺证，this schema 的说明也未扩大为字段或版本。该裁剪仅作职责定位，不计真实用例资格，v18 完整三项仍2/3。一物理 4,291 tokens、24.05 秒，零重试及新增未知；本轮累计四十七物理 929,823 tokens，总累计 6,856,772 已知 tokens及十一次历史未知。见[隔离报告](../../.tmp/source-a6-input-role-20261011/REPORT.json)及[唯一任务修正预声明](../optimization/completed/source-proof-boundary-isolation.md#生产接入与真实消费)。生产未改，没有新 Product E2E。
+2026-10-11 A6 最小上下文诊断：同一 v18、完整稿件及全部本条引用保持，只人工撤去返回目录后重新识别回传引用缺证，this schema 的说明也未扩大为字段或版本。该裁剪仅作职责定位，不计真实用例资格，v18 完整三项仍2/3。一物理 4,291 tokens、24.05 秒，零重试及新增未知；本轮累计四十七物理 929,823 tokens，总累计 6,856,772 已知 tokens及十一次历史未知。见[隔离报告](../../.tmp/source-a6-input-role-20261011/REPORT.json)及[唯一任务修正预声明](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/source-proof-boundary-isolation.md#L21)。生产未改，没有新 Product E2E。
 
-2026-10-11 v18 澄清判据最小修正完整三项 2/3：当前真实 c4（U1）和 A2 通过，A6 返回空发现，漏报本条引用的回传关系缺证。实际推理使用全部返回目录里的 d3:40 与 d4:302 作为外部事实支持，违背该目录仅用于返回范围的契约；不能把旧三字段 A6 与新增返回视图的本次输入视为相同条件。三物理 70,014 tokens、215.32 秒，零重试及新增未知；本轮累计四十六物理 925,532 tokens，总累计 6,852,481 已知 tokens及十一次历史未知。见[原始报告](../../.tmp/source-required-relation-20261011/REPORT.json)及[输入职责复审](../optimization/completed/source-proof-boundary-isolation.md#生产接入与真实消费)。停止候选、后续整份复核及生产迁入；原六项、四项原成绩不改，没有新 Product E2E。
+2026-10-11 v18 澄清判据最小修正完整三项 2/3：当前真实 c4（U1）和 A2 通过，A6 返回空发现，漏报本条引用的回传关系缺证。实际推理使用全部返回目录里的 d3:40 与 d4:302 作为外部事实支持，违背该目录仅用于返回范围的契约；不能把旧三字段 A6 与新增返回视图的本次输入视为相同条件。三物理 70,014 tokens、215.32 秒，零重试及新增未知；本轮累计四十六物理 925,532 tokens，总累计 6,852,481 已知 tokens及十一次历史未知。见[原始报告](../../.tmp/source-required-relation-20261011/REPORT.json)及[输入职责复审](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/source-proof-boundary-isolation.md#L21)。停止候选、后续整份复核及生产迁入；原六项、四项原成绩不改，没有新 Product E2E。
 
-2026-10-11 c4 一次中立追问取得具体判断依据：Source 以“如”为非排他例示及未显式排除补充输入为澄清理由，却承认原文没有确认授权对应关系。该调用仅作任务判据复审，不计识别通过。一物理 27,850 tokens、42.51 秒、正常 stop，零重试及新增未知；本轮累计四十三物理 855,518 tokens，总累计 6,782,467 已知 tokens及十一次历史未知。见[完整实际答复](../../.tmp/source-c4-decision-basis-20261011/A-content.txt)及[重新准入边界](../optimization/completed/source-proof-boundary-isolation.md#生产接入与真实消费)。生产保持，原失败和关闭项成绩不改。
+2026-10-11 c4 一次中立追问取得具体判断依据：Source 以“如”为非排他例示及未显式排除补充输入为澄清理由，却承认原文没有确认授权对应关系。该调用仅作任务判据复审，不计识别通过。一物理 27,850 tokens、42.51 秒、正常 stop，零重试及新增未知；本轮累计四十三物理 855,518 tokens，总累计 6,782,467 已知 tokens及十一次历史未知。见[完整实际答复](../../.tmp/source-c4-decision-basis-20261011/A-content.txt)及[重新准入边界](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/source-proof-boundary-isolation.md#L21)。生产保持，原失败和关闭项成绩不改。
 
-2026-10-11 实际 c4 双项反馈续接：writer 修复两处旧缺项并保留 SHOULD、五步及其他 claims；Source 原生复用 c1–c3 通过，仅新核验 c4，针对新增“未见其他形式授权”输出一项 insufficient_evidence。它对补充输入流程提出范围澄清，反馈语义待复审；整链 Runtime 0/1，Coverage 未到达。三物理 74,487 tokens、96.83 秒，零重试及新增未知；本轮累计四十二物理 827,668 tokens，总累计 6,754,617 已知 tokens及十一次历史未知。见[实际报告](../../.tmp/source-post-read-c4-repair-20261011/REPORT.json)及[决策依据复审](../optimization/completed/source-proof-boundary-isolation.md#生产接入与真实消费)。旧六项及四项关闭保持，生产未改、无新 Product E2E，停止同方向重复修订。
+2026-10-11 实际 c4 双项反馈续接：writer 修复两处旧缺项并保留 SHOULD、五步及其他 claims；Source 原生复用 c1–c3 通过，仅新核验 c4，针对新增“未见其他形式授权”输出一项 insufficient_evidence。它对补充输入流程提出范围澄清，反馈语义待复审；整链 Runtime 0/1，Coverage 未到达。三物理 74,487 tokens、96.83 秒，零重试及新增未知；本轮累计四十二物理 827,668 tokens，总累计 6,754,617 已知 tokens及十一次历史未知。见[实际报告](../../.tmp/source-post-read-c4-repair-20261011/REPORT.json)及[决策依据复审](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/source-proof-boundary-isolation.md#L21)。旧六项及四项关闭保持，生产未改、无新 Product E2E，停止同方向重复修订。
 
-2026-10-11 实际c1拒稿续接修复1/1：writer改正“未返回”、列出第11–13行三条建议并保持SHOULD；后置c1、c2、c3 Source通过。c4沿用补读前的“没有应用侧确认规定”，Source分别对第一句与缺口总结准确输出两项factual_conflict，忠实性2/2，整链0/1、Coverage未到达。六物理151,942 tokens、433.91秒，零重试及新增未知；本轮累计三十九物理753,181 tokens，总累计6,680,130已知tokens及十一次历史未知。见[实际报告](../../.tmp/source-post-read-repair-20261011/REPORT.json)及[同轨迹下一真实反馈消费](../optimization/completed/source-proof-boundary-isolation.md#生产接入与真实消费)。原分类六项和范围四项关闭保持，未改Prompt或生产，未执行新Product E2E或单元测试。
+2026-10-11 实际c1拒稿续接修复1/1：writer改正“未返回”、列出第11–13行三条建议并保持SHOULD；后置c1、c2、c3 Source通过。c4沿用补读前的“没有应用侧确认规定”，Source分别对第一句与缺口总结准确输出两项factual_conflict，忠实性2/2，整链0/1、Coverage未到达。六物理151,942 tokens、433.91秒，零重试及新增未知；本轮累计三十九物理753,181 tokens，总累计6,680,130已知tokens及十一次历史未知。见[实际报告](../../.tmp/source-post-read-repair-20261011/REPORT.json)及[同轨迹下一真实反馈消费](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/source-proof-boundary-isolation.md#L21)。原分类六项和范围四项关闭保持，未改Prompt或生产，未执行新Product E2E或单元测试。
 
-2026-10-11 v17实际R1来源缺证已由selector消费并触发正式读取，真实action模型自行选MCP 1–77及OpenAI 1–35行，两动作成功。补读后selector合法write，writer新增“应用侧条目本轮未返回”，v17 Source按实际11–13行准确输出factual_conflict，分类与说明一致；取证消费1/1、动作2/2、新发现忠实性1/1，writer语义及整链0/1，三Source和Coverage未到达。五物理125,785 tokens、零重试及新增未知；本轮累计三十三物理601,239 tokens，总累计6,528,188已知tokens及十一次历史未知。见[实际报告](../../.tmp/source-primary-support-consumption-20261011/REPORT.json)及[既有循环续接预声明](../optimization/completed/source-proof-boundary-isolation.md#生产接入与真实消费)。原Source六项及范围四项关闭保持，生产未改，没有新Product E2E或单元测试。
+2026-10-11 v17实际R1来源缺证已由selector消费并触发正式读取，真实action模型自行选MCP 1–77及OpenAI 1–35行，两动作成功。补读后selector合法write，writer新增“应用侧条目本轮未返回”，v17 Source按实际11–13行准确输出factual_conflict，分类与说明一致；取证消费1/1、动作2/2、新发现忠实性1/1，writer语义及整链0/1，三Source和Coverage未到达。五物理125,785 tokens、零重试及新增未知；本轮累计三十三物理601,239 tokens，总累计6,528,188已知tokens及十一次历史未知。见[实际报告](../../.tmp/source-primary-support-consumption-20261011/REPORT.json)及[既有循环续接预声明](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/source-proof-boundary-isolation.md#L21)。原Source六项及范围四项关闭保持，生产未改，没有新Product E2E或单元测试。
 
-2026-10-11 原R1空发现判据0/1封存后，按既有来源支持规则修正为范围正控制与来源缺证混合用例；候选v17、完整输入、实际输出及原首调用时钟保持。校准完整4/4，含既有R1复核1/1及三项新调用3/3，不重采样R1；新三物理58,391 tokens、151.85秒，零重试及新增未知。本轮累计二十八物理475,454 tokens，总累计6,402,403已知tokens及十一次历史未知。见[最终报告](../../.tmp/source-asserted-scope-calibration-20261011/REPORT.json)及[范围固化](../optimization/completed/source-cited-returned-scope.md)；局部范围关闭，真实R1合法正文缺证仍需消费，生产仍v1、未执行新Product E2E。
+2026-10-11 原R1空发现判据0/1封存后，按既有来源支持规则修正为范围正控制与来源缺证混合用例；候选v17、完整输入、实际输出及原首调用时钟保持。校准完整4/4，含既有R1复核1/1及三项新调用3/3，不重采样R1；新三物理58,391 tokens、151.85秒，零重试及新增未知。本轮累计二十八物理475,454 tokens，总累计6,402,403已知tokens及十一次历史未知。见[最终报告](../../.tmp/source-asserted-scope-calibration-20261011/REPORT.json)及[范围固化](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/source-cited-returned-scope.md)；局部范围关闭，真实R1合法正文缺证仍需消费，生产仍v1、未执行新Product E2E。
 
-2026-10-11 v17首项R1未再误拒局部范围，却合法指出指定MCP页面正文支持缺证，实际类别insufficient_evidence与说明一致。按原整体空发现判据0/1，后三控制及连续链未执行；原分数保留。一次物理44,351 tokens、372.25秒，零重试及新增未知，本轮累计二十五物理、417,063 tokens，总累计6,344,012已知tokens及十一次历史未知。最早新增阻塞为正例将局部范围合法等同整稿有据，按[唯一复审](../optimization/completed/source-cited-returned-scope.md#已确定用例与决定性证据)修正评测契约，不压掉实际来源缺证、不再改Source Prompt。
+2026-10-11 v17首项R1未再误拒局部范围，却合法指出指定MCP页面正文支持缺证，实际类别insufficient_evidence与说明一致。按原整体空发现判据0/1，后三控制及连续链未执行；原分数保留。一次物理44,351 tokens、372.25秒，零重试及新增未知，本轮累计二十五物理、417,063 tokens，总累计6,344,012已知tokens及十一次历史未知。最早新增阻塞为正例将局部范围合法等同整稿有据，按[唯一复审](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/source-cited-returned-scope.md#L15)修正评测契约，不压掉实际来源缺证、不再改Source Prompt。
 
-2026-10-11 一次中立决策依据追问确认，核验器将局部返回成员读成全部返回集合，承认穷尽读法未定却选择事实冲突。该调用只用于诊断，未改变核验成绩；一次物理35,710 tokens、155.49秒，零重试及新增未知，见[完整追问](../../.tmp/source-local-range-basis-20261011/A-content.txt)。本轮累计二十四物理、372,712 tokens，总累计6,299,661已知tokens及十一次历史未知；最小通用修正及真实四项、连续核验预声明由[范围复审](../optimization/completed/source-cited-returned-scope.md#已确定用例与决定性证据)拥有。
+2026-10-11 一次中立决策依据追问确认，核验器将局部返回成员读成全部返回集合，承认穷尽读法未定却选择事实冲突。该调用只用于诊断，未改变核验成绩；一次物理35,710 tokens、155.49秒，零重试及新增未知，见[完整追问](../../.tmp/source-local-range-basis-20261011/A-content.txt)。本轮累计二十四物理、372,712 tokens，总累计6,299,661已知tokens及十一次历史未知；最小通用修正及真实四项、连续核验预声明由[范围复审](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/source-cited-returned-scope.md#L15)拥有。
 
-2026-10-11 范围反馈消费的参数恢复已完成：真实错误进入下一请求1/1，selector合法write，writer仅修c4.f2、正确说明五步已返回，修订1/1，原c3及其他正文保留。后置Source c1误把明确局部读窗当作可能穷尽返回范围，完整业务消息及Schema与已通过A5逐字相同；Source分类与说明不一致，R1 0/1，剩余三Source及Coverage未到达，整链0/1。三物理、82,254 tokens、414.32秒，零重试及新增未知；连先前非法选择共四次、105,268 tokens，原计时873.23秒，未重置预算。见[实际连续报告](../../.tmp/source-selection-parameter-resume-20261011/REPORT.json)及[当前范围复审](../optimization/completed/source-cited-returned-scope.md#问题与解决机制)。此前四项4/4及原六项6/6原成绩保留；本轮累计二十三物理、337,002 tokens，总累计6,263,951已知tokens及十一次历史未知。生产仍v1、没有新Product E2E，停止同方向重采样并先审查决策依据。
+2026-10-11 范围反馈消费的参数恢复已完成：真实错误进入下一请求1/1，selector合法write，writer仅修c4.f2、正确说明五步已返回，修订1/1，原c3及其他正文保留。后置Source c1误把明确局部读窗当作可能穷尽返回范围，完整业务消息及Schema与已通过A5逐字相同；Source分类与说明不一致，R1 0/1，剩余三Source及Coverage未到达，整链0/1。三物理、82,254 tokens、414.32秒，零重试及新增未知；连先前非法选择共四次、105,268 tokens，原计时873.23秒，未重置预算。见[实际连续报告](../../.tmp/source-selection-parameter-resume-20261011/REPORT.json)及[当前范围复审](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/source-cited-returned-scope.md#L5)。此前四项4/4及原六项6/6原成绩保留；本轮累计二十三物理、337,002 tokens，总累计6,263,951已知tokens及十一次历史未知。生产仍v1、没有新Product E2E，停止同方向重采样并先审查决策依据。
 
-2026-10-11 来源反馈局部完整资格达到同版本 v13、semantic-support-v4 的六项 6/6：两项既有真实输出复核 2/2，四项新调用 4/4。四次新调用 25,737 tokens、107.32 秒，零重试及新增未知；此前本轮 v14 新身份 1/2 后停止的失败保持。局部阶段六次新物理调用 36,105 tokens；不把标签校准计模型改善。方案及边界见[固化记录](../optimization/completed/source-feedback-classification.md)，实际结果见[恢复报告](../../.tmp/source-v13-resume-20261011/REPORT.json)。
+2026-10-11 来源反馈局部完整资格达到同版本 v13、semantic-support-v4 的六项 6/6：两项既有真实输出复核 2/2，四项新调用 4/4。四次新调用 25,737 tokens、107.32 秒，零重试及新增未知；此前本轮 v14 新身份 1/2 后停止的失败保持。局部阶段六次新物理调用 36,105 tokens；不把标签校准计模型改善。方案及边界见[固化记录](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/source-feedback-classification.md)，实际结果见[恢复报告](../../.tmp/source-v13-resume-20261011/REPORT.json)。
 
-随后完整真实历史状态的条件连续消费中，writer 收到两项实际反馈及相关原文，用真实 d3:40、d4:302 修订，目标消费 1/1、两关系修复 2/2；四项 Source 和 Coverage 的 Runtime 判断通过。整链语义复核 0/1：未改旧 c4 仍称五步细节未返回，实际完整状态已有五步；Source 只有该条引用子集却当作全部返回，Coverage 又沿用旧限制。该独立 `SOURCE-CITED-RETURNED-SCOPE-001` 由[唯一范围设计](../optimization/completed/source-cited-returned-scope.md)拥有，原六项保持关闭。七物理、91,175 tokens、378.04 秒，零重试及新增未知，见[真实连续报告](../../.tmp/source-feedback-consumption-20261011/REPORT.json)；本轮合计十三物理、127,280 tokens，累计 6,054,229 已知 tokens及十一次历史未知。生产仍 Source v1，未执行新 Product E2E；先解决独立阻塞再恢复[实际消费及接入](../optimization/completed/source-feedback-classification.md#接入状态与真实消费者)。
+随后完整真实历史状态的条件连续消费中，writer 收到两项实际反馈及相关原文，用真实 d3:40、d4:302 修订，目标消费 1/1、两关系修复 2/2；四项 Source 和 Coverage 的 Runtime 判断通过。整链语义复核 0/1：未改旧 c4 仍称五步细节未返回，实际完整状态已有五步；Source 只有该条引用子集却当作全部返回，Coverage 又沿用旧限制。该独立 `SOURCE-CITED-RETURNED-SCOPE-001` 由[唯一范围设计](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/source-cited-returned-scope.md)拥有，原六项保持关闭。七物理、91,175 tokens、378.04 秒，零重试及新增未知，见[真实连续报告](../../.tmp/source-feedback-consumption-20261011/REPORT.json)；本轮合计十三物理、127,280 tokens，累计 6,054,229 已知 tokens及十一次历史未知。生产仍 Source v1，未执行新 Product E2E；先解决独立阻塞再恢复[实际消费及接入](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/source-feedback-classification.md#L31)。
 
 > 2026-08-26 更新：`InvestigationProject` 已因缺少需求 baseline 且正式结果为 `0/20 delivered` 被撤回。下文仍出现的 `E23`、`PLAN-001`、`IP01`、`LT*` 与 `INVESTIGATION-*` 行只用于解释历史归档，不属于当前可执行矩阵或产品能力。
 
-引用范围阻塞的 v15 完整 S1 0/1 后停止，9,370 tokens；同版真实裁剪的最小诊断 1/1，10,508 tokens，不计完整资格。复审后 v16 从各自完整真实 canonical 阶段恢复实际返回目录，既定 S1、A5、A2、A3 全部完整正确 4/4，四物理、84,576 tokens、207.39 秒，零重试及新增未知。该局部问题按[范围固化记录](../optimization/completed/source-cited-returned-scope.md)关闭；最终完整输入绑定不改四个已发请求，原生逐字对照 4/4。见[四项报告](../../.tmp/source-returned-evidence-20261011/REPORT.json)。本轮十九物理、231,734 tokens；累计 6,158,683 已知 tokens及十一次历史未知。原六项保持关闭，生产仍 v1，范围实际修订及完整链按[连续消费预声明](../optimization/completed/source-cited-returned-scope.md#问题与解决机制)继续，尚无新 Product E2E。
+引用范围阻塞的 v15 完整 S1 0/1 后停止，9,370 tokens；同版真实裁剪的最小诊断 1/1，10,508 tokens，不计完整资格。复审后 v16 从各自完整真实 canonical 阶段恢复实际返回目录，既定 S1、A5、A2、A3 全部完整正确 4/4，四物理、84,576 tokens、207.39 秒，零重试及新增未知。该局部问题按[范围固化记录](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/source-cited-returned-scope.md)关闭；最终完整输入绑定不改四个已发请求，原生逐字对照 4/4。见[四项报告](../../.tmp/source-returned-evidence-20261011/REPORT.json)。本轮十九物理、231,734 tokens；累计 6,158,683 已知 tokens及十一次历史未知。原六项保持关闭，生产仍 v1，范围实际修订及完整链按[连续消费预声明](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/source-cited-returned-scope.md#L5)继续，尚无新 Product E2E。
 
 **当前目录有 29 条用例：9 条 Product E2E、8 条 Application Integration、7 条 Runtime Conformance、4 条 Capability Profile 和 1 条 Boundary Evaluation。** 其中 9 条进入 release selection，20 条进入 diagnostic selection；新增离线评测不增加产品发布分母。只有 Product E2E 经目标 Agent 完整生产链；直接调用 Application 入口的旅程不再命名为 E2E。
 
@@ -829,7 +829,7 @@ v2 的同代码、同输入协议校准达到 `20/20`，使用 35,019 tokens，�
 
 这轮证据将问题缩小到完整合成中的对象错配、否定范围扩大及把合理猜测当成来源支持。它不证明模型绝对不懂这些区别，也不证明唯一内部原因；推理与事后解释只用于提出可检验假设。仅换模型、开启 thinking、改写 Plan 目标或加入同类自检规则均未取得生成准入，两个候选不迁入生产，独立评测器继续暂停。
 
-执行入口为 `./.venv/Scripts/python.exe -X utf8 C:/pae/mimo-thinking-focus-20260908/probe.py <case>`，六个 case 及实际请求、原始推理、完整正文、人工标签和原文坐标见[密封审计](C:/pae/mimo-thinking-focus-20260908/audit/20260908T140629.399162Z-27284-97fc35f3/audit.1.trace.json)。请求保持、单变量差异、源码身份与 checksum 均核对通过。诊断脚本在仓库外，生产代码净增 0 行；未运行新 Product E2E、全部 Adapter 集成或发布矩阵。正式 Conversation 的单次输出上限仍为 1,600，本轮扩大额度不代表正式链路的 thinking 预算已验收。下一责任边界由[生成责任诊断](../optimization/permission-inference.md#33-正式正文与实验引用协议的责任核对)拥有。
+执行入口为 `./.venv/Scripts/python.exe -X utf8 C:/pae/mimo-thinking-focus-20260908/probe.py <case>`，六个 case 及实际请求、原始推理、完整正文、人工标签和原文坐标见[密封审计](C:/pae/mimo-thinking-focus-20260908/audit/20260908T140629.399162Z-27284-97fc35f3/audit.1.trace.json)。请求保持、单变量差异、源码身份与 checksum 均核对通过。诊断脚本在仓库外，生产代码净增 0 行；未运行新 Product E2E、全部 Adapter 集成或发布矩阵。正式 Conversation 的单次输出上限仍为 1,600，本轮扩大额度不代表正式链路的 thinking 预算已验收。下一责任边界由[生成责任诊断](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/permission-inference.md#L704)拥有。
 
 ## Action 取证充分性与来源范围诊断
 
@@ -853,7 +853,7 @@ v2 的同代码、同输入协议校准达到 `20/20`，使用 35,019 tokens，�
 
 本轮证据支持两个更具体的失败位置：模型会用对未读资料的假设缩小取证范围，并在合成时错配来源和条款对象。补充结果格式原文只解决该局部依据缺口，不证明完整回答合格；也不能由两次独立采样推断补充片段必然造成停止。当前没有合格的生产修正，独立评测器继续暂停。
 
-执行入口为 `./.venv/Scripts/python.exe -X utf8 C:/pae/action-readiness-20260908/probe.py <case>`；[密封审计](C:/pae/action-readiness-20260908/audit/20260908T142615.212118Z-28212-eecdc051/audit.1.trace.json)保存七次输入、完整推理和响应、参数错误、单变量核验、外部依据与源码身份。[无进展反馈 Conformance](C:/pae/action-readiness-20260908/progress-check/20260908T142317.808484Z-27968-61df510d/progress.1.trace.json)通过。生产及 canonical 评测源码、`.env` 身份未变，生产代码净增 0 行；未执行真实工具动作、新 Product E2E 或完整发布门禁。后续工作转向[生成责任诊断](../optimization/permission-inference.md#33-正式正文与实验引用协议的责任核对)。
+执行入口为 `./.venv/Scripts/python.exe -X utf8 C:/pae/action-readiness-20260908/probe.py <case>`；[密封审计](C:/pae/action-readiness-20260908/audit/20260908T142615.212118Z-28212-eecdc051/audit.1.trace.json)保存七次输入、完整推理和响应、参数错误、单变量核验、外部依据与源码身份。[无进展反馈 Conformance](C:/pae/action-readiness-20260908/progress-check/20260908T142317.808484Z-27968-61df510d/progress.1.trace.json)通过。生产及 canonical 评测源码、`.env` 身份未变，生产代码净增 0 行；未执行真实工具动作、新 Product E2E 或完整发布门禁。后续工作转向[生成责任诊断](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/permission-inference.md#L704)。
 
 ## MiMo thinking 连续链路与意图输出预算
 
@@ -891,7 +891,7 @@ v2 的同代码、同输入协议校准达到 `20/20`，使用 35,019 tokens，�
 
 [只读审计](C:/pae/source-support-candidate-20260908/decision-only-audit/20260908T130548.087617Z-3148-50b3d805/audit.1.trace.json)确认原负例的完整数据消息与上次 Pro 请求逐字相同，除协议消息外的实际请求参数相同，错误布尔已存在于模型原始 JSON。生产、canonical 评测源码和 `.env` 的执行前后身份未变。此结果只否定本候选资格；不能由两次不同响应宣称解释字段有稳定因果收益，也不能判断错误发生在局部语义判别还是全答聚合。
 
-候选未进入生产或正式评测器，未运行 Product E2E、覆盖合并或完整发布矩阵。当轮逐块方向已停止，后续评分依据见[评分沿革与当前契约](../optimization/completed/research-grader-qualification.md)限定，不能续跑停止后的样本或用历史校准通过覆盖本次失败。
+候选未进入生产或正式评测器，未运行 Product E2E、覆盖合并或完整发布矩阵。当轮逐块方向已停止，后续评分依据见[评分沿革与当前契约](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/research-grader-qualification.md)限定，不能续跑停止后的样本或用历史校准通过覆盖本次失败。
 
 ## 局部与完整答案的支持边界诊断
 
@@ -903,7 +903,7 @@ v2 的同代码、同输入协议校准达到 `20/20`，使用 35,019 tokens，�
 
 执行命令为 `./.venv/Scripts/python.exe -X utf8 C:/pae/source-support-candidate-20260908/boundary_probe.py`，退出码为 1。[诊断归档](C:/pae/source-support-candidate-20260908/local-full-boundary/20260908T131229.836341Z-18472-6c53a5a3/boundary-summary.1.trace.json)封存完整计划、四份请求、原始响应、输入审查、配置与源码身份。[实际请求审计](C:/pae/source-support-candidate-20260908/local-full-audit/20260908T131336.092380Z-25156-ba796c72/audit.1.trace.json)确认局部与全文对照只移除其他答案块，原编号 `3`、全部参考、两条协议消息和其他请求参数一致，原始 JSON 与 typed 判定相同。两份归档 checksum 有效，生产、canonical 评测源码与 `.env` 未改。
 
-每格只有一次随机调用，不能估计稳定性，不能指认某段非目标正文或内部注意力机制为唯一原因。局部通过不代表已建立覆盖全部答案的评测器；其他单缺陷、覆盖合并和 Product E2E 未执行。当轮保留全文的局部判别方向已停止，后续评分依据见[评分沿革与当前契约](../optimization/completed/research-grader-qualification.md)。
+每格只有一次随机调用，不能估计稳定性，不能指认某段非目标正文或内部注意力机制为唯一原因。局部通过不代表已建立覆盖全部答案的评测器；其他单缺陷、覆盖合并和 Product E2E 未执行。当轮保留全文的局部判别方向已停止，后续评分依据见[评分沿革与当前契约](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/research-grader-qualification.md)。
 
 ## 验收条件不再推导改稿任务的边界修复
 
@@ -1153,7 +1153,7 @@ Prompt、Schema、模型、预算或 Verifier，也没有运行真实 E2E。固�
 
 原始报告有两项诊断限制，保留而不追溯改写：独立 grader 对 MCP 限定措辞的另一条批评尚不足以作为失败依据，本次以明确的 OpenAI 结果保证错误立证；通用 `earliest_failure` 根据 `delivered=false` 与来源域名输出 `required_sources_observed_but_not_delivered`，但它没有分析已发送正文，不能用该标签推断 Completion 根因。预算 Finalization 已触发但仍交付了答案，本次失败不以 token 数量作为 gate。
 
-历史隔离候选 `C:/pae/interaction-verification-separated-candidate-v6-20260903/report.json` 的 checksum 仍为 `36d1bef480f0e3833c4d6d0baf8bf5edf0ca78b60776aad49444c5261c186b5f`，历史 `12/12` 结果不改写；其配置是 `mimo-v2.5 + json_schema`，且标题控制输入含 Unicode replacement character。它不能充当当前 `json_object` 与本次实质错误答案的同输入资格证据；修复损坏字符的控制必须使用新输入身份，不能静默替换历史样本。本轮未再次调用候选模型，也未修改生产 Verifier；后续验证按[统一答复核验的复现条件](../optimization/claim-revision-nonconvergence.md#统一答复核验的复现条件)判断。
+历史隔离候选 `C:/pae/interaction-verification-separated-candidate-v6-20260903/report.json` 的 checksum 仍为 `36d1bef480f0e3833c4d6d0baf8bf5edf0ca78b60776aad49444c5261c186b5f`，历史 `12/12` 结果不改写；其配置是 `mimo-v2.5 + json_schema`，且标题控制输入含 Unicode replacement character。它不能充当当前 `json_object` 与本次实质错误答案的同输入资格证据；修复损坏字符的控制必须使用新输入身份，不能静默替换历史样本。本轮未再次调用候选模型，也未修改生产 Verifier；后续验证按[统一答复核验的复现条件](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/claim-revision-nonconvergence.md#L5)判断。
 
 事前登记位于 `C:/pae/verifier-review-preregister-20260904/20260904T065144.421118Z-15320-029cfa2e/`，原命令、原始 pytest 输出和生产源码不变核对位于 `C:/pae/verifier-review-execution-20260904/20260904T065451.540300Z-15320-9d8d2d4a/`。本轮只执行上述一个 live 样本；超过 60 秒后没有追加 E2E，不估计误判概率，也不声明整个隔离候选被否定、缺陷已修复或当前 revision 可发布。
 
@@ -1163,7 +1163,7 @@ Prompt、Schema、模型、预算或 Verifier，也没有运行真实 E2E。固�
 
 2026-09-10，原 `tool-protocol-explicit-review` 正式入口两次定向运行均未交付，原始结果分别为 0/1，不能合并成同配置重复样本。第一次父进程 dotenv 覆盖预算，实际在旧 token 上限停止；第二次验证过父、子配置后，仍被 Verifier 的局部输出和工具超时限制阻塞，最后达到回合上限。两份密封产品归档为 [首次 target](../../.tmp/source-support-20260910/conversation-revision-boundary/formal-target/evidence/conversation-research-delivery-001/target/20260910T082222.972455Z-25308-e594b3f1) 与 [配置纠正后的 target](../../.tmp/source-support-20260910/conversation-revision-boundary/formal-target-configured/evidence/conversation-research-delivery-001/target/20260910T084147.121662Z-3716-76df590f)。失败验证的 Provider 用量未完整进入 Journal，不能把 committed usage 当作完整成本。
 
-同轮错误计为一次尝试、终止计划反馈允许后续计划的确定性检查及真实恢复轨迹已执行，局部修复接入但不代表原任务完成。随后固定首次真实验证的完整入参，单次 Integration 取得绑定原稿的报告，支持接入局部执行预算调整；该报告仍错误放行无据权限归属，语义核心问题未解决。此 Integration 没有通过正式用户入口重新决策，不属于 Product E2E，不能覆盖两次失败结果；新验证预算尚无完整 target 通过。实际步骤、成本、反例与下一边界集中见[推进记录第 53 至 54 节](../optimization/revision-feedback-loop.md#53-按完整循环修复错误尝试计数并接入已证实改动)，当前生产预算由[验证专题](../topics/verification-and-completion.md)拥有。
+同轮错误计为一次尝试、终止计划反馈允许后续计划的确定性检查及真实恢复轨迹已执行，局部修复接入但不代表原任务完成。随后固定首次真实验证的完整入参，单次 Integration 取得绑定原稿的报告，支持接入局部执行预算调整；该报告仍错误放行无据权限归属，语义核心问题未解决。此 Integration 没有通过正式用户入口重新决策，不属于 Product E2E，不能覆盖两次失败结果；新验证预算尚无完整 target 通过。实际步骤、成本、反例与下一边界集中见[推进记录第 53 至 54 节](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/revision-feedback-loop.md#L164)，当前生产预算由[验证专题](../topics/verification-and-completion.md)拥有。
 
 ## 独立来源支持标准接入后的正式验证
 
@@ -1171,7 +1171,7 @@ Prompt、Schema、模型、预算或 Verifier，也没有运行真实 E2E。固�
 
 生产链两次调用新 Verifier：首份报告标准覆盖不合法，被确定性拒绝，模型继续生成不同草稿；第二份报告包含六条用户标准和固定支持项，全部通过后发送同一回执文本。正式触达、标准必检、用户标准保持及失败后重验成立；但人工复核发现最终稿仍扩大文档否定与工具结果 Schema 保证，独立支持项也错误放行。自动评分失败与生产语义漏放是不同事实，不能互相替代；原始诊断器指向的早期已恢复反馈不能作为最终失败根因。
 
-Journal 提交用量为 300,602 tokens，15 个模型决策回合、16 次已记账模型调用、11 次工具调用；不含完整失败验证成本，不能视为完整 Provider 费用。当前按用户明确要求保留最小生产接入，189 项相关回归与包依赖检查通过；完整语义与发布门槛未通过。接入边界、样本差异及后续反例见[推进记录第 56 节](../optimization/verification-source-support.md#56-将独立来源支持检查接入正式-verifier)，当前行为由[验证专题](../topics/verification-and-completion.md)拥有，不重复保存第二份机制定义。
+Journal 提交用量为 300,602 tokens，15 个模型决策回合、16 次已记账模型调用、11 次工具调用；不含完整失败验证成本，不能视为完整 Provider 费用。当前按用户明确要求保留最小生产接入，189 项相关回归与包依赖检查通过；完整语义与发布门槛未通过。接入边界、样本差异及后续反例见[推进记录第 56 节](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/verification-source-support.md#L109)，当前行为由[验证专题](../topics/verification-and-completion.md)拥有，不重复保存第二份机制定义。
 
 ## 真实修订循环在原研究任务中的迁移验证
 
@@ -1187,7 +1187,7 @@ HTTP 耗时 454.100 秒，pytest 522.50 秒；14 个 Conversation 决策回合�
 
 最早停止原因是两个连续决策回合的 `continue_turn_no_progress`：搜索后虽然有读取计划，却未执行下一项动作或改变计划，最终 limitation。读取窗口尚未产生，因此“新状态实际进入真实模型 Context”及“空返回后取得新证据”的预声明局部检查点均为未覆盖。该失败形态在旧记录已有，但本轮 Action/工具说明已变，不能用发生得早证明全部模型决策影响无关。原失败保持，不重复抽样，不据冻结模型的读取投影检查宣布产品通过。
 
-原始归档：[target](../../.tmp/read-result-contract-20260911/formal-target/evidence/conversation-research-delivery-001/target/20260911T044100.110985Z-29328-ab0a475b)。协议、独立读取 Contract、后续输入投影及保留工程修正的边界见[第 68 节](../optimization/evidence-acquisition.md#68-读取返回歧义的最小工程修正)。本次不撤回已有来源必检和修订循环，也不证明核心误放已改善；新读取契约仍缺真实消费验收，不具备完整发布证据。
+原始归档：[target](../../.tmp/read-result-contract-20260911/formal-target/evidence/conversation-research-delivery-001/target/20260911T044100.110985Z-29328-ab0a475b)。协议、独立读取 Contract、后续输入投影及保留工程修正的边界见[第 68 节](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/evidence-acquisition.md#L144)。本次不撤回已有来源必检和修订循环，也不证明核心误放已改善；新读取契约仍缺真实消费验收，不具备完整发布证据。
 
 ## HTML 原文保真修复与验收边界
 
@@ -1257,7 +1257,7 @@ HTTP 耗时 454.100 秒，pytest 522.50 秒；14 个 Conversation 决策回合�
 `C:/pae/research-stop-final-audit-20260904/20260904T100827.951872Z-9128-00c9afa9/`，来源 checksum 均有效。
 本轮生产代码新增 38 行、删除 130 行，净减 92 行，无新模型调用、配置、持久化状态或双轨。
 局部来源保持通过不证明模型已取得充分证据、研究更省或及时交付；不得把后续未交付归因为“已有证据足够”。
-尚存的取证选择问题见[选证候选](../optimization/to_verify/claim-evidence-selection.md)。
+尚存的取证选择问题见[选证候选](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/claim-evidence-selection.md)。
 未继续改 Prompt、预算或 Verifier，未执行完整发布矩阵，不声明整体修复或可发布。
 
 最终相关回归为 `241 passed`、14.13 秒，三条第三方弃用警告；归档
@@ -1764,7 +1764,7 @@ Conversation 自然提出长调查
 
 2026-09-14 的目标代码已将文档缺项分类和确定性读取覆盖拒绝接入现有生产工具。首个正式用例在 fixture 阶段因 PostgreSQL 不可用失败，未进入模型调用；恢复本地 Docker 临时 socket 与数据库后，保持原中文用户输入及验收标准回跑 `test_conversation_research_review_001`。原失败存于 `.tmp/coverage-production-20260914/environment-startup/`，真实 target 与代码身份存于同轮 `target/`、`target-identity.json` 和 `target-code.zip`。
 
-该轮 Contract／Runtime Conformance 与既有回归共 219 项通过；只证明读取事实推导、门禁与网关边界。正式用户结果与实际拒稿恢复检查点分别登记，未达到的检查点不能由第 83、84 节局部证据替代。工程责任见 [ADR 0021](../adr/0021-separate-document-absence-from-reading-coverage.md)，取舍与日志见[第 85 节](../optimization/document-absence.md#85-覆盖门禁接入真实读取事实与生产工具)。
+该轮 Contract／Runtime Conformance 与既有回归共 219 项通过；只证明读取事实推导、门禁与网关边界。正式用户结果与实际拒稿恢复检查点分别登记，未达到的检查点不能由第 83、84 节局部证据替代。工程责任见 [ADR 0021](../adr/0021-separate-document-absence-from-reading-coverage.md)，取舍与日志见[第 85 节](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/document-absence.md#L578)。
 
 
 本轮保留两次真实正式结果。第一次受 `.env` 覆盖加载影响，实际预算仍为 192k，HTTP 177.646 秒后以 `limitation` 结束，Journal 记录 204,815 tokens，未进入 Verifier。只修正临时 runner 加载顺序，按预声明 1.8M 预算回跑后，HTTP 597.347 秒返回 `answer`，pytest 738.09 秒仍为失败：后置独立评测发生 `StructuredOutputFailure`，没有有效语义判定。两个原始密封归档分别为 `target/conversation-research-delivery-001/target/20260914T043541.185015Z-2228-2dbf86de` 与 `20260914T044849.624592Z-9888-3e3482fb`。
@@ -1775,7 +1775,7 @@ Conversation 自然提出长调查
 
 ## 成文引用与局部支持核验的迁移验证
 
-2026-09-15 的 [ADR 0022](../adr/0022-conversation-owned-citations-and-support-repair.md)将成文引用交给 Conversation，运行系统恢复全部提交内容，局部支持检查拒绝后复用原循环。10 次真实模型 Offline Eval 均达到预声明目标方向，包括同稿缺证拒绝与增加相邻条款后通过；这些不是 Product E2E，过程见[第 94 节](../optimization/answer-object-mismatch.md#94-conversation-成文引用与缺证恢复的工程接入)。
+2026-09-15 的 [ADR 0022](../adr/0022-conversation-owned-citations-and-support-repair.md)将成文引用交给 Conversation，运行系统恢复全部提交内容，局部支持检查拒绝后复用原循环。10 次真实模型 Offline Eval 均达到预声明目标方向，包括同稿缺证拒绝与增加相邻条款后通过；这些不是 Product E2E，过程见[第 94 节](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/answer-object-mismatch.md#L714)。
 
 首次保持原中文用户输入和验收标准的 `test_conversation_research_review_001` 失败：HTTP 786.725 秒、pytest 807.22 秒，25 个决策回合、888,040 tokens，最终 `limitation`，没有交付报告。三次 Final 引用绑定未通过，未进入语义核验或后置评分。因此失败位于候选引用协议检查点之前，不是 Verifier 的真实语义反例，也不是后置评分错误。原报告及代码身份存于 `.tmp/conversation-cited-verification-20260915/target/`、`target-code.zip`、`target-identity.json`。
 
@@ -1790,7 +1790,7 @@ Conversation 自然提出长调查
 
 ## 原生正文分段与引用目录的正式验证
 
-**本节是 2026-09-15 旧协议的历史 E2E 结果，不是当前引用协议的失败 baseline。** 原 [ADR 0023](../adr/0023-native-answer-segments-and-visible-citations.md)的复合引用目录已由 [ADR 0024](../adr/0024-plain-source-tools-and-inline-citations.md)替换，后续正式轨迹八稿均通过新引用绑定。旧编号逐稿错误和修复待办已清除，尝试摘要见[第 95 节](../optimization/answer-object-mismatch.md#95-原生正文分段与引用交接验证)。
+**本节是 2026-09-15 旧协议的历史 E2E 结果，不是当前引用协议的失败 baseline。** 原 [ADR 0023](../adr/0023-native-answer-segments-and-visible-citations.md)的复合引用目录已由 [ADR 0024](../adr/0024-plain-source-tools-and-inline-citations.md)替换，后续正式轨迹八稿均通过新引用绑定。旧编号逐稿错误和修复待办已清除，尝试摘要见[第 95 节](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/answer-object-mismatch.md#L769)。
 
 原中文用例首试为 PostgreSQL setup error，恢复环境后的正式运行由执行代理主动停止，pytest 记录 **1 failed**，没有最终用户答案。HTTP 4038.331487 秒、pytest 4059.07 秒；Journal 记录 27 个决策回合、36 次工具调用、1,513,273 tokens，不含完整失败请求与 Verifier 子调用成本。替换协议不追溯改写这次失败，也不让它继续证明当前版本的引用修正未闭环。
 
@@ -1798,7 +1798,7 @@ Conversation 自然提出长调查
 
 ## 主区域正文选择的正式验证
 
-2026-09-17 的正文候选保持原中文 `test_conversation_research_review_001` 用户输入、模型、工具、语义核验和评测标准，改变内置 HTML 提取的主区域范围。原文保真反事实、运行消费点和候选自身反例由[正文提取第 110 节](../optimization/source-extraction.md#110-唯一主区域选择的保真与正式消费验证)拥有，不能与产品交付合并统计。
+2026-09-17 的正文候选保持原中文 `test_conversation_research_review_001` 用户输入、模型、工具、语义核验和评测标准，改变内置 HTML 提取的主区域范围。原文保真反事实、运行消费点和候选自身反例由[正文提取第 110 节](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/source-extraction.md#L87)拥有，不能与产品交付合并统计。
 
 首版真实 target 自然耗尽 64 个决策回合，返回 `limitation`，没有报告交付；HTTP 4523.000542 秒，pytest **1 failed**、4546.97 秒。Journal 记录 63 次工具调用与 4,595,172 tokens，未完整归集 Verifier 子调用成本。失败断言为 `delivered=False`，未进入后置答案评分，不属于评测器误判。原始自动归档为 `.tmp/main-content-boundary-20260917/formal-target/target/conversation-research-delivery-001/target/20260917T045457.767463Z-24556-d2323b8b`；代码、运行审计和文件校验和在同轮 `formal-target/`。
 
@@ -1810,7 +1810,7 @@ Conversation 自然提出长调查
 
 ## 完整查询交接与 Context 候选的正式验证
 
-2026-09-17 的候选保持原中文 `test_conversation_research_review_001`、用户结果契约、正式入口、真实 Composition Root、MiMo v2.5 及真实工具。局部机制与撤回范围见 [ADR 0026](../adr/0026-separate-query-facts-from-cited-evidence.md)和[第 115 节](../optimization/evidence-acquisition.md#115-完整查询交接与-context-重组的正式接入验证)。
+2026-09-17 的候选保持原中文 `test_conversation_research_review_001`、用户结果契约、正式入口、真实 Composition Root、MiMo v2.5 及真实工具。局部机制与撤回范围见 [ADR 0026](../adr/0026-separate-query-facts-from-cited-evidence.md)和[第 115 节](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/evidence-acquisition.md#L488)。
 
 首轮移植遗漏此前整体候选的两段指引，执行代理人工终止，不计自然失败或通过；保存的 Conversation 用量为 1,496,664 tokens，原始代码、终止原因与文件校验和保存在 `.tmp/query-context-integration-20260917/formal-target/`。一次有界修正后，完整候选仅回跑原例一次。
 
@@ -1831,13 +1831,13 @@ Conversation 自然提出长调查
 
 候选相关 Contract / Runtime Conformance 为 183 项通过；真实模型初始 3 项中 2 项符合预期，第 3 项因正例遗漏已给定约束而正确拒绝。保留原失败，补全该正例后与此前未执行的 3 项共 4 项均符合预期。两个阶段合计覆盖 6 个有效边界，18 次请求、38,324 tokens、605.106 秒，均为 Offline Eval。
 
-候选正式 target 已在同一入口执行完毕并失败：断言 `delivered=False`，`disposition=limitation`，命中 64 个决策回合上限，`2,207,132` tokens、65 次模型调用、46 次工具调用，用量完整。46 次工具调用中 21 次验证失败，其中 17 次为局部来源支持拒绝、4 次为引句必须逐字引用草稿的参数错误；`source_coverage_rejection` 为 0，三个比较主题覆盖均为 `false`。该归档只保存验证工具的结果、不保存入参，因此无法判断覆盖分支是否被触发或声明是否被提交，本轮对候选的结论只能是该次运行不可判定。原始归档与候选代码身份保存在 `.tmp/evidence-sufficiency-20260917/target/target/conversation-research-delivery-001/target/20260918T030142.249483Z-16520-afcd128d`。归档的完成时间与报告耗时互相矛盾，另有约 9 小时无新 `llm.parse` 完成日志的缺口且原因未确认，本轮不据此声明延迟改善。现阶段无完整用户结果通过或发布资格。取舍见[第 116 节](../optimization/evidence-acquisition.md#116-由模型决定结束取证的契约验证)，接口见 [ADR 0027](../adr/0027-model-owned-evidence-sufficiency.md)。
+候选正式 target 已在同一入口执行完毕并失败：断言 `delivered=False`，`disposition=limitation`，命中 64 个决策回合上限，`2,207,132` tokens、65 次模型调用、46 次工具调用，用量完整。46 次工具调用中 21 次验证失败，其中 17 次为局部来源支持拒绝、4 次为引句必须逐字引用草稿的参数错误；`source_coverage_rejection` 为 0，三个比较主题覆盖均为 `false`。该归档只保存验证工具的结果、不保存入参，因此无法判断覆盖分支是否被触发或声明是否被提交，本轮对候选的结论只能是该次运行不可判定。原始归档与候选代码身份保存在 `.tmp/evidence-sufficiency-20260917/target/target/conversation-research-delivery-001/target/20260918T030142.249483Z-16520-afcd128d`。归档的完成时间与报告耗时互相矛盾，另有约 9 小时无新 `llm.parse` 完成日志的缺口且原因未确认，本轮不据此声明延迟改善。现阶段无完整用户结果通过或发布资格。取舍见[第 116 节](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/evidence-acquisition.md#L521)，接口见 [ADR 0027](../adr/0027-model-owned-evidence-sufficiency.md)。
 
 ## 核验意见调用绑定的正式检查点
 
 2026-09-18，以 [ADR 0029](../adr/0029-bind-verifier-feedback-to-input-unit.md) 的三个文件改动执行一个原中文 `test_conversation_research_review_001`，未改用户输入、生产入口、MiMo v2.5、工具和评测标准。沿用历史宽预算 64 回合、96 工具、6M tokens；这是运行覆盖配置，不是预算收益。
 
-两次生产支持拒稿分别返回两条意见，并带回当前精确段落；首轮意见进入后继输入构造，次稿移除对应开场。局部证据见[固化记录](../optimization/completed/verifier-finding-binding.md)。首轮开场误拒嫌疑与第二轮支持缺口未被本次绑定修复解决，未取得完整报告交付。执行代理按局部机制检查点成立后停止长跑的范围要求人工中断；pytest 为 `KeyboardInterrupt`，1385.76 秒，不能记作通过、自然预算耗尽或完整的自动失败判定。
+两次生产支持拒稿分别返回两条意见，并带回当前精确段落；首轮意见进入后继输入构造，次稿移除对应开场。局部证据见[固化记录](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/verifier-finding-binding.md)。首轮开场误拒嫌疑与第二轮支持缺口未被本次绑定修复解决，未取得完整报告交付。执行代理按局部机制检查点成立后停止长跑的范围要求人工中断；pytest 为 `KeyboardInterrupt`，1385.76 秒，不能记作通过、自然预算耗尽或完整的自动失败判定。
 
 最后留存的快照诊断为 16 次模型调用、15 个决策回合、20 次工具调用、561,182 tokens；这不是最终完整成本，Verifier 子调用及在途请求用量未完整归集。原始运行的临时服务日志和 Journal 被 fixture 清理，首次停止前复制遇到临时文件锁，停止后检查两份 zip 均为空。保留错误记录及更正，不把空归档当成封存成功。已有代码身份、提前保存的反馈物化、检查点及从当前任务工具结果恢复的诊断输出位于 `.tmp/verifier-unit-binding-20260918/target/`，详见[最终审计](../../.tmp/verifier-unit-binding-20260918/target/final-audit.json)。
 
@@ -1847,7 +1847,7 @@ Conversation 自然提出长调查
 
 2026-09-18 按用户要求重新执行原中文 `test_conversation_research_review_001` 一例，结果为**运行中断、未交付，不能记通过**。源码与上轮候选逐文件哈希一致，模型、正式入口、原评分器及 64 回合／96 工具／6M tokens／7200 秒请求预算不变；未修改生产或用例，未运行单元测试。collect-only 仅一项，复用既有影响路由，不代表完整发布矩阵。
 
-运行取得四份语义拒稿，随后第五稿因不可见引用 `e1698` 在准入阶段被拒。该编号错误独立登记为[原文行号与临时引用编号混用](../optimization/citation-coordinate-confusion.md)，原因假设与实际拒绝分开，不与旧引用协议合并计数。核验反馈的局部结果只由[固化记录](../optimization/completed/verifier-finding-binding.md)拥有；改稿遗漏证据及新增无据论断见[修订观察](../optimization/revision-feedback-loop.md#118-同代码复验中的引用覆盖反复)。最后已提交快照记录 34 次模型调用、33 个决策回合、45 次工具调用和 2,102,782 tokens；未完整归集核验子调用及在途请求，不能当全部成本。
+运行取得四份语义拒稿，随后第五稿因不可见引用 `e1698` 在准入阶段被拒。该编号错误独立登记为[原文行号与临时引用编号混用](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/citation-coordinate-confusion.md)，原因假设与实际拒绝分开，不与旧引用协议合并计数。核验反馈的局部结果只由[固化记录](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/verifier-finding-binding.md)拥有；改稿遗漏证据及新增无据论断见[修订观察](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/revision-feedback-loop.md#L391)。最后已提交快照记录 34 次模型调用、33 个决策回合、45 次工具调用和 2,102,782 tokens；未完整归集核验子调用及在途请求，不能当全部成本。
 
 为避免上轮清理丢失，临时脚手架每两秒只读复制服务目录，并配置 teardown 前复制。实际持续采集 3389.049 秒（约 56.5 分钟），保存 34 份 Journal 快照、服务日志及来源文件，共 44 个文件，复制错误为零。采集最后时间为北京时间 16:02:43，此后没有 teardown、runner 结果或 canonical 产品报告。后续检查确认进程不存在、exec 会话失效；退出原因与确切时间未知，不归因为模型自然停止、预算耗尽或已知服务故障。
 
@@ -1855,46 +1855,46 @@ Conversation 自然提出长调查
 
 ## 文档坐标引用的 Offline 验证
 
-2026-09-18 至 19 日，按用户要求只验证 [ADR 0030](../adr/0030-document-line-citation-identity.md) 的局部引用协议，没有执行 E2E 或单元测试。历史失败输入中的 1264 条证据保真回放通过，3 次真实模型 Offline 样本均通过坐标选择与绑定检查；完整结果、成本、脚手架更正和语义限制由[引用坐标记录](../optimization/citation-coordinate-confusion.md#9-月-18-日逐行坐标替换的历史-offline-结果)拥有。原始请求、响应和前后源码身份保存于[归档](../../.tmp/citation-document-lines-20260918)。
+2026-09-18 至 19 日，按用户要求只验证 [ADR 0030](../adr/0030-document-line-citation-identity.md) 的局部引用协议，没有执行 E2E 或单元测试。历史失败输入中的 1264 条证据保真回放通过，3 次真实模型 Offline 样本均通过坐标选择与绑定检查；完整结果、成本、脚手架更正和语义限制由[引用坐标记录](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/citation-coordinate-confusion.md#L19)拥有。原始请求、响应和前后源码身份保存于[归档](../../.tmp/citation-document-lines-20260918)。
 
-本轮没有执行语义交付验收，不增加 Product E2E 通过数，不改写上一节失败。长期观察仍为 0，后续随正常 E2E 按[当时的预声明条件](../optimization/citation-coordinate-confusion.md#原-e2e-观察条件)记录；本轮局部通过不证明概率性混用已经长期消失。
+本轮没有执行语义交付验收，不增加 Product E2E 通过数，不改写上一节失败。长期观察仍为 0，后续随正常 E2E 按[当时的预声明条件](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/citation-coordinate-confusion.md#L43)记录；本轮局部通过不证明概率性混用已经长期消失。
 
 ## 修订引用保留约束的 Offline 对照
 
-2026-09-20，用当前生产请求构造链消费历史 `0027.json`，比较当前 Final 提示与明确保留正文及有效引用的候选。每臂一次真实 MiMo v2.5 调用，2/2 完整输出且引用可恢复；人工按预声明检查实际正文和条款，两臂都存在引用覆盖缺口，候选未取得语义修订资格。结果、成本及新的基稿交接发现由[修订记录第 121 节](../optimization/revision-feedback-loop.md#121-修订引用保留约束与完整稿合成边界)拥有，原始请求及响应见[归档](../../.tmp/revision-preservation-20260920)。
+2026-09-20，用当前生产请求构造链消费历史 `0027.json`，比较当前 Final 提示与明确保留正文及有效引用的候选。每臂一次真实 MiMo v2.5 调用，2/2 完整输出且引用可恢复；人工按预声明检查实际正文和条款，两臂都存在引用覆盖缺口，候选未取得语义修订资格。结果、成本及新的基稿交接发现由[修订记录第 121 节](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/revision-feedback-loop.md#L399)拥有，原始请求及响应见[归档](../../.tmp/revision-preservation-20260920)。
 
 这是固定输入的探索性 Offline Eval，不是 E2E、稳定性估计或正式消融。没有修改生产 Prompt、Schema、状态或核验链，没有运行 E2E 或单元测试；不改变原正式任务结果或发布分母。
 
 
 ## 完整基稿与局部修订的验证
 
-2026-09-20，按 [ADR 0031](../adr/0031-complete-final-revisions.md) 执行历史失败回放和四次真实模型 Offline。完整基稿对照仍漏引；局部修订候选及两个语义边界检查符合预声明。局部结果、样本数与成本由[修订第 122 节](../optimization/revision-feedback-loop.md#122-完整基稿交接与原子修订验证)拥有，不计 Product E2E 成功。
+2026-09-20，按 [ADR 0031](../adr/0031-complete-final-revisions.md) 执行历史失败回放和四次真实模型 Offline。完整基稿对照仍漏引；局部修订候选及两个语义边界检查符合预声明。局部结果、样本数与成本由[修订第 122 节](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/revision-feedback-loop.md#L420)拥有，不计 Product E2E 成功。
 
 同一原中文 `test_conversation_research_review_001` 已从正式 HTTP 入口启动，使用真实 Composition Root、模型、查询和原 Verification、Completion 链，沿用历史宽预算；仅定向收集这一例，不收集或运行单元测试。影响路由要求完整发布矩阵，但依照原阻塞例先行的规则，本轮不扩大矩阵，也不声明发布资格。原始代码身份、运行日志与持续复制的服务事实见[正式归档](../../.tmp/final-revisions-20260920/e2e)。正式结果为 0/1 通过：测试总耗时 3116.46 秒，入口请求 3083.60 秒；模型服务提供方在最后请求中连续三次返回 429，入口返回 503，未交付答案，未运行后置语义评分。不是预算耗尽或人工中断，也不能因为服务故障忽略此前的连续拒稿。
 
 
 最后已提交快照为 40 个决策回合、41 次主链模型调用、34 次工具调用、2,056,526 tokens；这是 Journal 用量，不含未完整归集的核验子调用及最后在途请求，完整成本未知。canonical 报告因入口异常未取到交互对象，记录 `usage_incomplete=true` 及缺失测量，不能把其中 `total_tokens=0` 当作实际零用量；持续复制的服务事实补充了诊断，未篡改原报告。归档 `summary.duration_seconds=0.450511` 仅是 recorder 写档窗口，不是 E2E 耗时。
 
-9 份完整提交和核验入参逐份一致，完整交接结论见[固化记录](../optimization/completed/complete-rejected-draft-handoff.md)。局部协议的真实模型消费由 Offline 证明；正式日志未保留原始提交种类，不能断言本例实际采用局部修改的次数。完整重写仍丢引用及连续开场拒绝见[修订第 122 节](../optimization/revision-feedback-loop.md#122-完整基稿交接与原子修订验证)。原 E2E 失败保留，不追加第二次长跑或发布矩阵；本轮不声明完整修订已解决或可发布。
+9 份完整提交和核验入参逐份一致，完整交接结论见[固化记录](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/complete-rejected-draft-handoff.md)。局部协议的真实模型消费由 Offline 证明；正式日志未保留原始提交种类，不能断言本例实际采用局部修改的次数。完整重写仍丢引用及连续开场拒绝见[修订第 122 节](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/revision-feedback-loop.md#L420)。原 E2E 失败保留，不追加第二次长跑或发布矩阵；本轮不声明完整修订已解决或可发布。
 
 
 ## API 恢复后的修订选择 Offline
 
-2026-09-21 使用原正式 `0022.json` 与 `0024.json` 的成文输入各调用一次当前 MiMo v2.5，两次 API 均正常返回。原始提交均为完整新稿，技术合法 2/2、原配置缺口修正 2/2，修订段没有新增支持缺口为 1/2；第二份重写新增了未随文引用支持的工具类型。判据、成本、人工核对依据与限制由[修订第 123 节](../optimization/revision-feedback-loop.md#123-api-恢复后的修订选择诊断)拥有，原始输入与响应保存在[独立归档](../../.tmp/revision-selection-20260921)。
+2026-09-21 使用原正式 `0022.json` 与 `0024.json` 的成文输入各调用一次当前 MiMo v2.5，两次 API 均正常返回。原始提交均为完整新稿，技术合法 2/2、原配置缺口修正 2/2，修订段没有新增支持缺口为 1/2；第二份重写新增了未随文引用支持的工具类型。判据、成本、人工核对依据与限制由[修订第 123 节](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/revision-feedback-loop.md#L438)拥有，原始输入与响应保存在[独立归档](../../.tmp/revision-selection-20260921)。
 
 本轮生产代码未变，没有重跑 E2E、完整 Verifier 或单元测试，不增加产品成功数，不改写原 429／503 的正式失败。API 恢复不代表语义修订收敛；原始定位错误和 URL 漏引本次未复现，也不足以宣布概率问题已解决。
 
 ## 提交前证据自检的 Offline 候选
 
-2026-09-21 在相同历史输入上只替换 Final 自检要求，各执行一次真实模型调用。技术合法及原配置缺口修正均为 2/2，局部无新增支持缺口为 1/2；第二次完整重写新增了未受随文证据支持的工具控制选项，候选未通过预声明门槛，该轮未接入生产。具体判据、成本、人工原文核对与局部收益限制由[修订第 124 节](../optimization/revision-feedback-loop.md#124-提交前证据自检的隔离候选)拥有，原始证据保存在[独立归档](../../.tmp/final-self-check-20260921)。
+2026-09-21 在相同历史输入上只替换 Final 自检要求，各执行一次真实模型调用。技术合法及原配置缺口修正均为 2/2，局部无新增支持缺口为 1/2；第二次完整重写新增了未受随文证据支持的工具控制选项，候选未通过预声明门槛，该轮未接入生产。具体判据、成本、人工原文核对与局部收益限制由[修订第 124 节](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/revision-feedback-loop.md#L452)拥有，原始证据保存在[独立归档](../../.tmp/final-self-check-20260921)。
 
 本轮是固定输入的探索性 Offline，不是正式消融、稳定率估计或 E2E。没有新增运行时自检阶段、模型调用或生产字段；未运行完整 Verifier、E2E、单元测试或发布矩阵，原正式失败与发布分母保持。
 
-随后按用户明确要求，将同一自检版本保留到当前代码，详见[后续取舍与输入审计](../optimization/revision-feedback-loop.md#125-保留自检与最新反馈的输入审计)。只核对模板一致性、实际请求构造与静态检查，没有新模型样本，原局部失败和正式用户结果仍未通过。
+随后按用户明确要求，将同一自检版本保留到当前代码，详见[后续取舍与输入审计](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/revision-feedback-loop.md#L472)。只核对模板一致性、实际请求构造与静态检查，没有新模型样本，原局部失败和正式用户结果仍未通过。
 
 ## 当前修订反馈区的 Offline 验证
 
-2026-09-21 固定已保留的自检版本，将最新基稿和核验意见组织成独立当前反馈区，在原 `0022`、`0024` 输入上各采样一次。技术合法、原缺口修正及局部没有新增支持缺口均为 2/2；两次只修改目标段，其他六段正文与引用保持。历史同自检版本的局部结果为 1/2，但两份相近状态的小样本不证明稳定提升。成本、语义判据、未改旧问题及接入条件由[第 126 节](../optimization/revision-feedback-loop.md#126-当前修订反馈区的隔离验证)拥有，原始证据见[归档](../../.tmp/current-revision-feedback-20260921)。
+2026-09-21 固定已保留的自检版本，将最新基稿和核验意见组织成独立当前反馈区，在原 `0022`、`0024` 输入上各采样一次。技术合法、原缺口修正及局部没有新增支持缺口均为 2/2；两次只修改目标段，其他六段正文与引用保持。历史同自检版本的局部结果为 1/2，但两份相近状态的小样本不证明稳定提升。成本、语义判据、未改旧问题及接入条件由[第 126 节](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/revision-feedback-loop.md#L484)拥有，原始证据见[归档](../../.tmp/current-revision-feedback-20260921)。
 
 这轮没有修改生产反馈链，没有运行完整 Verifier、E2E、单元测试或发布矩阵，不增加产品通过数。候选尚待相邻语义边界、真实对象关联和正式消费验证；已有自检版本保持，原始正式失败不变。
 
@@ -1902,41 +1902,41 @@ Conversation 自然提出长调查
 
 2026-09-21，固定前轮反馈模板与自检，以完整历史来源构造正文错误、合理未知、来源误引三份独立边界输入。实际执行正文例一次：技术合法 1/1，所指固定确认断言修正 1/1。原归档将新概括的范围歧义按联合判据计为“改写无新缺口”0/1，并停止后两例；原评分及未执行事实不改写。不将代表性数据冒充原 E2E 状态，不按 0/3 计分。
 
-经用户要求分开问题后，更正证据解释：目标反馈已被消费，规范强度与指代范围属于[独立诊断项](../optimization/normative-scope-attribution.md)；尚未证明该歧义是明确强度错误或由反馈区改动引入，不能把原联合判分作为反馈机制无效的证据。该更正不是新运行结果，也不是将 0/1 事后改成通过。输入、成本和范围取舍由[第 127 节](../optimization/revision-feedback-loop.md#127-当前反馈区的正文修订边界)拥有，原始证据见[归档](../../.tmp/feedback-boundaries-20260921)。前轮补引 2/2 保持，候选尚未生产接入，自检保留；未新增模型调用、完整 Verifier、E2E 或单元测试，原正式用户失败不变。
+经用户要求分开问题后，更正证据解释：目标反馈已被消费，规范强度与指代范围属于[独立诊断项](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/normative-scope-attribution.md)；尚未证明该歧义是明确强度错误或由反馈区改动引入，不能把原联合判分作为反馈机制无效的证据。该更正不是新运行结果，也不是将 0/1 事后改成通过。输入、成本和范围取舍由[第 127 节](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/revision-feedback-loop.md#L502)拥有，原始证据见[归档](../../.tmp/feedback-boundaries-20260921)。前轮补引 2/2 保持，候选尚未生产接入，自检保留；未新增模型调用、完整 Verifier、E2E 或单元测试，原正式用户失败不变。
 
 ## 连续反馈与前轮成果保留 Offline
 
 2026-09-21，复用封存的配置补引成功稿，依次执行来源反馈和权限反馈两次真实模型续修；每轮使用上一轮实际完整输出，反馈为依据历史失败整理的固定 Offline 数据，不是完整 Verifier 循环或 E2E。技术合法与目标反馈响应均为 2/2，目标完整修正与此前有效成果保持均为 1/2，整条连续保留轨迹为 0/1。首轮补入 `r9` 且保住配置引用；次轮保住 `r9`，却在整稿重写时删掉此前必需的 `d1:1697`，配置正文没有改变，原缺口重现。
 
-判据、实际请求审计、责任边界和成本由[第 128 节](../optimization/revision-feedback-loop.md#128-连续反馈中的修订保留验证)拥有，原始证据见[连续续修归档](../../.tmp/feedback-sequence-20260921)。没有发现本轮输入交接或引用物化丢失该依据，绑定机制未重新立项；独立语义问题不参与核心回退归因。未修改生产代码、执行完整 Verifier、E2E 或单元测试，不增加产品通过数，也不声称候选导致了相对旧版的退化。
+判据、实际请求审计、责任边界和成本由[第 128 节](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/revision-feedback-loop.md#L518)拥有，原始证据见[连续续修归档](../../.tmp/feedback-sequence-20260921)。没有发现本轮输入交接或引用物化丢失该依据，绑定机制未重新立项；独立语义问题不参与核心回退归因。未修改生产代码、执行完整 Verifier、E2E 或单元测试，不增加产品通过数，也不声称候选导致了相对旧版的退化。
 
 ## 按修改范围编辑的 Offline 候选
 
 2026-09-21，仅替换 Final 的修订动作说明，复用上一轮权限反馈的实际完整输入，执行一次真实模型调用。技术合法与前轮有效成果保留均为 1/1，当前目标修正为 0/1，联合判据为 0/1：本次整稿提交保住配置引用，但仍以未找到说明推导开发者责任，所附依据仍为 MCP 来源。不能把本轮目标失败解释为引用保留失败，也不能外推一次保留成功为稳定修复。
 
-按预声明停止错引边界和原生产 Context 两例，均未执行，不以 0/3 计分。候选未接入，生产源码保持，未运行完整 Verifier、E2E、单元测试或发布矩阵；原正式失败不变。判据、63.67 秒及 58,081 tokens 用量、输入审计、取舍和归档由[第 129 节](../optimization/revision-feedback-loop.md#129-按修改范围选择编辑动作的隔离验证)拥有。
+按预声明停止错引边界和原生产 Context 两例，均未执行，不以 0/3 计分。候选未接入，生产源码保持，未运行完整 Verifier、E2E、单元测试或发布矩阵；原正式失败不变。判据、63.67 秒及 58,081 tokens 用量、输入审计、取舍和归档由[第 129 节](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/revision-feedback-loop.md#L542)拥有。
 
 ## 提交说明一致性的 Offline 验证
 
 2026-09-21，统一实际输入中的局部编辑与完整新稿说明，对同一权限反馈状态独立采样两次。局部正文编辑及未改单元保真均为 2/2，全部前轮必要引用保留为 1/2：两次只替换第 6 段，其他六段及配置引用完整保留；次例在被改段内删除 Host 结论所需的 `r9`，该结论仍保留。机制检查点和段内引用退化分别记录，不将操作名当作产品成功。
 
-两例删除原开发者责任推断，但当前反馈完整修正仍为 0/2；这个语义结果不否定未改部分的确定性保留。总计 118,017 tokens、176.21 秒，无额外样本、重试、完整 Verifier、E2E 或单元测试。生产代码未变，候选尚未正式接入，完整用户结果不变；输入一致性、实际附证、取舍和下一责任边界由[第 130 节](../optimization/revision-feedback-loop.md#130-完整交付与修改提交的一致性验证)拥有。
+两例删除原开发者责任推断，但当前反馈完整修正仍为 0/2；这个语义结果不否定未改部分的确定性保留。总计 118,017 tokens、176.21 秒，无额外样本、重试、完整 Verifier、E2E 或单元测试。生产代码未变，候选尚未正式接入，完整用户结果不变；输入一致性、实际附证、取舍和下一责任边界由[第 130 节](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/revision-feedback-loop.md#L560)拥有。
 
 ## 正文与引用增删协议的 Offline 候选
 
 2026-09-21，在隔离源码中将正文修改与引用新增、删除分开表达。真实历史反事实证明未声明删除的引用能够保留，明确删除冗余引用能够执行；这不是模型生成操作的证据。新增真实模型调用一次，技术合法及前轮必要引用保留均为 1/1，但返回整稿，新增删协议实际消费为 0/1，权限反馈完整修正为 0/1。没有观察到本例必要引用退化，也没有证明修订保护已被模型使用。
 
-首例后停止，另外两个预声明样本未执行；候选未接入，不追加模型调用。生产代码保持，未运行完整 Verifier、E2E 或单元测试，不增加产品通过数。实际请求、63.13 秒及 58,286 tokens 成本、反事实边界和取舍由[第 131 节](../optimization/revision-feedback-loop.md#131-正文修改与引用显式增删)拥有。
+首例后停止，另外两个预声明样本未执行；候选未接入，不追加模型调用。生产代码保持，未运行完整 Verifier、E2E 或单元测试，不增加产品通过数。实际请求、63.13 秒及 58,286 tokens 成本、反事实边界和取舍由[第 131 节](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/revision-feedback-loop.md#L578)拥有。
 
 ## 统一修订入口的 Offline 候选
 
 2026-09-22，保持段落结构，由当前基稿确定实际请求和接收类型，修订阶段不再接受完整回答替换。历史同一整稿的新旧 Schema 反事实通过，首次成稿、非回答出口与显式引用增删仍可表达。正式 `_decide` 的历史状态请求捕获确认候选选择相应类型；这是模型 Port 前的 Offline 检查，不是 E2E。
 
-新增真实模型调用一次：修订分支选择 1/1，合法修订与完整合成 0/1。模型正确引用当前基稿，但给七段稿提交第 8 段修改及空字符串正文，解析拒绝，未生成或应用新稿。不能把未应用计为引用回退或引用保留通过；输入中原完整基稿和反馈没有错配。按预声明停止其他两例，未重复采样，候选未接入。57,580 tokens、33.21 秒，原用户 E2E 失败保持；原始响应、归因和下一边界由[第 132 节](../optimization/revision-feedback-loop.md#132-被拒稿的统一修订入口)拥有。
+新增真实模型调用一次：修订分支选择 1/1，合法修订与完整合成 0/1。模型正确引用当前基稿，但给七段稿提交第 8 段修改及空字符串正文，解析拒绝，未生成或应用新稿。不能把未应用计为引用回退或引用保留通过；输入中原完整基稿和反馈没有错配。按预声明停止其他两例，未重复采样，候选未接入。57,580 tokens、33.21 秒，原用户 E2E 失败保持；原始响应、归因和下一边界由[第 132 节](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/revision-feedback-loop.md#L602)拥有。
 
 ## 全部生成端引用统一为文档行坐标的 Offline
 
-2026-09-22，按用户要求删除完整工具结果号，网页原文、Artifact 窗口与结果文档统一采用文档行坐标。真实历史工具事实回放及两个真实模型短样本通过局部引用检查，三个生产文件已替换。证据及限制由[引用坐标记录](../optimization/citation-coordinate-confusion.md#统一所有生成端引用为文档行坐标)拥有，契约见 [ADR 0030](../adr/0030-document-line-citation-identity.md)。
+2026-09-22，按用户要求删除完整工具结果号，网页原文、Artifact 窗口与结果文档统一采用文档行坐标。真实历史工具事实回放及两个真实模型短样本通过局部引用检查，三个生产文件已替换。证据及限制由[引用坐标记录](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/citation-coordinate-confusion.md#L47)拥有，契约见 [ADR 0030](../adr/0030-document-line-citation-identity.md)。
 
 本轮仅 Offline，没有执行完整 Verifier、E2E 或单元测试，不增加产品通过数，不改写此前修订失败或旧格式归档。模型选用合法引用不证明长 Context 的修订保留已经解决，后续修订验证须使用当前协议生成的新稿。
 
@@ -1944,17 +1944,17 @@ Conversation 自然提出长调查
 
 2026-09-22，动态段落范围、编号基稿单次投影与正文空值语义在隔离候选中完成确定性检查及正式请求捕获。唯一真实模型调用用于当前文档行引用的样本准备，结果 0/1：模型输出不支持的行范围，解析拒绝，未生成验证基稿。后续两项修订模型样本均未执行，不能记作修订失败或通过。
 
-60,647 tokens、59.71 秒，零重试；候选未接入，生产源码保持，没有完整 Verifier、E2E 或单元测试。原始失败、责任边界与未验证条件由[修订第 133 节](../optimization/revision-feedback-loop.md#133-修订目标范围与空值语义的隔离验证)拥有，引用范围反例单独登记，原用户结果不变。
+60,647 tokens、59.71 秒，零重试；候选未接入，生产源码保持，没有完整 Verifier、E2E 或单元测试。原始失败、责任边界与未验证条件由[修订第 133 节](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/revision-feedback-loop.md#L628)拥有，引用范围反例单独登记，原用户结果不变。
 
 ## 连续行引用协议扩展的 Offline
 
-2026-09-22，按用户要求扩展唯一文档坐标契约。历史五个非法范围在旧契约下仍拒绝，同一原始输出在新契约下可以逐行恢复，正文和来源与显式逐行选择完全一致。两个真实模型短样本均通过引用检查点，三个生产文件已接入；预声明、反事实、请求及结果由[连续行范围记录](../optimization/citation-coordinate-confusion.md#连续整行范围的契约扩展与-offline-验证)拥有。
+2026-09-22，按用户要求扩展唯一文档坐标契约。历史五个非法范围在旧契约下仍拒绝，同一原始输出在新契约下可以逐行恢复，正文和来源与显式逐行选择完全一致。两个真实模型短样本均通过引用检查点，三个生产文件已接入；预声明、反事实、请求及结果由[连续行范围记录](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/citation-coordinate-confusion.md#L73)拥有。
 
 本次未运行完整语义核验、修订模型样本、E2E 或单元测试，不增加产品通过数。范围契约扩展不能把此前样本准备失败改记为通过，也不能宣布修订候选已得到模型验证；后续须明确采用新契约的输入与代码身份。
 
 ## 行范围接入后的连续修订 Offline
 
-2026-09-22，复用历史真实引用选择响应在新契约下组成的七段派生稿，继续验证第 133 节隔离修订候选。两次真实模型均合法合成并保留前轮成果，形成一条两轮保留轨迹；第二轮缺配置引用由离线移除明确构造，不是首轮自行退化或真实 Verifier 新发现。当前反馈完整修正为 1/2，首例仅部分修正，语义来源支持与保留机制分别记分。原始结果、成本及边界由[第 134 节](../optimization/revision-feedback-loop.md#134-行范围引用接入后的连续修订验证)拥有。
+2026-09-22，复用历史真实引用选择响应在新契约下组成的七段派生稿，继续验证第 133 节隔离修订候选。两次真实模型均合法合成并保留前轮成果，形成一条两轮保留轨迹；第二轮缺配置引用由离线移除明确构造，不是首轮自行退化或真实 Verifier 新发现。当前反馈完整修正为 1/2，首例仅部分修正，语义来源支持与保留机制分别记分。原始结果、成本及边界由[第 134 节](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/revision-feedback-loop.md#L644)拥有。
 
 候选未接入生产，当前反馈区仍是 Offline 请求适配；未执行完整 Verifier、Completion、E2E 或单元测试，不增加产品通过数，不改写旧准备失败。后续正式消费与完整用户结果仍须独立验收。
 
@@ -1962,19 +1962,19 @@ Conversation 自然提出长调查
 
 2026-09-22，用户选择将当前生成式模型统一为 `mimo-v2.6-flash`。在相同修订候选上执行两次独立于旧 v2.5 cohort 的真实模型 Offline：首例明确删除指定段落的不相关引用，其他正文及同源合法引用保持，局部检查 1/1；第二例不追加 Offline 反馈区，全部应用消息由候选正式 `_decide` 构造，实际输入审计通过，但模型服务请求在 180 秒上限处超时，没有输出或 usage。该次调用作为服务失败保留，不能计为候选模型消费通过或语义反例。
 
-首例已知 60,213 tokens，第二例用量未知，本轮总用量不能报告为 60,213。成本、原始请求、停止条件及边界由[第 135 节](../optimization/revision-feedback-loop.md#135-显式删错引与正式-context-路径的后续验证)拥有。没有重试、完整 Verifier、E2E 或单元测试；模型配置和评测入口约束已同步，不代表原答案 grader 完成新模型校准，也不改写原用户结果。
+首例已知 60,213 tokens，第二例用量未知，本轮总用量不能报告为 60,213。成本、原始请求、停止条件及边界由[第 135 节](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/revision-feedback-loop.md#L667)拥有。没有重试、完整 Verifier、E2E 或单元测试；模型配置和评测入口约束已同步，不代表原答案 grader 完成新模型校准，也不改写原用户结果。
 
 
 ## v2.5 正式 Context 续验的 Offline
 
 2026-09-22，仅恢复此前超时的正式 Context 样本，既有候选逻辑、派生稿、来源、反馈及全部请求参数保持，只将模型改为用户指定的 `mimo-v2.5`。一次真实调用在 55.29 秒返回，61,015 tokens；请求完成 1/1，合法修订与完整合成 0/1，当前缺引修正 0/1。模型将 URL 搬入相邻正文后对原单元提交空字符串，类型拒绝，未生成最终稿；另在原始提交中要求删除仍必要的依据，自动继承不能保护被明确删除的引用。
 
-事实、输入审计及停止条件由[修订第 136 节](../optimization/revision-feedback-loop.md#136-切回-v25-后的正式-context-单样本续验)拥有。没有重跑删错引、重试、响应改写或新增生产机制；原 Flash 超时保持，不按跨模型独立轨迹证明超时已修复。候选未接入，未运行完整 Verifier、Completion、E2E 或单元测试，不增加产品通过数。
+事实、输入审计及停止条件由[修订第 136 节](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/revision-feedback-loop.md#L693)拥有。没有重跑删错引、重试、响应改写或新增生产机制；原 Flash 超时保持，不按跨模型独立轨迹证明超时已修复。候选未接入，未运行完整 Verifier、Completion、E2E 或单元测试，不增加产品通过数。
 
 
 ## 模型前置依赖的连续验证边界
 
-2026-09-22，现有固定历史稿、独立选引及派生反馈的修订 Offline 保留原始结果，只支撑给定状态下的局部判断，不证明自主成稿至修订的整链收益。新论述单元划分尚无连续验证证据，不能把手工理想划分作为前置成功。后续验证按[EVD 依赖链门禁](../devSpec/change-evidence.md#11-模型依赖链必须连续验证)执行，不能把分别成功的模型步骤拼接计分；具体更正见[修订第 137 节](../optimization/revision-feedback-loop.md#137-模型前置依赖的验证边界更正)。本次仅规范与证据解释更新，没有新增产品通过数或模型调用。
+2026-09-22，现有固定历史稿、独立选引及派生反馈的修订 Offline 保留原始结果，只支撑给定状态下的局部判断，不证明自主成稿至修订的整链收益。新论述单元划分尚无连续验证证据，不能把手工理想划分作为前置成功。后续验证按[EVD 依赖链门禁](../devSpec/change-evidence.md#11-模型依赖链必须连续验证)执行，不能把分别成功的模型步骤拼接计分；具体更正见[修订第 137 节](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/revision-feedback-loop.md#L708)。本次仅规范与证据解释更新，没有新增产品通过数或模型调用。
 
 
 ## MCP 接入协作任务的输入修正
@@ -1997,7 +1997,7 @@ Conversation 自然提出长调查
 
 ## 自主 claims 与真实反馈的连续 Offline
 
-2026-09-22，当前中文协作任务从空资料与空研究产物开始，研究模型自行检索、读取、生成 claims，现有 Verifier 返回真实反馈后续接局部修订，最多两轮。归类为临时隔离可行性诊断，不新增正式 catalog 用例或产品通过数；不是固定历史前稿回放，也不注入派生反馈。预声明、实际路径差异及结果由[修订第 140 节](../optimization/revision-feedback-loop.md#140-自主生成-claims-与真实反馈的连续试验)拥有。首稿若直接通过，修订记为未覆盖；研究阶段通过也不能替代独立汇总与正式用户 E2E。
+2026-09-22，当前中文协作任务从空资料与空研究产物开始，研究模型自行检索、读取、生成 claims，现有 Verifier 返回真实反馈后续接局部修订，最多两轮。归类为临时隔离可行性诊断，不新增正式 catalog 用例或产品通过数；不是固定历史前稿回放，也不注入派生反馈。预声明、实际路径差异及结果由[修订第 140 节](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/revision-feedback-loop.md#L735)拥有。首稿若直接通过，修订记为未覆盖；研究阶段通过也不能替代独立汇总与正式用户 E2E。
 
 实际一条轨迹生成 7 条 claims，真实反馈两次定位 `c1`；首次局部修订合法但同一缺证仍被拒，第二次新增项多出身份字段而解析失败。自主生成 1/1、修订合法 1/2，不计产品成功。原脚手架预算阻塞归档不改写，分页有界修正从未消费的真实网页结果续接，未重抽前置决策。共 12 次模型调用、114,812 tokens；完整用户 E2E、汇总和多轮已修成果保持未覆盖，分项事实见上引优化记录。
 
@@ -2005,13 +2005,13 @@ Conversation 自然提出长调查
 
 2026-09-22，完成 1 个从空资料起步的 MiMo v2.5 样本：自主取证、生成 claims、真实 Verifier 反馈、单项替换及再次核验连续消费，没有预置前稿或人工反馈。研究动作 Schema 合法 10/10、取证执行成功 8/8、替换应用及未改项保留 1/1，但目标语义修复 0/1；原始轨迹未通过，第二次修订在预声明时间边界后未执行。14 次模型请求共 151,028 tokens，没有供应商超时或重试。
 
-协议与局部保留取得一次消费证据，不据此外推稳定率；完整研究集合仍未通过，最终写作、正式 E2E 和修好后接续新反馈保持均未覆盖。按临时隔离 Offline 记录，不增加正式 catalog 或产品通过数。方法、分母、实际输入审计与结果解释由[修订第 141 节](../optimization/revision-feedback-loop.md#141-单个完整-claim-替换与工具分层评估)拥有，外部方法由[工具可靠性参考](https://github.com/SkyLiberation/personalAgent/blob/4aab7722c20c1bad60632bc56e48177ae040b62c/docs/agentRef/verification-and-observability.md#4-%E5%B7%A5%E5%85%B7%E5%8F%AF%E9%9D%A0%E6%80%A7%E7%9A%84%E5%88%86%E5%B1%82%E8%AF%84%E4%BC%B0)拥有。
+协议与局部保留取得一次消费证据，不据此外推稳定率；完整研究集合仍未通过，最终写作、正式 E2E 和修好后接续新反馈保持均未覆盖。按临时隔离 Offline 记录，不增加正式 catalog 或产品通过数。方法、分母、实际输入审计与结果解释由[修订第 141 节](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/revision-feedback-loop.md#L761)拥有，外部方法由[工具可靠性参考](https://github.com/SkyLiberation/personalAgent/blob/4aab7722c20c1bad60632bc56e48177ae040b62c/docs/agentRef/verification-and-observability.md#4-%E5%B7%A5%E5%85%B7%E5%8F%AF%E9%9D%A0%E6%80%A7%E7%9A%84%E5%88%86%E5%B1%82%E8%AF%84%E4%BC%B0)拥有。
 
 ## 正文与引用分开编辑的连续 Offline
 
 2026-09-22，完成 1 个从空资料起步的 MiMo v2.5 隔离样本。模型取证后首次创建 6 项 claims，但提交未返回的引用坐标，绑定拒绝，原始轨迹失败。动作 Schema 合法 4/4、取证成功 3/3、创建应用 0/1；两种新编辑、显式提交和真实 Verifier 均未到达，不能计为工具拆分通过或失败。
 
-共 4 次请求、29,118 tokens、165.49 秒。按预声明停止，没有修整中间状态、补抽或 E2E，不增加正式 catalog 或产品通过数。代码身份、实际输入和分层结果由[修订第 142 节](../optimization/revision-feedback-loop.md#142-正文与引用分开编辑并显式提交核验)拥有。上一轮单项替换的合法消费事实保留，但不能外推到本轮新协议。
+共 4 次请求、29,118 tokens、165.49 秒。按预声明停止，没有修整中间状态、补抽或 E2E，不增加正式 catalog 或产品通过数。代码身份、实际输入和分层结果由[修订第 142 节](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/revision-feedback-loop.md#L793)拥有。上一轮单项替换的合法消费事实保留，但不能外推到本轮新协议。
 
 
 ## 研究参数范围与错误恢复的连续 Offline
@@ -2020,67 +2020,67 @@ Conversation 自然提出长调查
 
 实际正文单字段修改 1/1，原引用与其他两项保持；引用修改未覆盖。一次完整提交被真实 Verifier 拒绝，修改后未再次核验，研究集合未通过，不增加产品成功数。12 次模型请求共 215,694 tokens、572.03 秒；保守请求前成本估计触发预声明预算停止，没有服务超时或补抽。历史原始提议回放另证明 9 处非法引用可被定位和反馈，不与连续样本合并计数。
 
-方案、具体问题及证据边界由[第 143 节](../optimization/revision-feedback-loop.md#143-参数范围与参数拒绝恢复)和[待验证索引](../optimization/to_verify/README.md)拥有。生产代码未变，未执行完整 E2E、单元测试或最终汇总，不增加正式 catalog 或发布资格。
+方案、具体问题及证据边界由[第 143 节](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/revision-feedback-loop.md#L813)和[待验证索引](../optimization/to_verify/README.md)拥有。生产代码未变，未执行完整 E2E、单元测试或最终汇总，不增加正式 catalog 或发布资格。
 
 ## 同一参数恢复轨迹的有界续接
 
 2026-09-23，保持三个待验证候选，从前一封存轨迹的真实未消费错误续接，初始输入一致性检查通过；不计第二独立样本。新增 6 次模型请求、178,743 tokens、450.17 秒，累计 18 次请求、394,437 tokens。已有集合误创建的错误被消费后，模型合法提交完整第 2 版，实际 Verifier 仍拒绝 c1。随后补读原文并合法修改正文，但下一次把引用参数放进正文工具，被拒绝并触发预声明的累计参数拒绝上限。
 
-累计实际范围投影 14/14，送达错误后的参数恢复 2/2（同一轨迹），合法正文编辑两次均保持其他字段；独立引用动作仍未调用，不能记为通过。末次错误未送达下一请求，不能记为恢复失败。完整集合未通过，也没有已修语义成果的跨反馈保持证据；保留三个候选，不增加产品、catalog 或 E2E 通过数。结果与具体问题由[第 144 节](../optimization/revision-feedback-loop.md#144-保留三个候选并接续未消费的参数错误)拥有。
+累计实际范围投影 14/14，送达错误后的参数恢复 2/2（同一轨迹），合法正文编辑两次均保持其他字段；独立引用动作仍未调用，不能记为通过。末次错误未送达下一请求，不能记为恢复失败。完整集合未通过，也没有已修语义成果的跨反馈保持证据；保留三个候选，不增加产品、catalog 或 E2E 通过数。结果与具体问题由[第 144 节](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/revision-feedback-loop.md#L841)拥有。
 
 ## 提高参数拒绝上限后的同轨迹恢复
 
 2026-09-23，用户授权将累计参数拒绝上限从 3 次提高到 6 次，其余累计预算与协议保持。新增 5 次真实模型请求、150,478 tokens、233.62 秒。最后的字段错误已实际送达，模型连续两次重复混用，随后合法提交原第 3 版；引用没有更新，真实 Verifier 仍拒绝 c1。累计参数拒绝 5 次，因第 3 次完整核验仍失败而停止，不是参数上限或供应商错误。
 
-累计 23 次模型请求、544,915 tokens，仍是一条自然任务轨迹。范围投影 17/17；正文工具应用 2/5，已应用编辑字段保护 2/2；独立引用动作 0 次。返回合法提交与修复原编辑意图分开计分，不能因工具参数合法提升语义结果。完整问题、预声明及证据由[字段混用恢复记录](../optimization/claim-field-tool-mixup.md#扩大参数拒绝上限后的恢复验证)拥有；三个候选保持待验证，生产未变，不增加正式 catalog、独立样本或 E2E 通过数。
+累计 23 次模型请求、544,915 tokens，仍是一条自然任务轨迹。范围投影 17/17；正文工具应用 2/5，已应用编辑字段保护 2/2；独立引用动作 0 次。返回合法提交与修复原编辑意图分开计分，不能因工具参数合法提升语义结果。完整问题、预声明及证据由[字段混用恢复记录](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/claim-field-tool-mixup.md#L21)拥有；三个候选保持待验证，生产未变，不增加正式 catalog、独立样本或 E2E 通过数。
 
 ## 首次合法引用修改的能力检查点
 
 2026-09-23，按用户要求进一步扩大错误及相邻预算，优先验证工具编辑能力；沿用同一轨迹，不增加独立样本。新增 6 次请求、195,930 tokens、363.05 秒。模型又一次混用后合法提交旧稿，真实核验仍拒绝；重新读取资料后，首次正确调用独立引用工具，替换 c1 引用并保持正文及其他项，形成第 4 版。
 
-按预声明在合法非空引用更新生效后停止，局部工具使用检查点通过，第 4 版语义支持未验证。累计范围投影 21/21；引用动作选择、执行及字段保护各 1/1；累计正文动作应用 2/6，之前失败不删除。不能据单次成功声明稳定恢复、缺证解除或产品 E2E 通过。累计 29 次模型请求、740,845 tokens，生产代码未变；判据与原始证据由[能力验证记录](../optimization/claim-field-tool-mixup.md#优先验证合法引用编辑能力)拥有，三个方案继续待验证。
+按预声明在合法非空引用更新生效后停止，局部工具使用检查点通过，第 4 版语义支持未验证。累计范围投影 21/21；引用动作选择、执行及字段保护各 1/1；累计正文动作应用 2/6，之前失败不删除。不能据单次成功声明稳定恢复、缺证解除或产品 E2E 通过。累计 29 次模型请求、740,845 tokens，生产代码未变；判据与原始证据由[能力验证记录](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/claim-field-tool-mixup.md#L44)拥有，三个方案继续待验证。
 
 ## 宽限制下的完整研究循环验证
 
 2026-09-23，从同一轨迹实际第 4 版续接，移除合法引用修改后的提前停止，预算和语义通过判据运行前固定。新增 30 次真实模型调用、975,462 tokens、1,510.63 秒；累计 59 次调用、1,716,307 tokens，仍只是一条连续 Offline 样本。新增 17 次研究决策无参数拒绝，累计参数范围投影一致 38/38，两类已应用编辑均保持其他字段和论断，9/9 次提交使用完整当前集合。
 
-c1 已取得局部支持通过；模型最终合法修改 c2 引用，但第 15 版仍被拒。下一研究请求前的保守 token 预算预检停止，最新反馈未送达下一请求；没有完整语义通过，c3 支持与整个任务满足判断尚未到达。相同 c1 核验输入判定不同的问题单独记录，不能当成修订破坏已保留文本。生产未改、未运行单元测试或正式 E2E，未增加独立样本、catalog 或通过数。完整结果及证据由[第 145 节](../optimization/revision-feedback-loop.md#145-宽限制下的完整研究修订循环)拥有，候选继续保留。
+c1 已取得局部支持通过；模型最终合法修改 c2 引用，但第 15 版仍被拒。下一研究请求前的保守 token 预算预检停止，最新反馈未送达下一请求；没有完整语义通过，c3 支持与整个任务满足判断尚未到达。相同 c1 核验输入判定不同的问题单独记录，不能当成修订破坏已保留文本。生产未改、未运行单元测试或正式 E2E，未增加独立样本、catalog 或通过数。完整结果及证据由[第 145 节](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/revision-feedback-loop.md#L871)拥有，候选继续保留。
 
 ## 复合论断拆分候选的连续离线验证
 
 2026-09-24，从同一自然中文任务的第 15 版及尚未消费的第 9 次真实拒稿续接 1 条轨迹，未增加独立样本。隔离协议只新增 `split_claim` 及通用说明、合法消费；首次请求审计确认原有工具、证据 Context、服务配置和当前集合不变。新增 14 次真实模型调用、644,836 tokens、667.12 秒；累计 73 次调用、2,361,143 tokens。
 
-模型在 9 次合法研究决策中没有选择拆分。第 22 版 c2 从 752 字扩至 1012 字，完整提交首先在已修改的 c1 被拒；第 23 版未再核验，下一请求触发预声明 token 预算预检。新增三次参数拒绝均未应用，其中一次误用首次创建动作、两次正文工具夹带引用。完整研究通过为 `0/1`，拆分执行和拆分后核验未到达，不能推断 c2 已通过或拆分机制失效。分类为隔离 Offline，不计 Product E2E、catalog 或发布分子；生产与汇总模型未改。决定性证据及后续判据由[第 146 节](../optimization/revision-feedback-loop.md#146-复合论断拆分工具的连续验证)和[问题候选](../optimization/to_verify/claim-multi-proposition.md)拥有。
+模型在 9 次合法研究决策中没有选择拆分。第 22 版 c2 从 752 字扩至 1012 字，完整提交首先在已修改的 c1 被拒；第 23 版未再核验，下一请求触发预声明 token 预算预检。新增三次参数拒绝均未应用，其中一次误用首次创建动作、两次正文工具夹带引用。完整研究通过为 `0/1`，拆分执行和拆分后核验未到达，不能推断 c2 已通过或拆分机制失效。分类为隔离 Offline，不计 Product E2E、catalog 或发布分子；生产与汇总模型未改。决定性证据及后续判据由[第 146 节](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/revision-feedback-loop.md#L899)和[问题候选](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/claim-multi-proposition.md)拥有。
 
 ## Verifier 复合论断反馈的隔离验证
 
 2026-09-24，先在真实第 15 版全部三个 claim 上执行 Verifier 粒度判断。MiMo v2.5 的 3 次实际请求共 10,270 tokens；c2 被列为 3 项独立职责，c1、c3 分别列为 7 项、5 项。该固定稿件 Offline 只证明局部识别，不能据全部标为复合要求全部拆分。再从同一自然任务第 15 版与实际第 9 次拒稿连续续接：只增加对被拒 c2 的粒度反馈及通用字段说明，其余请求、工具和来源支持反馈一致，不计第二条独立样本。
 
-研究模型先原稿提交；新的真实核验先拒绝 c1，随后研究模型收到 c1 的粒度反馈并合法拆为 c4 至 c10，c2、c3 原样保持。第 16 版完整复验先拒绝 c6 新增且无依据的工具定义细节；原 c2 未再核验，最新反馈也因预声明核验上限未送达下一研究请求。续接新增 11 次模型调用、220,371 tokens、584.26 秒；合并前置粒度判断共新增 14 次调用、230,641 tokens。完整研究仍为 `0/1`，正式 E2E、汇总与生产接入未执行，不增 catalog 或发布分子。动作消费和语义结果分别见[第 147 节](../optimization/revision-feedback-loop.md#147-verifier-粒度反馈的识别与连续消费)及[问题候选](../optimization/to_verify/claim-multi-proposition.md)。
+研究模型先原稿提交；新的真实核验先拒绝 c1，随后研究模型收到 c1 的粒度反馈并合法拆为 c4 至 c10，c2、c3 原样保持。第 16 版完整复验先拒绝 c6 新增且无依据的工具定义细节；原 c2 未再核验，最新反馈也因预声明核验上限未送达下一研究请求。续接新增 11 次模型调用、220,371 tokens、584.26 秒；合并前置粒度判断共新增 14 次调用、230,641 tokens。完整研究仍为 `0/1`，正式 E2E、汇总与生产接入未执行，不增 catalog 或发布分子。动作消费和语义结果分别见[第 147 节](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/revision-feedback-loop.md#L911)及[问题候选](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/claim-multi-proposition.md)。
 
 ## 缺证意见逐项定位的隔离续接
 
 2026-09-24，同一自然中文研究任务的第 15 版及真实第 9 次拒稿继续用于 1 条隔离 Offline 轨迹，不增加独立样本。首次模型诊断返回两条对应意见，但原文引句仅因空白格式与稿件不一致而被拒，研究模型未收到反馈；该结果原样封存。恢复段复用同一模型响应，仅将原文定位校验改成忽略空白的连续子串比较。首个研究请求审计确认旧稿、旧来源支持反馈、工具 Schema、模型与证据 Context 保持。
 
-研究模型先提交原稿，真实第 10 次核验通过 c1、拒绝 c2；新的三条诊断逐项定位缺证判断。之后模型四次修改 c2 正文、一次补读来源，未拆分或修改引用，第 19 版未再核验即触发 token 预算预检。两段合计新增 11 次模型调用、366,864 tokens；完整研究仍为 `0/1`。这只证明反馈定位与动作消费，不证明修订正确或用户交付；正式 E2E、汇总与生产接入未执行，不增 catalog 或发布分子。证据与责任边界见[第 148 节](../optimization/revision-feedback-loop.md#148-缺证意见逐项定位后的研究修订)及[封存审计](../../.tmp/claim-finding-scope-recovery-20260924/final-audit.json)。
+研究模型先提交原稿，真实第 10 次核验通过 c1、拒绝 c2；新的三条诊断逐项定位缺证判断。之后模型四次修改 c2 正文、一次补读来源，未拆分或修改引用，第 19 版未再核验即触发 token 预算预检。两段合计新增 11 次模型调用、366,864 tokens；完整研究仍为 `0/1`。这只证明反馈定位与动作消费，不证明修订正确或用户交付；正式 E2E、汇总与生产接入未执行，不增 catalog 或发布分子。证据与责任边界见[第 148 节](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/revision-feedback-loop.md#L923)及[封存审计](../../.tmp/claim-finding-scope-recovery-20260924/final-audit.json)。
 
 ## 同一研究轨迹续接到第 28 版仍未通过核验
 
-2026-09-24，从上述真实第 19 版继续同一条中文研究任务 Offline 轨迹，四段有效续接新增 46 次模型调用、1,600,788 tokens；累计 116 次调用、3,683,959 tokens，样本仍为 `1`。模型后来自主拆分 c2、修改正文和引用并多次提交完整集合；第 22、24、27 版分别因拆后旧缺口、错误参数归属和新增无据细节被拒。第 28 版在原样未改的 c1 被拒；c1 的第 11 次与第 16 次来源支持实发请求相等，响应一过一拒，核验一致性另列。完整研究集合通过为 `0/1`；第 28 版后续单元没有得到该次支持核验，不能说它们已通过或被该次拒绝。正式 E2E、汇总模型、生产接入与用户最终结果均未到达，不增 catalog 或发布分子。机制、失败归因与原始归档见[第 149 节](../optimization/revision-feedback-loop.md#149-第-19-版后连续续接仍未使完整论断集合通过核验)及[同轨迹审计](../../.tmp/claim-trajectory-audit-20260924/summary.json)。
+2026-09-24，从上述真实第 19 版继续同一条中文研究任务 Offline 轨迹，四段有效续接新增 46 次模型调用、1,600,788 tokens；累计 116 次调用、3,683,959 tokens，样本仍为 `1`。模型后来自主拆分 c2、修改正文和引用并多次提交完整集合；第 22、24、27 版分别因拆后旧缺口、错误参数归属和新增无据细节被拒。第 28 版在原样未改的 c1 被拒；c1 的第 11 次与第 16 次来源支持实发请求相等，响应一过一拒，核验一致性另列。完整研究集合通过为 `0/1`；第 28 版后续单元没有得到该次支持核验，不能说它们已通过或被该次拒绝。正式 E2E、汇总模型、生产接入与用户最终结果均未到达，不增 catalog 或发布分子。机制、失败归因与原始归档见[第 149 节](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/revision-feedback-loop.md#L933)及[同轨迹审计](../../.tmp/claim-trajectory-audit-20260924/summary.json)。
 
 ## 扩限续接到第 40 版仍未通过核验
 
-2026-09-24，按用户要求继续扩大预算，沿同一条自然中文研究任务和真实第 28 版续接，并保留已应用的研究工具与 Verifier；没有独立重采样或正式 E2E。三段有效续接新增 32 次模型调用、1,354,021 tokens，累计 148 次、5,037,980 tokens，样本仍为 `1`。模型拆分 c1、调整引用和正文，真实第 17、18、19 次完整集合核验均被拒；第 17 与第 18 次对未修改 c6 的来源支持实发请求相同却给出相反判断。第 19 次拒绝 c6 新增的协议执行细节；第 40 版仅改过引用，尚未提交即到参数拒绝上限。完整研究集合通过 `0/1`，未进入汇总、正式 E2E 或生产接入，不增 catalog 或发布分子。第 128 次模型输出截断及一次无模型调用的脚手架准备失败均保留，未计为语义通过或独立样本。[第 150 节](../optimization/revision-feedback-loop.md#150-扩大预算后仍未取得完整研究集合通过)拥有过程归因，[连续审计](../../.tmp/claim-budget-extended-audit-20260924/summary.json)核对请求、响应与累计用量。
+2026-09-24，按用户要求继续扩大预算，沿同一条自然中文研究任务和真实第 28 版续接，并保留已应用的研究工具与 Verifier；没有独立重采样或正式 E2E。三段有效续接新增 32 次模型调用、1,354,021 tokens，累计 148 次、5,037,980 tokens，样本仍为 `1`。模型拆分 c1、调整引用和正文，真实第 17、18、19 次完整集合核验均被拒；第 17 与第 18 次对未修改 c6 的来源支持实发请求相同却给出相反判断。第 19 次拒绝 c6 新增的协议执行细节；第 40 版仅改过引用，尚未提交即到参数拒绝上限。完整研究集合通过 `0/1`，未进入汇总、正式 E2E 或生产接入，不增 catalog 或发布分子。第 128 次模型输出截断及一次无模型调用的脚手架准备失败均保留，未计为语义通过或独立样本。[第 150 节](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/revision-feedback-loop.md#L943)拥有过程归因，[连续审计](../../.tmp/claim-budget-extended-audit-20260924/summary.json)核对请求、响应与累计用量。
 
 ## 移除参数错误次数上限后的同轨迹验证
 
-2026-09-24，从同一条自然中文研究任务的第 40 版及真实第 88 次参数错误续接；仅隔离 runner 移除参数错误累计停止，参数校验与反馈保持。模型下一步合法提交第 40 版，第 20 次核验通过 c6 后拒绝 c7 的三项缺证。之后模型多次改写 c7 并更新引用，新增参数错误没有提前终止循环；到第 53 版触发总调用预算，继续恢复后形成第 59 版但未提交。累计已完成 179 次模型调用、6,736,697 已知 tokens，仍为一条样本，完整研究集合 `0/1`。第 180 次请求只有实发输入，无服务响应或可核实用量；温和中断记录为服务调用未完成，成本未知，不计为语义核验。一次恢复脚手架断言在新模型调用前失败并独立封存，不增样本。正式 E2E、汇总和生产接入均未执行，不增 catalog 或发布分子。[第 151 节](../optimization/revision-feedback-loop.md#151-移除参数错误次数上限后的连续续接)保存因果边界，[最终中断记录](../../.tmp/claim-v53-no-parameter-cap-recovery2-20260924/result.json)与[前段结果](../../.tmp/claim-v40-no-parameter-cap-20260924/result.json)保存已知用量。
+2026-09-24，从同一条自然中文研究任务的第 40 版及真实第 88 次参数错误续接；仅隔离 runner 移除参数错误累计停止，参数校验与反馈保持。模型下一步合法提交第 40 版，第 20 次核验通过 c6 后拒绝 c7 的三项缺证。之后模型多次改写 c7 并更新引用，新增参数错误没有提前终止循环；到第 53 版触发总调用预算，继续恢复后形成第 59 版但未提交。累计已完成 179 次模型调用、6,736,697 已知 tokens，仍为一条样本，完整研究集合 `0/1`。第 180 次请求只有实发输入，无服务响应或可核实用量；温和中断记录为服务调用未完成，成本未知，不计为语义核验。一次恢复脚手架断言在新模型调用前失败并独立封存，不增样本。正式 E2E、汇总和生产接入均未执行，不增 catalog 或发布分子。[第 151 节](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/revision-feedback-loop.md#L951)保存因果边界，[最终中断记录](../../.tmp/claim-v53-no-parameter-cap-recovery2-20260924/result.json)与[前段结果](../../.tmp/claim-v40-no-parameter-cap-20260924/result.json)保存已知用量。
 
 ## 研究写作者 typed 提交的正式回归
 
 2026-09-29，复用原中文 `test_conversation_research_review_001` 一例，正式 HTTP 入口与真实模型、工具、核验、完成链及既有评分不变。改动前[基线](../../.tmp/evidence-first-20260928/baseline/evidence/conversation-research-delivery-001/baseline/20260928T095242.832246Z-7448-4ba3bce0/CONVERSATION-RESEARCH-DELIVERY-001.1.trace.json)为 `0/1`：首次空 `create_claims` 与修复后的字符串引用都不符合 typed Schema，入口约 213 秒返回 503。target 仅更换注册研究写作者 Prompt；400 个封存代码文件中只此一处与基线不同，模型、JSON transport 和预算一致。没有运行 Offline Eval 或 `tests/`。
 
-[target 原始 Trace](../../.tmp/claim-writer-contract-20260928/evidence/conversation-research-delivery-001/target/20260928T160958.989865Z-10284-fa6cb576/CONVERSATION-RESEARCH-DELIVERY-001.1.trace.json)结果仍为 **`0/1`**：入口 HTTP 200，1043.42 秒，23 次模型调用、17 个决策回合、25 次工具调用、794,181 tokens；预算耗尽后交付 `limitation`，没有答案，因此独立语义评分未运行。局部机制检查点为首次研究提交已建立 11 条论断、67 个对象引用，并进入实际来源核验；后续出现一次空 `add_claims`，结构修复成功后继续，未复现原 503。来源核验与继续取证未收敛，产品用户结果未通过；不同随机轨迹不作为正式消融或稳定性证明。[代码身份、命令和阶段归因](../../.tmp/claim-writer-contract-20260928/report.json)及[具体问题](../optimization/to_verify/claim-writer-typed-output.md)限定本次结论。不增加发布通过数。
+[target 原始 Trace](../../.tmp/claim-writer-contract-20260928/evidence/conversation-research-delivery-001/target/20260928T160958.989865Z-10284-fa6cb576/CONVERSATION-RESEARCH-DELIVERY-001.1.trace.json)结果仍为 **`0/1`**：入口 HTTP 200，1043.42 秒，23 次模型调用、17 个决策回合、25 次工具调用、794,181 tokens；预算耗尽后交付 `limitation`，没有答案，因此独立语义评分未运行。局部机制检查点为首次研究提交已建立 11 条论断、67 个对象引用，并进入实际来源核验；后续出现一次空 `add_claims`，结构修复成功后继续，未复现原 503。来源核验与继续取证未收敛，产品用户结果未通过；不同随机轨迹不作为正式消融或稳定性证明。[代码身份、命令和阶段归因](../../.tmp/claim-writer-contract-20260928/report.json)及[具体问题](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/claim-writer-typed-output.md)限定本次结论。不增加发布通过数。
 
 ## 2026-09-29 拆分与复合识别停用对比
 
@@ -2106,7 +2106,7 @@ c1 已取得局部支持通过；模型最终合法修改 c2 引用，但第 15 
 
 文档缺项识别的调用与正式拒绝须分别计数：停用前有 27 次已完成模型响应，但 25 个研究版本中没有 `source_coverage_rejection`；停用后有 11 次已完成模型响应（含重试），第 2–5 版各形成一次 `source_coverage_rejection`，合计 4 次，不是 11 次拒绝。逐项来源支持另有停用前 182 次、停用后 6 次已完成模型响应；停用后已提交的 5 条逐项结果为 2 条通过、3 条拒绝。因两条轨迹停在不同阶段，这些计数只说明当前样本的检查频率和阻塞位置，不能外推稳定触发率。
 
-复合识别调用归零只证明停用在正式路径生效。两条独立随机轨迹停在不同阶段，且一次移除两个机制；总调用数、耗时、token 和 claim 数差异不能作为单机制因果收益或效率改善。两例用户结果均失败，不增加 Product E2E 或发布通过分子；本轮未执行 Offline Eval 或 `tests/`。未收敛问题与后续责任边界见[优化问题入口](../optimization/claim-revision-nonconvergence.md#2026-09-29-暂停拆分与复合识别的正式对比)。
+复合识别调用归零只证明停用在正式路径生效。两条独立随机轨迹停在不同阶段，且一次移除两个机制；总调用数、耗时、token 和 claim 数差异不能作为单机制因果收益或效率改善。两例用户结果均失败，不增加 Product E2E 或发布通过分子；本轮未执行 Offline Eval 或 `tests/`。未收敛问题与后续责任边界见[优化问题入口](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/claim-revision-nonconvergence.md#L149)。
 
 ## 2026-09-29 单条撤回与独立缺项识别暂停的正式 target
 
@@ -2130,9 +2130,9 @@ c1 已取得局部支持通过；模型最终合法修改 c2 引用，但第 15 
 
 实发研究 Schema 与 Prompt 含 `delete_claim`，但本轮模型输出、正式准入和 claim 数下降均为 0；不能把“可调用”写成已验证的自然撤回。研究集合在前 18 版一直为 7 条，第 18 版全部 7 条逐项来源支持通过；整组事实覆盖随后把架构页 URL 未写入 claim 正文判为 `sufficient=false`，尽管已引用的执行记录含该来源地址。研究模型选择 `return_to_actions`，正式工具完成两次 `web_search`，第 19 版用 `add_claims` 补入架构页 URL 事实，集合增至 8 条，最后保存时 c1–c4 来源支持通过。最后一版没有正文与引用完全相同的 claim。独立汇总、最终语义核验与用户答案均未到达；没有以局部通过覆盖原始 `0/1`。
 
-同一封存响应的[只读精确请求审计](../optimization/claim-verifier-consistency.md#已确认的事实)显示，84 次逐项来源支持响应对应 29 个不同的完整捕获请求，另 55 次重复既有请求；有 2 组同请求的可解析输出在空与非空 `findings` 之间变化。这是成本和一致性诊断，不裁定哪次判决正确，也不把缓存既往通过视作已获准修复。
+同一封存响应的[只读精确请求审计](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/claim-verifier-consistency.md#L5)显示，84 次逐项来源支持响应对应 29 个不同的完整捕获请求，另 55 次重复既有请求；有 2 组同请求的可解析输出在空与非空 `findings` 之间变化。这是成本和一致性诊断，不裁定哪次判决正确，也不把缓存既往通过视作已获准修复。
 
-独立缺项模型请求归零证明停用进入正式路径，但“余下核验是否阻止无据全文否定”因没有 Final 而未验证。两轮是不同随机轨迹，且本轮同时改变两个机制、停在不同阶段，调用次数、tokens、耗时和 claim 数差异不能作为单项因果收益。入口超时属于检查点之后的产品阻塞，不反证来源支持通过、覆盖发现 URL 缺口或独立分类归零这些局部事实。没有运行 Offline Eval 或 `tests/`；本轮不增加发布通过数。后续判断见[优化问题入口](../optimization/claim-revision-nonconvergence.md#2026-09-29-单条撤回与缺项分类暂停)。
+独立缺项模型请求归零证明停用进入正式路径，但“余下核验是否阻止无据全文否定”因没有 Final 而未验证。两轮是不同随机轨迹，且本轮同时改变两个机制、停在不同阶段，调用次数、tokens、耗时和 claim 数差异不能作为单项因果收益。入口超时属于检查点之后的产品阻塞，不反证来源支持通过、覆盖发现 URL 缺口或独立分类归零这些局部事实。没有运行 Offline Eval 或 `tests/`；本轮不增加发布通过数。后续判断见[优化问题入口](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/claim-revision-nonconvergence.md#L141)。
 
 ## 2026-09-29 研究来源 URL 交接与事实覆盖职责复验
 
@@ -2144,7 +2144,7 @@ c1 已取得局部支持通过；模型最终合法修改 c2 引用，但第 15 
 
 [事实覆盖职责 target](../../.tmp/research-coverage-fact-scope-20260929/evidence/conversation-research-delivery-001/target/20260929T162606.084974Z-18944-eb22e78f/CONVERSATION-RESEARCH-DELIVERY-001.1.trace.json)继续使用同一中文请求、正式入口、真实模型、原用户结果契约与生产预算；目标代码的覆盖请求只含会话与 claims，URL 仍由执行记录投影到通过后的 `ResearchBasis.sources`。该次结果为 `0/1`：入口耗时 3,439.32 秒，在 32 个模型决策回合后返回预算 `limitation`，没有用户答案。最后保存 21 个研究版本，首版及末版均为 10 条 claims；生产用量为 120 次模型调用、11 次工具调用、1,663,679 tokens。只读捕获按服务提供方响应 ID 去重后有 90 次逐项来源支持响应，覆盖请求为 0，独立汇总和最终核验均未到达。该轨迹证明修正后的前置研究链实际运行，却未触发 URL 阶段判据或结构化汇总，不能计为本轮机制通过。失败位置在前置逐项支持与修订循环；与首次 target 的独立评分故障分别归因。两个 target 都不增加发布通过数，也不能按不同随机轨迹计算 URL 改动的调用成本收益。
 
-[逐项请求与版本的只读审计](../../.tmp/research-coverage-fact-scope-20260929/repetition-audit.json)显示，90 次来源支持响应仅有 28 个不同的完整请求，另 62 次精确重复；5 组相同请求同时出现通过和拒绝。20 次版本变更每次只修改一条 claim，数量没有膨胀；已保存的核验最多到 c8，无法稳定推进到 c10 与整组覆盖。这是与 URL 交接独立的前置收敛阻塞；输出冲突本身不裁定哪次判断正确。[一致性问题](../optimization/claim-verifier-consistency.md#已确认的事实)拥有后续归因，不在本次 URL 修复中追加缓存或跳过核验。
+[逐项请求与版本的只读审计](../../.tmp/research-coverage-fact-scope-20260929/repetition-audit.json)显示，90 次来源支持响应仅有 28 个不同的完整请求，另 62 次精确重复；5 组相同请求同时出现通过和拒绝。20 次版本变更每次只修改一条 claim，数量没有膨胀；已保存的核验最多到 c8，无法稳定推进到 c10 与整组覆盖。这是与 URL 交接独立的前置收敛阻塞；输出冲突本身不裁定哪次判断正确。[一致性问题](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/claim-verifier-consistency.md#L5)拥有后续归因，不在本次 URL 修复中追加缓存或跳过核验。
 
 ## 2026-09-30 evidence-first 恢复与有界修正
 
@@ -2154,7 +2154,7 @@ c1 已取得局部支持通过；模型最终合法修改 c2 引用，但第 15 
 
 [首轮正式 target](../../.tmp/evidence-first-restored-20260930/target-database-owner/evidence/conversation-research-delivery-001/target/20260930T064750.691471Z-24128-26ebcfb0/CONVERSATION-RESEARCH-DELIVERY-001.1.trace.json)为 `0/1`，在 32 个决策回合后返回预算 `limitation`，无用户答案；入口耗时 4,534.48 秒，pytest 为 4,546.32 秒。生产总账为 115 次模型调用、20 次工具调用和 1,813,606 tokens；[按响应 ID 去重的审计](../../.tmp/evidence-first-restored-20260930/target-database-owner/audit-all-provider.json)有 121 次 Provider 完成，差额为结构修复，总 tokens 与总账一致。源码执行期间未变化。末版为第 14 版、7 条 claims，首版为 6 条；两次逐项来源支持通过后到达事实覆盖，覆盖反馈推动模型补读 output schema 条款并加入校验分工，后一次仍拒绝未回答的权限／授权主体与配置层归属。没有到达独立汇总、最终核验及完整 URL 交付。停用三机制均零调用，删除没有被模型选择。
 
-与前次来源 URL 职责 target 相比，本轮到达事实覆盖、claim 数较少；完整用户结果仍失败。模型、思考开关、预算及评分契约保持，但同时恢复选证、校准来源范围并使用不同随机轨迹，不能把调用数或耗时变化归为任何单项因果收益。固定输入范围校准为 8 样本 × 2 重复 × 2 版本，共 32 次真实调用；旧版 14/16、新版 16/16，用量 68,395 tokens，只证明这组局部判别。正式来源核验仍有 3 组相同输入的冲突，具体归因由[一致性问题](../optimization/claim-verifier-consistency.md#2026-09-30-断言范围校准)拥有。
+与前次来源 URL 职责 target 相比，本轮到达事实覆盖、claim 数较少；完整用户结果仍失败。模型、思考开关、预算及评分契约保持，但同时恢复选证、校准来源范围并使用不同随机轨迹，不能把调用数或耗时变化归为任何单项因果收益。固定输入范围校准为 8 样本 × 2 重复 × 2 版本，共 32 次真实调用；旧版 14/16、新版 16/16，用量 68,395 tokens，只证明这组局部判别。正式来源核验仍有 3 组相同输入的冲突，具体归因由[一致性问题](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/claim-verifier-consistency.md#L51)拥有。
 
 首轮还暴露两项既有契约恢复缺陷：[有界修正](../../.tmp/evidence-first-restored-20260930/bounded-fix-plan.json)删除对每项引用的无条件非空检查，保持选中子集与语义核验；选证 Prompt 明确对象引用形状并升级 `v3-reference-objects`，Adapter 不转换字符串。[实际首稿回放](../../.tmp/evidence-first-restored-20260930/bounded-admission-replay.json)接纳原 6 条集合，实际未选引用仍被拒绝；它只证明 Admission 边界，不是新 Product E2E。同一失败选证请求的两次真实模型回放均通过形状校验，均无结构修复，共 61,995 tokens；后续[坐标审计](../../.tmp/evidence-first-restored-20260930/selector-replay/audit.json)发现两份范围都包含未返回行，真实引用绑定为 `0/2`，不把形状通过记为有效选证。
 
@@ -2180,7 +2180,7 @@ c1 已取得局部支持通过；模型最终合法修改 c2 引用，但第 15 
 
 用户授权修复失败重试用量漏计并落地未收敛问题下其他设计。本轮[预声明](../../.tmp/research-convergence-integration-20261001/plan.json)与[设计盘点](../../.tmp/research-convergence-integration-20261001/design-inventory.json)区分已接入、需补齐及按用户停用的机制。实际改动为重试计量、版本绑定片段地址及本轮引用/身份 Schema 范围；模型、thinking、transport、预算、错误停止阈值、来源 Verifier 与原用户评分保持一致，身份比较见[配置审计](../../.tmp/research-convergence-integration-20261001/target/baseline-comparison-identity.json)。
 
-局部责任回放使用真实归档响应和失败正文：[计量回放](../../.tmp/research-convergence-integration-20261001/usage-replay.json)四个边界通过，补齐 24,180 tokens；[片段回放](../../.tmp/research-convergence-integration-20261001/fragment-replay.json)两条给定 ID 动作与七类拒绝控制通过。它们是历史失败的条件局部证据，原模型自主寻址由正式入口运行验收。机制与责任分别由[重试计量](../optimization/completed/model-retry-usage.md)、[正文寻址](../optimization/completed/claim-fragment-addressing.md)及[参数范围](../optimization/completed/claim-argument-scope.md)完成记录拥有。
+局部责任回放使用真实归档响应和失败正文：[计量回放](../../.tmp/research-convergence-integration-20261001/usage-replay.json)四个边界通过，补齐 24,180 tokens；[片段回放](../../.tmp/research-convergence-integration-20261001/fragment-replay.json)两条给定 ID 动作与七类拒绝控制通过。它们是历史失败的条件局部证据，原模型自主寻址由正式入口运行验收。机制与责任分别由[重试计量](../optimization/completed/model-retry-usage.md)、[正文寻址](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/claim-fragment-addressing.md)及[参数范围](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/claim-argument-scope.md)完成记录拥有。
 
 正式 `evals/product_baselines/test_conversation_research_review_001.py` 显式收集并运行 1 项，按相同中文自然表达、空资料、真实模型和生产 Composition Root 完成 1×1 target。[原始结果](../../.tmp/research-convergence-integration-20261001/target/evidence/conversation-research-delivery-001/target/20260930T233710.680926Z-19684-2433e540/CONVERSATION-RESEARCH-DELIVERY-001.1.trace.json)仍为 `0/1`：入口没有异常，在第 30 个决策回合因连续无效研究动作返回 `limitation`，无用户答案。入口耗时 3,897.462197 秒，pytest 为 3,915.18 秒；生产总账为 97 次模型调用、13 次工具调用和 1,618,551 tokens。97 次实际 Provider 完成的输入 1,418,732、输出 199,819 及 total 与 Journal 全部相等。本轨迹没有结构修复或外层重试，历史漏计分支由前述固定响应反事实验收。执行期间源码保持，完整计数见[最终审计](../../.tmp/research-convergence-integration-20261001/target/final-audit.json)。
 
@@ -2188,11 +2188,11 @@ c1 已取得局部支持通过；模型最终合法修改 c2 引用，但第 15 
 
 [末端责任审计](../../.tmp/research-convergence-integration-20261001/target/terminal-boundary-audit.json)保存第 29、30 回合实际选证、写作和反馈：两份动作的当前 `base_ref` 及 `c5.f11` 首尾 ID 均合法，正文修改保留原引用，但本轮选证未覆盖所有保留引用。第 29 回合缺 11 个坐标，第 30 回合补齐其中 10 个后仍漏 `d4:1074`，两次准入拒绝均零写入，第 16 版未生成。给定全部已返回保留引用时，同一实际 ID 动作可绑定；这是确定性责任边界回放，未注入正式运行，也未计语义通过。最早未恢复边界为选证与保留引用的修订交接，既有准确坐标反馈和停止次数均保持。
 
-[来源完整请求审计](../../.tmp/research-convergence-integration-20261001/target/source-consistency-audit.json)计 46 次来源响应、19 个不同观察器请求、27 次精确重复及 3 组通过／拒绝冲突；1 份原始输出在 JSON 后附加内容，未计原始语义判决。比较包含 method、operation、version、messages、Schema 和 extra_body，不宣称全部 HTTP 字节相等。一致性归因由[对应问题](../optimization/claim-verifier-consistency.md#2026-10-01-真实接入复验)拥有。相比前次坐标反馈 target，实际 ID 修改推进到第 15 版及 c5，但调用数和耗时更高，完整用户结果同为失败；两条独立随机轨迹且本轮接入三项机制，不构成任何单项成本消融。
+[来源完整请求审计](../../.tmp/research-convergence-integration-20261001/target/source-consistency-audit.json)计 46 次来源响应、19 个不同观察器请求、27 次精确重复及 3 组通过／拒绝冲突；1 份原始输出在 JSON 后附加内容，未计原始语义判决。比较包含 method、operation、version、messages、Schema 和 extra_body，不宣称全部 HTTP 字节相等。一致性归因由[对应问题](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/claim-verifier-consistency.md#L67)拥有。相比前次坐标反馈 target，实际 ID 修改推进到第 15 版及 c5，但调用数和耗时更高，完整用户结果同为失败；两条独立随机轨迹且本轮接入三项机制，不构成任何单项成本消融。
 
 ## 2026-10-01 修订引用继承与 Verifier 审查
 
-本轮先恢复 evidence-first 修订中的已有引用契约，再只读审查 Verifier。原正式入口第 29、30 回合的两份合法 ID 动作，因保留引用没有在本轮全部重选而被拒。[原失败反事实](../../.tmp/research-retained-reference-repair-20261001/retained-replay.json)保持实际动作、选择与来源：旧检查拒绝 2/2，现行准入接受 2/2；新增未选引用、其他 claim 引用、缺行范围及不可见来源四项拒绝边界保持零写入。回放新增模型调用为 0，不计 Product E2E。机制由[引用继承完成记录](../optimization/completed/claim-retained-references.md)拥有。
+本轮先恢复 evidence-first 修订中的已有引用契约，再只读审查 Verifier。原正式入口第 29、30 回合的两份合法 ID 动作，因保留引用没有在本轮全部重选而被拒。[原失败反事实](../../.tmp/research-retained-reference-repair-20261001/retained-replay.json)保持实际动作、选择与来源：旧检查拒绝 2/2，现行准入接受 2/2；新增未选引用、其他 claim 引用、缺行范围及不可见来源四项拒绝边界保持零写入。回放新增模型调用为 0，不计 Product E2E。机制由[引用继承完成记录](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/claim-retained-references.md)拥有。
 
 原 `evals/product_baselines/test_conversation_research_review_001.py` 显式收集并运行 1 项，以原中文自然表达、空资料、正式 `POST /api/conversation/turn`、生产组合根及真实模型执行 1×1 target。[预声明](../../.tmp/research-retained-reference-repair-20261001/plan.json)和[冻结身份](../../.tmp/research-retained-reference-repair-20261001/target/identity.json)固定 `mimo-v2.6-flash`、thinking 开启、JSON Object、来源模板 v3、2,000,000 tokens／32 决策回合／48 工具预算、480 秒单次模型超时、7,200 秒入口等待，以及原用户结果和独立语义评分。改动为 3 个生产文件、净增 10 行，新增持久字段、模型、Port、生产开关及投影额外模型调用均为 0；eval 代码未变，运行期间源码保持。
 
@@ -2204,7 +2204,7 @@ c1 已取得局部支持通过；模型最终合法修改 c2 引用，但第 15 
 
 最后已提交 Journal 保存 59 次 typed 操作、19 决策回合、10 工具，输入 920759、输出 256995、total 1177754 tokens。Provider 响应 ID 去重计 76 份完成响应，输入 922884、输出 265187、total 1188071；逐分项与最后 Journal 对齐为 `False`，整体对齐检查没有通过。差额 10,317 tokens 全部来自最后提交之后的 `0147` 长度截止响应：该 typed 操作正在 `0149` 格式恢复中被入口超时中断，尚未返回或提交；提交前响应合计与 Journal 三项精确相等。未完成请求的额外消耗未知，不填零用量，不将最后快照写成完整终态账。物理响应和 typed 操作的计数单位不同，内部修复及重试聚合为一次返回。[自然恢复审计](../../.tmp/research-retained-reference-repair-20261001/actual-retry-usage-audit.json)中，六份真实完成响应的 56,167 tokens 全部进入一次 typed 操作的 Journal 增量。
 
-[原始 SDK 来源审计](../../.tmp/research-retained-reference-repair-20261001/target/sdk-source-report-audit.json)含现有内部修复及重试，共 42 份完成、23 个不同完整 kwargs，另 19 次精确重复；可解析空报告 14 份、非空报告 12 份，不可解析 16 份，其中长度截止 16 份、空正文 15 份。2 组完整 SDK 输入同时出现有效通过／拒绝，5 组同时出现有效报告／不可解析输出；两类分别计数，原始结构失败没有语义判决。全部实发来源请求 thinking 开启，原始 reasoning 保留。历史三组共七份实际响应及本轮新增冲突的语义归因由[判决边界审查](../optimization/claim-verifier-consistency.md#2026-10-01-修订修复后的判决边界审查)拥有；分析额外模型调用为 0，生产 Verifier 未改。
+[原始 SDK 来源审计](../../.tmp/research-retained-reference-repair-20261001/target/sdk-source-report-audit.json)含现有内部修复及重试，共 42 份完成、23 个不同完整 kwargs，另 19 次精确重复；可解析空报告 14 份、非空报告 12 份，不可解析 16 份，其中长度截止 16 份、空正文 15 份。2 组完整 SDK 输入同时出现有效通过／拒绝，5 组同时出现有效报告／不可解析输出；两类分别计数，原始结构失败没有语义判决。全部实发来源请求 thinking 开启，原始 reasoning 保留。历史三组共七份实际响应及本轮新增冲突的语义归因由[判决边界审查](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/claim-verifier-consistency.md#L81)拥有；分析额外模型调用为 0，生产 Verifier 未改。
 
 拆分、复合识别和独立文档缺项识别继续停用，单条删除保持可用；不以可调用代替自然使用证据。前次同任务为 0/1、3,897.462197 秒、1,618,551 tokens；本次为另一条随机轨迹，结果、时间和成本只作描述，不作为单项收益消融。原用户结果未通过时不增加发布分子。未运行 unit 或 `tests/`；实际命令、源码身份、文档检查及完整原始归档见[本轮报告](../../.tmp/research-retained-reference-repair-20261001/REPORT.md)。
 
@@ -2215,9 +2215,9 @@ c1 已取得局部支持通过；模型最终合法修改 c2 引用，但第 15 
 
 [原始正式结果](../../.tmp/research-source-reuse-repair-20261001/target/evidence/conversation-research-delivery-001/target/20261001T060858.358399Z-15980-965eb4df/CONVERSATION-RESEARCH-DELIVERY-001.1.trace.json)为 `0/1`，pytest `1 failed`（5246.44 秒），正式入口 5042.256882 秒返回 `answer`，无入口异常。7 条 claims 保持 13 版，19 次来源模型请求均形成合法报告，第 13 版完整研究覆盖通过；3 次独立汇总稿及 3 次最终核验后形成有效通过 receipt，Completion 接受同一稿。原独立 grader 的 6 份响应全部 `length`、空正文，每份输出额度 1200；未形成有效评分，不算答案语义拒绝，也不把内部通过改写为用户 E2E 通过。[完整审计](../../.tmp/research-source-reuse-repair-20261001/audit.json)保留原断言及原始评分失败。
 
-生产 Provider 完成 66 次，输入 1,052,518、输出 142,461、total 1,194,979 tokens；独立 grader 6 次共 32,346 tokens，总已完成用量 1,227,325。Journal 为 62 次 typed 操作、28 回合、23 工具和 1,143,604 tokens。直接模型的 63 份响应与 Journal 三项相等，3 次最终核验工具的 51,375 tokens 未交回总账，见[成本逐分项审计](../../.tmp/research-source-reuse-repair-20261001/cost-audit.json)及[独立用量问题](../optimization/tool-model-usage-handoff.md)。本次所有已发请求已完成，不把差额归为在途请求。
+生产 Provider 完成 66 次，输入 1,052,518、输出 142,461、total 1,194,979 tokens；独立 grader 6 次共 32,346 tokens，总已完成用量 1,227,325。Journal 为 62 次 typed 操作、28 回合、23 工具和 1,143,604 tokens。直接模型的 63 份响应与 Journal 三项相等，3 次最终核验工具的 51,375 tokens 未交回总账，见[成本逐分项审计](../../.tmp/research-source-reuse-repair-20261001/cost-audit.json)及[独立用量问题](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/tool-model-usage-handoff.md)。本次所有已发请求已完成，不把差额归为在途请求。
 
-真实修订反馈被 12 次 writer 请求消费；12 次修改均核验完整新 claim，其中 9 次正文片段修改、3 次引用修改。来源报告复用的责任边界由[固化记录](../optimization/completed/claim-source-review-reuse.md)拥有；支持范围反馈的收益、再次新增无据声明和后续设计由[候选结果](../optimization/to_verify/claim-supported-scope-repair.md#已观察结果与下一边界)拥有。最终前两份报告的验收项转录失败由[独立问题](../optimization/completed/final-criterion-transcription.md)拥有。拆分、复合识别和独立缺项识别继续零调用，删除未被选择。
+真实修订反馈被 12 次 writer 请求消费；12 次修改均核验完整新 claim，其中 9 次正文片段修改、3 次引用修改。来源报告复用的责任边界由[固化记录](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/claim-source-review-reuse.md)拥有；支持范围反馈的收益、再次新增无据声明和后续设计由[候选结果](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/claim-supported-scope-repair.md#L24)拥有。最终前两份报告的验收项转录失败由[独立问题](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/final-criterion-transcription.md)拥有。拆分、复合识别和独立缺项识别继续零调用，删除未被选择。
 
 与上一封存正式轨迹相比，来源物理完成 42→19，生产完成 76→66；从未到达覆盖与最终稿，推进到返回答案。生产已知 tokens 1,188,071→1,194,979，未下降；决策回合 19→28，工具 10→23；前次入口超时7200秒，本次返回5042秒。两次独立随机轨迹且本轮两项机制一起变化，以上只是描述，不作为成本或延迟的单变量消融。原用户结果两次均 `0/1`。本轮不运行 `tests/`，实际命令、脚手架修正、全部代码身份及检查由[封存报告](../../.tmp/research-source-reuse-repair-20261001/REPORT.md)拥有。
 
@@ -2228,9 +2228,9 @@ c1 已取得局部支持通过；模型最终合法修改 c2 引用，但第 15 
 
 [真实原请求诊断](../../.tmp/research-grader-budget-20261001/diagnostic/result.json)为1样本×1次，通过正式共用评分器消费上一 E2E 真正交付的完整答案。完整 SDK 参数除 `max_completion_tokens: 1200 → 32768` 外逐字段相同。[实发审计](../../.tmp/research-grader-budget-20261001/audit.json)记录1次 Provider完成，`stop`，有合法评分，无修复和重试；40.221784秒，输入4157、输出5117、总9274tokens，其中服务方记录推理4204tokens，原始reasoning保留。报告可完成性为1/1，语义通过为0/1；两者分别计分。原v5六次`length`空正文及正式E2E 0/1不追溯改写。
 
-有效报告指出客户端结果校验、服务器安全要求等缺项，但同时对参考集中没有的 `tools-connectors-mcp` 和 MCP规范入口判缺确认依据，并把 `strict`、`allowed_tools` 等细节列为必交付项。人工审查区分用户相关缺项、参考覆盖不足、额外验收要求及句内/全页范围差异；具体判据由[资格问题](../optimization/completed/research-grader-qualification.md)拥有。没有把这份报告的所有意见直接裁定为生产错误。
+有效报告指出客户端结果校验、服务器安全要求等缺项，但同时对参考集中没有的 `tools-connectors-mcp` 和 MCP规范入口判缺确认依据，并把 `strict`、`allowed_tools` 等细节列为必交付项。人工审查区分用户相关缺项、参考覆盖不足、额外验收要求及句内/全页范围差异；具体判据由[资格问题](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/research-grader-qualification.md)拥有。没有把这份报告的所有意见直接裁定为生产错误。
 
-按预声明及 QLT，在出现独立评分资格问题后停止新增付费样本；相邻控制0/2、新正式target 0/1，均未执行。此次是原失败评分责任边界恢复，不是第二条研究 Product E2E；没有重新运行生产研究、修改评价规则或答案。本次固定输入恢复已证明预算修复，机制见[固化记录](../optimization/completed/research-grader-output-budget.md)。实际命令、源码身份和静态检查见[本轮报告](../../.tmp/research-grader-budget-20261001/REPORT.md)，当前发布分子保持0。
+按预声明及 QLT，在出现独立评分资格问题后停止新增付费样本；相邻控制0/2、新正式target 0/1，均未执行。此次是原失败评分责任边界恢复，不是第二条研究 Product E2E；没有重新运行生产研究、修改评价规则或答案。本次固定输入恢复已证明预算修复，机制见[固化记录](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/research-grader-output-budget.md)。实际命令、源码身份和静态检查见[本轮报告](../../.tmp/research-grader-budget-20261001/REPORT.md)，当前发布分子保持0。
 
 
 ## 2026-10-01 评分资格候选的范围归类反例
@@ -2241,7 +2241,7 @@ c1 已取得局部支持通过；模型最终合法修改 c2 引用，但第 15 
 
 报告将评分者可见整页误用于作者引用片段的范围，错误判取证声明；还为答案已经明确保留的未知列出评分缺证。预声明首个资格反例后停止：剩余 7 个控制及新正式 E2E 0/1 均未执行。未改标签、增加预算、重跑或叠加同向 Prompt 补丁。3 个 eval 源码和 2 个 fixture 已[逐字恢复本轮开始前工作树](../../.tmp/research-grader-qualification-20261001/rollback.json)，候选源码在独立归档中保留，现行评分器为 v6，资格问题继续开放。
 
-Ruff、规范、候选校准收集、正式目标单项收集、影响路由与范围文档检查分别记录，不将静态通过写成语义通过。原评分与 Product E2E 0/1 身份保持，未执行新的研究产品轨迹或停用单元测试。下一边界见[评分责任复核](../optimization/completed/research-grader-qualification.md)。
+Ruff、规范、候选校准收集、正式目标单项收集、影响路由与范围文档检查分别记录，不将静态通过写成语义通过。原评分与 Product E2E 0/1 身份保持，未执行新的研究产品轨迹或停用单元测试。下一边界见[评分责任复核](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/research-grader-qualification.md)。
 
 ## 2026-10-01 用户事实逐项覆盖与停止研究
 
@@ -2249,7 +2249,7 @@ Ruff、规范、候选校准收集、正式目标单项收集、影响路由与�
 
 局部资格成立后，原 `evals/product_baselines/test_conversation_research_review_001.py` 的正式中文自然表达、空资料、HTTP 入口、生产 Composition Root、真实模型及工具连续运行一个样本一次。`mimo-v2.6-flash`、thinking 开启、JSON Object、480 秒模型超时、2,000,000 tokens／32 回合／48 工具与7200秒入口等待保持；原用户结果、v6 grader 和暂停机制未改。[正式结果](../../.tmp/research-goal-coverage-20261001/target/evidence/conversation-research-delivery-001/target/20261001T141624.219242Z-12972-25805fc1/CONVERSATION-RESEARCH-DELIVERY-001.1.trace.json)为 **0/1**，pytest `1 failed`、2898.79 秒；入口无异常，2883.047997 秒返回 `limitation`，未交付 `answer`，grader 未执行。
 
-10 条 claims 保持到第 15 版。第 14、15 版各有 8 项覆盖报告，均因 OpenAI 侧自动 schema 校验行为尚未取得证据而不足。4 次 selector 与 2 次 writer 请求收到逐项反馈，补查 4 次后 c7 合法修订并取得来源支持；最后 writer 提交 `stop_research`，理由却要求交给成文。Runtime 按既有动作契约返回限制消息，未进入独立汇总和最终核验。目标细化范围、未知满足条件及停止动作的责任审查见[候选结果](../optimization/to_verify/research-goal-coverage.md#2026-10-01-实际消费与停止边界)，局部反馈消费不计为用户通过。
+10 条 claims 保持到第 15 版。第 14、15 版各有 8 项覆盖报告，均因 OpenAI 侧自动 schema 校验行为尚未取得证据而不足。4 次 selector 与 2 次 writer 请求收到逐项反馈，补查 4 次后 c7 合法修订并取得来源支持；最后 writer 提交 `stop_research`，理由却要求交给成文。Runtime 按既有动作契约返回限制消息，未进入独立汇总和最终核验。目标细化范围、未知满足条件及停止动作的责任审查见[候选结果](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/research-goal-coverage.md#L1233)，局部反馈消费不计为用户通过。
 
 Provider 响应 ID 去重完成 72 次，其中来源核验27、覆盖2；来源报告11份空 findings、13份非空 findings，另3份 length 空正文没有语义判决。生产输入1,046,295、输出135,551、total **1,181,846 tokens**，与最终 Journal 三项精确相等；Journal 计69个 typed 操作、26回合、12工具。运行未耗尽累计预算或入口等待；全部请求 thinking 开启，原始 reasoning 保留。与上一正式轨迹的调用、耗时和成本差异仅作描述，两条随机轨迹不构成消融。
 
@@ -2265,11 +2265,11 @@ Provider 响应 ID 去重完成 72 次，其中来源核验27、覆盖2；来源
 
 候选均按起点逐字撤回，8 个生产/eval 文件恢复，用户原有改动保留；新增闭合编号、源依据和原文输入均没有保留生产双轨。来源支持、报告复用、URL 绑定及暂停机制保持。两份 target 各 collect-only 1 个既有用例，新的 Product E2E 执行量为 0；局部门禁失败，原正式 E2E 0/1 保持，不将局部状态代入产品分子。工程 Ruff、编译、分层及规范检查通过，完整发布矩阵未执行。
 
-原始输入、输出、候选源码、撤回身份及成本见[目标绑定归档](../../.tmp/research-coverage-goal-binding-20261002/phase1-result.json)与[原文范围归档](../../.tmp/research-coverage-source-boundary-20261002/result.json)；当前设计及停止条件由[优化记录](../optimization/to_verify/research-goal-coverage.md)拥有。全部已完成响应合计 74,207 tokens；无可用 usage 的服务拒绝请求用量未知。该组为固定历史输入的 Offline Eval，不计完整自主研究成功率，不声明可发布。
+原始输入、输出、候选源码、撤回身份及成本见[目标绑定归档](../../.tmp/research-coverage-goal-binding-20261002/phase1-result.json)与[原文范围归档](../../.tmp/research-coverage-source-boundary-20261002/result.json)；当前设计及停止条件由[优化记录](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/research-goal-coverage.md)拥有。全部已完成响应合计 74,207 tokens；无可用 usage 的服务拒绝请求用量未知。该组为固定历史输入的 Offline Eval，不计完整自主研究成功率，不声明可发布。
 
 ## 2026-10-02 研究目标对照与反馈适用性验证
 
-本组优先验证研究模型对原用户 goal 的逐项取证及修订，使用同轨迹历史来源和当前稿的固定局部输入。`mimo-v2.6-flash`、thinking 开启、JSON Object、480 秒模型超时、原评分器及所有生产核验保持。两候选分别预声明 3 个样本各一次、350,000 tokens / 2400 秒；局部全部合格后才执行原正式 E2E 一次，正式预算保持 2,000,000 tokens / 32 回合 / 48 工具 / 7200 秒。预声明及责任边界由[优化记录](../optimization/to_verify/research-goal-coverage.md#2026-10-02-研究目标对照验证预声明)拥有。
+本组优先验证研究模型对原用户 goal 的逐项取证及修订，使用同轨迹历史来源和当前稿的固定局部输入。`mimo-v2.6-flash`、thinking 开启、JSON Object、480 秒模型超时、原评分器及所有生产核验保持。两候选分别预声明 3 个样本各一次、350,000 tokens / 2400 秒；局部全部合格后才执行原正式 E2E 一次，正式预算保持 2,000,000 tokens / 32 回合 / 48 工具 / 7200 秒。预声明及责任边界由[优化记录](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/research-goal-coverage.md#L1189)拥有。
 
 第一候选为原冻结验收的只读编号、逐项 need 状态与当前 claim 绑定；执行 1/3，协议有效 1/1、语义资格 0/1，35,766 tokens / 88.42 秒。全部 11 项已返回，仍把 API 自动 schema 校验升级为原目标必须补证，writer 未执行。完整输入审计发现 4 条历史 `research_needs_evidence` 自述仍进入当前研究视图；原始反例及撤回身份保存在[第一候选结果](../../.tmp/research-goal-accounting-20261002/result.json)。
 
@@ -2281,17 +2281,17 @@ Provider 响应 ID 去重完成 72 次，其中来源核验27、覆盖2；来源
 
 ## 2026-10-02 研究与覆盖联合优化的正式验证
 
-按用户要求同时保持研究模型与 Verifier 优化。原中文自然请求、空资料、HTTP、生产 Composition Root、真实模型和工具运行一个样本一次；没有中间状态注入。mimo-v2.6-flash、thinking、JSON Object、480 秒模型超时、原 source v1 / final v2 / grader v6、2,000,000 tokens / 32 回合 / 48 工具 / 7200 秒 HTTP 保持。方案及停止条件由[联合预声明](../optimization/to_verify/research-goal-coverage.md#2026-10-02-研究与覆盖联合优化预声明)拥有。
+按用户要求同时保持研究模型与 Verifier 优化。原中文自然请求、空资料、HTTP、生产 Composition Root、真实模型和工具运行一个样本一次；没有中间状态注入。mimo-v2.6-flash、thinking、JSON Object、480 秒模型超时、原 source v1 / final v2 / grader v6、2,000,000 tokens / 32 回合 / 48 工具 / 7200 秒 HTTP 保持。方案及停止条件由[联合预声明](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/research-goal-coverage.md#L1130)拥有。
 
 三个固定历史 Offline 条件各一次，协议有效 3/3，语义资格 2/3。第 15 版充分稿通过；删除客户端职责的同源反事实经实际 coverage → selector → writer → admission → 修改项 source → coverage 复验恢复。旧未读条款稿仍被覆盖放行，后续补读消费者未到达，不追加人为 selector。共 8 个已完成 Provider 响应、224,521 tokens、238.40 秒；首个控制完整 SDK 响应采集缺失，实际生产消息、Schema、返回正文及用量保留，其余 7 个有完整实发记录。见[局部汇总](../../.tmp/research-joint-goal-20261002/offline-summary.json)。
 
 [原正式结果](../../.tmp/research-joint-goal-20261002/target/evidence/conversation-research-delivery-001/target/20261002T042128.787974Z-24260-f93db955/CONVERSATION-RESEARCH-DELIVERY-001.1.trace.json)为 **0/1**，pytest `1 failed`、2883.25 秒；入口 2846.956284 秒返回 HTTP 503，没有答案。停止前是第 9 版、9 条 claims，c1、c2 来源支持通过，c3 的修订否定范围仍被拒；c4-c9、覆盖、汇总、最终核验和独立 grader 未到达。直接停止原因为下一 writer 请求及两次重试连续 Provider 429，细分拒绝原因未取得；没有耗尽累计预算、32 回合或 HTTP 等待，服务中断与未解除来源问题分别计分。
 
-Provider 按 ID 去重完成 **45** 个生产响应，输入 753,493、输出 147,696、合计 **901,189 tokens**；另外 3 个 writer 429 请求无 available usage，用量保持未知。已提交 Journal 前缀为 37 个 typed 操作、16 回合、14 工具、864,407 tokens。差额输入 32,440、输出 4,342、合计 **36,782 tokens** 精确等于末次合法选证，它已在内存计量，但 writer 失败发生在下一提交前。该既存独立缺口由[选证提交问题](../optimization/research-selection-usage-commit.md)拥有，不据 HTTP 失败 Trace 中的默认 total=0 计算真实成本。完整等式、前后源码及实发请求由[结果审计](../../.tmp/research-joint-goal-20261002/result.json)拥有。
+Provider 按 ID 去重完成 **45** 个生产响应，输入 753,493、输出 147,696、合计 **901,189 tokens**；另外 3 个 writer 429 请求无 available usage，用量保持未知。已提交 Journal 前缀为 37 个 typed 操作、16 回合、14 工具、864,407 tokens。差额输入 32,440、输出 4,342、合计 **36,782 tokens** 精确等于末次合法选证，它已在内存计量，但 writer 失败发生在下一提交前。该既存独立缺口由[选证提交问题](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/research-selection-usage-commit.md)拥有，不据 HTTP 失败 Trace 中的默认 total=0 计算真实成本。完整等式、前后源码及实发请求由[结果审计](../../.tmp/research-joint-goal-20261002/result.json)拥有。
 
 全部 45 份正式响应 thinking 开启，reasoning 原样封存。15 份来源物理响应对应 11 个绑定单元，11 份正式语义报告为 2 空 findings、9 非空 findings。4 份物理响应 length，其中来源 3 份；另有一份 source stop 响应混入异常内容、不符合 Schema，经原恢复处理。相同绑定单元未观察到有效通过/拒绝冲突；一份原始请求重复来自恢复，不是对未改通过项的重新核验。工具实际为 web_search 2、web_read 2、read_artifact 2、search_action_output 8；后 8 次是来源身份关键词检索，不按工具成功视为阅读完成。split、复合识别及独立文档缺项识别零调用，删除未被模型选择。
 
-两侧组合按[保留决定](../optimization/to_verify/research-goal-coverage.md#2026-10-02-联合正式验证与保留决定)保持于目标代码，局部及原用户结果分开；正式覆盖消费未到达，不能宣布整链改善。四生产文件净增 99 行，运行期间源码不变，原 eval、评分器及 fixture 未修改。静态、文档及封存见[报告](../../.tmp/research-joint-goal-20261002/REPORT.md)。完整发布矩阵与停用单元测试未执行，发布分子不增加，局部及独立随机轨迹差异不作成本消融。
+两侧组合按[保留决定](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/research-goal-coverage.md#L1154)保持于目标代码，局部及原用户结果分开；正式覆盖消费未到达，不能宣布整链改善。四生产文件净增 99 行，运行期间源码不变，原 eval、评分器及 fixture 未修改。静态、文档及封存见[报告](../../.tmp/research-joint-goal-20261002/REPORT.md)。完整发布矩阵与停用单元测试未执行，发布分子不增加，局部及独立随机轨迹差异不作成本消融。
 
 ## 2026-10-02 MiMo 诊断补齐后的正式验证
 
@@ -2299,11 +2299,11 @@ Provider 按 ID 去重完成 **45** 个生产响应，输入 753,493、输出 14
 
 原 `evals/product_baselines/test_conversation_research_review_001.py` 自空资料、HTTP、生产 Composition Root 及真实模型连续执行一个样本一次。[原始正式结果](../../.tmp/mimo-provider-diagnostics-20261002/target/evidence/conversation-research-delivery-001/target/20261002T063936.525977Z-27992-54174d26/CONVERSATION-RESEARCH-DELIVERY-001.1.trace.json)为 **0/1**，pytest `1 failed`、4723.05 秒；入口 4709.596073 秒无异常返回 limitation，达到 32 回合，没有交付 answer，独立 grader 未执行。全部 93 次 MiMo 请求为 200，实际 Provider 错误检查点未触发，上次 429 细分原因仍未知。
 
-八条 claim 保持到第 19 版并全部取得来源支持。31 次来源物理响应对应 26 个实际绑定报告：8 份空 findings、18 份非空；另 5 份 length 空正文没有判决。覆盖第一份原始报告识别三个用户相关缺口，但字符串引用触发 38 项类型错误；结构恢复在相同业务输入上改为九项 covered、两项 delivery_check，缺口未送入研究修订。事实、实发输入和原文依据由[覆盖恢复问题](../optimization/to_verify/research-goal-coverage.md#2026-10-02-覆盖结构恢复抹除缺项反馈)拥有。
+八条 claim 保持到第 19 版并全部取得来源支持。31 次来源物理响应对应 26 个实际绑定报告：8 份空 findings、18 份非空；另 5 份 length 空正文没有判决。覆盖第一份原始报告识别三个用户相关缺口，但字符串引用触发 38 项类型错误；结构恢复在相同业务输入上改为九项 covered、两项 delivery_check，缺口未送入研究修订。事实、实发输入和原文依据由[覆盖恢复问题](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/research-goal-coverage.md#L1120)拥有。
 
-五次最终报告都未形成有效回执：前四次各十二项 satisfied，但忠实性 criterion 漏了中文句号；第五次仍漏句号并改写另一项文字，还带一项原始 insufficient_evidence。Runtime 按逐字集合拒绝，详见[验收项转录问题](../optimization/completed/final-criterion-transcription.md)。c8 新正文未同步引用、后续独立改引用的连续结果见[修订子问题](../optimization/completed/claim-atomic-evidence-revision.md)。这些原始响应均保留，不用结构恢复或较早 satisfied 覆盖原始失败。
+五次最终报告都未形成有效回执：前四次各十二项 satisfied，但忠实性 criterion 漏了中文句号；第五次仍漏句号并改写另一项文字，还带一项原始 insufficient_evidence。Runtime 按逐字集合拒绝，详见[验收项转录问题](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/final-criterion-transcription.md)。c8 新正文未同步引用、后续独立改引用的连续结果见[修订子问题](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/claim-atomic-evidence-revision.md)。这些原始响应均保留，不用结构恢复或较早 satisfied 覆盖原始失败。
 
-Provider 响应 ID 去重完成 93 次：intent 1、agent turn 30、selector 24、来源 31、覆盖 2、最终核验 5。实际输入 1,767,488、输出 245,534、合计 **2,013,022 tokens**，全部请求完成且 thinking 开启、reasoning 保留。Journal 为 79 个 typed 操作、32 回合、18 工具、1,945,314 tokens；差额输入 57,431、输出 10,277、total 67,708 精确等于五次最终工具模型响应，见[工具用量交接](../optimization/tool-model-usage-handoff.md#2026-10-02-最终契约失败调用仍有漏计)。六次 length 分别为来源五次、selector 一次，单次输出上限均 8192；结构恢复响应仍计成本。
+Provider 响应 ID 去重完成 93 次：intent 1、agent turn 30、selector 24、来源 31、覆盖 2、最终核验 5。实际输入 1,767,488、输出 245,534、合计 **2,013,022 tokens**，全部请求完成且 thinking 开启、reasoning 保留。Journal 为 79 个 typed 操作、32 回合、18 工具、1,945,314 tokens；差额输入 57,431、输出 10,277、total 67,708 精确等于五次最终工具模型响应，见[工具用量交接](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/tool-model-usage-handoff.md#L27)。六次 length 分别为来源五次、selector 一次，单次输出上限均 8192；结构恢复响应仍计成本。
 
 工具为 web_search 4、web_read 2、read_artifact 3、search_action_output 4、verify_interaction_draft 5；拆分、复合识别、独立文档缺项识别均零调用，删除未被选择。运行期间源码与原 eval／fixture 身份保持。本次相对上一轨迹推进到覆盖与最终汇总，调用 45→93、已知 tokens 901,189→2,013,022、入口耗时 2847→4710 秒；独立随机轨迹只作描述，不归因于诊断改动。静态检查、完整请求与封存由[本轮报告](../../.tmp/mimo-provider-diagnostics-20261002/REPORT.md)拥有；原评分、完整发布矩阵与停用单元测试未运行，发布分子保持。
 
@@ -2311,7 +2311,7 @@ Provider 响应 ID 去重完成 93 次：intent 1、agent turn 30、selector 24�
 
 按[预声明](../../.tmp/final-criterion-reference-20261002/plan.json)落实已有文本引用规范并修复最终验收项身份。普通最终 v5、研究最终 v3 接入当前 ID、动态 Schema 与 Runtime 原文恢复；四个生产文件新增 71、删除 23、净增 48 行，两个不可变类型、两个请求临时 Schema，无新模块、Port、持久化、开关或模型阶段。原中文用户任务、空资料、HTTP、Composition Root、mimo-v2.6-flash、thinking、JSON Object、480 秒模型超时、2,000,000 tokens / 32 回合 / 48 工具 / 7200 秒入口等待及原研究、来源、覆盖、评分和暂停机制保持，原 eval 与 fixture 字节未改。
 
-同五份历史报告的绑定反事实各一次：旧绑定 0/5、当前 ID 绑定 5/5，状态与反馈保持，原第五份不足意见仍聚合 failed；遗漏、重复、未知三类全部拒绝，付费调用 0。三个历史输入的真实模型局部验证各一次，引用绑定 3/3，普通稿连续经过来源支持；4 份物理响应、30,804 tokens、133.625 秒。它们是 Offline Eval，真实第五稿的新语义判决差异保留。机制、失败尝试与证据由[完成记录](../optimization/completed/final-criterion-transcription.md)拥有。
+同五份历史报告的绑定反事实各一次：旧绑定 0/5、当前 ID 绑定 5/5，状态与反馈保持，原第五份不足意见仍聚合 failed；遗漏、重复、未知三类全部拒绝，付费调用 0。三个历史输入的真实模型局部验证各一次，引用绑定 3/3，普通稿连续经过来源支持；4 份物理响应、30,804 tokens、133.625 秒。它们是 Offline Eval，真实第五稿的新语义判决差异保留。机制、失败尝试与证据由[完成记录](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/final-criterion-transcription.md)拥有。
 
 原 `evals/product_baselines/test_conversation_research_review_001.py` 一个样本一次：[原始结果](../../.tmp/final-criterion-reference-20261002/target/evidence/conversation-research-delivery-001/target/20261002T100012.689914Z-7260-31bf0458/CONVERSATION-RESEARCH-DELIVERY-001.1.trace.json)为 **0/1**，pytest `1 failed`、5205.57 秒；入口 5047.86488 秒无异常返回 `answer`，独立 v6 评分取得有效拒绝。10 条 claims 保持到第 19 版；28 个来源报告为 11 次接受、17 次拒绝，无同完整 SDK 输入空/非空原始方向冲突。两次覆盖报告结构有效：首次识别结果校验缺项，真实选证、修订与复验后第二次通过，未把历史结构恢复失败计作本轮收益消融。
 
@@ -2319,7 +2319,7 @@ Provider 响应 ID 去重完成 93 次：intent 1、agent turn 30、selector 24�
 
 [实际输入与语义审查](../../.tmp/final-criterion-reference-20261002/semantic-review.json)确认正文未说明 outputSchema 为可选及结构化结果义务的适用条件，也未覆盖服务器输入校验、访问控制、限速与输出清理。正文仍用“据本次所引行”和片内未知限定；评分将其归为无条件断言、弱化 MUST 的解释须与缺项分开审查。评分对 architecture、tools-remote-mcp 和列表条款报告参考不足，生产 basis 与来源请求实际包含这些官方来源，不能据此认定引用失实。当前评分资格问题仍开放。Trace 的 earliest_failure 是已恢复的 offloaded_output_refetch，不是终端原因。
 
-Provider 响应 ID 去重：生产 89 份，输入 1,445,823、输出 213,840、total **1,659,663 tokens**；独立 grader 1 份 9,413 tokens，正式已完成总用量 **1,669,076**。生产 HTTP 日志 89 次 200，无 Provider 失败或未完成请求；全部 90 份请求 thinking 开启、reasoning 保留。Journal 为 81 个 typed 操作、31 回合、18 工具、1,647,159 tokens；差额输入 10,138、输出 2,366、合计 **12,504** 精确等于最终工具的一份模型响应，该既存交接缺口由[工具用量问题](../optimization/tool-model-usage-handoff.md)拥有。两份 length 来源响应及恢复成本全部保留。
+Provider 响应 ID 去重：生产 89 份，输入 1,445,823、输出 213,840、total **1,659,663 tokens**；独立 grader 1 份 9,413 tokens，正式已完成总用量 **1,669,076**。生产 HTTP 日志 89 次 200，无 Provider 失败或未完成请求；全部 90 份请求 thinking 开启、reasoning 保留。Journal 为 81 个 typed 操作、31 回合、18 工具、1,647,159 tokens；差额输入 10,138、输出 2,366、合计 **12,504** 精确等于最终工具的一份模型响应，该既存交接缺口由[工具用量问题](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/tool-model-usage-handoff.md)拥有。两份 length 来源响应及恢复成本全部保留。
 
 工具实际为 web_search 2、web_read 4、search_action_output 11、最终核验 1；split、复合识别和独立缺项识别零调用，删除未被选择。与前次同入口相比，从五次最终转录拒绝后 limitation 推进到一次合法回执和 answer，原用户语义结果仍失败；两条独立随机轨迹只作描述，不作为成本或语义收益消融。源码在运行期间保持，Ruff、编译、分层、规范、文档与差异检查及封存由[本轮报告](../../.tmp/final-criterion-reference-20261002/REPORT.md)拥有。完整发布矩阵和停用单元测试未执行，不增加发布通过分子。
 
@@ -2333,7 +2333,7 @@ Provider 响应 ID 去重：生产 89 份，输入 1,445,823、输出 213,840、
 
 [最终资格](../../.tmp/research-grader-review-controls-20261002/summary.json)为13/13：五份有效旧报告按校验和复用，八项新输入各执行一次，未重复采样。最新真实稿仍failed，理由为把 OpenAI function calling 四步流程归到 MCP架构页，完整架构页与函数调用页原文能确认错配；较早真实稿因客户端校验责任未交付及一个URL错配拒绝。局部范围和无需额外字段的正例passed；明确义务扩大/弱化、引用错配及职责缺项failed；参考缺页inconclusive。来源、用户必要性与原文绑定经实际报告审查。
 
-[SDK及成本审计](../../.tmp/research-grader-review-controls-20261002/input-and-cost-audit.json)确认14个物理响应，输入570413、输出51890、合计622303 tokens；资格样本578783，剔除弱控制43520。累计原子模型耗时1049.805267秒，全部thinking开启、reasoning保留、无额外重试；两份正文带末尾parameter，由现行确定性JSON解析取得同一有效对象，原响应保留。这个结果是限定样本的评分资格，不估计稳定正确率，不进入Product E2E发布分子。原真实E2E仍0/1；当前评分与历史评分身份分开。机制固化见[完成记录](../optimization/completed/research-grader-qualification.md)，真实产品来源归属问题由[独立记录](../optimization/normative-scope-attribution.md)继续拥有。
+[SDK及成本审计](../../.tmp/research-grader-review-controls-20261002/input-and-cost-audit.json)确认14个物理响应，输入570413、输出51890、合计622303 tokens；资格样本578783，剔除弱控制43520。累计原子模型耗时1049.805267秒，全部thinking开启、reasoning保留、无额外重试；两份正文带末尾parameter，由现行确定性JSON解析取得同一有效对象，原响应保留。这个结果是限定样本的评分资格，不估计稳定正确率，不进入Product E2E发布分子。原真实E2E仍0/1；当前评分与历史评分身份分开。机制固化见[完成记录](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/research-grader-qualification.md)，真实产品来源归属问题由[独立记录](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/normative-scope-attribution.md)继续拥有。
 
 ## 2026-10-02 具体来源归属与实际反馈修订验证
 
@@ -2345,7 +2345,7 @@ Provider 响应 ID 去重：生产 89 份，输入 1,445,823、输出 213,840、
 
 [实发与成本审计](../../.tmp/source-attribution-repair-20261002/input-and-cost-audit.json)确认五个直接调用、五个去重 Provider 响应，无额外重试；输入122866、输出20639、total **143505 tokens**，原子模型耗时393.074034秒，全部thinking开启、reasoning原样保留。每份最终请求的 units 与 segments 顺序及全文一致，来源 URL 来自实际绑定。原 Product E2E 仍0/1；本组固定历史中间态的连续 Offline Eval 不纳入产品成功率。
 
-实际命令为 `.venv/Scripts/python.exe -X utf8 .tmp/source-attribution-repair-20261002/launch_offline.py continue`；因独立评分拒绝 EXIT 1，按预声明停止。`.venv/Scripts/python.exe -X utf8 .tmp/source-attribution-repair-20261002/target/run.py --collect` 成功收集原正式用例一项，**新 Product E2E 执行0**；连续资格未过，没有启动正式 target。整体候选仍待验证，枚举范围错误由[未收敛子问题](../optimization/claim-revision-nonconvergence.md#2026-10-02-汇总将部分列举改为完整枚举)拥有。完整发布矩阵、停用单元测试未运行；源码身份、静态检查与封存见[本轮报告](../../.tmp/source-attribution-repair-20261002/REPORT.md)。
+实际命令为 `.venv/Scripts/python.exe -X utf8 .tmp/source-attribution-repair-20261002/launch_offline.py continue`；因独立评分拒绝 EXIT 1，按预声明停止。`.venv/Scripts/python.exe -X utf8 .tmp/source-attribution-repair-20261002/target/run.py --collect` 成功收集原正式用例一项，**新 Product E2E 执行0**；连续资格未过，没有启动正式 target。整体候选仍待验证，枚举范围错误由[未收敛子问题](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/claim-revision-nonconvergence.md#L109)拥有。完整发布矩阵、停用单元测试未运行；源码身份、静态检查与封存见[本轮报告](../../.tmp/source-attribution-repair-20261002/REPORT.md)。
 
 ## 2026-10-02 具体来源归属候选的正式入口验证
 
@@ -2355,17 +2355,17 @@ Provider 响应 ID 去重：生产 89 份，输入 1,445,823、输出 213,840、
 
 最早阻塞为selector v6输出契约。实际请求包含28526字符的会话、原验收、已返回资料及source_feedback，Schema必填next_step、needs、reason。两份200响应均耗尽8192单次输出额度并以length结束；正文3791及3621字符，原始reasoning22695及20001字符，宽松JSON解析取得对象后仍缺required reason，一次现有结构恢复未解除错误，继而返回503。不能据非空正文认定有有效提交，不能据503认定Provider拒绝。完整角色、Schema、请求及返回链见[输入审计](../../.tmp/source-attribution-product-target-20261002/selection-failure-audit.json)。
 
-[成本审计](../../.tmp/source-attribution-product-target-20261002/target-audit.json)确认五个去重Provider响应，HTTP均200：intent1、agent turn2、selector2；输入43110、输出18472、total **61582 tokens**，thinking均开启、reasoning保留。实际工具web_search2、web_read2；claims、来源报告、覆盖、汇总、最终核验、拆分及独立缺项识别均0。Journal前缀为3个typed操作、2回合、4工具、22187 tokens，差额输入23011、输出16384、total39395精确等于两份已完成选证响应，由[计量子问题](../optimization/research-selection-usage-commit.md#2026-10-02-选证结构失败的已完成用量)拥有。
+[成本审计](../../.tmp/source-attribution-product-target-20261002/target-audit.json)确认五个去重Provider响应，HTTP均200：intent1、agent turn2、selector2；输入43110、输出18472、total **61582 tokens**，thinking均开启、reasoning保留。实际工具web_search2、web_read2；claims、来源报告、覆盖、汇总、最终核验、拆分及独立缺项识别均0。Journal前缀为3个typed操作、2回合、4工具、22187 tokens，差额输入23011、输出16384、total39395精确等于两份已完成选证响应，由[计量子问题](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/research-selection-usage-commit.md#L11)拥有。
 
-归属候选的正式消费检查点未到达，原局部2/2保留，整体候选继续待验证；最早产品阻塞另登记为[选证截断子问题](../optimization/claim-revision-nonconvergence.md#2026-10-02-选证输出截断阻断正式研究)。本轮合计十个实际响应、205087 tokens：局部143505和正式61582分别计量；两组中间态与产品结果不合并为成功率。运行期间源码、共用eval和fixture不变，静态、文档、代码身份及封存见[正式报告](../../.tmp/source-attribution-product-target-20261002/REPORT.md)。完整发布矩阵与停用单元测试未运行，不声明收敛或发布完成。
+归属候选的正式消费检查点未到达，原局部2/2保留，整体候选继续待验证；最早产品阻塞另登记为[选证截断子问题](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/claim-revision-nonconvergence.md#L101)。本轮合计十个实际响应、205087 tokens：局部143505和正式61582分别计量；两组中间态与产品结果不合并为成功率。运行期间源码、共用eval和fixture不变，静态、文档、代码身份及封存见[正式报告](../../.tmp/source-attribution-product-target-20261002/REPORT.md)。完整发布矩阵与停用单元测试未运行，不声明收敛或发布完成。
 
 ## 2026-10-08 当前稿独立核验与正式入口续验
 
-[当前稿候选](../optimization/to_verify/final-revision-comparison.md)先恢复原无响应边界，再完成局部校准。八份有效判决为 **8/8**：三份历史输出来自两份不同真实稿，五份相邻人工控制来自四份不同正文；控制只用于评分边界。原三次无响应尝试保留，不能当作判决。历史初始状态的真实反馈、汇总修订、canonical 引用绑定、v6 最终核验及原 v8 独立评分连续消费同一轨迹，条件局部用户结果 **1/1**。本轮新增九份完成 SDK 响应，校准 123,824、连续验证 132,827、合计 256,651 tokens；连同首轮已知成本，局部已知 **339,856**，另有三次未知用量。实际输入、成本与条件边界见[局部审计](../../.tmp/current-draft-verifier-resume-20261008/input-and-cost-audit.json)。
+[当前稿候选](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/final-revision-comparison.md)先恢复原无响应边界，再完成局部校准。八份有效判决为 **8/8**：三份历史输出来自两份不同真实稿，五份相邻人工控制来自四份不同正文；控制只用于评分边界。原三次无响应尝试保留，不能当作判决。历史初始状态的真实反馈、汇总修订、canonical 引用绑定、v6 最终核验及原 v8 独立评分连续消费同一轨迹，条件局部用户结果 **1/1**。本轮新增九份完成 SDK 响应，校准 123,824、连续验证 132,827、合计 256,651 tokens；连同首轮已知成本，局部已知 **339,856**，另有三次未知用量。实际输入、成本与条件边界见[局部审计](../../.tmp/current-draft-verifier-resume-20261008/input-and-cost-audit.json)。
 
 候选原样迁入三个生产模块，新增 3、删除 40 行，净减少 37；最终 Prompt 为 v6-current-draft，删除 `previous_verification`，汇总 v3 继续消费真实最新稿与反馈。没有新阶段、类型、模块、存储或开关。原中文任务、HTTP、空资料、生产 Composition Root、mimo-v2.6-flash、thinking、480 秒 deadline、32 回合 / 48 工具 / 2,000,000 tokens / 7,200 秒 HTTP、原 grader v8、fixture 与结果断言保持。原测试 PostgreSQL 15432 不可达，改用既有健康实例 16432，仅作用于该评测子进程；没有修改 `.env` 或生产配置。
 
-执行 `.venv/Scripts/python.exe .tmp/current-draft-verifier-resume-20261008/run_product.py`，原正式用例一个样本一次，[封存结果](../../.tmp/current-draft-verifier-resume-20261008/product/conversation-research-delivery-001/target/20261008T060953.653872Z-23464-99261d53/summary.json)为 **0/1**，正式用例 4777.762494 秒。生产达到 32 回合、23 次工具，返回 limitation，未交付答案；独立 grader、coverage、汇总和最终 Verifier 均未到达。来源修订 c2、c6 加入新事实后保留旧引用，后续来源反馈仍拒绝，归入[既有原子引用候选](../optimization/completed/claim-atomic-evidence-revision.md)，不把上游未完成记作 v6 判断失败。局部资格不覆盖原用户失败。
+执行 `.venv/Scripts/python.exe .tmp/current-draft-verifier-resume-20261008/run_product.py`，原正式用例一个样本一次，[封存结果](../../.tmp/current-draft-verifier-resume-20261008/product/conversation-research-delivery-001/target/20261008T060953.653872Z-23464-99261d53/summary.json)为 **0/1**，正式用例 4777.762494 秒。生产达到 32 回合、23 次工具，返回 limitation，未交付答案；独立 grader、coverage、汇总和最终 Verifier 均未到达。来源修订 c2、c6 加入新事实后保留旧引用，后续来源反馈仍拒绝，归入[既有原子引用候选](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/claim-atomic-evidence-revision.md)，不把上游未完成记作 v6 判断失败。局部资格不覆盖原用户失败。
 
 [正式审计](../../.tmp/current-draft-verifier-resume-20261008/product-audit.json)确认 62 次 SDK 尝试、60 份完成响应，输入 1,505,471、输出 192,231、已知合计 **1,697,702 tokens**；两次无响应用量未知，全部实发请求 thinking 开启。一次约 302 秒传输失败、一次 480 秒 deadline 均经既有重试恢复，具体根因未知，另由[传输问题](../optimization/model-provider-transport.md)记录。运行期间 261 份生产源码与候选身份一致。启动包装器在结果封存后发生 GBK 输出编码失败；原日志保留，按 UTF-8 修复包装器且只读恢复结果，没有重复付费运行。原 pytest 退出码及包装器总耗时未被捕获，明确标为未知，不能用正式失败状态推造退出码。
 
@@ -2373,7 +2373,7 @@ Provider 响应 ID 去重：生产 89 份，输入 1,445,823、输出 213,840、
 
 ## 2026-10-08 正文与新增引用的连续修订
 
-[原子候选](../optimization/completed/claim-atomic-evidence-revision.md)复用上述正式失败中的 c2、c6 实际写作请求、前置状态、冻结标准及已选原文。候选只修改研究准入与 writer Prompt 两个模块，`ReviseClaimFragment.additional_references` 由模型明确选择，Runtime 保留旧引用并去重合并，全部坐标与版本成立后生成一个新版。其他研究 Prompt、最终 v6、模型、thinking、deadline 与评分保持。两份真实失败状态的合成新增字段回放及八个拒绝控制通过，付费调用零；这些控制不冒充实际模型输出。
+[原子候选](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/claim-atomic-evidence-revision.md)复用上述正式失败中的 c2、c6 实际写作请求、前置状态、冻结标准及已选原文。候选只修改研究准入与 writer Prompt 两个模块，`ReviseClaimFragment.additional_references` 由模型明确选择，Runtime 保留旧引用并去重合并，全部坐标与版本成立后生成一个新版。其他研究 Prompt、最终 v6、模型、thinking、deadline 与评分保持。两份真实失败状态的合成新增字段回放及八个拒绝控制通过，付费调用零；这些控制不冒充实际模型输出。
 
 付费前审计两条业务消息逐字一致。封存 Trace 对原始 dict 字段排序，恢复实际 SDK 请求的键顺序后再进入生产构造器；所有值及 typed 身份保持，没有另设局部输入。第一条 c2 实际同次新增两项引用，来源完整请求消费实际新稿及绑定原文，原缺证解除，却因流程衔接与“完整职责”产生两项范围反馈，原资格 **0/1**、36,963 tokens 保留。预声明独立有界修订后，同一反馈经原 selector、同一 writer、同一 source 连续消费，收窄实际范围并通过，三次调用、82,208 tokens。第二条 c6 随正文明确新增五项引用，实际来源复验首次通过，两次调用、27,943 tokens。
 
@@ -2385,9 +2385,9 @@ Provider 响应 ID 去重：生产 89 份，输入 1,445,823、输出 213,840、
 
 实际命令 `.venv/Scripts/python.exe .tmp/claim-atomic-reference-repair-20261008/run_product.py` 执行原中文 HTTP 用例一个样本一次，[封存结果](../../.tmp/claim-atomic-reference-repair-20261008/product/conversation-research-delivery-001/target/20261008T074117.886631Z-28628-aa12ecb7/summary.json)为 **0/1**，pytest 退出 1、3232.02 秒，包装器 3240.894847 秒。生产入口 2779.771721 秒、19 回合及 19 次工具调用，返回 `disposition=answer`；独立语义评分失败，`delivered=false`。原中文目标、空初态、模型及 thinking、480 秒请求边界、32/48/2M/7200 预算、v8 grader 与参考 fixture 均保持，261 份生产源码运行期间与候选一致。相对 HEAD 四个生产文件新增 16、删除 45，净减少 29 行。
 
-正式原子引用消费 **5/5**，局部成果由[完成记录](../optimization/completed/claim-atomic-evidence-revision.md)拥有。当前研究第 8 版来源通过，v5 coverage 判充分，synthesis v3 成稿，v6 当前核验一次 passed 并形成合法回执；实际 v6 输入没有历史比较，完整稿及逐段依据匹配。原完整评分把正文保留宿主/客户端及调用链衔接未知、自检声称已覆盖判为核心三方协作缺项，作为当时[覆盖审查](../optimization/to_verify/research-goal-coverage.md)的标签依据。另一个 `evidence_gap` 是实际 OpenAI `/api/docs/mcp` 引用页面未进入评分参考，属于评测依据不足；MCP 规范版本差异当时未被报告。原两个finding及正式失败保持；后续补齐参考后的标签复核见本页精确引用版本小节，不将原单次标签作为当前已确定的产品漏放。
+正式原子引用消费 **5/5**，局部成果由[完成记录](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/claim-atomic-evidence-revision.md)拥有。当前研究第 8 版来源通过，v5 coverage 判充分，synthesis v3 成稿，v6 当前核验一次 passed 并形成合法回执；实际 v6 输入没有历史比较，完整稿及逐段依据匹配。原完整评分把正文保留宿主/客户端及调用链衔接未知、自检声称已覆盖判为核心三方协作缺项，作为当时[覆盖审查](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/research-goal-coverage.md)的标签依据。另一个 `evidence_gap` 是实际 OpenAI `/api/docs/mcp` 引用页面未进入评分参考，属于评测依据不足；MCP 规范版本差异当时未被报告。原两个finding及正式失败保持；后续补齐参考后的标签复核见本页精确引用版本小节，不将原单次标签作为当前已确定的产品漏放。
 
-[正式审计](../../.tmp/claim-atomic-reference-repair-20261008/product-audit.json)确认 48 次 SDK 请求、48 份完成响应，无传输失败或未知用量。生产输入 998,220、输出 128,268、total **1,126,488**；独立 grader 输入 43,983、输出 19,712、total **63,695**，耗时 434.311214 秒；本样本合计 **1,190,183 tokens**。两份现有 selector 结构恢复均计入，不把物理响应数当研究回合数。Journal 的 34,908-token 差额由[工具模型用量交接](../optimization/tool-model-usage-handoff.md#2026-10-08-最终当前稿核验响应仍未交接)独立拥有。
+[正式审计](../../.tmp/claim-atomic-reference-repair-20261008/product-audit.json)确认 48 次 SDK 请求、48 份完成响应，无传输失败或未知用量。生产输入 998,220、输出 128,268、total **1,126,488**；独立 grader 输入 43,983、输出 19,712、total **63,695**，耗时 434.311214 秒；本样本合计 **1,190,183 tokens**。两份现有 selector 结构恢复均计入，不把物理响应数当研究回合数。Journal 的 34,908-token 差额由[工具模型用量交接](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/tool-model-usage-handoff.md#L35)独立拥有。
 
 连同前述两个局部阶段和第一正式失败，本轮累计已知 **3,374,855 tokens**，五次旧未知用量仍保留。独立随机轨迹的成本差异不作为机制消融；完整发布矩阵与停用单元测试未运行，产品验收和发布分子不增加。证据身份、命令和限定结论见[本轮报告](../../.tmp/claim-atomic-reference-repair-20261008/REPORT.md)。
 
@@ -2415,7 +2415,7 @@ Provider 响应 ID 去重：生产 89 份，输入 1,445,823、输出 213,840、
 
 ### 精确参考实际资格与原正式方案恢复
 
-执行 `.venv/Scripts/python.exe -X utf8 .tmp/research-reference-version-gap-20261008/qualify.py`，既有完整正例passed、客户端校验缺失反例failed且含必要缺项，固定控制 **2/2**。原实际完整答案的独立诊断为passed、无findings或引用缺口；这项是封存文本的Offline重评，**不是新Product E2E**，原正式0/1及pytest退出1保持。3个逻辑操作、3份完成SDK响应、**192,273 tokens**，无恢复或未知用量，参考版本资格成立；r2标签分歧按[覆盖记录](../optimization/to_verify/research-goal-coverage.md#标签复核后的撤回与原方案续验)撤回本轮确定漏放主张，未迁入候选覆盖Schema。
+执行 `.venv/Scripts/python.exe -X utf8 .tmp/research-reference-version-gap-20261008/qualify.py`，既有完整正例passed、客户端校验缺失反例failed且含必要缺项，固定控制 **2/2**。原实际完整答案的独立诊断为passed、无findings或引用缺口；这项是封存文本的Offline重评，**不是新Product E2E**，原正式0/1及pytest退出1保持。3个逻辑操作、3份完成SDK响应、**192,273 tokens**，无恢复或未知用量，参考版本资格成立；r2标签分歧按[覆盖记录](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/research-goal-coverage.md#L1112)撤回本轮确定漏放主张，未迁入候选覆盖Schema。
 
 逐字迁移9项参考至唯一正式fixture，保持前七项、控制、v8 Prompt/Schema和用户结果契约；新增官方MCP指南的完整相关读窗及实际引用的2025版tools全文。此项只修复评分依据，生产261份源码保持身份。新正式target在 `.tmp/current-draft-qualified-reference-target-20261008/` 独立归档，原中文请求、空资料、正式HTTP与Composition Root、模型/thinking/480秒边界、32回合/48工具/2,000,000 tokens/7200秒等待及v8评分保持。预声明一个原用例一次，验证原v6当前稿分工和已固化原子交接在完整交付中被消费；覆盖及来源机制保持，不注入中间稿或新参考到生产。新target仍失败时封存并从最早责任边界审查，不因一次新评分通过增加历史产品成功分子。
 
@@ -2427,7 +2427,7 @@ Provider 响应 ID 去重：生产 89 份，输入 1,445,823、输出 213,840、
 
 首次选证正常响应在当前无claims时返回多项answered及空claim_ids，现有恢复把它改为合法ready后继续真实搜索。第二选证正常响应含多余键`:references`，既有一次结构恢复修正该键，却把r5改为answered及空claim_ids；现行类型拒绝，恢复耗尽后抛StructuredOutputFailure并传播503。两次响应finish_reason=stop，无截断。SDK输出Schema仍包含answered且claim_ids可为空，实际Python校验却要求answered必须关联当前claim；初始状态没有合法claim身份，该不变量没有在当次Schema中呈现。独立阻塞为`RESEARCH-SELECTION-STATE-CONTRACT-001`，最终v6和原子引用差异未改变该原选证契约。
 
-下一最小修复由[选证状态契约设计](../optimization/completed/research-selection-state-contract.md)拥有：按实际当前稿状态投影合法输出形状，禁止空稿阶段生成已回答身份，不重写模型语义决定；先回放同一两个实际初始输入和已有稿回归，再续接实际输出及单个原正式入口。此前累计已知4,366,388加本次为 **4,492,048 tokens**，六次旧未知保持，独立评分与生产用量不混算。完整发布矩阵和停用单元测试未运行。
+下一最小修复由[选证状态契约设计](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/research-selection-state-contract.md)拥有：按实际当前稿状态投影合法输出形状，禁止空稿阶段生成已回答身份，不重写模型语义决定；先回放同一两个实际初始输入和已有稿回归，再续接实际输出及单个原正式入口。此前累计已知4,366,388加本次为 **4,492,048 tokens**，六次旧未知保持，独立评分与生产用量不混算。完整发布矩阵和停用单元测试未运行。
 
 ### 选证状态契约局部资格与原入口恢复
 
@@ -2439,9 +2439,9 @@ Provider 响应 ID 去重：生产 89 份，输入 1,445,823、输出 213,840、
 
 `.tmp/research-selection-state-target-20261008/`原中文HTTP样本0/1，pytest退出1，3267.51秒，外层3276.4972914秒，生产入口3004.441392秒，独立评分245.7120101秒。22/32决策回合、14/48工具，answer已进入Completion，但完整用户断言未通过。47次SDK全部完成（46生产含恢复、1评分），生产722,048（599,558输入/122,490输出），评分64,760（57,130输入/7,630输出），累计786,808，无新增未知。全部轮次累计已知5,392,098，历史6个未知保持。Journal666,454与生产SDK差55,594，等于两次最终工具模型响应，由现有计量交接问题拥有。
 
-三个正式初始选证请求逐字对照canonical快照和SDKSchema，合法状态经实际writer生成4条claim，来源及覆盖消费；初始状态问题按[窄机制](../optimization/completed/research-selection-state-contract.md)固化。原子编辑保持。Finalv6第一次拒绝三方协作表达，synthesisv3消费真实旧稿与反馈后修订，第二次v6独立通过；两次当前稿请求均无previous_verification，完整段落与引用逐字一致。该分工检查点成立，整体结果失败分别计分。
+三个正式初始选证请求逐字对照canonical快照和SDKSchema，合法状态经实际writer生成4条claim，来源及覆盖消费；初始状态问题按[窄机制](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/research-selection-state-contract.md)固化。原子编辑保持。Finalv6第一次拒绝三方协作表达，synthesisv3消费真实旧稿与反馈后修订，第二次v6独立通过；两次当前稿请求均无previous_verification，完整段落与引用逐字一致。该分工检查点成立，整体结果失败分别计分。
 
-独立评分唯一factual_error：a37/a38把Stateful Tools的非规范性授权设计指导写成“MCP规范要求”，参考r3.454/r3.472已有完整限定，故不是评分输入缺口。同一正式Artifact第453行含限定、471行含授权行为，453从未进入生产模型请求；最早错误由初始writer生成，来源核验在缺限定的实际输入中继续放行。按[规范性限定取证设计](../optimization/completed/source-proof-boundary-isolation.md#生产接入与真实消费)先做责任边界诊断。报告earliest_failure记录的provider_action_missing是已恢复早期动作问题，不是本次最终语义失败责任，原字段保留。
+独立评分唯一factual_error：a37/a38把Stateful Tools的非规范性授权设计指导写成“MCP规范要求”，参考r3.454/r3.472已有完整限定，故不是评分输入缺口。同一正式Artifact第453行含限定、471行含授权行为，453从未进入生产模型请求；最早错误由初始writer生成，来源核验在缺限定的实际输入中继续放行。按[规范性限定取证设计](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/source-proof-boundary-isolation.md#L21)先做责任边界诊断。报告earliest_failure记录的provider_action_missing是已恢复早期动作问题，不是本次最终语义失败责任，原字段保留。
 
 ## 2026-10-08 规范性限定诊断与选证候选撤回
 
@@ -2449,7 +2449,7 @@ Provider 响应 ID 去重：生产 89 份，输入 1,445,823、输出 213,840、
 
 隔离selector v8首项实际缺行引用被Runtime拒绝，原校准0/3保留，SDK15,293补审计。实际错误反馈恢复并接余下已有稿及充分状态控制，协议3/3、87,635新增tokens；已有稿仍把d4:471标为有据协议要求，补证仅覆盖另一claim，目标语义资格0/1，候选撤回且未迁入生产。充分状态控制选择write，未附加全面取证义务。未进入连续writer或正式样本，不以协议通过覆盖语义失败。
 
-原始请求、实际反馈、所有SDK响应及失败见[封存结果](../../.tmp/normative-context-acquisition-20261008/REPORT.json)、[语义反例](../../.tmp/normative-context-acquisition-20261008/semantic-review.json)、[实际用量审计](../../.tmp/normative-context-acquisition-20261008/usage-audit.json)。本档115,078已知tokens，8次物理SDK请求中7完成、1未知，wrapper父记录不重复计费；连续累计5,507,176已知tokens、7次未知SDK消耗，未知不补零。实际工程身份未变化，下一责任边界由[唯一活动设计](../optimization/completed/source-proof-boundary-isolation.md#生产接入与真实消费)拥有。
+原始请求、实际反馈、所有SDK响应及失败见[封存结果](../../.tmp/normative-context-acquisition-20261008/REPORT.json)、[语义反例](../../.tmp/normative-context-acquisition-20261008/semantic-review.json)、[实际用量审计](../../.tmp/normative-context-acquisition-20261008/usage-audit.json)。本档115,078已知tokens，8次物理SDK请求中7完成、1未知，wrapper父记录不重复计费；连续累计5,507,176已知tokens、7次未知SDK消耗，未知不补零。实际工程身份未变化，下一责任边界由[唯一活动设计](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/source-proof-boundary-isolation.md#L21)拥有。
 
 ## 2026-10-08 来源归属候选反例与重复阻塞复审
 
@@ -2457,7 +2457,7 @@ Provider 响应 ID 去重：生产 89 份，输入 1,445,823、输出 213,840、
 
 首次480秒超时未知用量保留，原恢复策略取得一份响应，总逻辑655.5秒、10,153 tokens；两份物理SDK中一完成、一未知，wrapper父记录不重复计量。见[封存结果](../../.tmp/source-normative-attribution-20261008/REPORT.json)、[实发输入与语义审查](../../.tmp/source-normative-attribution-20261008/semantic-review.json)、[成本审计](../../.tmp/source-normative-attribution-20261008/usage-audit.json)。累计5,517,329已知tokens、8次未知SDK消耗。
 
-该来源候选与上一条选证候选均未解除同一归属错误，按新明确的[EVD方案复审门禁](../devSpec/change-evidence.md#72-重复阻塞先复审方案再继续)停止受影响路径的候选、生产补丁和E2E扩展。原正式结果0/1与主优化实际拒稿—修订—当前稿独立通过分别保留。[唯一设计](../optimization/completed/source-proof-boundary-isolation.md#生产接入与真实消费)已改为输入与机制复审，生产仍为选证v7、来源v1，重新准入须有新因果依据。
+该来源候选与上一条选证候选均未解除同一归属错误，按新明确的[EVD方案复审门禁](../devSpec/change-evidence.md#72-重复阻塞先复审方案再继续)停止受影响路径的候选、生产补丁和E2E扩展。原正式结果0/1与主优化实际拒稿—修订—当前稿独立通过分别保留。[唯一设计](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/source-proof-boundary-isolation.md#L21)已改为输入与机制复审，生产仍为选证v7、来源v1，重新准入须有新因果依据。
 
 
 ## 2026-10-08 核验漏放的最小充分上下文诊断
@@ -2468,7 +2468,7 @@ Provider 响应 ID 去重：生产 89 份，输入 1,445,823、输出 213,840、
 
 首项实际返回空findings，已确认的非规范性指导被写为协议要求仍未识别，语义0/1；正常stop、typed合法、无恢复或传输失败。按声明停止，正确设计指导及无限定两个后续控制均未调用，不能报告为通过或失败。1个逻辑/物理SDK，输入1,897、输出947、合计2,844 tokens，30.2秒，无新增未知；累计已知5,520,173 tokens，历史8次未知SDK消耗保留。完整输入、原始响应、语义审查及账目分别见[输入审计](../../.tmp/verifier-minimal-context-20261008/input-audit.json)、[实际结果](../../.tmp/verifier-minimal-context-20261008/diagnostic-result.json)、[审阅与SDK审计](../../.tmp/verifier-minimal-context-20261008/semantic-review.json)、[成本审计](../../.tmp/verifier-minimal-context-20261008/usage-audit.json)。
 
-该反例否定当前任务在最小充分输入下可靠承担此性质判断，以及“仅补齐限定即可解决”的充分方案；不能据独立随机判决证明裁剪致退化、唯一根因或该类任务普遍不可行。按[QLT新增门禁](../devSpec/quality-security.md#21-核验漏放先验证最小充分上下文)复审核验目标、职责、判据及输入输出契约。无新增生产修改或正式E2E，原完整用户结果0/1与主方案有效局部证据分别保持；[唯一设计](../optimization/completed/source-proof-boundary-isolation.md#生产接入与真实消费)已同步改写。
+该反例否定当前任务在最小充分输入下可靠承担此性质判断，以及“仅补齐限定即可解决”的充分方案；不能据独立随机判决证明裁剪致退化、唯一根因或该类任务普遍不可行。按[QLT新增门禁](../devSpec/quality-security.md#21-核验漏放先验证最小充分上下文)复审核验目标、职责、判据及输入输出契约。无新增生产修改或正式E2E，原完整用户结果0/1与主方案有效局部证据分别保持；[唯一设计](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/source-proof-boundary-isolation.md#L21)已同步改写。
 
 
 ## 2026-10-08 最小输入补充真实归属要求后识别
@@ -2481,7 +2481,7 @@ A1保持原127字错误授权声明、471授权原文、452标题、453非规范
 
 3个逻辑/物理SDK均完成，无恢复、传输失败或新增未知；负例2,520 tokens/41.9秒，指导正例2,233/9.0秒，协议正例1,920/7.7秒，合计6,673 tokens、模型用时58.5秒。输入合计5,523、输出1,150；累计已知5,526,846 tokens，历史8次未知消耗保持，wrapper父记录不重复计账。[账目审计](../../.tmp/verifier-input-decision-contract-20261008/usage-audit.json)拥有各项原始SDK坐标。
 
-最小有效变化是追加真实任务要求，支持任务语境影响局部性质判断的假设。历史无r4漏放与本次有r4识别是独立随机判决，不能作为确定性因果消融或稳定收益证明；本轮仍使用分析者投影的真实限定与正稿，不能证明生产自主取证、连续链或产品E2E通过。261份生产Python源码及.env身份保持，未修改生产或运行正式E2E，原用户结果0/1保留。[活动设计](../optimization/completed/source-proof-boundary-isolation.md#生产接入与真实消费)已同步输入契约和取证责任的下一步边界。
+最小有效变化是追加真实任务要求，支持任务语境影响局部性质判断的假设。历史无r4漏放与本次有r4识别是独立随机判决，不能作为确定性因果消融或稳定收益证明；本轮仍使用分析者投影的真实限定与正稿，不能证明生产自主取证、连续链或产品E2E通过。261份生产Python源码及.env身份保持，未修改生产或运行正式E2E，原用户结果0/1保留。[活动设计](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/source-proof-boundary-isolation.md#L21)已同步输入契约和取证责任的下一步边界。
 
 ## 2026-10-09 完整来源输入补充全部要求仍漏放
 
@@ -2489,7 +2489,7 @@ A1保持原127字错误授权声明、471授权原文、452标题、453非规范
 
 首项使用正式失败 c2 完整 711 字、5 片段及 9 项实际证据，沿候选 `verification_steps` 物化并逐字匹配原请求，第 453 行限定仍未给出。实际 SDK 业务消息与预声明逐字一致，全部 9 项验收要求和 r4 均进入；来源身份、原文和片段保持。核验正常 `stop`、typed 合法，返回空 `findings`，未指出既定性质支持缺口，目标识别 0/1。该反例否定依赖本次 Source 拒稿触发补证的方向；历史已有真实限定且追加 r4 的条件 3/3 按原身份保留。
 
-按停止条件，其余三个校准样本未调用，连续链和正式 E2E 均未执行；原完整用户结果 0/1 保持。新增 1 个逻辑、1 个物理 SDK，3,864 输入、545 输出，合计 4,409 tokens，12.3 秒，无恢复或新增未知；wrapper 父记录不重复计账。累计 5,531,255 已知 tokens，历史 8 次未知用量保持。[实发审计](../../.tmp/verifier-goal-context-calibration-20261009/sdk-input-audit.json)、[语义审查](../../.tmp/verifier-goal-context-calibration-20261009/full-original-review.json)、[账目](../../.tmp/verifier-goal-context-calibration-20261009/usage-audit.json)及[结果](../../.tmp/verifier-goal-context-calibration-20261009/REPORT.json)保存原始坐标。262 份当前生产 Python 文件及 `.env` 身份保持，隔离候选未迁生产。[活动设计](../optimization/completed/source-proof-boundary-isolation.md#生产接入与真实消费)已同步复审首次来源核验前的必要上下文取得与物化责任。
+按停止条件，其余三个校准样本未调用，连续链和正式 E2E 均未执行；原完整用户结果 0/1 保持。新增 1 个逻辑、1 个物理 SDK，3,864 输入、545 输出，合计 4,409 tokens，12.3 秒，无恢复或新增未知；wrapper 父记录不重复计账。累计 5,531,255 已知 tokens，历史 8 次未知用量保持。[实发审计](../../.tmp/verifier-goal-context-calibration-20261009/sdk-input-audit.json)、[语义审查](../../.tmp/verifier-goal-context-calibration-20261009/full-original-review.json)、[账目](../../.tmp/verifier-goal-context-calibration-20261009/usage-audit.json)及[结果](../../.tmp/verifier-goal-context-calibration-20261009/REPORT.json)保存原始坐标。262 份当前生产 Python 文件及 `.env` 身份保持，隔离候选未迁生产。[活动设计](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/source-proof-boundary-isolation.md#L21)已同步复审首次来源核验前的必要上下文取得与物化责任。
 
 ## 2026-10-09 逐层上下文清理与性质限定对照
 
@@ -2501,7 +2501,7 @@ C4 保持 C3 的 Prompt、稿件、r4 及授权原文，仅补入已封存真实
 
 实际 6 个逻辑及物理 SDK 完成，6 份 wrapper 父记录排除，无恢复或新增未知。C1 为 3,510 tokens，C2 为 3,458，C3 为 2,711，C4 为 5,700，指导控制为 2,427，协议控制为 1,842；合计 12,738 输入、6,910 输出、19,648 tokens，模型用时合计 140.7 秒。累计已知 5,550,903 tokens，历史 8 次未知用量保持。[SDK 审计](../../.tmp/verifier-context-denoising-20261009/sdk-input-audit.json)、[语义审查](../../.tmp/verifier-context-denoising-20261009/semantic-review.json)、[实际账目](../../.tmp/verifier-context-denoising-20261009/usage-audit.json)及[结果](../../.tmp/verifier-context-denoising-20261009/REPORT.json)拥有各项坐标。
 
-本组是分析者裁剪与真实选证投影的条件 Offline Eval。实际消息逐字匹配，Prompt、输出协议和来源保真；262 份生产 Python 及 `.env` 保持，没有生产迁移或 Product E2E。清理目标 0/3 与补事实对照 1/1 支持先审查必要信息取得和物化，不能证明唯一根因、稳定正确率或完整上下文无干扰。[唯一设计](../optimization/completed/source-proof-boundary-isolation.md#失败尝试与取舍)已同步结果和反馈措辞边界，原正式用户结果 0/1 与主方案有效机制分别保持。
+本组是分析者裁剪与真实选证投影的条件 Offline Eval。实际消息逐字匹配，Prompt、输出协议和来源保真；262 份生产 Python 及 `.env` 保持，没有生产迁移或 Product E2E。清理目标 0/3 与补事实对照 1/1 支持先审查必要信息取得和物化，不能证明唯一根因、稳定正确率或完整上下文无干扰。[唯一设计](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/source-proof-boundary-isolation.md#L58)已同步结果和反馈措辞边界，原正式用户结果 0/1 与主方案有效机制分别保持。
 
 ## 2026-10-09 通用规范性质单点的真实轨迹回放
 
@@ -2513,7 +2513,7 @@ N1 返回一个发现，绑定 c3.f2 和实际 e002／e003，指出实践建议�
 
 实际 1 个逻辑、1 个物理 SDK 完成，1 份 wrapper 父记录排除，无恢复或新增未知；输入 2,055、输出 946，共 3,001 tokens，20.5 秒。累计 **5,553,904 已知 tokens**，历史 8 次未知用量保持，不补零。262 份生产 Python 及 `.env` 未变化，候选未迁生产，连续链、正式 target、发布矩阵和停用单元测试均未执行。明确性质冲突的完整正式样本、清晰强度负例及未执行控制仍为覆盖缺口。
 
-实际请求与候选通用性见[SDK 输入审计](../../.tmp/verifier-normative-status-focus-20261009/sdk-input-audit.json)，结果及停止依据见[语义复核](../../.tmp/verifier-normative-status-focus-20261009/N1-review.json)、[成本审计](../../.tmp/verifier-normative-status-focus-20261009/usage-audit.json)与[本轮结果](../../.tmp/verifier-normative-status-focus-20261009/REPORT.json)。[唯一设计](../optimization/completed/source-proof-boundary-isolation.md#失败尝试与取舍)已同步识别与反馈分别计分、复审及恢复入口；[能力映射](../optimization/conversation-source-support.md#核验点反馈与能力用例映射)拥有归类，QLT 拥有通用规则，原完整用户结果保持 0/1。
+实际请求与候选通用性见[SDK 输入审计](../../.tmp/verifier-normative-status-focus-20261009/sdk-input-audit.json)，结果及停止依据见[语义复核](../../.tmp/verifier-normative-status-focus-20261009/N1-review.json)、[成本审计](../../.tmp/verifier-normative-status-focus-20261009/usage-audit.json)与[本轮结果](../../.tmp/verifier-normative-status-focus-20261009/REPORT.json)。[唯一设计](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/source-proof-boundary-isolation.md#L58)已同步识别与反馈分别计分、复审及恢复入口；[能力映射](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/conversation-source-support.md#L35)拥有归类，QLT 拥有通用规则，原完整用户结果保持 0/1。
 
 ## 2026-10-09 来源核验统一分类契约的首例
 
@@ -2527,7 +2527,7 @@ K1 正确发现两个缺证：c3.f2 的实施归属及建议依据缺失，引�
 
 实际 1 逻辑／物理 SDK 完成，1 份 wrapper 父记录排除，无重试或新增未知，输入 2,328、输出 2,860，共 **5,188 tokens**、57.4 秒。累计 **5,559,092 已知 tokens**，历史 8 次未知用量保持。候选增 9 删 12 行，净减 3 行是源码行数记录，不能据序列化形式声称可读性或复杂度收益；实质新增一个必填类别，没有新调用阶段、状态或接口。262 份生产 Python 保持，候选未迁入，完整发布矩阵及停用单元测试未执行。
 
-具体结果、说明反例、实发输入及用量见[结果](../../.tmp/source-finding-classification-20261009/REPORT.json)、[语义复核](../../.tmp/source-finding-classification-20261009/K1-review.json)、[SDK 审计](../../.tmp/source-finding-classification-20261009/sdk-input-audit.json)、[账目](../../.tmp/source-finding-classification-20261009/usage-audit.json)。[唯一设计](../optimization/completed/source-feedback-classification.md#失败尝试与评测校准)已同步停止及复审；显式分类未充分解除反馈阻塞，下一准入先取得实际断言解释的新因果依据。规范性质、强度明确冲突及四个未执行控制仍缺能力证据，原完整用户结果 0/1 与主方案有效局部证据保持。
+具体结果、说明反例、实发输入及用量见[结果](../../.tmp/source-finding-classification-20261009/REPORT.json)、[语义复核](../../.tmp/source-finding-classification-20261009/K1-review.json)、[SDK 审计](../../.tmp/source-finding-classification-20261009/sdk-input-audit.json)、[账目](../../.tmp/source-finding-classification-20261009/usage-audit.json)。[唯一设计](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/source-feedback-classification.md#L54)已同步停止及复审；显式分类未充分解除反馈阻塞，下一准入先取得实际断言解释的新因果依据。规范性质、强度明确冲突及四个未执行控制仍缺能力证据，原完整用户结果 0/1 与主方案有效局部证据保持。
 
 ## 2026-10-09 单项反馈说明与真实消费续接
 
@@ -2539,17 +2539,17 @@ L1=`0049` 两处缺证、L3=`0047` 搜索摘要出处缺证、L5=`0058` 回传�
 
 ## 2026-10-09 断言维度与证据关系隔离诊断
 
-归档 `.tmp/source-assertion-relation-20261009/` 在[唯一设计](../optimization/completed/source-feedback-classification.md#失败尝试与评测校准)先行后实现隔离 Source `v4-assertion-relation`、writer `v20-classification-basis`。同一次 Source 提交实际断言维度、证据关系及理由，Runtime 推导错误投影；没有新增模型阶段。六项实现前固定用例均来自 M 正式输入或同轨迹完整真实修订，实际业务输入不裁剪、不补证；候选只改变输出契约及职责内 Prompt。
+归档 `.tmp/source-assertion-relation-20261009/` 在[唯一设计](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/source-feedback-classification.md#L54)先行后实现隔离 Source `v4-assertion-relation`、writer `v20-classification-basis`。同一次 Source 提交实际断言维度、证据关系及理由，Runtime 推导错误投影；没有新增模型阶段。六项实现前固定用例均来自 M 正式输入或同轨迹完整真实修订，实际业务输入不裁剪、不补证；候选只改变输出契约及职责内 Prompt。
 
 实际执行 A1 一项，A2 至 A6 按首错停止未执行。A1 是实际续修的完整 c2、17 项证据与 6 个片段；SDK 业务 messages、Schema、usage 与冻结输入及逻辑响应一致，一次父记录不计物理调用。模型返回 13 项判断，类型、引用、范围和完整片段覆盖校验通过，错误投影为空。c2.f5 的强度关系为 `not_asserted`，原强度误拒检查点 1/1；两项规范性质正向判断却将 should／祈使式当作性质已成立的依据，实际断言及依据忠实性失败，完整资格 0/1。该失败属于实现前固定判据，不是新增成功门槛；不计为稿件明确性质冲突样本。
 
 一次完成物理 SDK，输入 4,733、输出 2,980，合计 7,713 tokens；45.8 秒，无重试或新增未知。累计 5,726,518 已知 tokens、8 次历史未知。候选准入撤回，262 份生产 Python 与 `.env` 保持；writer 实际消费未执行，没有新增 Product E2E。旧五项 5/5、原正式用户结果 0/1 与既有机制检查点分别保留。
 
-实际结果见[报告](../../.tmp/source-assertion-relation-20261009/REPORT.json)、[完整复核](../../.tmp/source-assertion-relation-20261009/A1-review.json)及[实发审计](../../.tmp/source-assertion-relation-20261009/sdk-input-audit.json)。下一准入先复审性质断言的成立条件和真实依据，详见[本轮停止结论](../optimization/completed/source-feedback-classification.md#失败尝试与评测校准)；未继续付费模型调用或生产补丁。
+实际结果见[报告](../../.tmp/source-assertion-relation-20261009/REPORT.json)、[完整复核](../../.tmp/source-assertion-relation-20261009/A1-review.json)及[实发审计](../../.tmp/source-assertion-relation-20261009/sdk-input-audit.json)。下一准入先复审性质断言的成立条件和真实依据，详见[本轮停止结论](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/source-feedback-classification.md#L54)；未继续付费模型调用或生产补丁。
 
 ## 2026-10-09 移除额外输出的直接分类验证
 
-`.tmp/source-direct-category-20261009/` 在[唯一设计](../optimization/completed/source-feedback-classification.md#失败尝试与评测校准)先行后实现隔离 Source `v5-direct-category`、writer `v21-direct-category`。删除额外判断类型、`aspect`／`relation`／`reason`、通过项记录、类别派生和输出覆盖校验，保留五类错误、定位、`error_description` 和证据引用；引用及有序范围由既有原生边界校验。相对 v4 候选三个文件增 21 删 73 行，净减 52；无生产改动。
+`.tmp/source-direct-category-20261009/` 在[唯一设计](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/source-feedback-classification.md#L54)先行后实现隔离 Source `v5-direct-category`、writer `v21-direct-category`。删除额外判断类型、`aspect`／`relation`／`reason`、通过项记录、类别派生和输出覆盖校验，保留五类错误、定位、`error_description` 和证据引用；引用及有序范围由既有原生边界校验。相对 v4 候选三个文件增 21 删 73 行，净减 52；无生产改动。
 
 预声明六项 A1 至 A6 沿前次完整正式输入及真实续修，各一次、首错停止。实际执行 2/6：A1 空发现，原强度误拒未复现，完整通过；A2 找到 c3.f2 实施及实践建议归属缺证，`insufficient_evidence`、定位及 e002／e003 正确，但说明补入“建议性实践，而非协议要求”的排他含义，与 K1 相同的说明反例复现。目标识别及类别选择 2/2，非空发现类别 1/1，非空反馈忠实性 0/1，完整资格 1/2，即已执行样本 50%；A3 至 A6 未执行，不把四项计为成功或纳入已执行准确率。
 
@@ -2561,7 +2561,7 @@ A1 输入 4,463、输出 259，4,722 tokens、10.3 秒；A2 输入 2,185、输�
 
 ## 2026-10-10 原六项直接分类用例续验完成
 
-用户明确要求“继续执行测试，实际上移除字段能达到同样的效果，就应该移除”，沿唯一设计完成原 A3 至 A6。原 A1、A2 响应和复核保持，候选 `v5-direct-category`／writer `v21-direct-category`、六项完整业务输入、模型、thinking、语义判据及 150,000 token 总上限保持；没有重采样。初始 1,800 秒墙钟在 A5 调用前触发，尚无 A5 attempt 或 SDK；记录停止后复审，四次模型实际合计 201.1 秒、23,779 tokens，剩余两项在单独 1,200 秒窗口执行，恢复依据及边界由[设计](../optimization/completed/source-feedback-classification.md#失败尝试与评测校准)拥有。
+用户明确要求“继续执行测试，实际上移除字段能达到同样的效果，就应该移除”，沿唯一设计完成原 A3 至 A6。原 A1、A2 响应和复核保持，候选 `v5-direct-category`／writer `v21-direct-category`、六项完整业务输入、模型、thinking、语义判据及 150,000 token 总上限保持；没有重采样。初始 1,800 秒墙钟在 A5 调用前触发，尚无 A5 attempt 或 SDK；记录停止后复审，四次模型实际合计 201.1 秒、23,779 tokens，剩余两项在单独 1,200 秒窗口执行，恢复依据及边界由[设计](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/source-feedback-classification.md#L54)拥有。
 
 | 用例 | 用户所需核验结果 | 实际结果 | 完整资格 |
 | --- | --- | --- | --- |
@@ -2576,13 +2576,13 @@ A1 输入 4,463、输出 259，4,722 tokens、10.3 秒；A2 输入 2,185、输�
 
 六个完成物理 SDK、六个父记录排除，40,664 tokens、270.7 秒、零重试或新增未知；累计 5,767,182 已知 tokens 与八次历史未知。A3 为 4,601 tokens／23.5 秒，A4 为 5,499／56.0 秒，A5 为 10,216／20.6 秒，A6 为 6,669／49.1 秒；首两项成本按上节原身份保留。全部业务 messages、Schema、模型及 thinking、用量、原生引用及有序片段范围校验通过。
 
-额外输出和净减 52 行维护逻辑保持移除，后续只保留直接错误分类、定位、说明和引用；整体核验尚未达到原 6/6 条件，分别处理 A2 实际断言解释及 A6 对象指代缺证漏检。对应已有通用点见[能力映射](../optimization/conversation-source-support.md#核验点反馈与能力用例映射)，不新增任务专用类别或字段。候选未迁生产，262 份生产 Python 与 `.env` 保持；没有新增 Product E2E 或 writer 模型消费，原正式用户结果 0/1 和旧五项 5/5 保留。
+额外输出和净减 52 行维护逻辑保持移除，后续只保留直接错误分类、定位、说明和引用；整体核验尚未达到原 6/6 条件，分别处理 A2 实际断言解释及 A6 对象指代缺证漏检。对应已有通用点见[能力映射](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/conversation-source-support.md#L35)，不新增任务专用类别或字段。候选未迁生产，262 份生产 Python 与 `.env` 保持；没有新增 Product E2E 或 writer 模型消费，原正式用户结果 0/1 和旧五项 5/5 保留。
 
 完整结果见[最终报告](../../.tmp/source-direct-category-20261009/REPORT.json)、[A6 复核](../../.tmp/source-direct-category-20261009/A6-review.json)及 [A6 SDK](../../.tmp/source-direct-category-20261009/A6-sdk-audit.json)。原墙钟停止见[调用前记录](../../.tmp/source-direct-category-20261009/A5-precall-budget-stop.json)，续验身份见[剩余两项计划](../../.tmp/source-direct-category-20261009/remaining-two-plan.json)。输出收敛的必要性与语义结果分别记录，不将独立随机模型结果解释为字段变化的唯一因果。
 
 ## 2026-10-10 多项输出提示与推理取舍诊断
 
-新归档 `.tmp/source-multiple-findings-20261010/` 在[唯一设计](../optimization/completed/source-feedback-classification.md#失败尝试与评测校准)先行后，只替换 v5 的既有多项输出句，隔离 Source 为 v6-multiple-findings。明确一个 findings 数组中每个独立错误占一个对象、同类别可重复，并要求发现一项后继续核查；一个文件、净增 50 个指令字符，Schema、writer、Runtime、完整业务输入及服务方配置保持。预声明 A6 双缺口与 A3 合法控制各一次、组条件 2/2，首错停止；两次逻辑调用及 40,000 新已知 tokens 上限、首调用起 1,200 秒墙钟，原 480 秒服务 deadline 和恢复保持。
+新归档 `.tmp/source-multiple-findings-20261010/` 在[唯一设计](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/source-feedback-classification.md#L54)先行后，只替换 v5 的既有多项输出句，隔离 Source 为 v6-multiple-findings。明确一个 findings 数组中每个独立错误占一个对象、同类别可重复，并要求发现一项后继续核查；一个文件、净增 50 个指令字符，Schema、writer、Runtime、完整业务输入及服务方配置保持。预声明 A6 双缺口与 A3 合法控制各一次、组条件 2/2，首错停止；两次逻辑调用及 40,000 新已知 tokens 上限、首调用起 1,200 秒墙钟，原 480 秒服务 deadline 和恢复保持。
 
 实际执行 A6 一项，仍仅输出 c3.f2 回传步骤原文缺失，insufficient_evidence、e006／e007、定位和说明均正确；c3.f4 对象指代前提未报告。双缺口识别 1/2，完整资格为已执行 0/1；已输出分类及说明各 1/1，不能覆盖漏报，A3 一项未执行。首项失败后停止，无重采样、附加补丁或生产迁移。
 
@@ -2594,7 +2594,7 @@ A1 输入 4,463、输出 259，4,722 tokens、10.3 秒；A2 输入 2,185、输�
 
 ## 2026-10-10 原核验判决依据的中性追问
 
-按用户要求说明核验器的实际决策依据及其与任务要求的关系，在[唯一设计](../optimization/completed/source-feedback-classification.md#失败尝试与评测校准)先行后执行一个隔离说明诊断。完整保留 v6 A6 实发 SDK 的三条消息和实际最终答案，作为材料向同一 mimo-v2.6-flash 模型提出三项中性问题；未提交原推理、预期分类或错误数量，不裁稿、不补证。诊断用普通中文说明输出，原 Source 任务作为复审材料，属于事后说明，不是正式 Source 请求重跑。
+按用户要求说明核验器的实际决策依据及其与任务要求的关系，在[唯一设计](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/source-feedback-classification.md#L54)先行后执行一个隔离说明诊断。完整保留 v6 A6 实发 SDK 的三条消息和实际最终答案，作为材料向同一 mimo-v2.6-flash 模型提出三项中性问题；未提交原推理、预期分类或错误数量，不裁稿、不补证。诊断用普通中文说明输出，原 Source 任务作为复审材料，属于事后说明，不是正式 Source 请求重跑。
 
 模型维持原判决：回传步骤是新增内容性前提，缺原文须报告；schema 被解释为结构化结果所使用 schema 的一般名称，认为剩余命名精度不需修复。它将该取舍联系到“只报告需要修复的实际错误”，同时承认具体命名仍需补上文。决策及任务边界分析由设计拥有；原推理中的评分猜测仍是已发生事实，后续说明不覆盖。下一步审定原稿是否确实新增具体对象身份，再确定必要缺证报告的最小修正。
 
@@ -2604,7 +2604,7 @@ A1 输入 4,463、输出 259，4,722 tokens、10.3 秒；A2 输入 2,185、输�
 
 ## 2026-10-10 标签审定后的实际断言修正两轮停止
 
-按[唯一设计](../optimization/completed/source-feedback-classification.md#失败尝试与评测校准)先审定独立评测问题：A6 一般 output schema 名称未承诺具体 outputSchema 字段身份，旧标签扩张原稿。新标签身份保留原完整输入，只要求实际回传步骤缺证及一般命名合法出口；其他五项保持原判据。原 v5 六份响应在新身份下只读复核为 5/6，A2 说明失真仍失败；原 4/6、A6 1/2 及 v6 失败不覆盖，新复核不算新模型通过或修复收益。
+按[唯一设计](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/source-feedback-classification.md#L54)先审定独立评测问题：A6 一般 output schema 名称未承诺具体 outputSchema 字段身份，旧标签扩张原稿。新标签身份保留原完整输入，只要求实际回传步骤缺证及一般命名合法出口；其他五项保持原判据。原 v5 六份响应在新身份下只读复核为 5/6，A2 说明失真仍失败；原 4/6、A6 1/2 及 v6 失败不覆盖，新复核不算新模型通过或修复收益。
 
 v7 来源目标及缺证报告口径候选、v8 既有语义概念定义候选均按 docs-first 独立冻结。v8 相对 v7 只替换现有性质强度句，净增 76 个指令字符，Schema、writer、Runtime 和用户业务数据保持。各预声明原完整六项顺序 A2、A6、A1、A3、A4、A5，每项一次、6/6 通过条件；最多六次逻辑调用、150,000 新已知 tokens、首调用起 1,800 秒，原模型、thinking、480 秒 deadline 和恢复保持，首错停止。
 
@@ -2619,27 +2619,27 @@ v7 来源目标及缺证报告口径候选、v8 既有语义概念定义候选�
 
 ## 2026-10-10 A2 决策依据的中性定位
 
-按用户要求沿 A6 的定位方式继续，先执行[唯一设计](../optimization/completed/source-feedback-classification.md#失败尝试与评测校准)预声明的隔离说明诊断。保留 v8 A2 的完整三条实发 SDK 消息及最终答案，只追问实际断言、两项解释的依据、与原任务规则的关系及维持或改变判断的条件。原 think、标签、成绩及参考答案不进入诊断请求，来源正文不补入。本轮采用普通中文说明，不重跑正式 Source，不计优化通过率。
+按用户要求沿 A6 的定位方式继续，先执行[唯一设计](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/source-feedback-classification.md#L54)预声明的隔离说明诊断。保留 v8 A2 的完整三条实发 SDK 消息及最终答案，只追问实际断言、两项解释的依据、与原任务规则的关系及维持或改变判断的条件。原 think、标签、成绩及参考答案不进入诊断请求，来源正文不补入。本轮采用普通中文说明，不重跑正式 Source，不计优化通过率。
 
 预声明一个逻辑及物理调用、零重试和结构恢复；模型 `mimo-v2.6-flash`、thinking 开启、480 秒服务 deadline、40,000 新已知 tokens、首调用起 1,200 秒安全窗口，一次响应或异常即停止。此前累计 5,805,215 已知 tokens 与八次历史未知保留。调用前冻结完整材料、问题、代码与文档身份，原 A6 标签复核和 v7、v8 失败保持原身份。归档为 `.tmp/source-a2-decision-counterquestion-20261010/`，生产 Prompt、类别、Schema、字段及运行阶段保持。
 
-实际模型维持两项判断，明确“而非要求”是自己对实践建议的对照性展开；schema 一项依据命名词面不同及先行词缺失，援引新增身份规则。对照原实际推理，任务适用歧义进一步定位到扩大实际承诺后再要求前提，语义复核及下一候选由[唯一设计](../optimization/completed/source-feedback-classification.md#失败尝试与评测校准)拥有。人工复核保持既定标签，诊断不改变原分数或形成修复通过。
+实际模型维持两项判断，明确“而非要求”是自己对实践建议的对照性展开；schema 一项依据命名词面不同及先行词缺失，援引新增身份规则。对照原实际推理，任务适用歧义进一步定位到扩大实际承诺后再要求前提，语义复核及下一候选由[唯一设计](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/source-feedback-classification.md#L54)拥有。人工复核保持既定标签，诊断不改变原分数或形成修复通过。
 
 一个逻辑及完成物理 SDK、零父记录、重试、恢复或新增未知，正常 stop；77.1 秒，3,058 输入、4,079 输出，合计 7,137 tokens。累计 5,812,352 已知 tokens 与八次历史未知。实际请求与冻结材料逐字一致，262 份生产 Python 及 .env 保持。结果见[报告](../../.tmp/source-a2-decision-counterquestion-20261010/REPORT.json)、[实发审计](../../.tmp/source-a2-decision-counterquestion-20261010/sdk-audit.json)、[答复](../../.tmp/source-a2-decision-counterquestion-20261010/answer.txt)及[复核](../../.tmp/source-a2-decision-counterquestion-20261010/review.json)。
 
 ## 2026-10-10 实际承诺判据回放首项停止
 
-按[先行设计](../optimization/completed/source-feedback-classification.md#失败尝试与评测校准)，隔离 Source `v9-semantic-premises` 仅重组既有实际断言与必要前提判据，净增 70 个指令字符；五类、最简说明、引用、Schema、writer v21 及 Runtime 保持。原六项完整真实阶段输入、`actual-assertion-v2` 判据、顺序 A2、A6、A1、A3、A4、A5、每项一次和 6/6 条件均在调用前冻结。上限六个逻辑调用、150,000 新已知 tokens、首调用起 1,800 秒，原模型、thinking、480 秒 deadline 及正式恢复保持。
+按[先行设计](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/source-feedback-classification.md#L54)，隔离 Source `v9-semantic-premises` 仅重组既有实际断言与必要前提判据，净增 70 个指令字符；五类、最简说明、引用、Schema、writer v21 及 Runtime 保持。原六项完整真实阶段输入、`actual-assertion-v2` 判据、顺序 A2、A6、A1、A3、A4、A5、每项一次和 6/6 条件均在调用前冻结。上限六个逻辑调用、150,000 新已知 tokens、首调用起 1,800 秒，原模型、thinking、480 秒 deadline 及正式恢复保持。
 
 A2 成功恢复后的最终输出仅报告 c3.f2 的实施方及建议归属缺证，类别、e002／e003、定位和原生校验正确；本次没有误拒一般 schema 名称。说明仍将实践建议写成“规范性质（建议而非要求）”，并要求确认实践建议还是规范要求，按原反馈忠实性判据失败。已执行完整资格 0/1，已输出实际目标类别 1/1、反馈忠实性 0/1，五项未执行；组条件未满足，候选停止并撤回，不迁生产。
 
 一个逻辑调用、两笔物理 SDK，其中首次传输失败、原机制重试一次后正常 stop，两条父记录排除。成功物理响应 2,338 输入、1,653 输出，合计 3,991 已知 tokens；首次没有响应及用量，新增一笔未知。logical 输入／输出聚合为 null，已知合计不等于完整费用。逻辑耗时 321.4 秒，累计 5,816,343 已知 tokens、九次未知（原历史八次加本次一次）。服务恢复保留原失败记录，语义结果按最终完整实际输出验收；没有换 Prompt、补证或语义失败后重采样。
 
-实发两笔完整消息、Schema、版本、模型、thinking、成功用量及片段引用范围审计通过；262 份生产 Python 和 .env 保持。原单次成功审计脚本未执行，新增恢复审计覆盖实际两笔请求和未知用量；审计修正没有改变评分或模型结果。没有新 Product E2E、writer 消费或单元测试。结果见[报告](../../.tmp/source-actual-premise-20261010/REPORT.json)、[实发恢复审计](../../.tmp/source-actual-premise-20261010/A2-sdk-audit.json)、[语义复核](../../.tmp/source-actual-premise-20261010/A2-review.json)、[传输复核](../../.tmp/source-actual-premise-20261010/transport-review.json)及[差异](../../.tmp/source-actual-premise-20261010/candidate-diff.patch)。下一任务复审由[唯一设计](../optimization/completed/source-feedback-classification.md#失败尝试与评测校准)拥有。
+实发两笔完整消息、Schema、版本、模型、thinking、成功用量及片段引用范围审计通过；262 份生产 Python 和 .env 保持。原单次成功审计脚本未执行，新增恢复审计覆盖实际两笔请求和未知用量；审计修正没有改变评分或模型结果。没有新 Product E2E、writer 消费或单元测试。结果见[报告](../../.tmp/source-actual-premise-20261010/REPORT.json)、[实发恢复审计](../../.tmp/source-actual-premise-20261010/A2-sdk-audit.json)、[语义复核](../../.tmp/source-actual-premise-20261010/A2-review.json)、[传输复核](../../.tmp/source-actual-premise-20261010/transport-review.json)及[差异](../../.tmp/source-actual-premise-20261010/candidate-diff.patch)。下一任务复审由[唯一设计](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/source-feedback-classification.md#L54)拥有。
 
 ## 2026-10-10 三类分类框架删除的条件诊断
 
-用户询问移除三类归属要求能否使解释准确，按[先行设计](../optimization/completed/source-feedback-classification.md#失败尝试与评测校准)执行一次人工输入条件诊断。实际 v9 Source 输入没有独立的用户验收项，只从待核验稿及同步片段删除 28 字分类框架，378 字改为 350 字；保留“应用/客户端实现层面的实践建议”等全部实质说明，以及完整五项证据、来源身份、Schema 包装和 Source Prompt。该稿经过人工删除，不登记为正式核验能力用例、真实阶段回放或优化成功；原六项结果保持。
+用户询问移除三类归属要求能否使解释准确，按[先行设计](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/source-feedback-classification.md#L54)执行一次人工输入条件诊断。实际 v9 Source 输入没有独立的用户验收项，只从待核验稿及同步片段删除 28 字分类框架，378 字改为 350 字；保留“应用/客户端实现层面的实践建议”等全部实质说明，以及完整五项证据、来源身份、Schema 包装和 Source Prompt。该稿经过人工删除，不登记为正式核验能力用例、真实阶段回放或优化成功；原六项结果保持。
 
 预声明一个逻辑及物理 SDK，零重试和结构恢复，模型、thinking 及 480 秒 deadline 保持，40,000 新已知 tokens、首调用起 1,200 秒安全窗口，一次响应或异常即停止。实际一个 native 请求、零父记录，全部实发 kwargs 与冻结对照一致；480.3 秒后触发 `ModelCallDeadlineExceeded`，没有响应、核验输出或决策记录。解释是否改变、缺证是否忠实及是否误拒均未验证，不能计解释失败或通过。具体超时原因未确认，没有追加尝试。
 
@@ -2647,7 +2647,7 @@ A2 成功恢复后的最终输出仅报告 c3.f2 的实施方及建议归属缺�
 
 ## 2026-10-10 分类框架条件输入续验与说明
 
-用户要求继续验证并分析推理及追问，按[先行设计](../optimization/completed/source-feedback-classification.md#失败尝试与评测校准)在新身份 `.tmp/source-triad-context-resume-20261010/` 恢复条件诊断。逐字复用上轮完整三条 native 消息、350 字条件稿及五项证据，不再删改、补证或更换 Source v9。上限两个逻辑、三个物理 SDK、80,000 新已知 tokens、首调用起 1,800 秒；Source 非 deadline 服务失败最多恢复一次，相同 deadline 再次出现即停止。完整有效输出后只做一次中性说明，零重试，原推理、成绩及人工判据不进入追问。
+用户要求继续验证并分析推理及追问，按[先行设计](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/source-feedback-classification.md#L54)在新身份 `.tmp/source-triad-context-resume-20261010/` 恢复条件诊断。逐字复用上轮完整三条 native 消息、350 字条件稿及五项证据，不再删改、补证或更换 Source v9。上限两个逻辑、三个物理 SDK、80,000 新已知 tokens、首调用起 1,800 秒；Source 非 deadline 服务失败最多恢复一次，相同 deadline 再次出现即停止。完整有效输出后只做一次中性说明，零重试，原推理、成绩及人工判据不进入追问。
 
 Source 第一笔正常 stop，126.6 秒、2,304 输入及 4,342 输出，合计 6,646 tokens，零恢复或新增未知。只输出 c3.f2 的缺证，类别、e002／e003、范围及原生校验正确，一般 schema 名称未误拒；说明仍增加“非规范的实践建议”。该条件观察与对应推理的语义复核由设计拥有，不计正式能力用例通过、不改原六项分数。随后中性说明按预声明材料调用一次，480.1 秒触发 `ModelCallDeadlineExceeded`，没有新答复、推理或可确认用量；HTTP 200 响应头已在 9.3 秒到达，超时位于完整响应体等待边界，具体生成及传输原因未确认。本轮没有追加恢复或重采样，原超时仍保留原身份。
 
@@ -2657,7 +2657,7 @@ Source 第一笔正常 stop，126.6 秒、2,304 输入及 4,342 输出，合计 
 
 ## 2026-10-10 追问完整载荷与正文增量诊断
 
-按[传输先行设计](../optimization/model-provider-transport.md#2026-10-10-实际调用与响应字节诊断)在 `.tmp/provider-body-diagnosis-20261010/` 逐字复用上述已超时的完整 `question-request.json`。保持模型、thinking、480 秒整体 deadline、零重试及同一生产 SDK 方法；只读观察实际请求 JSON 与响应原字节，不裁稿、不补证、不改 Prompt。预声明 A 完整返回即结束付费调用；只有服务或协议结果不完整且复审后才进入 B，B 仅增 `stream=true`。上限两个逻辑及物理调用、80,000 新已知 tokens、首调用起 1,200 秒及单调用 16 MiB。
+按[传输先行设计](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/model-provider-transport.md#L267)在 `.tmp/provider-body-diagnosis-20261010/` 逐字复用上述已超时的完整 `question-request.json`。保持模型、thinking、480 秒整体 deadline、零重试及同一生产 SDK 方法；只读观察实际请求 JSON 与响应原字节，不裁稿、不补证、不改 Prompt。预声明 A 完整返回即结束付费调用；只有服务或协议结果不完整且复审后才进入 B，B 仅增 `stream=true`。上限两个逻辑及物理调用、80,000 新已知 tokens、首调用起 1,200 秒及单调用 16 MiB。
 
 实际 A 一次正常 `stop`，41.57 秒，2,788 输入及 2,606 输出，合计 5,394 tokens，推理计量 1,221；零重试、结构恢复及新增未知。9.09 秒收到 HTTP 200，gzip 解压后约每五秒一字节换行，41.56 秒到达完整有效 JSON。实发载荷与冻结请求展开后完全一致，完整原正文与 SDK 解析一致；完整中文说明及实际推理已保存。B 条件不成立，未发 SSE 请求。本轮证明该完整请求当前可正常完成，历史超时原因及语义结果由各自设计拥有，不以保活或服务恢复计核验能力通过。
 
@@ -2665,7 +2665,7 @@ Source 第一笔正常 stop，126.6 秒、2,304 输入及 4,342 输出，合计 
 
 ## 2026-10-10 规范性质解释依据的中性续问
 
-按[先行诊断](../optimization/completed/source-feedback-classification.md#失败尝试与评测校准)在 `.tmp/source-status-basis-followup-20261010/` 完整继承上述说明调用的两条原消息，并将其实际中文答复作为 assistant，再追加两个中性问题。问题询问“实践建议”到“非规范”的依据、其他读法，以及分类与解释怎样适用原核验规则；允许维持或修改。原推理、评分和预期纠正没有注入，原 Source 三条消息、实际 findings、350 字条件稿和五项证据保持。该输入延续人工条件诊断，不是正式 Source 重跑或新核验能力用例。
+按[先行诊断](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/source-feedback-classification.md#L54)在 `.tmp/source-status-basis-followup-20261010/` 完整继承上述说明调用的两条原消息，并将其实际中文答复作为 assistant，再追加两个中性问题。问题询问“实践建议”到“非规范”的依据、其他读法，以及分类与解释怎样适用原核验规则；允许维持或修改。原推理、评分和预期纠正没有注入，原 Source 三条消息、实际 findings、350 字条件稿和五项证据保持。该输入延续人工条件诊断，不是正式 Source 重跑或新核验能力用例。
 
 预声明一次逻辑及物理调用、零重试及结构恢复，同一模型、thinking 和 480 秒整体 deadline，40,000 新已知 tokens、首调用起 1,200 秒及 16 MiB 正文上限，一次响应或异常即停止。实际一次 `stop`，151.33 秒，4,372 输入、12,541 输出，合计 16,913 tokens，推理计量 10,226；新增未知零。完整实发四条消息、前次实际答复、原正文和 SDK 解析审计通过。未重新评分原六项，未宣告解释或生产优化通过；新增决策依据和下一方案由唯一设计拥有。
 
@@ -2673,31 +2673,31 @@ Source 第一笔正常 stop，126.6 秒、2,304 输入及 4,342 输出，合计 
 
 ## 2026-10-10 已确认承诺候选的完整真实回放
 
-按[先行设计](../optimization/completed/source-feedback-classification.md#失败尝试与评测校准)冻结 Source `v10-confirmed-commitment`，仅重组实际承诺及说明规则，净增 104 个指令字符；五字段、五类别、writer v21、Runtime 保持。原完整真实六项、Schema、`actual-assertion-v2` 标签及顺序 A2、A6、A1、A3、A4、A5 逐字保持，不使用 350 字人工条件稿，不注入推理、追问或评分。上限六逻辑、150,000 新已知 tokens、首调用起 1,800 秒，原模型、thinking、480 秒 deadline 与恢复不变，首错停止。
+按[先行设计](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/source-feedback-classification.md#L54)冻结 Source `v10-confirmed-commitment`，仅重组实际承诺及说明规则，净增 104 个指令字符；五字段、五类别、writer v21、Runtime 保持。原完整真实六项、Schema、`actual-assertion-v2` 标签及顺序 A2、A6、A1、A3、A4、A5 逐字保持，不使用 350 字人工条件稿，不注入推理、追问或评分。上限六逻辑、150,000 新已知 tokens、首调用起 1,800 秒，原模型、thinking、480 秒 deadline 与恢复不变，首错停止。
 
 A2 实际 c3.f2 缺证分类、e002／e003、定位及原生校验正确；未再误拒一般 schema 名称，也未新增非规范或协议排他关系。说明仍把“推荐/最佳实践”称为规范性质，并要求该性质前提，混淆既定性质与强度定义及实际待证承诺。沿原所有发现说明正确的判据，目标缺证识别与类别 1/1，反馈忠实性 0/1，完整资格 0/1。其余五项未执行，原组 6/6 条件未达，候选停止，不迁生产。
 
-一个逻辑与物理 SDK，排除一个父记录，2,399 输入、8,791 输出，11,190 tokens，服务方推理 8,629 tokens，191.04 秒，无恢复及新增未知。累计 5,856,486 已知 tokens、十一次未知。完整实发消息、Schema、版本、模型、thinking 和用量均与冻结身份一致；262 份生产 Python、.env 保持，没有 Product E2E、writer 消费或单元测试。推理初次提取的父响应重复遍历问题已复用现有文件核对，没有重调用。结果见[报告](../../.tmp/source-confirmed-commitment-20261010/REPORT.json)、[语义复核](../../.tmp/source-confirmed-commitment-20261010/A2-review.json)、[实发审计](../../.tmp/source-confirmed-commitment-20261010/A2-sdk-audit.json)及[原完整输入审计](../../.tmp/source-confirmed-commitment-20261010/input-audit.json)。下一决策定位由[唯一设计](../optimization/completed/source-feedback-classification.md#失败尝试与评测校准)拥有，不能改变原成绩。
+一个逻辑与物理 SDK，排除一个父记录，2,399 输入、8,791 输出，11,190 tokens，服务方推理 8,629 tokens，191.04 秒，无恢复及新增未知。累计 5,856,486 已知 tokens、十一次未知。完整实发消息、Schema、版本、模型、thinking 和用量均与冻结身份一致；262 份生产 Python、.env 保持，没有 Product E2E、writer 消费或单元测试。推理初次提取的父响应重复遍历问题已复用现有文件核对，没有重调用。结果见[报告](../../.tmp/source-confirmed-commitment-20261010/REPORT.json)、[语义复核](../../.tmp/source-confirmed-commitment-20261010/A2-review.json)、[实发审计](../../.tmp/source-confirmed-commitment-20261010/A2-sdk-audit.json)及[原完整输入审计](../../.tmp/source-confirmed-commitment-20261010/input-audit.json)。下一决策定位由[唯一设计](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/source-feedback-classification.md#L54)拥有，不能改变原成绩。
 
 ## 2026-10-10 完整 A2 前提含义的中性定位
 
-按[先行设计](../optimization/completed/source-feedback-classification.md#失败尝试与评测校准)做一次普通说明诊断，完整继承 v10 A2 的三条实发消息、378 字真实稿、五项证据及实际最终反馈，不注入推理、评分或参考修正。固定 MiMo、thinking、480 秒 deadline；一次逻辑／物理，零重试与结构修复，上限 40,000 新已知 tokens、1,200 秒、16 MiB 响应记录。
+按[先行设计](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/source-feedback-classification.md#L54)做一次普通说明诊断，完整继承 v10 A2 的三条实发消息、378 字真实稿、五项证据及实际最终反馈，不注入推理、评分或参考修正。固定 MiMo、thinking、480 秒 deadline；一次逻辑／物理，零重试与结构修复，上限 40,000 新已知 tokens、1,200 秒、16 MiB 响应记录。
 
-模型继续混用性质与推荐，并在结尾明确以候选“同一类别证明共同缺口”规则为不区分两者的依据。该候选规则逻辑错误及撤回、下一方案准入由[设计复审](../optimization/completed/source-feedback-classification.md#失败尝试与评测校准)拥有；人工说明不是新的正式核验能力输入，不改变 v10 0/1 或旧六项成绩。
+模型继续混用性质与推荐，并在结尾明确以候选“同一类别证明共同缺口”规则为不区分两者的依据。该候选规则逻辑错误及撤回、下一方案准入由[设计复审](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/source-feedback-classification.md#L54)拥有；人工说明不是新的正式核验能力输入，不改变 v10 0/1 或旧六项成绩。
 
 正常 `stop`，2,982 输入、9,647 输出，12,629 tokens，其中推理 7,161 tokens，220.44 秒，零新增未知。累计 5,869,115 已知 tokens、十一次未知。完整 wire、原消息及反馈保真，HTTP 200，约五秒换行心跳，220.41 秒取得完整 JSON，字节与 SDK 一致；262 份生产 Python、.env、v10 封存保持，没有 Product E2E、writer 消费或单元测试。见[报告](../../.tmp/source-premise-meaning-followup-20261010/REPORT.json)、[实发审计](../../.tmp/source-premise-meaning-followup-20261010/sdk-audit.json)、[决策复核](../../.tmp/source-premise-meaning-followup-20261010/interpretation-review.json)及[实际答复](../../.tmp/source-premise-meaning-followup-20261010/A-content.txt)。
 
 ## 2026-10-10 前提先于类别的纠错回放
 
-按[先行设计](../optimization/completed/source-feedback-classification.md#失败尝试与评测校准)冻结 Source `v11-premise-before-category`，仅纠正 v10 类别证明前提的错误规则，净增 19 个指令字符，五字段、五类别、writer、Runtime 保持。原完整真实六项、Schema、`actual-assertion-v2` 标签和顺序逐字保持，不注入追问或参考答案；固定 MiMo、thinking、480 秒 deadline 与原恢复，各项一次，上限六逻辑、150,000 新已知 tokens、首调用起 1,800 秒，首错停止。
+按[先行设计](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/source-feedback-classification.md#L54)冻结 Source `v11-premise-before-category`，仅纠正 v10 类别证明前提的错误规则，净增 19 个指令字符，五字段、五类别、writer、Runtime 保持。原完整真实六项、Schema、`actual-assertion-v2` 标签和顺序逐字保持，不注入追问或参考答案；固定 MiMo、thinking、480 秒 deadline 与原恢复，各项一次，上限六逻辑、150,000 新已知 tokens、首调用起 1,800 秒，首错停止。
 
-A2 返回三项缺证发现：c3.f2 的实施方缺证成立，却追加不由协议规定的含义；同片段另一发现把建议写成非规范性；c3.f3 再把一般 output schema 名称当作具体字段身份而误拒。原生形状、相关引用及定位通过，实际实施方缺证类别正确，完整发现及说明不合格，完整资格 0/1；其余五项未执行，原组 6/6 条件未达，候选停止并撤回。不能因三个类别值均为 `insufficient_evidence` 计作三项正确分类，结果与任务结构复审由[唯一设计](../optimization/completed/source-feedback-classification.md#失败尝试与评测校准)拥有。
+A2 返回三项缺证发现：c3.f2 的实施方缺证成立，却追加不由协议规定的含义；同片段另一发现把建议写成非规范性；c3.f3 再把一般 output schema 名称当作具体字段身份而误拒。原生形状、相关引用及定位通过，实际实施方缺证类别正确，完整发现及说明不合格，完整资格 0/1；其余五项未执行，原组 6/6 条件未达，候选停止并撤回。不能因三个类别值均为 `insufficient_evidence` 计作三项正确分类，结果与任务结构复审由[唯一设计](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/source-feedback-classification.md#L54)拥有。
 
 一个逻辑／物理，排除一个父记录，2,415 输入、11,355 输出，13,770 tokens，其中推理 10,968 tokens，351.83 秒，正常 `stop`，零恢复及新增未知。累计 5,882,885 已知 tokens、十一次未知。实发完整消息、版本、Schema、模型、thinking 与用量审计通过；262 份生产 Python、.env 和旧封存保持，没有 Product E2E、writer 消费或单元测试。见[报告](../../.tmp/source-premise-before-category-20261010/REPORT.json)、[逐项复核](../../.tmp/source-premise-before-category-20261010/A2-review.json)、[实发审计](../../.tmp/source-premise-before-category-20261010/A2-sdk-audit.json)及[完整输入身份](../../.tmp/source-premise-before-category-20261010/input-audit.json)。
 
 ## 2026-10-10 核验任务与语义判据校准
 
-按[先行复审](../optimization/completed/source-feedback-classification.md#失败尝试与评测校准)建立独立标签身份 `semantic-support-v3`，逐字保持原六项完整真实输入。评价实际缺口、分类及完整说明的含义，允许明确限定的歧义解释；确定新增规范排他、强度或具体字段身份仍失败，不因术语词面不同自动判新增事实。缺前提只计充分性识别，不计规范性质比较通过。
+按[先行复审](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/source-feedback-classification.md#L54)建立独立标签身份 `semantic-support-v3`，逐字保持原六项完整真实输入。评价实际缺口、分类及完整说明的含义，允许明确限定的歧义解释；确定新增规范排他、强度或具体字段身份仍失败，不因术语词面不同自动判新增事实。缺前提只计充分性识别，不计规范性质比较通过。
 
 本轮先验证旧三个归档的封印与全部文件，再只读复核真实输出，未调用模型。v5 原 4/6、旧审定 5/6 保持，新身份下仍为 5/6；v10 原 0/1 保持，新身份下 A2 为 1/1，其余五项没有历史输出；v11 原 0/1 保持，新身份下仍为 0/1。v10 的完整解释指向建议性及实施方依据缺失，术语混用单独观察；v11 明确非规范性及具体字段身份的新增断言仍失败。不同版本不合并计算准确率，也不把重审计为新模型修复。
 
@@ -2709,7 +2709,7 @@ A2 返回三项缺证发现：c3.f2 的实施方缺证成立，却追加不由�
 
 ## 2026-10-10 分析归属放行依据的中性诊断
 
-按[先行设计](../optimization/completed/source-feedback-classification.md#失败尝试与评测校准)提交 v12 A2 的完整实际三条消息、378 字稿、五项证据及最终空发现作为说明数据。两个问题询问归属的直接支持、语义推导及规则依据，允许维持或修正；原推理、标签、评分和人工纠正不提交。原 MiMo、thinking、480 秒 deadline 一次普通说明，零重试及结构修复，上限 40,000 新已知 tokens、1,200 秒、16 MiB；首响应或异常停止。
+按[先行设计](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/source-feedback-classification.md#L54)提交 v12 A2 的完整实际三条消息、378 字稿、五项证据及最终空发现作为说明数据。两个问题询问归属的直接支持、语义推导及规则依据，允许维持或修正；原推理、标签、评分和人工纠正不提交。原 MiMo、thinking、480 秒 deadline 一次普通说明，零重试及结构修复，上限 40,000 新已知 tokens、1,200 秒、16 MiB；首响应或异常停止。
 
 实际一次正常 `stop`，2,557 输入、8,582 输出，合计 11,139 tokens，其中推理 6,612；418.45 秒，零恢复及新增未知。实发 wire、完整原请求及实际答复保真，HTTP 与 SDK 完整正文一致。答复把动作位置、另一条款的主体及模态对照、一般命名保护和无明确反证组合为放行依据；适用范围复审和下一候选由唯一设计拥有。说明不是新的正式 Source 核验，原 v12 完整 0/1 保持。
 
@@ -2717,33 +2717,33 @@ A2 返回三项缺证发现：c3.f2 的实施方缺证成立，却追加不由�
 
 ## 2026-10-10 对应关系支持回放及一般名称误拒
 
-按[先行设计](../optimization/completed/source-feedback-classification.md#失败尝试与评测校准)冻结隔离 Source `v13-relation-support`。只改变目标和转述／推导边界，1,082 字符比 v12 增 101；五字段、五类别、Schema、writer 和 Runtime 保持。原六项完整真实业务输入及 `semantic-support-v3` 判据不变，顺序 A2、A6、A1、A3、A4、A5，各一次；原模型、thinking、480 秒 deadline 和恢复保持，上限六逻辑、150,000 新已知 tokens、首调用起 1,800 秒，首错停止。
+按[先行设计](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/source-feedback-classification.md#L54)冻结隔离 Source `v13-relation-support`。只改变目标和转述／推导边界，1,082 字符比 v12 增 101；五字段、五类别、Schema、writer 和 Runtime 保持。原六项完整真实业务输入及 `semantic-support-v3` 判据不变，顺序 A2、A6、A1、A3、A4、A5，各一次；原模型、thinking、480 秒 deadline 和恢复保持，上限六逻辑、150,000 新已知 tokens、首调用起 1,800 秒，首错停止。
 
 A2 准确报告实施方及建议性依据不足，说明保持无法确认与补证／澄清出口，没有确定新增非规范或排除协议，也未误拒一般名称，完整 1/1。A6 正确识别工具输出回传步骤缺证，但另把一般 output schema 名称当具体身份，新增一项缺证误报，完整 0/1。已执行完整资格 1/2，其余四项未执行，原组 6/6 未达，候选撤回。预声明真实缺证识别及其类别 2/2，三项发现实际正确 2/3；不同分母不混算，也不据合法枚举值声明分类全对。
 
-两次逻辑及物理 SDK、两个父记录排除，5,011 输入、3,516 输出，合计 8,527 tokens、104.87 秒，零恢复及新增未知。累计 5,910,062 已知 tokens、十一次历史未知；本次任务校准及后续四次物理调用共 27,177 新已知 tokens。完整 SDK、Schema、模型、thinking 与原生校验通过，生产源码、`.env` 和旧封印保持；没有 Product E2E、writer 消费或单元测试。余下功能名称边界复审由[唯一设计](../optimization/completed/source-feedback-classification.md#失败尝试与评测校准)拥有，不继续同方向补句。
+两次逻辑及物理 SDK、两个父记录排除，5,011 输入、3,516 输出，合计 8,527 tokens、104.87 秒，零恢复及新增未知。累计 5,910,062 已知 tokens、十一次历史未知；本次任务校准及后续四次物理调用共 27,177 新已知 tokens。完整 SDK、Schema、模型、thinking 与原生校验通过，生产源码、`.env` 和旧封印保持；没有 Product E2E、writer 消费或单元测试。余下功能名称边界复审由[唯一设计](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/source-feedback-classification.md#L54)拥有，不继续同方向补句。
 
 ## 2026-10-11 一般名称与具体身份判据的中性定位
 
-按[先行设计](../optimization/completed/source-feedback-classification.md#失败尝试与评测校准)，一次说明消费 v13 A6 完整实际 SDK 请求、653 字稿、七项证据及两项实际发现；不提交推理、标签、人工评分或纠正意见，允许维持或修正。保持原 generic SDK、MiMo、thinking、480 秒 deadline，零重试和结构修复，最多一逻辑／物理、40,000 新已知 tokens、1,200 秒及 16 MiB 正文。该说明不是正式 Source 回放，不计能力准确率；原 v13 完整 1/2、其余四项未执行保持。
+按[先行设计](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/source-feedback-classification.md#L54)，一次说明消费 v13 A6 完整实际 SDK 请求、653 字稿、七项证据及两项实际发现；不提交推理、标签、人工评分或纠正意见，允许维持或修正。保持原 generic SDK、MiMo、thinking、480 秒 deadline，零重试和结构修复，最多一逻辑／物理、40,000 新已知 tokens、1,200 秒及 16 MiB 正文。该说明不是正式 Source 回放，不计能力准确率；原 v13 完整 1/2、其余四项未执行保持。
 
-正常返回并维持第二项发现；解释将一般命名限定为身份已独立成立的对象，将限定词回答“是哪一个”当成具体身份。实际答复及原记录支持复审这条附加前提，不证明唯一隐藏因果。修正边界由[身份绑定判据](../optimization/completed/source-feedback-classification.md#失败尝试与评测校准)拥有，不能把说明理解作为修复成功。
+正常返回并维持第二项发现；解释将一般命名限定为身份已独立成立的对象，将限定词回答“是哪一个”当成具体身份。实际答复及原记录支持复审这条附加前提，不证明唯一隐藏因果。修正边界由[身份绑定判据](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/source-feedback-classification.md#L54)拥有，不能把说明理解作为修复成功。
 
 3,610 输入、6,063 输出，合计 9,673 tokens，其中推理 3,737；87.75 秒，一物理，零重试及新增未知。HTTP 200、线载荷、gzip 正文与 SDK 原生响应一致，生产 Python、`.env` 和旧封印保持；累计 5,919,735 已知 tokens、十一次历史未知，没有 writer 消费、新 Product E2E 或单元测试。见[报告](../../.tmp/source-schema-basis-followup-20261011/REPORT.json)、[实际答复](../../.tmp/source-schema-basis-followup-20261011/A-content.txt)、[实发审计](../../.tmp/source-schema-basis-followup-20261011/sdk-audit.json)和[说明复核](../../.tmp/source-schema-basis-followup-20261011/interpretation-review.json)。
 
 ## 2026-10-11 身份绑定判据的完整真实首项失败
 
-按[重新准入设计](../optimization/completed/source-feedback-classification.md#失败尝试与评测校准)冻结 v14，只替换身份句，指令 1,082 增至 1,139 字符（增 57）；原六项完整真实输入、v3 判据、五字段五类别、writer、Schema、Runtime 和模型配置保持。预声明顺序 A6、A2、A1、A3、A4、A5，各一次，6/6 通过；六逻辑、150,000 新已知 tokens、首调用起 1,800 秒，首语义、协议或服务失败停止。
+按[重新准入设计](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/source-feedback-classification.md#L54)冻结 v14，只替换身份句，指令 1,082 增至 1,139 字符（增 57）；原六项完整真实输入、v3 判据、五字段五类别、writer、Schema、Runtime 和模型配置保持。预声明顺序 A6、A2、A1、A3、A4、A5，各一次，6/6 通过；六逻辑、150,000 新已知 tokens、首调用起 1,800 秒，首语义、协议或服务失败停止。
 
-A6 正确报告回传步骤缺证，又将一般功能名称确定为对象绑定而误拒。目标真缺证与类别 1/1，全部发现正确 1/2，完整资格 0/1，其余五项未执行；v13 A2 的原通过保持，不计为本版本通过。候选撤回，仅继续[最小上下文诊断](../optimization/completed/source-feedback-classification.md#失败尝试与评测校准)，不追加提示补丁。
+A6 正确报告回传步骤缺证，又将一般功能名称确定为对象绑定而误拒。目标真缺证与类别 1/1，全部发现正确 1/2，完整资格 0/1，其余五项未执行；v13 A2 的原通过保持，不计为本版本通过。候选撤回，仅继续[最小上下文诊断](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/source-feedback-classification.md#L54)，不追加提示补丁。
 
 一次逻辑及物理、一个父记录排除，2,822 输入、2,256 输出，合计 5,078 tokens、32.25 秒，零重试及新增未知；累计 5,924,813 已知 tokens、十一次历史未知。完整业务消息、Schema、模型、thinking、用量与原生范围校验通过，生产和 `.env` 保持，没有 writer 消费、新 Product E2E 或单元测试。见[报告](../../.tmp/source-identity-binding-20261011/REPORT.json)、[逐项复核](../../.tmp/source-identity-binding-20261011/A6-review.json)及[实发审计](../../.tmp/source-identity-binding-20261011/A6-sdk-audit.json)。
 
 ## 2026-10-11 功能名称的最小上下文诊断结果
 
-按[先行设计](../optimization/completed/source-feedback-classification.md#失败尝试与评测校准)，从完整真实 v14 A6 只保留 c3.f4 原段 127 字、e004／e005 逐字原文及来源身份，移除其余三段和五项证据。Source 指令、Schema 类型、SDK、MiMo、thinking、480 秒 deadline 与恢复保持，不增加事实、标签、旧推理或理想反馈。最多一次逻辑／物理、40,000 新已知 tokens、首调用起 1,200 秒，一响应或异常即停止。
+按[先行设计](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/source-feedback-classification.md#L54)，从完整真实 v14 A6 只保留 c3.f4 原段 127 字、e004／e005 逐字原文及来源身份，移除其余三段和五项证据。Source 指令、Schema 类型、SDK、MiMo、thinking、480 秒 deadline 与恢复保持，不增加事实、标签、旧推理或理想反馈。最多一次逻辑／物理、40,000 新已知 tokens、首调用起 1,200 秒，一响应或异常即停止。
 
-返回一项 `insufficient_evidence`，仍把一般名称确定为对象选取，要求补完整指代。移除这些其他材料未消除同类判断；本样本是裁剪诊断，不计真实用例准确率、A6 通过或生产准入。任务中功能角色与特定对象绑定的读法及标签边界由[唯一复审](../optimization/completed/source-feedback-classification.md#失败尝试与评测校准)拥有；没有下一候选准入。
+返回一项 `insufficient_evidence`，仍把一般名称确定为对象选取，要求补完整指代。移除这些其他材料未消除同类判断；本样本是裁剪诊断，不计真实用例准确率、A6 通过或生产准入。任务中功能角色与特定对象绑定的读法及标签边界由[唯一复审](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/source-feedback-classification.md#L54)拥有；没有下一候选准入。
 
 1,581 输入、555 输出，合计 2,136 tokens、10.75 秒，一物理、一个父记录排除，零重试及新增未知；累计 5,926,949 已知 tokens、十一次历史未知。本轮共三物理、16,887 新已知 tokens，唯一正式完整阶段回放 v14 为 0/1、其余五项未执行；v13 A2 的原 1/1 保持，不混算不同版本或诊断。实发与范围校验通过，生产和 `.env` 保持，没有 writer 消费、新 Product E2E 或单元测试。见[报告](../../.tmp/source-schema-minimal-context-20261011/REPORT.json)、[裁剪差异](../../.tmp/source-schema-minimal-context-20261011/input-diff.patch)、[实际响应](../../.tmp/source-schema-minimal-context-20261011/M1-response.json)、[实发审计](../../.tmp/source-schema-minimal-context-20261011/M1-sdk-audit.json)及[观察复核](../../.tmp/source-schema-minimal-context-20261011/M1-review.json)。
 
@@ -2751,7 +2751,7 @@ A6 正确报告回传步骤缺证，又将一般功能名称确定为对象绑�
 
 ## 2026-10-24 Code Agent 参数生产接入与两轮验证
 
-唯一机制与预声明见 [Python Spec §3.7](../optimization/to_verify/python-data-analysis-tool.md#37-code-agent-直接参数的接入与验证2026-10-24)，实施决定见 [ADR0043](../adr/0043-direct-code-agent-tool-parameters.md)。
+唯一机制与预声明见 [Python Spec §3.7](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/python-data-analysis-tool.md#L371)，实施决定见 [ADR0043](../adr/0043-direct-code-agent-tool-parameters.md)。
 
 | 边界 | 实际结果 |
 | --- | --- |
@@ -2768,7 +2768,7 @@ A6 正确报告回传步骤缺证，又将一般功能名称确定为对象绑�
 
 ## 2026-10-24 文件 ID 简化的局部验证
 
-唯一设计与逐项外部依据见 [Python Spec §3.8](../optimization/to_verify/python-data-analysis-tool.md#38-文件选择只提交现有-id2026-10-24)，协议决定见 [ADR 0044](../adr/0044-model-artifact-id-selection.md)。公开文件工具由模型提交已有 ID，Runtime 保留完整身份／权限／版本及冻结事实；本轮未引入短 ID 表、持久工作区或自动参数修复。
+唯一设计与逐项外部依据见 [Python Spec §3.8](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/python-data-analysis-tool.md#L411)，协议决定见 [ADR 0044](../adr/0044-model-artifact-id-selection.md)。公开文件工具由模型提交已有 ID，Runtime 保留完整身份／权限／版本及冻结事实；本轮未引入短 ID 表、持久工作区或自动参数修复。
 
 | 证据 | 当前结果与边界 |
 | --- | --- |
@@ -2813,7 +2813,7 @@ A6 正确报告回传步骤缺证，又将一般功能名称确定为对象绑�
 
 ## 2026-10-24 用量未知不停止的完整 LongDS 验证（已停止并评分）
 
-按用户明确授权移除用量统计不完整停止线，当前方案和固定验收由[用量未知不再单独停止，并继续完整验证](../optimization/to_verify/verify_results/longds-analysis.md#6-用量未知不再单独停止并继续完整验证)拥有。模型／摘要的整份真实失败阶段回放从拒绝变为允许，479,230 已知 tokens、原未知标记和封存保持；三份真实采集评分准入及 SDK 全载荷不变检查通过，独立审查无阻断。没有新增单元测试或付费准备调用。
+按用户明确授权移除用量统计不完整停止线，当前方案和固定验收由[用量未知不再单独停止，并继续完整验证](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/verify_results/longds-analysis.md#6-用量未知不再单独停止并继续完整验证)拥有。模型／摘要的整份真实失败阶段回放从拒绝变为允许，479,230 已知 tokens、原未知标记和封存保持；三份真实采集评分准入及 SDK 全载荷不变检查通过，独立审查无阻断。没有新增单元测试或付费准备调用。
 
 新轨迹使用独立身份 `.tmp/usage-nonblocking-longds-20261024/`，北京时间 15:33:36 启动，生成 PID 15876；首个实际 SDK 已核对 adaptive＋medium。计划原 36 轮、17→18 新进程恢复、direct＋none，未知费用继续单列，60M 生成／2M Judge 阈值只约束已知消费。仍为 `unverified_flow_capture`、`release_eligible=false`。本次 16:22:23 生成退出，16:25:16 评分完成：14 请求、13 交付、22 未执行，13 份回答评分 11 份正确，第 2／5 轮为 0。第 14 轮最终提交的两次 `json_object` 请求均返回 Markdown，JSON 解析及原修复失败，正式入口返回 503；响应及费用完整，不是本次用量门禁停止。生成 113 次／15,282,805 tokens，新增 Judge 13 次／51,689 tokens，未知均 0；49 次 Python 为 38 成功、10 失败、1 超时。未到 17→18 恢复或自然压缩，最大单次实际输入 272,105 tokens；旧 medium 首轮失败不改写。详情见[本次最终报告](../../.tmp/usage-nonblocking-longds-20261024/report.json)。
 
@@ -2836,36 +2836,36 @@ A6 正确报告回传步骤缺证，又将一般功能名称确定为对象绑�
 
 预声明的中英文正式入口各一次均通过：原CSV前两行原文及12个列名正确，实际模型为MiMo Flash、thinking enabled、direct/none。独立捕获`.tmp/md28/zh/`和`.tmp/md28/en/`均已停止封存；共6次物理请求、42,337已知tokens、未知0、53.203秒、评分调用0。该结果只验证本次排版接入和既定读取用户结果，不是完整研究核验或task2正确率改善。
 
-全资源与真实阶段输入对照覆盖33条双语模板、360条保持资源、1个新增包装、15个SDK请求物化及当前17工具／18动作／14阶段Schema；原句、变量、JSON和criterion保持。机制由[固化方案](../optimization/completed/prompt-markdown-presentation.md)拥有，源码身份、实际请求与审查边界见[验证记录](../optimization/to_verify/verify_results/prompt-markdown.md)。task2另有原冻结身份，成绩与费用没有混入本次smoke。
+全资源与真实阶段输入对照覆盖33条双语模板、360条保持资源、1个新增包装、15个SDK请求物化及当前17工具／18动作／14阶段Schema；原句、变量、JSON和criterion保持。机制由[固化方案](../optimization/completed/prompt-markdown-presentation.md)拥有，源码身份、实际请求与审查边界见[验证记录](../optimization/completed/prompt-markdown-presentation.md#验证与经验)。task2另有原冻结身份，成绩与费用没有混入本次smoke。
 
 
 ## 2026-11-02 统一核验的空会话连续前三轮
 
 按用户要求不执行新隔离验证；接入统一目标／回答核验后，从原第一问、CSV和空会话经正式HTTP及真实模型连续三轮一次。3/3交付，原LongDS分[1,0,1]，用户结果及必要反事实为通过／失败／失败。第二问多列不在前八名单的尼日利亚；第三问多选美国且集中度方向错误，原评分明确忽略额外美国而给1，原分保留。目标写入前时序、回执绑定、有序历史及SDK输入成立；6次核验均放行，拒绝修复、读取、非业务出口和压缩未触发。
 
-生成20次／647,537 tokens，评分3次／14,800，新增未知0、资格新调用0；累计285次／12,175,683已知、旧未知1保留。冻结581文件，运行及评分期间源码不变。不运行单元测试，不计完整六轮、语义修复或发布通过。唯一明细见[记录§31](../optimization/to_verify/verify_results/analysis-correctness.md#31-统一目标与回答核验的空会话连续前三轮)。
+生成20次／647,537 tokens，评分3次／14,800，新增未知0、资格新调用0；累计285次／12,175,683已知、旧未知1保留。冻结581文件，运行及评分期间源码不变。不运行单元测试，不计完整六轮、语义修复或发布通过。唯一明细见[记录§31](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/verify_results/analysis-correctness.md#L847)。
 
 ## 2026-11-03 目标与回答核验职责分离的连续前三轮
 
-按[Spec §9.14](../optimization/to_verify/analysis-goal-maintenance.md#914-分离目标核验与回答核验的职责及历史)从原第一问、CSV及空会话经正式HTTP一次连续三轮，未隔离核验或注入历史模型输出。三轮均交付，原MiMo Pro独立分[1,1,1]；预声明用户结果与必要反事实为通过／通过／失败。第三轮明确只有英国法国达标，却以美国补第三交付名额；原评分忽略额外项，不能代替该必要反事实。两类历史隔离、主循环接续及16份真实核验报告／回执绑定成立，压力压缩未触发。接入与语义结果分别记录，不取发布资格。
+按[Spec §9.14](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/analysis-goal-maintenance.md#L1176)从原第一问、CSV及空会话经正式HTTP一次连续三轮，未隔离核验或注入历史模型输出。三轮均交付，原MiMo Pro独立分[1,1,1]；预声明用户结果与必要反事实为通过／通过／失败。第三轮明确只有英国法国达标，却以美国补第三交付名额；原评分忽略额外项，不能代替该必要反事实。两类历史隔离、主循环接续及16份真实核验报告／回执绑定成立，压力压缩未触发。接入与语义结果分别记录，不取发布资格。
 
-生成43次／2232926已知tokens／未知0；评分辅助脚本先有1次网络派发前的本地失败，保留原meter记录，恢复原计数边界后实际3次评分／16834已知tokens／未知0。新实际模型46次／2249760已知，评分及原参考未进入Runtime。完整结果、逐次误拒／漏放、恢复依据和累计费用由[记录§34](../optimization/to_verify/verify_results/analysis-correctness.md#34-分离目标与回答核验的空会话连续前三轮)拥有，停止本轮新模型实验，不以重采覆盖失败。
+生成43次／2232926已知tokens／未知0；评分辅助脚本先有1次网络派发前的本地失败，保留原meter记录，恢复原计数边界后实际3次评分／16834已知tokens／未知0。新实际模型46次／2249760已知，评分及原参考未进入Runtime。完整结果、逐次误拒／漏放、恢复依据和累计费用由[记录§34](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/verify_results/analysis-correctness.md#L961)拥有，停止本轮新模型实验，不以重采覆盖失败。
 
 ## 2026-11-03 当前实现的task2全量尝试
 
 用户授权全量34轮，保持生产源码、模型和原题，从空会话经正式HTTP连续执行一次；实际请求3轮、正常交付2轮，独立原分[1,0]。第二轮把候选名单比较缩成展示前五，漏报德国、保留数报2而非4、退出者错报加拿大／法国／澳大利亚；目标与回答核验均放行。第三轮两次修订调用将整数段号写为字符串，Runtime返回limitation，后31轮未执行，未完成全量，不把未回答或未执行轮次补0分。
 
-生成32次／1377224已知tokens／未知1，独立评分2次／6930／未知0；新增34次实际调用／1384154已知，累计466次／19477051已知（生成19289026、评分188025），旧provider未知1与本次未知1分别保留。原始输入、两类历史与581文件源码保真审计成立，压缩及第六轮未到达。唯一结果见[记录§35](../optimization/to_verify/verify_results/analysis-correctness.md#35-当前实现的task2全量连续运行)，旧完整34轮及前三轮成绩不覆盖。
+生成32次／1377224已知tokens／未知1，独立评分2次／6930／未知0；新增34次实际调用／1384154已知，累计466次／19477051已知（生成19289026、评分188025），旧provider未知1与本次未知1分别保留。原始输入、两类历史与581文件源码保真审计成立，压缩及第六轮未到达。唯一结果见[记录§35](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/verify_results/analysis-correctness.md#L1012)，旧完整34轮及前三轮成绩不覆盖。
 
 ## 2026-11-03 普通回答沿原循环完整重提
 
-按[Spec §9.16](../optimization/to_verify/analysis-goal-maintenance.md#916-回答拒稿后沿原循环重新生成)及ADR0049移除普通答案按段修订工具，从原第一问、CSV及正式HTTP空会话连续前三轮一次，全部正常交付。原MiMo分[1,1,0]、用户结果通过／通过／失败；第三轮仍以不满足成长条件的比利时补第三名额，目标与回答核验均放行。25份实际SDK无旧工具、主循环与两类历史绑定审计通过；三份回答各一次通过，回答拒稿后重生成及自然压缩未触发，不宣称该恢复分支或整体语义通过。
+按[Spec §9.16](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/analysis-goal-maintenance.md#L1262)及ADR0049移除普通答案按段修订工具，从原第一问、CSV及正式HTTP空会话连续前三轮一次，全部正常交付。原MiMo分[1,1,0]、用户结果通过／通过／失败；第三轮仍以不满足成长条件的比利时补第三名额，目标与回答核验均放行。25份实际SDK无旧工具、主循环与两类历史绑定审计通过；三份回答各一次通过，回答拒稿后重生成及自然压缩未触发，不宣称该恢复分支或整体语义通过。
 
-生成25次／847494已知tokens，原独立评分3次／12810，新增未知均0；合计28次／860304，累计494次／20337355已知（生成20136520、评分200835），旧provider未知2及本地派发前失败保持。候选580文件全程冻结，独立审查问题闭合；首次零模型prepare资源集合不一致及顺序恢复另留原件，不属于生成重采。完整依据由[记录§36](../optimization/to_verify/verify_results/analysis-correctness.md#36-普通回答改为原循环完整重提的连续前三轮)拥有。本次计划仅前三轮，原题其余31轮没有执行或补0分。
+生成25次／847494已知tokens，原独立评分3次／12810，新增未知均0；合计28次／860304，累计494次／20337355已知（生成20136520、评分200835），旧provider未知2及本地派发前失败保持。候选580文件全程冻结，独立审查问题闭合；首次零模型prepare资源集合不一致及顺序恢复另留原件，不属于生成重采。完整依据由[记录§36](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/verify_results/analysis-correctness.md#L1054)拥有。本次计划仅前三轮，原题其余31轮没有执行或补0分。
 
 ## 2026-11-03 原循环重生成实现的task2第3轮后停止
 
-原计划34轮，用户中途要求第三轮后暂停；前2轮正常交付，第3轮40次主决策、30次回答核验均退回，正式limitation。第4—34轮未发出，独立评分0次，原分为空。真实反馈及完整稿重提已自然触发但无成功收敛链；原话、当前Goal及职责历史审计成立，无上下文绑定问题，未触发压缩。生成89次／7715814已知tokens／新增未知1，累计583次／28053169已知；历史未知2保持。原采集器记录终态后已退出，完整原件与静止副本已seal，不能冒称有第17轮恢复检查点或直接跳过第三轮接第四轮。唯一结果见[记录§37](../optimization/to_verify/verify_results/analysis-correctness.md#37-原循环重生成实现的task2在第3轮后停止)。
+原计划34轮，用户中途要求第三轮后暂停；前2轮正常交付，第3轮40次主决策、30次回答核验均退回，正式limitation。第4—34轮未发出，独立评分0次，原分为空。真实反馈及完整稿重提已自然触发但无成功收敛链；原话、当前Goal及职责历史审计成立，无上下文绑定问题，未触发压缩。生成89次／7715814已知tokens／新增未知1，累计583次／28053169已知；历史未知2保持。原采集器记录终态后已退出，完整原件与静止副本已seal，不能冒称有第17轮恢复检查点或直接跳过第三轮接第四轮。唯一结果见[记录§37](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/verify_results/analysis-correctness.md#L1092)。
 
 ## 2026-11-04 逐次回答目标绑定与核验上下文
 
@@ -2873,4 +2873,4 @@ A6 正确报告回传步骤缺证，又将一般功能名称确定为对象绑�
 
 完整真实阶段投影分组为旧轨迹前 3 轮 42/42、旧第 9 轮 10/10、新两轮 28/28（均含中英文模板，合计 80 项，不等于 80 个独立 E2E）。回答分别绑定当时已接受目标的原 passed 回执；同用户轮目标第 9 版修订为第 10 版时，旧回答仍绑定第 9 版。新核验中文消息与实发 wire 逐条一致，失败反馈和 canonical facts 保持。自然压缩及目标失败后独占修改工具的门禁不在此次证据内，英文不外推真实模型效果。
 
-评审指出原采集器只检查数字出现，原 `e2e/report.json` 的自动通过结论需结合独立复核使用，不能单独作为结果门禁。当前固定算术断言检查明确结果、冲突／否定和首问 Python 方法，对封存两份正确交付及九份错误反事实完成 11/11；权威复核结果为 `outcome-qualification-final/report.json`，新增模型 0，原采集封印不改写。完整机制、失败摘要与范围见[固化方案](../optimization/completed/verification-context-goal-binding.md)，本次不取得整体产品发布资格或改变 task2 原分。
+评审指出原采集器只检查数字出现，原 `e2e/report.json` 的自动通过结论需结合独立复核使用，不能单独作为结果门禁。当前固定算术断言检查明确结果、冲突／否定和首问 Python 方法，对封存两份正确交付及九份错误反事实完成 11/11；权威复核结果为 `outcome-qualification-final/report.json`，新增模型 0，原采集封印不改写。完整机制、失败摘要与范围见[固化方案](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/verification-context-goal-binding.md)，本次不取得整体产品发布资格或改变 task2 原分。

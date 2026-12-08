@@ -303,8 +303,8 @@ TRANSLATIONS = {
         template='Policy prohibits permission scope {scope}.',
     ),
     'policy.tool_confirmation': PromptTranslation(
-        source_version='2026-10-27.v1', version='2026-10-27.v1',
-        template='Tool {tool_name} is a high-risk operation and requires user confirmation before execution.',
+        source_version='2026-12-08.v1', version='2026-12-08.v1',
+        template='Deployment policy requires your approval before running {tool_name}.',
     ),
     'policy.agent_confirmation': PromptTranslation(
         source_version='2026-10-27.v1', version='2026-10-27.v1',

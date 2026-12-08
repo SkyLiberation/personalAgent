@@ -7,8 +7,7 @@ from pydantic import Field, TypeAdapter
 from personal_agent.application.artifacts.models import artifact_file_path
 from personal_agent.application.bash_execution.models import (
     BASH_JOB_LIST_DEFAULT_LIMIT, BASH_JOB_LIST_MAX_LIMIT, BASH_SHARED_INPUTS_DIR, BASH_TEMP_DIR, BashArgs,
-    BashForegroundArgs, BashJobAccepted, BashJobPage, BashJobStatus, BashJobSummary, BashModel, BashToolResult,
-    BashWorkspaceFileAction, Digest,
+    BashJobAccepted, BashJobPage, BashJobStatus, BashJobSummary, BashModel, BashShellArgs, BashToolResult, Digest,
 )
 from personal_agent.application.bash_execution.service import BashExecutionService
 from personal_agent.kernel.contracts.background import DeferredWorkRef
@@ -82,7 +81,7 @@ def build_bash_tool(
         )
     elif service.profile.persistent_bash:
         tool_description = prompts.render("bash_execution.persistent_bash", temp_dir=BASH_TEMP_DIR)
-    elif service.profile.task_workspace is not None:
+    elif service.profile.task_workspace:
         tool_description = prompts.render("bash_execution.task_workspace", temp_dir=BASH_TEMP_DIR)
     else:
         tool_description = prompts.get("bash_execution.description").template
@@ -92,7 +91,7 @@ def build_bash_tool(
     @tool(
         "bash",
         description=tool_description,
-        args_schema=BashArgs if service.background_enabled else BashForegroundArgs,
+        args_schema=BashArgs if service.background_enabled else BashShellArgs,
         response_format="content_and_artifact",
         extras={"strict": False, "result_contract": (
             _background_result_contract(prompts) if service.background_enabled else BASH_RESULT
@@ -109,7 +108,6 @@ def build_bash_tool(
         description: str,
         config: RunnableConfig,
         workdir: str = ".",
-        workspace_file: BashWorkspaceFileAction | None = None,
         run_in_background: bool = False,
     ):
         context = require_gateway_context(config, prompts=prompts)
@@ -119,7 +117,7 @@ def build_bash_tool(
             result = service.execute(
                 BashArgs.model_validate(
                     {"command": command, "description": description, "workdir": workdir,
-                     "workspace_file": workspace_file, "run_in_background": run_in_background}, context=prompts,
+                     "run_in_background": run_in_background}, context=prompts,
                 ),
                 execution_scope=context.execution_scope,
                 action_id=context.tool_call_id,

@@ -4,6 +4,7 @@ from collections.abc import Callable
 from functools import partial
 from typing import Protocol
 
+from personal_agent.capabilities.contracts.model import ModelAttemptRecord
 from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal, SessionId
 from personal_agent.kernel.prompt_registry import PromptCatalog
 
@@ -26,12 +27,14 @@ class ConversationDiagnostics:
         self, *, authorize: Callable[[AuthenticatedPrincipal], None], read_turn: Callable[[str], InteractionTrace | None],
         read_revision: RevisionReader, session_runs: SessionRunsReader, load_request: ModelRequestReader,
         load_response: ModelResponseReader, load_audit: TurnAuditReader, prompts: PromptCatalog,
+        load_wire: Callable[[str, str, ModelAttemptRecord], str],
     ) -> None:
         self._authorize = authorize
         self._read_turn = read_turn
         self._read_revision = read_revision
         self._session_runs = session_runs
         self._load_audit = load_audit
+        self._load_wire = load_wire
         self._read_metrics = partial(read_metrics_snapshot, load_model_request=load_request,
                                      load_model_response=load_response, load_revision=read_revision)
         self._history = InvocationHistory(read_revision, load_request, prompts)
@@ -57,6 +60,15 @@ class ConversationDiagnostics:
     def invocation_history(self, turn_id: str, invocation_id: str, *, principal: AuthenticatedPrincipal,
                            node: str | None, search: str | None) -> InvocationHistoryView:
         return self._history.read(self._turn(principal, turn_id), invocation_id, node=node, search=search)
+
+    def attempt_request(self, turn_id: str, invocation_id: str, attempt_id: str, *,
+                        principal: AuthenticatedPrincipal) -> str:
+        trace = self._turn(principal, turn_id)
+        record = next((item for item in trace.model_decisions if item.invocation_id == invocation_id), None)
+        attempt = next((item for item in record.attempts if item.attempt_id == attempt_id), None) if record else None
+        if attempt is None:
+            raise ConversationOperationNotFound("模型尝试不存在")
+        return self._load_wire(turn_id, invocation_id, attempt)
 
     def session_metrics(self, session_id: SessionId, *, principal: AuthenticatedPrincipal, include_audit: bool) -> SessionMetricsView:
         self._authorize(principal)

@@ -162,11 +162,11 @@ def personal(gateway, port, out, question, result, health, selection, *, session
             deployment = sandbox.deployment(WEB_OWNER_PRINCIPAL, session_id,
                                             timeout_seconds=WALL_SECONDS, max_total_tokens=BUDGET.max_total_tokens,
                                             workspace=workspace)
-            deployment_path = out / "bash-deployment.json"
+            deployment_path = out / "workspace-sandbox.json"
             write(deployment_path, deployment.model_dump(mode="json"))
             result["bash_tool"] = {"registered": False}
         env = runner.product_environment(out, connection, [server], Path(".env"),
-                                         bash_deployment=deployment_path)
+                                         workspace_deployment=deployment_path)
         api_key = env["PERSONAL_AGENT_WEB_OWNER_KEY"]
         if web_allowed_domains is not None:
             env["PERSONAL_AGENT_WEB_SEARCH_ALLOWED_DOMAINS"] = ",".join(web_allowed_domains)
@@ -265,7 +265,8 @@ def personal(gateway, port, out, question, result, health, selection, *, session
         if deployment is not None:
             evidence = case_tools.bash_tool_evidence(out, trace)
             result["bash_tool"].update(evidence)
-            if evidence["authorization_digest"] != deployment.authorization.authorization_digest:
+            authorization = deployment.bash_authorization()
+            if authorization is None or evidence["authorization_digest"] != authorization.authorization_digest:
                 raise RuntimeError(f"Required local tool {EXECUTE_BASH} is not authorized for the benchmark conversation")
             if evidence["tool_request_count"] and not evidence["visible_request_count"]:
                 raise RuntimeError(f"Required local tool {EXECUTE_BASH} was absent from all model tool requests")

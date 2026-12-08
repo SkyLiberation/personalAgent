@@ -8,24 +8,28 @@ from dataclasses import dataclass
 from functools import partial
 from typing import Annotated, Literal, Protocol
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
 from personal_agent.kernel.contracts.background import ParentTaskBinding
 from personal_agent.kernel.contracts.resource import ResourceRef
 from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal, SessionId, TurnId
 
 from personal_agent.application.artifacts.models import ArtifactResourceItem
+from personal_agent.application.workspace.sandbox import SandboxSelection
 
 from ..artifact_sources import delivery_resource_items
-from ..models import ActionObservation, ArtifactSourceInput, ConversationTurnDisposition, ConversationWorkingPlan, InteractionTrace
+from ..errors import ConversationFailureDetail
+from ..models import ActionObservation, ArtifactSourceInput, ConversationTurnDisposition, InteractionTrace
+from ..plan_mode import PlanChange, PlanModeSelection, PlanReview, PlanReviewResolution
 from ..session_goal import SessionGoalView
 from ..session_inbox import DeliveryStatus, SessionInputReceipt
 from ..session_model import SessionModelChange
 from ..session_goal import GoalRoundSource
 from ..task_identity import is_task_origin
+from ..todo import TodoSnapshot, TodoVersionRef
 from .activity import ActivityChange, TurnActivity, TurnActivityFacts
 from .visible_messages import MessageSlot, VisibleMessage
-from ..workspace_changes import WorkspaceChangeConfirmation
+from ..interaction_views import PendingInteraction
 
 
 class _Record(BaseModel):
@@ -80,8 +84,20 @@ class DeferredChange(_Record):
     revision: int | None = None
 
 
+class TodoChange(_Record):
+    kind: Literal["todo"] = "todo"
+    todo_ref: TodoVersionRef
+    trace_revision: int = Field(ge=1)
+
+
+class SessionSandboxModeChanged(_Record):
+    kind: Literal["sandbox_mode"] = "sandbox_mode"
+    selection: SandboxSelection
+
+
 Change = Annotated[
-    TurnChange | InputChange | GoalChange | DeferredChange | ActivityChange | SessionModelChange,
+    TurnChange | InputChange | GoalChange | DeferredChange | ActivityChange | SessionModelChange | PlanChange | TodoChange
+    | SessionSandboxModeChanged,
     Field(discriminator="kind"),
 ]
 
@@ -109,14 +125,40 @@ class SessionObservationRead:
     goal: SessionGoalView | None
     goal_changed: bool = False
     reset: bool = False
+    plan_selection: PlanModeSelection | None = None
+    plan_selection_changed: bool = False
+    sandbox_mode: SandboxSelection | None = None
+
+
+class ModelRetryView(_Record):
+    retry_at: AwareDatetime
+
+
+class PlanModeView(_Record):
+    plan_id: str
+    phase: Literal["planning", "review", "approved", "cancelled"]
+    reviews: tuple[PlanReview, ...] = ()
+    decisions: tuple[PlanReviewResolution, ...] = ()
+
+
+def visible_plan_mode(trace: InteractionTrace) -> PlanModeView | None:
+    mode = trace.plan_mode
+    if mode is None:
+        return None
+    closed_steps = {step.step_no for step in trace.main_steps if step.consumed}
+    reviews = tuple(review for review in mode.reviews if review.step_no in closed_steps)
+    published_revisions = {review.revision for review in reviews}
+    decisions = tuple(item for item in mode.decisions if item.revision in published_revisions)
+    phase = "planning" if mode.phase == "review" and trace.pending_plan_review is None else mode.phase
+    return PlanModeView(plan_id=mode.plan_id, phase=phase, reviews=reviews, decisions=decisions)
 
 
 class ObservedTurn(_Record):
     turn_id: TurnId
     job_result_origin_turn_id: TurnId | None = None
     goal_round: GoalRoundSource | None = None
-    pending_plan: ConversationWorkingPlan | None = None
-    pending_confirmation: WorkspaceChangeConfirmation | None = None
+    pending_interaction: PendingInteraction | None = None
+    plan_mode: PlanModeView | None = None
     messages: tuple[VisibleMessage, ...]
     input_artifacts: tuple[ArtifactResourceItem, ...] = ()
     resources: tuple[ArtifactResourceItem, ...] = ()
@@ -125,8 +167,10 @@ class ObservedTurn(_Record):
     number: int
     revision: int
     closed_steps: tuple[int, ...]
-    working_plan: ConversationWorkingPlan | None = None
+    todo: TodoSnapshot | None = None
     task_origin: bool = False
+    model_retry: ModelRetryView | None = None
+    failure: ConversationFailureDetail | None = None
 
     @property
     def active_reply(self) -> VisibleMessage | None:
@@ -142,16 +186,18 @@ class ArtifactItemReader(Protocol):
                  owner: AuthenticatedPrincipal) -> ArtifactResourceItem: ...
 
 
-def project_observed_turn(fact: TurnObservationFact, *, read_artifact: ArtifactItemReader) -> ObservedTurn:
+def project_observed_turn(
+    fact: TurnObservationFact, *, read_artifact: ArtifactItemReader,
+    read_todo: Callable[[InteractionTrace], TodoSnapshot | None],
+) -> ObservedTurn:
     """Project a pinned turn without entering execution, recovery or delivery verification."""
     trace = fact.trace
     activity = TurnActivityFacts(trace, fact.waiting, fact.deferred_closed)
-    pending = activity.workspace_approval
+    pending = activity.pending_interaction
     receipt = trace.workspace_changes[-1].receipt if trace.workspace_changes else None
-    plan = activity.plan_review
     resources = ()
     if (pending is None and (receipt is None or receipt.status == "applied")
-            and (trace.final_message is not None or (plan is None and fact.deferred_closed))):
+            and (trace.final_message is not None or fact.deferred_closed)):
         notices = tuple(notice for item in trace.inputs if isinstance(item, ActionObservation)
                         for notice in (item.deferred_notice, item.job_output_notice) if notice is not None)
         resources = delivery_resource_items(trace.principal, notices,
@@ -160,12 +206,13 @@ def project_observed_turn(fact: TurnObservationFact, *, read_artifact: ArtifactI
     return ObservedTurn(
         turn_id=trace.turn_id, number=fact.number, revision=trace.revision, task_origin=is_task_origin(trace),
         goal_round=trace.goal_round, job_result_origin_turn_id=trace.job_result.origin.turn_id if trace.job_result else None,
-        pending_plan=plan.working_plan_snapshot if plan else None,
-        working_plan=plan.working_plan_snapshot if plan else trace.working_plan,
-        pending_confirmation=(WorkspaceChangeConfirmation(command_digest=pending.command.digest,
-                              changes=pending.command.arguments.changes) if pending else None),
+        pending_interaction=pending,
+        plan_mode=visible_plan_mode(trace),
+        todo=read_todo(trace),
         disposition=activity.disposition, activity=activity.view(), messages=fact.messages, resources=resources,
-        closed_steps=tuple(item.step_no for item in trace.model_decisions if item.step_no is not None and item.consumed),
+        closed_steps=tuple(item.step_no for item in trace.main_steps if item.consumed),
+        model_retry=ModelRetryView(retry_at=trace.pending_model_retry.retry_at) if trace.pending_model_retry else None,
+        failure=trace.failure,
         input_artifacts=tuple(item.resource for item in trace.inputs if isinstance(item, ArtifactSourceInput)
                              and item.resource.resource_ref in input_refs and item.resource.resource_ref.owner == trace.principal),
     )
@@ -178,6 +225,8 @@ class ObservationSnapshot(_Record):
     turns: tuple[ObservedTurn, ...]
     inputs: tuple[SessionInputReceipt, ...]
     goal: SessionGoalView
+    plan_selection: PlanModeSelection | None = None
+    sandbox_mode: SandboxSelection | None = None
     reset: bool = False
 
 
@@ -190,6 +239,9 @@ class ObservationChanges(_Record):
     turns: tuple[ObservedTurn, ...]
     inputs: tuple[SessionInputReceipt, ...]
     goal: SessionGoalView | None = None
+    plan_selection: PlanModeSelection | None = None
+    plan_selection_changed: bool = False
+    sandbox_mode: SandboxSelection | None = None
 
 
 class ObservationCursorError(ValueError):
@@ -237,6 +289,9 @@ class SessionObservation:
         turns = tuple(self._project(fact) for fact in view.turns)
         if after is None or view.reset:
             return ObservationSnapshot(session_id=session_id, as_of_seq=view.through, cursor=current,
-                turns=turns, inputs=view.inputs, goal=view.goal or SessionGoalView(goal=None), reset=view.reset)
+                turns=turns, inputs=view.inputs, goal=view.goal or SessionGoalView(goal=None), reset=view.reset,
+                plan_selection=view.plan_selection, sandbox_mode=view.sandbox_mode)
         return ObservationChanges(session_id=session_id, after_seq=after, through_seq=view.through, cursor=current,
-            items=view.commits, turns=turns, inputs=view.inputs, goal=view.goal if view.goal_changed else None)
+            items=view.commits, turns=turns, inputs=view.inputs, goal=view.goal if view.goal_changed else None,
+            plan_selection=view.plan_selection, plan_selection_changed=view.plan_selection_changed,
+            sandbox_mode=view.sandbox_mode)

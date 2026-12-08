@@ -1,8 +1,20 @@
 """MiniMax model-specific thinking and sampling support."""
 
+from personal_agent.capabilities.contracts.model_failure import ProviderFailureReason
 from personal_agent.kernel.model_provider import ChatModelCapabilities, ModelProviderConfigurationError
 
+from .failure import ProviderError
 from .openai_compatible import ChatParameters, OpenAICompatiblePolicy
+
+
+def minimax_failure(error: ProviderError) -> ProviderFailureReason | None:
+    # MiniMax's Token Plan endpoint embeds 2056 in a rate-limit envelope.
+    if error.status == 429 and error.error_type == "rate_limit_error":
+        message = error.message.strip().casefold()
+        if (message.endswith("(2056)") and "token plan" in message
+                and any(fragment in message for fragment in ("用量上限", "usage limit", "quota"))):
+            return "quota_exhausted"
+    return None
 
 
 class MiniMaxPolicy(OpenAICompatiblePolicy):

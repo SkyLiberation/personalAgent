@@ -14,6 +14,7 @@ from .models import ActionObservation, DecisionFeedback, InteractionInput, Inter
 from .ports import ConversationRevisionStore, InteractionToolPort
 from .resource_projection import readable_resource_refs
 from .tool_step import ToolStepCall, ToolStepHandler
+from .todo_tools import readable_todo_artifact_refs
 
 
 ARTIFACT_READ_HANDLER = "artifact_read.v1"
@@ -77,7 +78,8 @@ class ArtifactReadContribution:
         eligible = False
         if success:
             ref = ResourceRef.model_validate(payload["resource_ref"])
-            eligible = ref not in recorded_history_artifact_refs(task_traces(trace, self._journal))
+            eligible = (ref not in recorded_history_artifact_refs(task_traces(trace, self._journal))
+                        and ref not in readable_todo_artifact_refs(trace, self._journal))
             payload = {"ok": True, **payload}
         return ActionObservation(kind="tool_result", action_id=action.action_id, capability_id=action.tool_name,
                                  status="succeeded" if success else "failed", payload=payload, evidence_eligible=eligible)

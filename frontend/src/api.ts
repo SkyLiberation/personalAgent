@@ -1,3 +1,5 @@
+import type { SandboxSelection } from "./sessionSandboxApi";
+
 export type GraphNodeRef = {
   uuid: string;
   name: string;
@@ -247,7 +249,7 @@ export type ExecutionStep = {
 };
 
 export type SessionInput = { client_request_id: string; text: string } & (
-  | {mode: "followup"; create_session: boolean; input_artifact_refs?: ConversationArtifactRef[]}
+  | {mode: "followup"; create_session: boolean; input_artifact_refs?: ConversationArtifactRef[]; plan_mode?: boolean}
   | {mode: "steer"; target_turn_id: string}
 );
 
@@ -295,7 +297,7 @@ export function uploadConversationAttachment(file: File, signal: AbortSignal): P
   return requestFormData<ConversationResource>("/api/artifacts/upload", {method: "POST", body, signal});
 }
 export type ConversationVisibleMessage = {
-  kind: "request" | "supplement" | "progress" | "waiting" | "answer" | "notice";
+  kind: "request" | "supplement" | "question_reply" | "progress" | "waiting" | "answer" | "notice";
   text: string;
   source: { turn_id: string; revision: number; seq: number; ordinal: number; item_no: number; slot: string };
 };
@@ -311,21 +313,81 @@ type ActiveTurnOperation = {
 );
 
 export type TurnActivity = {
-  state: "pending" | "approval" | "waiting_results" | "finished";
-  approvals: ("plan" | "workspace")[];
+  state: "pending" | "waiting_user" | "waiting_results" | "finished";
   active: ActiveTurnOperation[];
+};
+
+type ConversationFailureDetail = {
+  message: string;
+  reason_code: string;
+  failure_stage: string;
+  provider_status_code?: number | null;
+  provider_response_complete?: boolean | null;
+};
+
+type ModelProviderFailure = { reason: string; status_code: number | null };
+
+export type PlanReview = {
+  plan_id: string;
+  revision: number;
+  markdown: string;
+  call_id: string;
+  step_no: number;
+};
+
+export type PlanReviewDecision = "approve" | "revise" | "cancel";
+
+type WorkspaceChange =
+  | {kind: "create_directory"; path: string}
+  | {kind: "move_file"; source: string; destination: string};
+
+export type PendingInteraction =
+  | {type: "user-questions/request"; intent: "question"; request_id: string; question: string}
+  | {type: "user-questions/request"; intent: "plan-review"; request_id: string; plan: PlanReview}
+  | {type: "approval/request"; request_id: string; command_digest: string; reason: string; details:
+      | {kind: "workspace"; changes: WorkspaceChange[]}
+      | {kind: "mcp"; server_id: string; tool_name: string; arguments: Record<string, unknown>}};
+
+export type UserQuestionAnswer =
+  | {answer: string}
+  | {plan_id: string; revision: number; decision: PlanReviewDecision; feedback?: string};
+
+export type PlanModeView = {
+  plan_id: string;
+  phase: "planning" | "review" | "approved" | "cancelled";
+  reviews: PlanReview[];
+  decisions: {plan_id: string; revision: number; decision: PlanReviewDecision; feedback: string | null}[];
+};
+
+export type PlanModeCommand = {action: "enter" | "cancel"; client_request_id: string; target_turn_id?: string};
+
+export type PlanModeSelection = {
+  action: PlanModeCommand["action"];
+  client_request_id: string;
+  target_turn_id: string | null;
+  state: "queued" | "applied" | "cancelled" | "refused";
+  reason: string | null;
+};
+
+type TodoVersionRef = {task_turn_id: string; writer_turn_id: string; list_id: string; revision: number};
+type TodoItemRef = TodoVersionRef & {item_id: string};
+
+export type TodoSnapshot = {
+  ref: TodoVersionRef;
+  items: {item_id: string; content: string; status: "pending" | "in_progress" | "completed"}[];
 };
 
 export type ObservedTurn = {
   turn_id: string;
   activity: TurnActivity;
-  pending_plan: {plan_id: string; revision: number; steps: {step_id: string; description: string}[]} | null;
-  pending_confirmation: {command_digest: string; changes: (
-    {kind: "create_directory"; path: string} | {kind: "move_file"; source: string; destination: string}
-  )[]} | null;
+  pending_interaction: PendingInteraction | null;
+  plan_mode: PlanModeView | null;
+  todo: TodoSnapshot | null;
   goal_round: { goal_id: string; revision: number; round_number: number; objective: string; max_goal_rounds: number } | null;
   job_result_origin_turn_id: string | null;
   disposition: string;
+  failure: ConversationFailureDetail | null;
+  model_retry: { retry_at: string } | null;
   messages: ConversationVisibleMessage[];
   input_artifacts: ConversationResource[];
   resources: ConversationResource[];
@@ -357,22 +419,22 @@ type ObservationView = {
   cursor: string;
   turns: ObservedTurn[];
   inputs: SessionInputReceipt[];
+  plan_selection: PlanModeSelection | null;
+  sandbox_mode: SandboxSelection | null;
 };
 
 export type ObservationFrame =
   | (ObservationView & {type: "snapshot"; as_of_seq: number; goal: SessionGoalView; reset: boolean})
   | (ObservationView & {type: "changes"; after_seq: number; through_seq: number;
-      items: {seq: number; items: {kind: string}[]}[]; goal: SessionGoalView | null});
+      items: {seq: number; items: {kind: string}[]}[]; goal: SessionGoalView | null; plan_selection_changed: boolean});
 
 type ObservationEvent = ObservationFrame | {type: "heartbeat"};
 
-type ConversationTurnResult = {
-  turn_id: string;
-  session_id: string;
+type ConversationTurnResult = ConversationTurnIdentity & ({
   answer: string;
   disposition: string;
   resources: ConversationResource[];
-};
+} | { disposition: "waiting_model_retry"; retry_at: string });
 
 export class ConversationTurnError extends Error {
   constructor(readonly status: number, readonly detail: unknown) {
@@ -417,15 +479,31 @@ export function withdrawSessionInput(sessionId: string, requestId: string): Prom
   return conversationRequest(inputsPath(sessionId) + "/" + encodeURIComponent(requestId), {method: "DELETE"});
 }
 
-export function resolvePlanReview(turnId: string, plan: NonNullable<ObservedTurn["pending_plan"]>,
-                                  decision: "approve" | "reject"): Promise<void> {
-  return conversationRequest("/api/conversation/turns/" + encodeURIComponent(turnId) + "/plan-review/decision", {
-    method: "POST", body: JSON.stringify({plan_id: plan.plan_id, revision: plan.revision, decision}),
+export async function stopConversationTurn(sessionId: string, turnId: string): Promise<void> {
+  await conversationRequest(`/api/conversation/sessions/${encodeURIComponent(sessionId)}/turns/${encodeURIComponent(turnId)}/stop`,
+    {method: "POST"});
+}
+
+export function setSessionPlanMode(sessionId: string, command: PlanModeCommand): Promise<PlanModeSelection> {
+  return conversationRequest(`/api/conversation/sessions/${encodeURIComponent(sessionId)}/plan-mode`, {
+    method: "PUT", body: JSON.stringify(command),
   });
 }
 
-export function resolveWorkspaceChange(turnId: string, commandDigest: string, decision: "approve" | "reject"): Promise<void> {
-  return conversationRequest("/api/conversation/turns/" + encodeURIComponent(turnId) + "/workspace-changes/decision", {
+function interactionPath(sessionId: string, turnId: string) {
+  return "/api/conversation/sessions/" + encodeURIComponent(sessionId) + "/turns/" + encodeURIComponent(turnId);
+}
+
+export async function answerUserQuestion(sessionId: string, turnId: string, requestId: string,
+                                         answer: UserQuestionAnswer): Promise<void> {
+  await conversationRequest(interactionPath(sessionId, turnId) + "/questions/" + encodeURIComponent(requestId) + "/answer", {
+    method: "POST", body: JSON.stringify(answer),
+  });
+}
+
+export async function decideApproval(sessionId: string, turnId: string, requestId: string,
+                                     commandDigest: string, decision: "approve" | "reject"): Promise<void> {
+  await conversationRequest(interactionPath(sessionId, turnId) + "/approvals/" + encodeURIComponent(requestId) + "/decision", {
     method: "POST", body: JSON.stringify({command_digest: commandDigest, decision}),
   });
 }
@@ -450,13 +528,18 @@ function isActiveTurnOperation(value: unknown): value is ActiveTurnOperation {
 }
 
 function hasTurnActivity(turn: unknown): boolean {
-  if (typeof turn !== "object" || turn === null || !("activity" in turn)) return false;
+  if (typeof turn !== "object" || turn === null || !("activity" in turn) || !("pending_interaction" in turn)
+      || !("model_retry" in turn) || !("failure" in turn)) return false;
+  const {model_retry, failure} = turn;
+  if (model_retry !== null && (typeof model_retry !== "object" || !("retry_at" in model_retry)
+      || typeof model_retry.retry_at !== "string" || !Number.isFinite(Date.parse(model_retry.retry_at)))) return false;
+  if (failure !== null && (typeof failure !== "object" || !("reason_code" in failure) || !("message" in failure)
+      || typeof failure.reason_code !== "string" || typeof failure.message !== "string")) return false;
   const {activity} = turn;
   return typeof activity === "object" && activity !== null
-    && "state" in activity && (activity.state === "pending" || activity.state === "approval"
+    && "state" in activity && (activity.state === "pending" || activity.state === "waiting_user"
       || activity.state === "waiting_results" || activity.state === "finished")
-    && "approvals" in activity && Array.isArray(activity.approvals)
-    && activity.approvals.every((kind) => kind === "plan" || kind === "workspace")
+    && (activity.state === "waiting_user") === (turn.pending_interaction !== null)
     && "active" in activity && Array.isArray(activity.active) && activity.active.every(isActiveTurnOperation);
 }
 
@@ -524,11 +607,18 @@ export async function resumeConversationTurn(
     session_id?: unknown;
     message?: { content?: unknown };
     disposition?: unknown;
+    retry_at?: unknown;
     resources?: ConversationResource[];
   } | null;
   if (!response.ok) throw new ConversationTurnError(response.status, value?.detail);
-  if (value?.turn_id !== turnId || typeof value.session_id !== "string"
-      || typeof value.message?.content !== "string" || typeof value.disposition !== "string") {
+  if (value?.turn_id !== turnId || typeof value.session_id !== "string") {
+    throw new Error("对话服务返回了无效的恢复结果。");
+  }
+  if (response.status === 202 && value.disposition === "waiting_model_retry" && typeof value.retry_at === "string"
+      && Number.isFinite(Date.parse(value.retry_at))) {
+    return {turn_id: turnId, session_id: value.session_id, disposition: value.disposition, retry_at: value.retry_at};
+  }
+  if (response.status !== 200 || typeof value.message?.content !== "string" || typeof value.disposition !== "string") {
     throw new Error("对话服务返回了无效的恢复结果。");
   }
   return {
@@ -553,8 +643,10 @@ export type ConversationMetrics = {
     audit_sample: {collected_at: string; rows_digest: string} | null;
     model_calls: {
       invocation_id: string; step_no: number | null; operation: string;
+      replaces_invocation_id: string | null; replaced_by_invocation_id: string | null;
       attempts: { lifecycle: { attempt_id: string; dispatched: boolean; caller_timed_out: boolean;
-        decode_status: string | null; transport_error: string | null; elapsed_ms: number | null };
+        decode_status: string | null; failure: ModelProviderFailure | null; elapsed_ms: number | null;
+        retry_of_attempt_id: string | null; protocol_repair_no: number | null };
         original_status: "available" | "missing" | "corrupt" | "unavailable" | "not_received";
         usage: { total_tokens: number | null } }[];
     }[];
@@ -562,7 +654,8 @@ export type ConversationMetrics = {
       gateway: {status: "unauthorized" | "unavailable" | "not_found" | "local_handled" | "recorded" |
         "binding_unverified" | "ambiguous"; attempts: number | null; known_attempts: number | null;
         unsettled: boolean; audit_ids: number[]};
-      conversation: {rejection_phase: "before_dispatch" | "after_result" | null; rejection_scope: "call" | "batch" | null};
+      conversation: {rejection_phase: "before_dispatch" | "after_result" | null; rejection_scope: "call" | "batch" | null;
+        todo_item: TodoItemRef | null};
       next_request: {status: "included" | "feedback" | "summary_reference" | "not_included" | "no_next_step" |
         "insufficient_evidence" | "conflict"; variant: "original" | "shortened" | null;
         position: [string, number, string | null] | null}}[]}[];

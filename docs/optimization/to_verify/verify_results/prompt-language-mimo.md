@@ -47,7 +47,7 @@
 
 ## 禁用搜索的独立配置验证
 
-全部 34 轮原题已核对，只需原 CSV、题面规则和前序实际结果，没有外部搜索依赖。按[Spec 第 8 节](../prompt-language-selection.md#8-task2-禁用搜索的独立配置验证)，仅在本次进程清空搜索凭据，通过现有条件注册移除 `web_search`；全局 `.env` 不改，`web_read` 保留。这是新的工具配置和空对话，从第 1 轮开始，原受拒轨迹保持封存。
+全部 34 轮原题已核对，只需原 CSV、题面规则和前序实际结果，没有外部搜索依赖。按[Spec 第 8 节](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/prompt-language-selection.md#L77)，仅在本次进程清空搜索凭据，通过现有条件注册移除 `web_search`；全局 `.env` 不改，`web_read` 保留。这是新的工具配置和空对话，从第 1 轮开始，原受拒轨迹保持封存。
 
 准备检查冻结 3,743 个文件；相对 `.tmp/em27/code/`，仅评测配置快照增加 `web_search_available`，生产源码没有变化。生成仍为英文 Prompt／MiMo Flash，原题、CSV、镜像、每 run 预算和 direct/none 保持。实际首个主决策请求 `013f543626a049e68a6dcf87728d63f4.http.request.json` 有 18 个工具，无 `tool_web_search`，保留 `tool_web_read`；全部动作也未搜索或读取网页。轨迹在首轮连续两次提交同类无效 `write_artifact` 参数后停止，正式交付 0、后 33 轮未执行；5 次模型请求、88,154 tokens、未知 0、471.797 秒。未出现 content_filter，但不能据这一独立轨迹确定此前过滤原因。
 
@@ -69,7 +69,7 @@
 
 本次预声明的语言覆盖用例均通过，对应局部缺口关闭，机制正文归固化方案。该语言smoke不包含完整task2，也不冒充参数修复、Graphiti兼容或完整发布。新增生产复杂度为原Catalog中的具名资源及显式实例参数／校验context，未新增依赖、业务状态或模型输出字段。费用只增加上述英文smoke；截至该smoke封存，连同前两次英文task2生成、中文smoke及共享Pro账本，活动累计989,566个已知tokens，另1次未知保持原身份。
 
-用户随后明确要求继续原题以观察写文件与后续执行。按[Spec §10](../prompt-language-selection.md#10-英文反馈补齐后的-task2-原题验证)运行的`.tmp/ew27/c/`已停止封存：34轮计划中请求2轮、交付1轮，第2轮Provider超时，后32轮未执行。9次物理请求共203,868已知tokens、未知3次，耗时2,376.063秒。第1轮通过3次Python执行提交答案，没有提议或接纳`tool_write_artifact`；Pro判0分，主要是质量、成熟曝光、类型平衡和类型集中度数值错误，起止规模及CAGR正确。评分新增4,364tokens，共享账本累计230,994、未知0。原件和评分分别在`.tmp/ew27/final.json`及`.tmp/em27/j/english-complete-01-34/`，不能写成完整任务0/34。
+用户随后明确要求继续原题以观察写文件与后续执行。按[Spec §10](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/prompt-language-selection.md#L102)运行的`.tmp/ew27/c/`已停止封存：34轮计划中请求2轮、交付1轮，第2轮Provider超时，后32轮未执行。9次物理请求共203,868已知tokens、未知3次，耗时2,376.063秒。第1轮通过3次Python执行提交答案，没有提议或接纳`tool_write_artifact`；Pro判0分，主要是质量、成熟曝光、类型平衡和类型集中度数值错误，起止规模及CAGR正确。评分新增4,364tokens，共享账本累计230,994、未知0。原件和评分分别在`.tmp/ew27/final.json`及`.tmp/em27/j/english-complete-01-34/`，不能写成完整任务0/34。
 
 2026-10-28用户要求恢复。第2轮旧run已超过单轮截止时间，但任务授权有效；按Spec使用同一对话新run重提原第2轮，并保留旧失败、全部事实、费用及原许可。恢复捕获根`.tmp/er28/c/`，不重跑第1轮或重评其答案。09:07正式入口已接收第2轮，实际Flash请求开启thinking，服务方返回200并接收流式响应；此时尚无第2轮终答。启动前142个复制文件逐字校验；运行中141个事实文件保持，另1个对话锁由正式进程持有。`.tmp/er28/live-continuity-audit.json`确认原请求除run身份外一致、许可一致、累计已知203,868及usage不完整标记保留、无未决执行。脚本静态检查和规范检查通过；未改生产源码或运行单元测试。最终状态以该根报告为准。已有英文语言局部验收保持成立，本次超时作为独立Provider阻塞处理。
 

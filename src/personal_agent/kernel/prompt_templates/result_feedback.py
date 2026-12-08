@@ -40,24 +40,6 @@ PROMPTS = {
         template="模型尚未返回非空可见正文；reasoning 不能作为回答。",
         owner="conversation",
     ),
-    "conversation.plan.active_step_limit": PromptSpec(
-        name="conversation.plan.active_step_limit",
-        version="2026-10-27.v1",
-        template="工作计划最多只能有一个 in_progress 工作项。",
-        owner="conversation",
-    ),
-    "conversation.plan.active_step_repair": PromptSpec(
-        name="conversation.plan.active_step_repair",
-        version="2026-10-27.v1",
-        template="只保留当前正在推进的一个活动项，其余待办项设为 pending。",
-        owner="conversation",
-    ),
-    "conversation.plan.step_binding_repair": PromptSpec(
-        name="conversation.plan.step_binding_repair",
-        version="v2-list-control",
-        template="用当前清单中的 step_id 更新已有项。新项省略 step_id。保持已绑定步骤的描述，或另加新步骤。",
-        owner="conversation",
-    ),
     "conversation.experiment.submission_missing": PromptSpec(
         name="conversation.experiment.submission_missing",
         version="2026-10-27.v1",
@@ -93,15 +75,5 @@ PROMPTS = {
         version="2026-10-27.v1",
         template="Bash程序、输入或执行清单原件不存在。",
         owner="conversation",
-    ),
-    "conversation.plan.step_binding_invalid": PromptSpec(
-        name="conversation.plan.step_binding_invalid",
-        version="v2-list-control",
-        template="清单未更新。未知步骤 ID 为 {unknown}，改动了已绑定执行的步骤为 {changed_bound}。",
-        owner="conversation",
-    ),
-    "conversation.plan.goal_binding_invalid": PromptSpec(
-        name="conversation.plan.goal_binding_invalid", version="v1", owner="conversation",
-        template="每个未完成的计划步骤须填写其服务的当前有效目标条目 ID。请按最新目标修订步骤。",
     ),
 }

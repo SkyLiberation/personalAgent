@@ -6,6 +6,8 @@
 
 本版无已登记的生产核验开关。评测专有 Hook 的启用条件见实验组 4。
 
+会话 Goal 是 Web 装配选项。普通评测关闭，定向 Goal 评测显式开启。两种配置的选择及归档方式见[评测共用入口](04-running-and-release.md#conversation-评测共用入口)。无 Goal 数据集运行只证明本次能力装配及任务结果，单次运行不形成机制收益对照。
+
 ## 2. 实验组 1：目标核验和回答核验同时接入的组合消融
 
 编号 `ABLATION-001`。本组已退役，以下是原比较定义和历史采集。尚未取得组合收益结论。
@@ -68,7 +70,7 @@ Toolathlon 的应用配置和实际成绩见[最新评测报告](../problems/too
 
 ## 实验组 2：低 token 余额提示
 
-编号 `ABLATION-002`。`features.low_budget_warning` 随主请求预算提醒退役，本组停止新增运行。历史开启臂在累计 token 余量低于有效额度的 10% 时附加交付提醒，原阶段构造、实发及配置保留在[历史预算治理证据](../optimization/to_verify/conversation-loop-boundaries.md#319-对话预算治理的装配边界)。旧部署 TOML 迁移时删除该键。
+编号 `ABLATION-002`。`features.low_budget_warning` 随主请求预算提醒退役，本组停止新增运行。历史开启臂在累计 token 余量低于有效额度的 10% 时附加交付提醒，原阶段构造、实发及配置保留在[历史预算治理证据](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/conversation-loop-boundaries.md#L851)。旧部署 TOML 迁移时删除该键。
 
 ## 实验组 3：前置意图分类
 

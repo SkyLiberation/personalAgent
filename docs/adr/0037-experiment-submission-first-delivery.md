@@ -2,7 +2,7 @@
 
 - 状态：Accepted，2026-10-22按用户目标修正范围；旧文件交付证据保持原身份
 - 范围：正式部署绑定的实验研究；普通对话和既有研究核验保持
-- 唯一规格：[当前范围与历史文件交付的关系](../optimization/to_verify/research-experiment-protocol.md#5-当前范围与历史文件交付的关系)
+- 唯一规格：[当前范围与历史文件交付的关系](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/research-experiment-protocol.md#L448)
 
 ## 问题与依据
 

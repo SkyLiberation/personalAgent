@@ -33,6 +33,11 @@ class DeferredTurnTransaction:
     def source(self) -> InteractionTrace | None:
         return self.origin or self.trace
 
+    def schedule_continuation(self) -> None:
+        if self.trace is None or self.trace.final_message is not None:
+            raise ConversationOperationConflict("已结束的轮次无法继续")
+        self.state = self.state.model_copy(update={"continuation_parent": parent_task(self.trace)})
+
     def can_deliver_finished_jobs(self) -> bool:
         trace = self.source
         return (trace is not None and can_finish_with_jobs(trace) and not trace.execution_restrictions
@@ -207,8 +212,10 @@ class DeferredTurnTransaction:
     def can_resume(self) -> bool:
         trace = self.trace
         return (trace is not None and trace.final_message is None
-                and not any(item.receipt is None or item.receipt.status != "applied" for item in trace.workspace_changes)
-                and trace.pending_plan_review is None)
+                and trace.pending_mcp_approval is None
+                and not any(item.pending_approval or (item.receipt is not None and item.receipt.status != "applied")
+                            for item in trace.workspace_changes)
+                and trace.pending_plan_review is None and trace.pending_question is None)
 
     def ready_at(self, now: datetime) -> float | None:
         if self.ready_parents(now):

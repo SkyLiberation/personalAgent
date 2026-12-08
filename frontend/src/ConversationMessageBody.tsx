@@ -24,10 +24,11 @@ export function ConversationMessageBody({ message, renderAnswer }: {
   }
   return <p {...sourceAttributes} className="evidence-text">
     {kind === "supplement" && <><strong>补充指令</strong>{" "}</>}
+    {kind === "question_reply" && <><strong>你的回答</strong>{" "}</>}
     {text}
   </p>;
 }
 
-export function isUserConversationMessage(message: ConversationVisibleMessage): boolean {
+export function isTurnInputMessage(message: ConversationVisibleMessage): boolean {
   return message.kind === "request" || message.kind === "supplement";
 }

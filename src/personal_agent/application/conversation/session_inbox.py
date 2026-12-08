@@ -11,8 +11,8 @@ from personal_agent.kernel.contracts.resource import ResourceRef
 from personal_agent.kernel.contracts.derivation import canonical_digest
 from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal, SessionId, TurnId
 
-from .models import ConversationMessage
-from .errors import ConversationOperationNotFound
+from .models import ConversationMessage, InteractionTrace, WebFollowupSource
+from .errors import ConversationOperationNotFound, ConversationWriterBusy
 
 
 def submitted_turn_id(principal: AuthenticatedPrincipal, session_id: SessionId, client_request_id: str) -> TurnId:
@@ -38,6 +38,7 @@ class FollowupInput(_UserInput):
     mode: Literal["followup"] = "followup"
     input_artifact_refs: tuple[ResourceRef, ...] = ()
     create_session: bool = False
+    plan_mode: bool = False
 
 
 class SteerInput(_UserInput):
@@ -90,6 +91,24 @@ class PendingWebTurn(BaseModel):
             client_request_id=self.client_request_id, message=self.message, create_session=self.create_session,
             input_artifact_refs=self.input_artifact_refs,
         )
+
+
+class WebInputUnavailable(RuntimeError):
+    """The Web driver raced with withdrawal of its queued input."""
+
+
+def check_followup_claim(trace: InteractionTrace, first: PendingWebTurn | None) -> None:
+    if first is None:
+        if isinstance(trace.input_source, WebFollowupSource):
+            raise WebInputUnavailable("用户输入已撤回或未受理")
+        return
+    if first.turn_id != trace.turn_id:
+        raise ConversationWriterBusy("会话有更早受理的用户输入")
+    if (not isinstance(trace.input_source, WebFollowupSource)
+            or trace.input_source.client_request_id != first.client_request_id
+            or trace.messages[-1] != first.message or trace.input_artifact_refs != first.input_artifact_refs
+            or trace.requested_session_creation != first.create_session):
+        raise SessionInputConflict("request_conflict", trace.turn_id)
 
 
 @dataclass(frozen=True, slots=True)

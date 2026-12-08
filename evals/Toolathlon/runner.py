@@ -162,7 +162,7 @@ def model_request_paths(output: Path) -> list[Path]:
 
 def product_environment(
     output: Path, db_url: str, servers: list[dict], model_env: Path | None, *,
-    bash_deployment: Path | None = None,
+    workspace_deployment: Path | None = None,
 ):
     if model_env is not None and not model_env.is_file():
         raise FileNotFoundError(model_env)
@@ -174,7 +174,7 @@ def product_environment(
         PERSONAL_AGENT_POSTGRES_URL=db_url,
         PERSONAL_AGENT_WEB_OWNER_KEY=uuid4().hex,
         PERSONAL_AGENT_WEB_ADMIN_KEY="",
-        PERSONAL_AGENT_BASH_EXECUTION_CONFIG=str(bash_deployment.resolve()) if bash_deployment else "",
+        PERSONAL_AGENT_WORKSPACE_SANDBOX_CONFIG=str(workspace_deployment.resolve()) if workspace_deployment else "",
         PERSONAL_AGENT_RETRIEVAL_EXPERIMENT_CONFIG="",
         PERSONAL_AGENT_MCP_SERVERS=json.dumps({
             "enabled": True,

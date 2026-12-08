@@ -37,7 +37,7 @@ from .retrieval_capture_audit import ObservedProviderCompletion
 class CapturedTurnResult(BaseModel):
     """Read the result used by the judge from either sealed HTTP response format."""
 
-    disposition: Literal["answer", "clarification_required", "confirmation_required", "plan_ready", "limitation", "failed"]
+    disposition: Literal["answer", "question_required", "confirmation_required", "plan_ready", "limitation", "failed"]
     message: ConversationMessage
 
 

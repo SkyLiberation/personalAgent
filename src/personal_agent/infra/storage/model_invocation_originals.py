@@ -70,3 +70,14 @@ class FileModelInvocationOriginals:
             return self._response_path(run_ref, invocation_id, attempt_id).read_text(encoding="utf-8")
         except FileNotFoundError:
             return None
+
+    def write_wire_request(self, run_ref: str, invocation_id: str, attempt_id: str, text: str) -> None:
+        target = self._response_path(run_ref, invocation_id, attempt_id).with_suffix(".request.json")
+        self._write_original(target, text)
+
+    def read_wire_request(self, run_ref: str, invocation_id: str, attempt_id: str) -> str | None:
+        target = self._response_path(run_ref, invocation_id, attempt_id).with_suffix(".request.json")
+        try:
+            return target.read_text(encoding="utf-8")
+        except FileNotFoundError:
+            return None

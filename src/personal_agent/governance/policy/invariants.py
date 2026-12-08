@@ -4,12 +4,11 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 
-RiskLevel = str
-SideEffectType = str
+from personal_agent.kernel.contracts.tool import RiskLevel, SideEffectType
 
 # 删除长期记忆、对外发送、不可逆动作：ReAct 自主执行中一律禁止的副作用。
 # 普通写入不在此列——它另需满足 scoped allowed_tools、非 high risk、非 requires_confirmation。
-BLOCKED_REACT_SIDE_EFFECTS: frozenset[str] = frozenset(
+BLOCKED_REACT_SIDE_EFFECTS: frozenset[SideEffectType] = frozenset(
     {"delete_longterm", "send_external", "irreversible"}
 )
 

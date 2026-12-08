@@ -8,6 +8,7 @@ from typing import Literal
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
 
 from personal_agent.capabilities.contracts.model import ModelAttemptRecord
+from personal_agent.capabilities.contracts.model_failure import ModelRetryStop
 from personal_agent.capabilities.contracts.model_usage import ModelUsageSample, ModelUsageSummary, summarize_model_usage
 from personal_agent.kernel.contracts.scope import SessionId, TurnId
 from personal_agent.kernel.contracts.derivation import canonical_digest
@@ -40,7 +41,7 @@ class ModelAttemptFact(_Fact):
 
     @property
     def transport_finished(self) -> bool:
-        return self.response_received or self.lifecycle.transport_error is not None
+        return self.response_received or self.lifecycle.failure is not None
 
 
 class ContextCompositionChars(_Fact):
@@ -64,6 +65,9 @@ class ModelCallFact(_Fact):
     invocation_id: str
     step_no: int | None
     operation: str
+    replaces_invocation_id: str | None = None
+    replaced_by_invocation_id: str | None = None
+    retry_stop_reason: ModelRetryStop | None = None
     status: Literal["pending", "decoded", "invalid", "failed"]
     attempts: tuple[ModelAttemptFact, ...]
     history_input_pressure_tokens: int | None = Field(ge=0)
@@ -323,7 +327,7 @@ class RuntimeMetricInputs:
                 continue
             physical.extend(ToolAttemptFact(row.tool_name, attempt.duration_ms, attempt.exited_at is not None)
                             for attempt in row.physical_attempts)
-        main = [call for call in snapshot.model_calls if call.step_no is not None]
+        main = [call for call in snapshot.model_calls if call.step_no is not None and call.replaced_by_invocation_id is None]
         latest_main = main[-1] if main else None
         span = (latest_main.step_closed_at.milliseconds_since(main[0].step_started_at)
                 if latest_main and latest_main.consumed and latest_main.step_closed_at else None)

@@ -4,10 +4,10 @@ import sqlite3
 
 from pydantic import TypeAdapter
 
-from personal_agent.application.conversation.errors import ConversationOperationNotFound, ConversationWriterBusy
-from personal_agent.application.conversation.models import ConversationMessage, InteractionTrace, TurnSteeringRequest
+from personal_agent.application.conversation.errors import ConversationOperationNotFound
+from personal_agent.application.conversation.models import ConversationMessage, DelegatedTurnSource, InteractionTrace, TurnSteeringRequest
 from personal_agent.application.conversation.session_inbox import (
-    FollowupInput, PendingWebTurn, SessionInput, SessionInputConflict, SessionInputReceipt, submitted_turn_id,
+    FollowupInput, PendingWebTurn, SessionInput, SessionInputConflict, SessionInputReceipt, check_followup_claim, submitted_turn_id,
 )
 from personal_agent.kernel.contracts.derivation import canonical_digest
 from personal_agent.kernel.contracts.resource import ResourceRef
@@ -21,7 +21,7 @@ CREATE TABLE IF NOT EXISTS session_input (
     request_id TEXT NOT NULL, fingerprint TEXT NOT NULL, mode TEXT NOT NULL,
     target_turn_id TEXT, bound_turn_id TEXT REFERENCES turn(id), after_step INTEGER,
     state TEXT NOT NULL DEFAULT 'queued', reason TEXT,
-    text TEXT, attachments TEXT, creates_session INTEGER NOT NULL,
+    text TEXT, attachments TEXT, creates_session INTEGER NOT NULL, plan_mode INTEGER NOT NULL,
     UNIQUE(tenant_id, user_id, session_id, request_id),
     CHECK ((state='queued') = (text IS NOT NULL)),
     CHECK ((state='bound') = (bound_turn_id IS NOT NULL))
@@ -34,7 +34,7 @@ CREATE INDEX IF NOT EXISTS session_input_bound ON session_input(bound_turn_id);
 
 _SCOPE = "tenant_id=? AND user_id=? AND session_id=?"
 _COLUMNS = ("sequence, request_id, mode, state, target_turn_id, bound_turn_id, after_step, "
-            "reason, text, attachments, creates_session, fingerprint")
+            "reason, text, attachments, creates_session, fingerprint, plan_mode")
 _ATTACHMENTS = TypeAdapter(tuple[ResourceRef, ...])
 
 
@@ -54,7 +54,7 @@ def check_replay(row, item: SessionInput) -> None:
 
 def receipt(row, session_id: SessionId, *, trace: InteractionTrace | None = None,
             blocker: InteractionTrace | None = None, reason: str | None = None) -> SessionInputReceipt:
-    seq, key, mode, state, target, bound, step, recorded_reason, original, attachments, _, _ = row
+    seq, key, mode, state, target, bound, step, recorded_reason, original, attachments, _, _, _ = row
     refs = ()
     if state == "queued" and mode == "followup":
         refs = _ATTACHMENTS.validate_json(attachments)
@@ -72,10 +72,10 @@ def enqueue(db: sqlite3.Connection, principal: AuthenticatedPrincipal, session_i
     follow = isinstance(item, FollowupInput)
     refs = _ATTACHMENTS.dump_json(item.input_artifact_refs).decode() if follow else None
     db.execute("""INSERT INTO session_input
-        (tenant_id,user_id,session_id,request_id,fingerprint,mode,target_turn_id,text,attachments,creates_session)
-        VALUES (?,?,?,?,?,?,?,?,?,?)""",
+        (tenant_id,user_id,session_id,request_id,fingerprint,mode,target_turn_id,text,attachments,creates_session,plan_mode)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
         (*scope_key(principal, session_id), item.client_request_id, canonical_digest(item), item.mode,
-         None if follow else item.target_turn_id, item.text, refs, follow and item.create_session))
+         None if follow else item.target_turn_id, item.text, refs, follow and item.create_session, follow and item.plan_mode))
     return read(db, principal, session_id, item.client_request_id)
 
 
@@ -96,6 +96,10 @@ def reserved(db: sqlite3.Connection, principal: AuthenticatedPrincipal, session_
 def head(db: sqlite3.Connection, principal: AuthenticatedPrincipal, session_id: SessionId):
     return db.execute(f"""SELECT {_COLUMNS} FROM session_input WHERE {_SCOPE} AND mode='followup' AND state='queued'
                           ORDER BY sequence LIMIT 1""", scope_key(principal, session_id)).fetchone()
+
+
+def requests_plan_mode(row) -> bool:
+    return bool(row[12])
 
 
 def pending(row, principal: AuthenticatedPrincipal, session_id: SessionId, turn_id: TurnId) -> PendingWebTurn:
@@ -161,19 +165,14 @@ def bound(db: sqlite3.Connection, turn_id: TurnId) -> bool:
 
 
 def claim(db: sqlite3.Connection, trace: InteractionTrace) -> int | None:
+    if isinstance(trace.input_source, DelegatedTurnSource):
+        return None
     first = head(db, trace.principal, trace.session_id)
     if first is None:
-        if trace.source_platform == "web" and trace.requested_session_creation is not None:
-            raise ConversationWriterBusy("用户输入已撤回或未受理")
+        check_followup_claim(trace, None)
         return None
     turn_id = submitted_turn_id(trace.principal, trace.session_id, first[1])
-    if turn_id != trace.turn_id:
-        raise ConversationWriterBusy("会话有更早受理的用户输入")
-    item = pending(first, trace.principal, trace.session_id, turn_id)
-    if (trace.source_platform != "web" or trace.messages[-1] != item.message
-            or trace.input_artifact_refs != item.input_artifact_refs
-            or trace.requested_session_creation != item.create_session):
-        raise SessionInputConflict("request_conflict", trace.turn_id)
+    check_followup_claim(trace, pending(first, trace.principal, trace.session_id, turn_id))
     return first[0]
 
 

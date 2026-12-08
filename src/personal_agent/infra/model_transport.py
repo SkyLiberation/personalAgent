@@ -7,6 +7,7 @@ including streaming consumption after Client.send returns; no global last call.
 from __future__ import annotations
 
 import logging
+import json
 import re
 from threading import Event
 from time import perf_counter
@@ -26,6 +27,13 @@ from personal_agent.kernel.timing import ProcessInstant
 
 logger = logging.getLogger(__name__)
 _OBSERVATION_KEY = "personal_agent.model_transport"
+
+
+def canonical_wire_request_json(parameters: dict[str, Any]) -> str:
+    """Seal the canonical JSON payload after the SDK's extra-body merge."""
+    body = {key: value for key, value in parameters.items() if key != "extra_body"}
+    body.update(parameters.get("extra_body") or {})
+    return json.dumps(body, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
 
 
 class ModelTransportAttempt:

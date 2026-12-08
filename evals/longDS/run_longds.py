@@ -29,15 +29,16 @@ from personal_agent.adapters.web.auth import WEB_OWNER_PRINCIPAL
 from personal_agent.adapters.web.routes.conversation import (
     ConversationTurnResponse,
 )
-from personal_agent.application.bash_execution.models import BashExecutionAuthorization, BashExecutionLimits
+from personal_agent.application.bash_execution.models import BashExecutionLimits, BashExecutionSettings
 from personal_agent.infra.skill_files import BUNDLED_SKILL_ROOT
 from .skill_session import SKILL_NAME, SKILL_REVISION, first_question
 from personal_agent.application.conversation.budget import execution_budget
 from personal_agent.application.conversation.observation.metric_definitions import MetricValue
 from personal_agent.application.conversation.observation.runtime_metric_facts import TurnMetricsSnapshot
 from personal_agent.application.conversation.observation.runtime_metrics import TurnMetricsView, project_dataset_metrics
+from personal_agent.application.workspace.sandbox import WorkspaceBinding
 from personal_agent.infra.storage.sqlite_conversation_journal import SqliteInteractionJournal
-from personal_agent.infra.bash_execution.deployment import BashExecutionDeploymentConfig
+from personal_agent.infra.workspace.deployment import WorkspaceDeployment, load_workspace_deployment
 from personal_agent.kernel.config import Settings
 from personal_agent.kernel.contracts.answer_result import AnswerResultConfig
 from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal
@@ -69,6 +70,8 @@ LONGDS_ANSWER_RESULT = AnswerResultConfig(test_mode=True)
 LONGDS_CONVERSATION_TOOLS = ConversationToolProfile(
     enabled_groups=("bash", "files_and_artifacts", "conversation_control", "skills"),
 )
+WORKSPACE_DEPLOYMENT_FILENAME = "workspace-sandbox.json"
+
 LONGDS_OUTCOME = LongDSOutcomeContract(
     outcome_id="LONGDS-NETFLIX-003",
     persona="持续调整市场分析条件并回看历史口径的中文分析用户",
@@ -141,11 +144,12 @@ def _capture_turn_metrics(
 
 def _checkpoint(directory: Path, *, result: ConversationTurnResponse,
                 references: tuple[ResourceRef, ...], materials: Path, usage: GenerationUsage) -> None:
-    deployment = BashExecutionDeploymentConfig.model_validate_json((directory / "bash-deployment.json").read_bytes())
-    authorization = deployment.authorization
+    deployment_path = directory / WORKSPACE_DEPLOYMENT_FILENAME
+    deployment = load_workspace_deployment(deployment_path)
+    authorization = deployment.bash_authorization()
     journal = SqliteInteractionJournal(directory / "server-data/conversation_journal")
     trace = journal.get(result.turn_id)
-    if (trace is None or trace.final_message is None or trace.final_message.disposition != "answer"
+    if (authorization is None or trace is None or trace.final_message is None or trace.final_message.disposition != "answer"
             or trace.bash_authorization_digest != authorization.authorization_digest
             or trace.principal != authorization.authorized_principal
             or trace.turn_id != result.turn_id
@@ -157,7 +161,7 @@ def _checkpoint(directory: Path, *, result: ConversationTurnResponse,
     snapshot = directory / "checkpoint-17"
     snapshot.mkdir(exist_ok=False)
     shutil.copytree(directory / "server-data", snapshot / "server-data")
-    shutil.copyfile(directory / "bash-deployment.json", snapshot / "bash-deployment.json")
+    shutil.copyfile(deployment_path, snapshot / deployment_path.name)
     shutil.copyfile(directory / "configuration.json", snapshot / "configuration.json")
     recovery = LongDSRecoveryInput(principal=trace.principal, session_id=trace.session_id,
         input_artifact_refs=references,
@@ -231,7 +235,7 @@ def _source_identity(directory: Path) -> None:
 
 
 def _environment(
-    settings: Settings, directory: Path, *, api_key: str, authorization_file: Path | None,
+    settings: Settings, directory: Path, *, api_key: str, workspace_deployment: Path | None,
 ) -> dict[str, str]:
     parsed = urlsplit(settings.postgres_url or "")
     if not parsed.username or not parsed.password:
@@ -253,17 +257,16 @@ def _environment(
         "PERSONAL_AGENT_INTERACTION_MAX_TOTAL_TOKENS": str(settings.interaction_loop.max_total_tokens),
         "PERSONAL_AGENT_ANSWER_RESULT": settings.answer_result.model_dump_json(),
         "PERSONAL_AGENT_CONVERSATION_TOOLS": settings.conversation_tools.model_dump_json(),
+        "PERSONAL_AGENT_WORKSPACE_SANDBOX_CONFIG": str(workspace_deployment) if workspace_deployment else "",
         "PERSONAL_AGENT_SKILL_ROOT": str(settings.skill_root) if settings.skill_root is not None else "",
         "PERSONAL_AGENT_SKILL_SCOPES": "",
     })
     env["PERSONAL_AGENT_POLICY_DENY_SCOPES"] = ",".join(settings.policy.deny_scopes)
     env["PERSONAL_AGENT_WEB_SEARCH_API_KEY"] = settings.web_search.api_key or ""
-    for name in ("PERSONAL_AGENT_RETRIEVAL_EXPERIMENT_CONFIG", "PERSONAL_AGENT_BASH_EXECUTION_CONFIG", "PERSONAL_AGENT_WEB_ADMIN_KEY",
+    for name in ("PERSONAL_AGENT_RETRIEVAL_EXPERIMENT_CONFIG", "PERSONAL_AGENT_WEB_ADMIN_KEY",
                  "RETRIEVAL_E2E_WRITE_AUDIT_CONFIGURATION", "RETRIEVAL_E2E_FAULT_CONFIGURATION",
                  "FEISHU_APP_ID", "FEISHU_APP_SECRET"):
         env.pop(name, None)
-    if authorization_file is not None:
-        env["PERSONAL_AGENT_BASH_EXECUTION_CONFIG"] = str(authorization_file)
     return env
 
 
@@ -304,8 +307,11 @@ def baseline(materials: Path, directory: Path, *, purpose: Literal["baseline", "
         if purpose != "target" or user_turns != total_turns or enable_bash:
             raise ValueError("恢复必须为完整target，且继承原 Bash 许可")
         verify_seal(recovery_checkpoint)
-        original_authorization = BashExecutionDeploymentConfig.model_validate_json(
-            (recovery_checkpoint / "bash-deployment.json").read_bytes()).authorization
+        original_deployment_path = recovery_checkpoint / WORKSPACE_DEPLOYMENT_FILENAME
+        original_deployment = load_workspace_deployment(original_deployment_path)
+        original_authorization = original_deployment.bash_authorization()
+        if original_authorization is None:
+            raise ValueError("恢复检查点缺少原 Bash 许可")
         if original_authorization.persistent_bash:
             raise ValueError("持久 Bash 内存状态无法从检查点恢复，须从第 1 轮重跑")
         if (original_authorization.turn_timeout_seconds != turn_timeout_seconds
@@ -318,6 +324,9 @@ def baseline(materials: Path, directory: Path, *, purpose: Literal["baseline", "
         recovery = LongDSRecoveryInput.model_validate_json((recovery_checkpoint / "recovery-input.json").read_bytes())
         if recovery.principal != WEB_OWNER_PRINCIPAL:
             raise ValueError("恢复检查点不属于 Web owner")
+        if (original_authorization.authorized_principal != recovery.principal
+                or original_authorization.conversation_id != recovery.session_id):
+            raise ValueError("原恢复授权不匹配，不能重置许可")
         if recovery.preparation_sha256 != sha256((materials / "preparation.json").read_bytes()).hexdigest():
             raise ValueError("恢复检查点与本次原题准备身份不同")
     settings = Settings.from_env()
@@ -349,7 +358,7 @@ def baseline(materials: Path, directory: Path, *, purpose: Literal["baseline", "
         if recovery.source_digest != json.loads((directory / "repository.json").read_bytes())["source_digest"]:
             raise ValueError("恢复必须使用原完整任务的相同代码版本")
         shutil.copytree(recovery_checkpoint / "server-data", directory / "server-data")
-        shutil.copyfile(recovery_checkpoint / "bash-deployment.json", directory / "bash-deployment.json")
+        shutil.copyfile(original_deployment_path, directory / original_deployment_path.name)
     _write(directory / "outcome-contract.json", {
         **asdict(LONGDS_OUTCOME),
         "evidence_class": UNVERIFIED_FLOW, "release_eligible": False,
@@ -370,27 +379,35 @@ def baseline(materials: Path, directory: Path, *, purpose: Literal["baseline", "
         "recovery_checksums_sha256": (sha256((recovery_checkpoint / "checksums.json").read_bytes()).hexdigest()
                                       if recovery_checkpoint is not None else None),
     })
-    authorization_file = directory / "bash-deployment.json" if recovery is not None else None
-    if recovery is not None:
-        deployment = BashExecutionDeploymentConfig.model_validate_json(authorization_file.read_bytes())
-        if (deployment.authorization.authorized_principal != WEB_OWNER_PRINCIPAL
-                or deployment.authorization.conversation_id != session_id):
-            raise ValueError("原恢复授权不匹配，不能重置许可")
+    deployment_path = directory / WORKSPACE_DEPLOYMENT_FILENAME
     if enable_bash:
-        authorization = BashExecutionAuthorization(
-            authorized_principal=WEB_OWNER_PRINCIPAL, conversation_id=session_id,
-            max_total_tokens=effective_task_limit, max_execution_seconds=user_turns * turn_timeout_seconds,
-            turn_timeout_seconds=turn_timeout_seconds, limits=BashExecutionLimits(timeout_seconds=bash_timeout_seconds),
-            allow_network=False,
-            hidden_directories=(Path(__file__).resolve().parents[2], materials.resolve(), directory.resolve()),
-            retain_task_workspace=True if retain_task_workspace else None,
-            persistent_bash=True if persistent_bash else None,
+        binding = WorkspaceBinding(
+            id=session_id,
+            principal=WEB_OWNER_PRINCIPAL,
+            session_id=session_id,
+            default_mode="workspace-write",
+            maximum_mode="workspace-write",
+            task_workspace=retain_task_workspace,
         )
-        deployment = BashExecutionDeploymentConfig(authorization=authorization)
-        authorization_file = directory / "bash-deployment.json"
-        authorization_file.write_text(deployment.model_dump_json(indent=2), encoding="utf-8")
+        deployment = WorkspaceDeployment(
+            bindings=(binding,),
+            bash=BashExecutionSettings(
+                binding_id=binding.id,
+                max_total_tokens=effective_task_limit,
+                max_execution_seconds=user_turns * turn_timeout_seconds,
+                turn_timeout_seconds=turn_timeout_seconds,
+                limits=BashExecutionLimits(timeout_seconds=bash_timeout_seconds),
+                allow_network=False,
+                hidden_directories=(Path(__file__).resolve().parents[2], materials.resolve(), directory.resolve()),
+                persistent_bash=persistent_bash,
+            ),
+        )
+        deployment_path.write_text(deployment.model_dump_json(indent=2), encoding="utf-8")
     api_key = secrets.token_urlsafe(32)
-    env = _environment(settings, directory, api_key=api_key, authorization_file=authorization_file)
+    env = _environment(
+        settings, directory, api_key=api_key,
+        workspace_deployment=deployment_path if enable_bash or recovery is not None else None,
+    )
     requested = answered = 0
     metric_snapshots: list[TurnMetricsSnapshot] = []
     stop_reason = "not_started"

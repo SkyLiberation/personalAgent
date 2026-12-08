@@ -24,7 +24,7 @@ from personal_agent.kernel.contracts.tool import (
 )
 from personal_agent.kernel.contracts.tool_origin import ModelToolOrigin, RuntimeToolOrigin
 from personal_agent.kernel.contracts.tool_result import JSON_TOOL_RESULT, ToolResultContract
-from personal_agent.kernel.contracts.tool_runtime import ToolAuditSink, ToolGatewayContext
+from personal_agent.kernel.contracts.tool_runtime import ApprovedToolDispatch, ToolAuditSink, ToolGatewayContext
 from personal_agent.kernel.observability import PolicyDecisionRecorder
 from personal_agent.kernel.prompt_registry import PromptCatalog
 from personal_agent.kernel.prompts import DEFAULT_PROMPTS
@@ -39,6 +39,14 @@ class ToolDefinitionSource(Protocol):
     def reserved_operations(self) -> frozenset[str]: ...
 
     def list_tools(self) -> tuple[BaseTool, ...]: ...
+
+
+def _browser_json_preserves_numbers(value: object) -> bool:
+    if isinstance(value, dict):
+        return all(_browser_json_preserves_numbers(item) for item in value.values())
+    if isinstance(value, (tuple, list)):
+        return all(_browser_json_preserves_numbers(item) for item in value)
+    return not isinstance(value, int) or abs(value) <= (1 << 53) - 1
 
 
 @dataclass(frozen=True, slots=True)
@@ -224,12 +232,23 @@ class ToolExecutor:
                 status="capability_missing",
                 message=f"工具 {name!r} 的本步绑定当前不可用。",
             )
-        if (denial := self._gateway.interaction_admission_denial(definition, arguments, ToolGatewayContext(
+        preflight = self._gateway.interaction_preflight(definition, arguments, ToolGatewayContext(
             execution_scope=execution_scope, execution_mode="direct", tool_call_id=execution_scope.task_id,
             origin=origin, source_platform=source_platform,
-        ))) is not None:
-            return InteractionToolCallValidation(status="permission_denied", message=denial)
-        return self._validate_arguments(definition, arguments)
+        ))
+        if preflight.status == "permission_denied":
+            return preflight
+        schema = self._validate_arguments(definition, arguments)
+        if schema.status != "accepted":
+            return schema
+        if preflight.status == "require_confirmation":
+            visible = definition.approval_visible_arguments
+            if (source_platform != "web" or definition.binding.server_id is None
+                    or definition.binding.remote_name is None or visible is None
+                    or not set(arguments).issubset(visible) or not _browser_json_preserves_numbers(arguments)):
+                return InteractionToolCallValidation(status="permission_denied",
+                    message="当前通道或工具未声明可安全、完整展示本次参数的审批入口。")
+        return preflight
 
     def validate_workflow_call(
         self, name: str, arguments: dict[str, object],
@@ -279,6 +298,7 @@ class ToolExecutor:
         origin: ModelToolOrigin,
         allowed_resource_refs: tuple[ResourceRef, ...] = (),
         accepted_request_digest: str | None = None,
+        approval: ApprovedToolDispatch | None = None,
         expected_binding: ToolBindingIdentity | None = None,
     ) -> dict[str, Any]:
         definition = self._interaction_tool(name, expected_binding=expected_binding)
@@ -290,7 +310,7 @@ class ToolExecutor:
                 execution_scope=execution_scope, execution_mode="direct",
                 tool_call_id=tool_call_id, origin=origin, source_platform=source_platform,
                 allowed_resource_refs=allowed_resource_refs, accepted_request_digest=accepted_request_digest,
-            ),
+            ), approval=approval,
         )
 
     def invoke_workflow(

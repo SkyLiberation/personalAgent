@@ -4,7 +4,7 @@
 
 ## 背景与决定
 
-LongDS 两轮出现四次引用参数拒绝，原因是模型需要填写内部所有者、类型或版本。模型选择已公开 ID，Runtime 在当前获准集合中恢复完整引用，拒绝未知、歧义和越权输入。保留实际内容、作用域和版本绑定，复用原 Artifact 身份及写入口。拆除完整对象的模型输入后，工具回执仍保存执行事实。[原 ID 方案](../optimization/to_verify/python-data-analysis-tool.md#38-文件选择只提交现有-id2026-10-24)
+LongDS 两轮出现四次引用参数拒绝，原因是模型需要填写内部所有者、类型或版本。模型选择已公开 ID，Runtime 在当前获准集合中恢复完整引用，拒绝未知、歧义和越权输入。保留实际内容、作用域和版本绑定，复用原 Artifact 身份及写入口。拆除完整对象的模型输入后，工具回执仍保存执行事实。[原 ID 方案](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/python-data-analysis-tool.md#L411)
 
 ## 历史验证与迁移
 

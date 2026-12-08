@@ -130,6 +130,7 @@ def bind_history_context(
         before_decision=plugin.prepare_decision,
         read_history=plugin.read_decision_history,
         validate_history_resource=plugin.validate_history_resource,
+        recover_overflow=plugin.recover_overflow,
     )
 
 
@@ -193,6 +194,39 @@ class HistoryCompactor:
                 raise refusal
             return current.with_capacity(capacity, history_input_pressure_tokens=pressure)
         raise ConversationOperationConflict("history compaction exhausted without a final request")
+
+    def recover_overflow(self, run_ref: str, build: LoopDecisionBuilder, measure: DecisionCapacityMeter,
+                         baseline: int, rejected_activation: str | None) -> LoopDecisionProjection | None:
+        """Continue only from a committed, measurably smaller history surface."""
+        def reduced(projection: LoopDecisionProjection) -> LoopDecisionProjection | None:
+            capacity, refusal = self._measure_candidate(projection, measure)
+            if refusal is not None or capacity is None or capacity.estimated_input_tokens >= baseline:
+                return None
+            return projection.with_capacity(capacity, history_input_pressure_tokens=history_input_pressure(
+                capacity, projection.sources))
+
+        current = build()
+        if current.history.activation_digest != rejected_activation:
+            return reduced(current)
+        eligible = pruning_candidates(current.sources)
+        if eligible:
+            pruned = build(history_reader=partial(self.read_decision_history, prune_eligible=eligible))
+            if pruned.candidate_prunes and reduced(pruned) is not None:
+                owner = pruned.sources[-1]
+                activation = HistoryActivation(predecessor=pruned.history.activation_digest,
+                    revision=owner.revision + 1, pruning=pruned.candidate_prunes)
+                self._activate(owner, pruned.sources, activation)
+                return reduced(build())
+        if not self.has_safe_prefix(run_ref):
+            return None
+
+        def verify_reduction(activation: HistoryActivation) -> None:
+            reader = partial(self.read_decision_history, candidate=activation)
+            if reduced(build(history_reader=reader, refresh_inputs=True)) is None:
+                raise ValueError(self._prompts.render("conversation.history.summary_incomplete"))
+
+        self.compact(run_ref, verify_reduction=verify_reduction)
+        return reduced(build())
 
     @staticmethod
     def _measure_candidate(
@@ -464,7 +498,7 @@ class HistoryCompactor:
             contents = self._prompts.render("conversation.context.history_previous_summary",
                 summary=previous.working_summary) + "\n\n" + contents
         system = prompt.template
-        version = f"{prompt.version}+skill-receipt-projection-v1"
+        version = f"{prompt.version}+skill-receipt-projection-v1+todo-status-projection-v1"
         messages = [{"role": "system", "content": system}, {"role": "user", "content": contents}]
         request = StructuredModelRequest(operation="conversation_history_compaction", version=version,
             consumer_key="conversation:history_compaction", messages=messages, output_type=HistorySummary,
@@ -540,8 +574,11 @@ def _summary_selection(
             receipts = tuple(HistoryNode(turn_id=turn.turn_id, kind="feedback", ordinal=index)
                              for index in decision_input_indices(turn, decision)
                              if (origin := input_identity(turn.inputs[index])) is not None and origin.action_id not in call_ids)
+            answers = tuple(HistoryNode(turn_id=turn.turn_id, kind="question_answer", step_no=item.step_no,
+                                        call_id=item.call_id) for item in turn.questions
+                            if item.step_no == decision.step_no and item.answer is not None)
             nodes = tuple(surface.effective(node) for node in
-                          (*step_nodes(turn.turn_id, decision.step_no, call_ids), *receipts))
+                          (*step_nodes(turn.turn_id, decision.step_no, call_ids), *receipts, *answers))
             targets.extend(nodes)
             if read_new and (old is None or decision.step_no > old.through_turn):
                 sources.extend(nodes)

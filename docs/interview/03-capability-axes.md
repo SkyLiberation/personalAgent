@@ -47,7 +47,7 @@
 
 ## 2. 按需工作清单提升复杂任务的跨轮完成能力
 
-本节的 v51 等样本是历史配置证据，不证明当前 MiMo 与新 Plan 生命周期已经全面通过。当前边界以[运行时专题](../topics/runtime.md)为准；整体修正的局部证据与产品阻塞见[第 108 节](../optimization/revision-feedback-loop.md#108-plan-生命周期整体修正)。
+本节的 v51 等样本记录旧工作清单的实现和实验。现行版本已将审阅和进度拆为独立能力。[现行契约](../adr/0075-plan-mode-and-todo.md) · [历史验收](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/revision-feedback-loop.md#L273)
 
 ### 2.1 它解决的不是“没有步骤”，而是跨边界后失去任务连续性
 
@@ -125,7 +125,7 @@
 
 **历史控制面、事实消费和整例交付证据分别保留，不能拼成当前版本已全面通过。** `PLAN-REPLAN-001` v51 在当时同配置下完成三类场景各五次，结果为 `15/15 delivered`；这份归档先于后续 Plan 生命周期与研究链改动。
 
-当前代码允许重开进度，并以已接纳 FinalMessage 作为交付边界；实现与局部验证见[生命周期修正](../optimization/revision-feedback-loop.md#108-plan-生命周期整体修正)。历史 v51 的成功不因独立研究失败而作废，也不替新配置提供通过结论。样本身份、机制反事实与发布限制只由[证据与发布](06-evidence-and-release.md#5-成对证据只支持对应设计)展开。
+当前代码允许重开进度，并以已接纳 FinalMessage 作为交付边界；实现与局部验证见[生命周期修正](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/revision-feedback-loop.md#L273)。历史 v51 的成功不因独立研究失败而作废，也不替新配置提供通过结论。样本身份、机制反事实与发布限制只由[证据与发布](06-evidence-and-release.md#5-成对证据只支持对应设计)展开。
 
 ### 2.7 为什么删除第二套调查规划
 
@@ -339,8 +339,6 @@
 | MCP 工具适配 | `tools/mcp.py`、`infra/mcp.py` |
 | 工具曝光与运行时调用门禁 | `governance/registry.py` |
 | 子智能体执行边界 | `agents/gateway.py` |
-| 已提交事实与工作清单恢复 | `application/conversation/journal.py` |
-| 工作清单确定性 Admission | `application/conversation/working_plan.py` |
-| 一次模型语义 Proposal | `AgentTurnDecision`（历史代码名，不代表完整应用级交互） |
-| 模型提出的工作清单 | `WorkingPlanProposal` |
-| 当前对话已接受的清单 | `ConversationWorkingPlan` |
+| 已提交事实与会话恢复 | `application/conversation/journal.py` |
+| 规划、送审版本与用户决定 | `application/conversation/plan_mode.py` |
+| 清单全量写入与历史进度 | `application/conversation/todo.py` |

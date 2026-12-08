@@ -27,6 +27,8 @@ def trace_nodes(trace: InteractionTrace) -> tuple[HistoryNode, ...]:
         if record.step_no is not None and record.consumed and record.assistant is not None
         for node in step_nodes(trace.turn_id, record.step_no, record.assistant.call_ids)
     ]
+    steps.extend(HistoryNode(turn_id=trace.turn_id, kind="question_answer", step_no=item.step_no,
+                             call_id=item.call_id) for item in trace.questions if item.answer is not None)
     steps.extend(HistoryNode(turn_id=trace.turn_id, kind="steer", step_no=message.after_step,
                              call_id=message.client_request_id) for message in trace.steering)
     nodes.extend(sorted(steps, key=lambda node: node.step_no))

@@ -6,6 +6,11 @@
 
 | 数据集 | 累计 token | 单次输出 token | 模型步骤、工具调用与并发 | 时间与其他限制 |
 | --- | --- | --- | --- | --- |
+| [DelegationBench Tool-Loop](DelegationBench/README.md) | 双方每用户轮 500,000 | 32,768 | 每轮最多 16 次主决策，业务工具串行，按首个业务调用计分 | 每轮等待 1,200 秒。首阶段最多 3 轮，固定同意回复后最多 2 轮 |
+| [SwarmBench Batch Download](SwarmBench/README.md) | 沿用固定版本 Harness 的 `sdk` profile | 32,768 | 步数、工具并发和委托深度由原生 SDK 控制 | SDK 提交题面到返回或超时，上限 1,200 秒 |
+| [SwarmBench Batch Download · personalAgent](SwarmBench/README.md) | 主任务共享 1,600,000，每个子激活预留 400,000 | 32,768 | 整题 64 步，每个子激活 16 步，工具并发上限 8，最多 4 次子激活 | Web 任务观察上限 1,200 秒 |
+| Gaia2 Time 定时任务 | 两方每轮 1,600,000 | 32,768 | 每轮最多 64 次主决策，工具调用总数不限，串行 | 原题提交后各观察 600 秒；两侧同时运行，独立环境与评分。[样本和停止条件](../docs/optimization/to_verify/conversation-schedule.md#首轮公开验证与准入) |
+| [τ²-bench Telecom](τ²-bench/README.md) | 双方每用户轮 500,000 | 32,768 | 每轮 16 个模型步骤，工具总次数不限，并发 1 | 双方每轮等待 1,200 秒。整题采用上游 200 步、10 个错误的停止条件，模拟用户独立计量 |
 | [BrowseComp-Plus](BrowseComp-Plus/README.md) | 双方每题各 **10,000,000** | 32,768，personalAgent 从模型配置读取 | 默认 40 个模型步骤，可用 `--max-model-steps` 覆盖。工具总次数不限，单题工具并发 1 | 传输等待 1,800 秒，单次 MCP 调用 90 秒。独立评分单次输出最多 4,096 token |
 | [LongMemEval-S](LongMemEval-S/README.md) | 双方每题各 500,000 | 32,768，personalAgent 从模型配置读取 | 双方 16 个步骤，工具总次数不限，单题工具并发 1 | 传输等待 1,800 秒，单次 MCP 调用 90 秒。独立评分单次输出最多 256 token |
 | [LongDS](longDS/longds_suite.py) | 套件和 Harness 对照每题各 60,000,000。单题采集可显式指定任务额度 | 对照配置 32,768 | 双方每用户轮 40 个主决策。套件中 personalAgent 每轮 256 次工具调用，Harness 由原生工具配置控制 | 每用户轮 3,600 秒。独立评分每题 2,000,000 token，单次输出 32,768，单次请求默认 480 秒。[运行说明](../docs/evals/04-running-and-release.md#公开数据集运行) |

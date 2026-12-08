@@ -28,7 +28,7 @@
 
 仅移除重复目录检查恢复了 Application 的责任，但不能处理另一次真实响应中 `<parameter=arguments>` 前缀导致的非法 JSON。保留第一项修正，按 Adapter 已有的协议恢复职责扩展同一次重生成；没有追加跨层参数修补。诊断脚手架两次因重建目录与原请求不同，在发出模型调用前停止；最终直接恢复已留存 wire，全部字段相等后才执行一次真实模型请求。
 
-三个正式样本使用同一中文任务，各运行一次；最终 target 的用户结果仍为失败。原预算下取证与交付未收敛属于既有 `CONVERSATION-RESEARCH-STOP-001`，不改写为格式恢复成功。claim 隔离候选的准入由[研究论断问题](../claim-revision-nonconvergence.md)独立维护。既有 Instructor 与 Pydantic AI 固定实现只支持错误与原响应配对的边界，比较坐标见[协议输入审计](../action-final-protocol.md#输入审计与外部修复边界)，不能替代本工程证据。
+三个正式样本使用同一中文任务，各运行一次；最终 target 的用户结果仍为失败。原预算下取证与交付未收敛属于既有 `CONVERSATION-RESEARCH-STOP-001`，不改写为格式恢复成功。既有 Instructor 与 Pydantic AI 固定实现只支持错误与原响应配对的边界，比较坐标见[协议输入审计](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/action-final-protocol.md#L109)，不能替代本工程证据。
 
 ## 重新打开条件
 

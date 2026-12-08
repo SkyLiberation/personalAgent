@@ -171,6 +171,7 @@ class MCPToolConfig(_StrictBase):
     exposure: ToolExposure = "public_agent"
     risk_level: RiskLevel = "low"
     requires_confirmation: bool = False
+    approval_visible_arguments: tuple[str, ...] | None = None
     side_effects: tuple[SideEffectType, ...] = ("none",)
     permission_scope: str = Field(default="mcp:tool", min_length=1)
     business_effect: Literal["read", "write", "may_write"] = "may_write"
@@ -253,14 +254,6 @@ class MCPConfig(_StrictBase):
     servers: tuple[MCPServerConfig, ...] = ()
 
 
-class WorkspaceChangesConfig(_StrictBase):
-    principal: AuthenticatedPrincipal
-    conversation_id: str = Field(min_length=1)
-    workspace_ref: str = Field(min_length=1)
-    root: str = Field(min_length=1)
-    server_id: str = Field(min_length=1)
-
-
 class SkillProjectRoot(_StrictBase):
     session_id: str = Field(min_length=1, max_length=200, pattern=r"^[A-Za-z0-9._:-]+$")
     root: Path
@@ -296,6 +289,7 @@ DEFAULT_WEB_ORIGINS = ("http://127.0.0.1:8000", "http://localhost:8000")
 class WebApiConfig(_StrictBase):
     owner_key: SecretStr | None = None
     admin_key: SecretStr | None = None
+    session_goal: Literal["enabled", "disabled"] = "enabled"
     origins: tuple[str, ...] = DEFAULT_WEB_ORIGINS
     development_origin: str | None = None
     rate_limit_requests: int = 60

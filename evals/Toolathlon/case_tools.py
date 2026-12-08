@@ -14,17 +14,17 @@ from pydantic import BaseModel
 
 from evals.Toolathlon import runner
 from evals.Toolathlon.workspace_inputs import WORKSPACE
-from personal_agent.application.bash_execution.models import (
-    BashExecutionAuthorization,
-    BashWorkspaceBinding,
-)
-from personal_agent.infra.bash_execution.deployment import BashExecutionDeploymentConfig
+from personal_agent.application.bash_execution.models import BashExecutionSettings
+from personal_agent.application.workspace.sandbox import WorkspaceBinding, WorkspaceDirectoryBinding
+from personal_agent.infra.workspace.deployment import WorkspaceDeployment
 from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal
 
 
 EXECUTE_BASH = "bash"
 TASK_VOLUME_ROOT = "/workspace/dumps"
-def bind_gateway_workspace(container: str, server_id: str) -> BashWorkspaceBinding:
+
+
+def bind_gateway_workspace(container: str, server_id: str) -> WorkspaceDirectoryBinding:
     mounts = json.loads(runner.docker("inspect", "--format", "{{json .Mounts}}", container))
     mounts = [mount for mount in mounts if mount["Destination"] == TASK_VOLUME_ROOT and mount["RW"]]
     if len(mounts) != 1:
@@ -32,7 +32,9 @@ def bind_gateway_workspace(container: str, server_id: str) -> BashWorkspaceBindi
     directory = Path(mounts[0]["Source"]) / "workspace"
     if not directory.is_dir() or not os.access(directory, os.R_OK | os.W_OK | os.X_OK):
         raise RuntimeError("Use a gateway workspace mount accessible to the host Agent user")
-    return BashWorkspaceBinding(mcp_server_id=server_id, host_path=directory, root=WORKSPACE)
+    return WorkspaceDirectoryBinding(
+        mcp_server_id=server_id, host_path=directory, root=WORKSPACE, access="workspace-write",
+    )
 
 
 class TaskToolRequirements(BaseModel):
@@ -59,16 +61,23 @@ class BashSandbox:
     def deployment(
         self, principal: AuthenticatedPrincipal, session_id: str, *,
         timeout_seconds: int, max_total_tokens: int,
-        workspace: BashWorkspaceBinding | None = None,
-    ) -> BashExecutionDeploymentConfig:
-        return BashExecutionDeploymentConfig(
-            authorization=BashExecutionAuthorization(
-                authorized_principal=principal,
-                conversation_id=session_id,
+        workspace: WorkspaceDirectoryBinding | None = None,
+    ) -> WorkspaceDeployment:
+        binding = WorkspaceBinding(
+            id=session_id,
+            principal=principal,
+            session_id=session_id,
+            default_mode="workspace-write",
+            maximum_mode="workspace-write",
+            directory=workspace,
+        )
+        return WorkspaceDeployment(
+            bindings=(binding,),
+            bash=BashExecutionSettings(
+                binding_id=binding.id,
                 turn_timeout_seconds=timeout_seconds,
                 max_total_tokens=max_total_tokens,
                 max_execution_seconds=timeout_seconds,
-                workspace=workspace,
             ),
         )
 

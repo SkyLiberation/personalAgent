@@ -105,6 +105,9 @@ class InvocationHistory:
             return None
         if node.kind == "user":
             return _excerpt(turn.messages[-1].content)
+        if node.kind == "question_answer":
+            answer = next((item.answer for item in turn.questions if item.call_id == node.call_id), None)
+            return _excerpt(answer) if answer is not None else None
         if node.kind == "answer" and turn.final_message is not None:
             return _excerpt(turn.final_message.message)
         if node.kind == "summary":
@@ -132,7 +135,7 @@ class InvocationHistory:
                         return _excerpt(row.part.text)
         if node.kind != "result":
             return None
-        record = next((item for item in turn.model_decisions if item.step_no == node.step_no), None)
+        record = next((item for item in turn.main_steps if item.step_no == node.step_no), None)
         if record is None:
             return None
         for index in reversed(decision_input_indices(turn, record)):
@@ -142,7 +145,7 @@ class InvocationHistory:
                 projected, = project_interaction_inputs(bounded)
                 return _excerpt(render_interaction_input(projected, prompts=self._prompts, native_tool_result=True))
         if (disposition := next((item for item in record.dispositions if item.call_id == node.call_id), None)) is not None:
-            return _excerpt(render_control_disposition(disposition, prompts=self._prompts))
+            return _excerpt(render_control_disposition(disposition, prompts=self._prompts, trace=turn))
         return None
 
     def _project(self, history, node, search, options, load) -> InvocationHistoryView:

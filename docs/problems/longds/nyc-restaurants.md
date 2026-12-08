@@ -20,7 +20,7 @@
 | 29、32 | 第 29 轮本 Agent 用严格小于当前值的数量计算百分位，并保留全部 3,276 行，得到阈值 `0.5227`。DeepSeek Harness 在清洗后的 3,175 行使用 `rank(pct=True)`，得到 `0.6354`。第 32 轮本 Agent 沿用偏低的阈值，五个样本的稳健风险分数均与参考不同，最后两个样本次序互换。 | [本 Agent 第 29 轮](../../../.tmp/goal-script-review-water-1124/capture/turn-29.trace.json) · [DeepSeek Harness 第 29 轮](../../../.tmp/lt1123/water/harness/turn-29.json) · [本 Agent 第 32 轮](../../../.tmp/goal-script-review-water-1124/capture/turn-32.response.json) |
 | 4、19 | 本 Agent 分别答对了五个来源的 `ph_mineral_strain` 和候选的加权名次。DeepSeek Harness 第 4 轮沿用另一种公式的分数，第 19 轮给出候选合并后的顺序，未给对按加权分数计算的名次。 | [本 Agent 评分](../../../.tmp/goal-script-review-water-1124/judge-minimax/personal/score-01/report.json) · [DeepSeek Harness 评分](../../../.tmp/goal-script-review-water-1124/judge-minimax/harness/score-01/report.json) |
 
-同一份 DeepSeek Harness 答复此前用 MiMo v2.6 Pro 得到 24/34。这次 MiniMax 把第 8、15、26 轮判为失分，新旧分数分别归档。本次差距描述的是两份具体试次，技能作用以实际读回和修订轨迹为依据。[原 MiMo 评分](../../../.tmp/lt1123/water/judge/harness/score-01/report.json) · [技能审查轨迹](../../optimization/to_verify/longds-analysis.md#34-轮完整复跑)
+同一份 DeepSeek Harness 答复此前用 MiMo v2.6 Pro 得到 24/34。这次 MiniMax 把第 8、15、26 轮判为失分，新旧分数分别归档。本次差距描述的是两份具体试次，技能作用以实际读回和修订轨迹为依据。[原 MiMo 评分](../../../.tmp/lt1123/water/judge/harness/score-01/report.json) · [技能审查轨迹](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/longds-analysis.md#L107)
 
 ## Lite 首批三组对照（2026-11-23）
 
@@ -91,7 +91,7 @@ Goal 插拔检查覆盖本 Agent 的 536 条实发模型请求和 128 条轮次�
 
 独立评分覆盖 36 轮，答对 21 轮。共同前 31 轮本次答对 20 轮，上一次本 Agent 答对 15 轮。DeepSeek Harness 上一次答对 19/36 轮，本次仅复跑本 Agent，DeepSeek 成绩按历史试次保留。[逐轮汇总](../../../.tmp/n3-1123/summary.json) · [独立评分](../../../.tmp/n3-1123/judge/score-01/report.json)
 
-第 32 轮用 5 次主决策和 2,441,880 tokens 交付，该轮得 0 分，随后继续第 33–36 轮。上一次第 32 轮用了 18 次主决策和 10,205,950 tokens，并触发旧单轮额度。两次运行的代码与决策轨迹均有差异，本次第 32 轮用量低于旧额度。超过旧额度后仍可继续的预算行为由真实状态离线回放验证。[第 32 轮轨迹](../../../.tmp/n3-1123/personal/turn-32.trace.json) · [预算回放](../../optimization/to_verify/longds-analysis.md#对照运行的累计-token-上限)
+第 32 轮用 5 次主决策和 2,441,880 tokens 交付，该轮得 0 分，随后继续第 33–36 轮。上一次第 32 轮用了 18 次主决策和 10,205,950 tokens，并触发旧单轮额度。两次运行的代码与决策轨迹均有差异，本次第 32 轮用量低于旧额度。超过旧额度后仍可继续的预算行为由真实状态离线回放验证。[第 32 轮轨迹](../../../.tmp/n3-1123/personal/turn-32.trace.json) · [预算回放](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/longds-analysis.md#L150)
 
 ## Netflix Task 3 双方对照（2026-11-22）
 
@@ -243,7 +243,7 @@ DeepSeek 归档没有历史 HTTP 请求体。截取同一 Session 日志到第 2
 - **输入和重算增加了实际工作量。** 按已知用量，本 Agent 的输入缓存命中率为 86.35%，未命中约 215 万 tokens。DeepSeek Harness 为 98.42%，未命中约 18 万 tokens。第 26 轮本 Agent 经过 10 次 HTTP 请求和 7 次 Bash 调用，4 次工具失败涉及临时脚本丢失或 `KeyError`，同轮耗时 5 分 13 秒。DeepSeek Harness 复用已有脚本，以 2 个模型步骤和 1 次 Bash 调用交付，耗时约 23 秒，两边该轮均得 0 分。上述用量和失败来自本次轨迹，单次配对无法量化各项差异的独立贡献。[第 26 轮本 Agent 轨迹](../../../.tmp/nyc-longds-20261118/personal-aligned/turn-26.trace.json) · [第 26 轮 DeepSeek Harness 事件](../../../.tmp/nyc-longds-20261118/harness-aligned/turn-26.json) · [已知用量与逐轮计时](../../../.tmp/nyc-longds-20261118/latency-audit.json)
 - **Python 依赖检查。** 两边首轮的容器都没有 `unzip` 系统命令，随后使用 Python 标准库 `zipfile` 读取原件并交付首轮。DeepSeek Harness 第 20 轮的 `ImportError` 来自任务内 `/tmp/base.py` 的循环导入。生成轨迹未发现缺少第三方 Python 包造成的阻塞，本次沙箱镜像无需补包。[本 Agent 首轮执行日志](../../../.tmp/nyc-longds-20261118/personal-aligned/server.log#L40) · [DeepSeek Harness 首轮执行结果](../../../.tmp/nyc-longds-20261118/harness-aligned/turn-01.json) · [DeepSeek Harness 第 20 轮](../../../.tmp/nyc-longds-20261118/harness-aligned/turn-20.json)
 
-脚本重复写入和读取失败的改进方案见 [Bash 跨轮任务工作区候选](../../optimization/to_verify/python-data-analysis-tool.md#bash-跨轮任务工作区候选)。
+脚本重复写入和读取失败的改进方案见 [Bash 跨轮任务工作区候选](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/python-data-analysis-tool.md#L78)。
 
 ### DeepSeek Harness 单独答对的轮次
 
@@ -377,7 +377,7 @@ DeepSeek Harness 首次执行在第 15 轮第 6 步收到模型流错误 `PI_AI_
 
 DeepSeek Harness 在同一轮用两次 Bash 调用完成交付，继续执行至第 34 轮。[同轮 DeepSeek 轨迹](../../../.tmp/nyc23-20261119/t3/harness/turn-05.json)
 
-DeepSeek Harness 在第 5 轮得 1 分。本 Agent 在该轮的记录是交付中断，评分为空。后续对原补丁做了[跨轮引文定向验证](../../optimization/to_verify/analysis-goal-maintenance.md#跨轮原话引用)，三个补丁均通过新准入，原整题成绩保留。[逐轮评分](../../../.tmp/nyc23-20261119/t3/comparison.json)
+DeepSeek Harness 在第 5 轮得 1 分。本 Agent 在该轮的记录是交付中断，评分为空。后续对原补丁做了[跨轮引文定向验证](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/analysis-goal-maintenance.md#L260)，三个补丁均通过新准入，原整题成绩保留。[逐轮评分](../../../.tmp/nyc23-20261119/t3/comparison.json)
 
 ### Task 2 长会话优化回放
 
@@ -479,7 +479,7 @@ Task 3 核对第 5 轮是否通过目标维护并交付，并记录此后的整�
 
 Task 2 总耗时下降 60.6%，总 tokens 下降 14.0%。两次的主模型与摘要调用合计省下约 9 分钟，工具网关省下约 6 分钟，其余差值集中在未单独计时的阶段。前文六份请求构造回放证明了历史读取与回执匹配优化的局部收益。整题差值还受代码差异和独立决策轨迹影响。[首次日志](../../../.tmp/nyc23-20261119/t2/capture/server.log) · [复跑 Task 2 日志](../../../.tmp/nyc23-rerun-20261119/t2/capture/server.log) · [复跑 Task 3 日志](../../../.tmp/nyc23-rerun-20261119/t3/capture/server.log)
 
-- **Bash 输入复用有直接证据。** 两题各用一个容器。Task 2、Task 3 的 Bash 网关分别花 299.0、285.9 秒，执行回执分别记载 78.6、67.1 秒。两者之间各有约 220 秒用于命令准备、容器调度、产物和回执处理。两题最后一条命令分别带入 440、415 个输入。当时的实现逐个读取绑定输入，复用容器时仍清空并重建只读输入暂存。后续改动及定向回放单独记录。[只读输入复用](../../optimization/to_verify/python-data-analysis-tool.md#只读输入复用) · [Task 2 末轮轨迹](../../../.tmp/nyc23-rerun-20261119/t2/capture/turn-33.trace.json) · [Task 3 末轮轨迹](../../../.tmp/nyc23-rerun-20261119/t3/capture/turn-34.trace.json)
+- **Bash 输入复用有直接证据。** 两题各用一个容器。Task 2、Task 3 的 Bash 网关分别花 299.0、285.9 秒，执行回执分别记载 78.6、67.1 秒。两者之间各有约 220 秒用于命令准备、容器调度、产物和回执处理。两题最后一条命令分别带入 440、415 个输入。当时的实现逐个读取绑定输入，复用容器时仍清空并重建只读输入暂存。后续改动及定向回放单独记录。[只读输入复用](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/python-data-analysis-tool.md#L94) · [Task 2 末轮轨迹](../../../.tmp/nyc23-rerun-20261119/t2/capture/turn-33.trace.json) · [Task 3 末轮轨迹](../../../.tmp/nyc23-rerun-20261119/t3/capture/turn-34.trace.json)
 - **Task 2 摘要有明显长尾，也确实缩短了后续请求。** 第 17 轮单次摘要用了 225.5 秒。服务方在 101.9 秒时返回响应头，流式响应体又耗时约 123.6 秒。第 11 轮首次摘要前后的相邻主模型请求由 719,301 降至 232,142 字节，输入 tokens 由 180,497 降至 60,501，缓存命中 tokens 同时由 150,272 降至 9,472。摘要收益应按段累计，计入摘要调用和前缀重新预热的成本。主模型输入缓存命中比例在两题分别为 78.6% 和 89.7%。[第 17 轮摘要 HTTP 回执](../../../.tmp/nyc23-rerun-20261119/t2/capture/sdk/62a582393a8e4680a486e1f87d9af495.http.response.json) · [第 11 轮摘要前请求](../../../.tmp/nyc23-rerun-20261119/t2/capture/sdk/8ba6bb18196f4471a22e74acbc8f36e4.http.request.json) · [第 11 轮摘要后请求](../../../.tmp/nyc23-rerun-20261119/t2/capture/sdk/76cacc2ea26340e7a7e351e5da13a988.http.request.json)
 - **Task 3 的第 34 轮适合定位决策链开销。** 单轮约 7 分 17 秒，包含 16 次主模型请求和 14 次 Bash。模型 SDK 约 3 分 33 秒，Bash 网关约 1 分 18 秒。轨迹包含读取旧脚本、一次失败后的状态检查、修补和重新计算。逐条保留有信息增益的检查，先确定哪些步骤可以共用已产出的结果。[第 34 轮轨迹](../../../.tmp/nyc23-rerun-20261119/t3/capture/turn-34.trace.json)
 
@@ -489,7 +489,7 @@ Task 2 总耗时下降 60.6%，总 tokens 下降 14.0%。两次的主模型与�
 
 使用上一次复跑的封存英文题面与数据，从空会话依次运行 Task 3 和 Task 2，各一次。沿用相同模型、评分资格、固定 Bash 镜像、禁网与两类核验关闭配置。每轮仍为 40 次主决策、48 次工具、1000 万 tokens 和 3600 秒，每题生成、评分额度分别为 6000 万和 100 万 tokens。每题到正式入口的计划终态、限制、错误或预算耗尽时封存，独立评分实际交付的轮次。
 
-记录答对数、交付数、生成耗时、用量、摘要调用及检查点激活次数。与上一次封存运行分列，变化覆盖当前代码和独立模型决策轨迹。[Task 2 计划](../../../.tmp/nyc23-pressure-20261120/t2/plan.json) · [Task 3 计划](../../../.tmp/nyc23-pressure-20261120/t3/plan.json) · [上下文策略](../../context/context-management.md#1-历史压缩) · [Bash 输入复用](../../optimization/to_verify/python-data-analysis-tool.md#只读输入复用)
+记录答对数、交付数、生成耗时、用量、摘要调用及检查点激活次数。与上一次封存运行分列，变化覆盖当前代码和独立模型决策轨迹。[Task 2 计划](../../../.tmp/nyc23-pressure-20261120/t2/plan.json) · [Task 3 计划](../../../.tmp/nyc23-pressure-20261120/t3/plan.json) · [上下文策略](../../context/context-management.md#1-历史压缩) · [Bash 输入复用](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/python-data-analysis-tool.md#L94)
 
 <!-- 压缩优化复跑结果 -->
 

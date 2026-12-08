@@ -20,7 +20,7 @@ from .models import ActionObservation, DecisionFeedback, EffectiveCapabilities, 
 from .model_actions import bind_tool_call
 from .mcp_loading import MCPToolDirectory
 from .skills import PublishedSkillScripts
-from .workspace_changes import WorkspaceChangeOperation
+from .interaction_views import ApprovalRequest
 
 
 @dataclass(frozen=True, slots=True)
@@ -48,7 +48,7 @@ class ToolStepHandler:
     admit: Callable[[ToolStepCall], DecisionFeedback | None] | None = None
     execute: Callable[[ToolStepCall], ActionObservation | DecisionFeedback] | None = None
     present: Callable[[ToolStepCall, dict[str, Any]], ToolPresentation] | None = None
-    prepare_confirmation: Callable[[ToolStepCall, InteractionTrace, int, bool, str | None], WorkspaceChangeOperation] | None = None
+    prepare_approval: Callable[[ToolStepCall, InteractionTrace, int, bool, str | None], ApprovalRequest] | None = None
     local: bool = False
     repeatable_in_batch: bool = False
     system_guidance: Callable[[], tuple[str, str]] | None = None
@@ -85,9 +85,9 @@ class ToolStepHandlers:
         if len(self._declared_tools) != sum(len(item.tool_names) for item in handlers):
             raise ValueError("Multiple Conversation handlers own the same tool")
 
-    @property
-    def control_definitions(self) -> tuple[ModelActionDefinition, ...]:
-        return tuple(handler.control.definition for handler in self._handlers.values() if handler.control is not None)
+    def control_definitions(self, trace: InteractionTrace) -> tuple[ModelActionDefinition, ...]:
+        return tuple(control.definition for handler in self._handlers.values()
+                     if (control := handler.control) is not None and control.available(trace))
 
     def resolve_control(self, key: ToolStepHandlerKey) -> ControlTool | None:
         handler = self.resolve(key)

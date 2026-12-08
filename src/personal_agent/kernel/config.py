@@ -25,7 +25,6 @@ from personal_agent.kernel.config_models import (
     StructuredConfig,
     WebApiConfig,
     WebSearchConfig,
-    WorkspaceChangesConfig,
 )
 
 
@@ -38,7 +37,7 @@ class Settings(_StrictBase):
     url_capture_provider: Literal["firecrawl", "builtin"] = "builtin"
     action_diagnostics_reveal_field_names: bool = False
     retrieval_experiment_config_path: Path | None = None
-    bash_execution_config_path: Path | None = None
+    workspace_sandbox_config_path: Path | None = None
     skill_root: Path | None = None
     skill_scopes: SkillScopesConfig = Field(default_factory=SkillScopesConfig)
     answer_result: AnswerResultConfig = Field(default_factory=AnswerResultConfig)
@@ -56,7 +55,6 @@ class Settings(_StrictBase):
     web: WebApiConfig = Field(default_factory=WebApiConfig)
     langsmith: LangSmithConfig = Field(default_factory=LangSmithConfig)
     mcp: MCPConfig = Field(default_factory=MCPConfig)
-    workspace_changes: WorkspaceChangesConfig | None = None
     enterprise_knowledge: EnterpriseKnowledgeConfig = Field(default_factory=EnterpriseKnowledgeConfig)
     policy: PolicyConfig = Field(default_factory=PolicyConfig)
     deferred_work: DeferredWorkConfig = Field(default_factory=DeferredWorkConfig)

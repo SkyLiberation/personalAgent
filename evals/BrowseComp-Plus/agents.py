@@ -5,16 +5,16 @@ from __future__ import annotations
 import json
 import subprocess
 from collections.abc import Mapping
-from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlsplit
 from uuid import uuid4
 
 import httpx
-from pydantic import BaseModel, PositiveInt
+from pydantic import BaseModel
 
 from evals.conversation_http import EvalTurnRequest, WebSettingsSnapshot, product, submit_turn, turn_path, wait_for_product
-from evals.deepseek_runtime import KEY_ENV, native_runtime
+from evals.deepseek_runtime import native_runtime
+from evals.mcp_harness_profile import OUTPUT_LIMIT, ModelSettings, QuestionTools, RunBudget, write_harness_profile as shared_profile
 from evals.longDS.run_longds_harness import write_record
 from evals.run_deepseek_harness import CHECKOUT, SDK_SOURCE
 from evals.Toolathlon.runner import container, postgres_url, product_environment
@@ -25,44 +25,11 @@ from .data import Question
 from .retrieval import DOCUMENT_DESCRIPTION, SEARCH_DESCRIPTION
 
 TIMEOUT = 1_800
-OUTPUT_LIMIT = 32_768
 DSH_REVISION = "4b399c39a6d1479cd84ca591b4d7c88e24d38a96"
 TOOLS = {"search": SEARCH_DESCRIPTION, "get_document": DOCUMENT_DESCRIPTION}
 
 
-@dataclass(frozen=True)
-class QuestionTools:
-    server_id: str
-    descriptions: Mapping[str, str]
-    output_contract: str
-
-    @property
-    def provider(self) -> str:
-        return f"{self.server_id}-model"
-
-
 BROWSECOMP_TOOLS = QuestionTools("browsecomp", TOOLS, "browsecomp_corpus")
-
-
-class RunBudget(BaseModel):
-    max_model_steps: PositiveInt = 40
-    max_total_tokens: PositiveInt = 10_000_000
-
-
-class ModelSettings(BaseModel):
-    model: str
-    base_url: str
-    context_window: int
-
-    @classmethod
-    def from_env(cls, values: Mapping[str, str | None]) -> ModelSettings:
-        model = values.get("STRUCTURED_MODEL")
-        base_url = values.get("STRUCTURED_BASE_URL")
-        if not model or not base_url or not urlsplit(base_url).hostname:
-            raise ValueError("Expected STRUCTURED_MODEL and STRUCTURED_BASE_URL")
-        capacity = json.loads(values.get("STRUCTURED_MODEL_CAPACITY") or "{}")
-        return cls(model=model, base_url=base_url,
-                   context_window=capacity.get("context_window_tokens", 128_000))
 
 
 class Delivery(BaseModel):
@@ -105,7 +72,6 @@ def personal(question: Question, output: Path, port: int, model_env: Path, model
         auth = env["PERSONAL_AGENT_WEB_OWNER_KEY"]
         env.update(
             PERSONAL_AGENT_PROMPT_LANGUAGE="en",
-            PERSONAL_AGENT_WORKSPACE_CHANGES="",
             PERSONAL_AGENT_POLICY_DENY_SCOPES="network:read",
             PERSONAL_AGENT_WEB_SEARCH_ALLOWED_DOMAINS=f"{tools.server_id}-offline.invalid",
             PERSONAL_AGENT_E2E_TRACE_DIR=str(output / "e2e"),
@@ -150,7 +116,7 @@ def personal_delivery(output: Path, *, tools: QuestionTools = BROWSECOMP_TOOLS) 
         {tool["function"]["name"] for tool in json.loads(path.read_bytes()).get("tools", ())}
         for path in requests
     ]
-    controls = {"control_working_plan", "control_request_clarification", "control_report_turn_status"}
+    controls = {"todo_write", "control_request_clarification", "control_report_turn_status"}
     expected = {mcp_tool_name(tools.server_id, name) for name in tools.descriptions}
     action_inventories = [inventory - controls for inventory in inventories if inventory]
     if not action_inventories or any(inventory != expected for inventory in action_inventories):
@@ -163,37 +129,7 @@ def write_harness_profile(
     directory: Path, port: int, model: ModelSettings, budget: RunBudget,
     *, tools: QuestionTools = BROWSECOMP_TOOLS,
 ) -> Path:
-    directory.mkdir()
-    extension = Path(__file__).with_name("harness-budget.mjs")
-    (directory / extension.name).write_bytes(extension.read_bytes())
-    rows = [
-        *({"id": name, "disabled": True} for name in (
-            "llm-deepseek", "tool-fs", "tool-working-directory", "persistent-bash", "persistent-pwsh",
-            "terminal-bash", "terminal-pwsh", "mcp-resources",
-        )),
-        {"id": "sessions", "config": {"root": "/dsh-records/sessions", "compression": "none"}},
-        {"id": "agent-loop", "config": {"maxParallelToolCalls": 1}},
-        {"insert": [
-            {"id": "llm-pi-ai", "name": "@deepseek-ai/dsh-llm-pi-ai", "config": {"providers": {tools.provider: {
-                "api": "openai-completions", "baseURL": model.base_url, "apiKeyEnv": KEY_ENV,
-                "reasoning": "medium", "retryPolicy": {"mode": "normal", "maxRetries": 2},
-                "compat": {"supportsDeveloperRole": False, "supportsReasoningEffort": True},
-                "models": [{"id": model.model, "contextWindow": model.context_window,
-                            "maxTokens": OUTPUT_LIMIT, "reasoningEfforts": {"medium": "medium"}}],
-            }}}},
-            {"id": f"{tools.server_id}-mcp", "name": "@deepseek-ai/dsh-mcp-client", "config": {
-                "serverName": tools.server_id, "transport": "streamable-http",
-                "url": f"http://host.docker.internal:{port}/mcp", "toolCallTimeoutMs": 90_000,
-                "failOnStartupError": True, "toolLoading": "eager",
-            }},
-            {"id": "eval-budget", "name": "/dsh-config/harness-budget.mjs", "config": {
-                **budget.model_dump(mode="json"), "receipt": "/dsh-records/effective-budget.json",
-            }},
-        ]},
-    ]
-    path = directory / "cordis.json"
-    write_record(path, rows)
-    return path
+    return shared_profile(directory, port, model, budget, tools=tools)
 
 
 def harness(question: Question, output: Path, port: int, values: Mapping[str, str | None],

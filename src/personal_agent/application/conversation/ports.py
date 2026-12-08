@@ -4,6 +4,7 @@ from collections.abc import Callable
 from contextlib import AbstractContextManager
 from typing import Any, Protocol
 
+from personal_agent.kernel.contracts.tool_runtime import ApprovedToolDispatch
 from personal_agent.capabilities.contracts.interaction import (
     InteractionToolCallValidation,
     InteractionToolDefinition,
@@ -88,6 +89,7 @@ class InteractionToolPort(Protocol):
         source_platform: str,
         allowed_resource_refs: tuple[ResourceRef, ...] = (),
         accepted_request_digest: str | None = None,
+        approval: ApprovedToolDispatch | None = None,
         expected_binding: ToolBindingIdentity | None = None,
     ) -> dict[str, object]: ...
 

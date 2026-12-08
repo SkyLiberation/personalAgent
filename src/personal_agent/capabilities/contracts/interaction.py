@@ -37,8 +37,9 @@ class InteractionToolCallValidation(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    status: Literal["accepted", "capability_missing", "invalid_arguments", "permission_denied"]
+    status: Literal["accepted", "capability_missing", "invalid_arguments", "permission_denied", "require_confirmation"]
     message: str = ""
+    policy_digest: str | None = None
 
 
 __all__ = ["InteractionToolCallValidation", "InteractionToolDefinition"]

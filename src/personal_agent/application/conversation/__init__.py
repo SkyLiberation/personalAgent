@@ -2,8 +2,6 @@ from personal_agent.application.conversation.models import (
     ActionObservation,
     ConversationEvent,
     ConversationMessage,
-    ConversationWorkingPlan,
-    ConversationWorkingPlanStep,
     ConversationTurnView,
     DecisionFeedback,
     EffectiveCapabilities,
@@ -14,8 +12,6 @@ from personal_agent.application.conversation.models import (
     TurnStartEvent,
     UserMessageEvent,
     ToolCallProposal,
-    WorkingPlanProposal,
-    WorkingPlanStepProposal,
 )
 from personal_agent.application.conversation.journal import (
     InMemoryInteractionJournal,
@@ -34,8 +30,6 @@ __all__ = [
     "DecisionPreparer",
     "ConversationInputError",
     "ConversationMessage",
-    "ConversationWorkingPlan",
-    "ConversationWorkingPlanStep",
     "ConversationOperationConflict",
     "ConversationOperationNotFound",
     "ConversationService",
@@ -51,6 +45,4 @@ __all__ = [
     "StepEndEvent",
     "TurnStartEvent",
     "UserMessageEvent",
-    "WorkingPlanProposal",
-    "WorkingPlanStepProposal",
 ]

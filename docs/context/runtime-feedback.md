@@ -47,15 +47,16 @@ Toolathlon `detect-revised-terms` 再次运行时，第 10、11 轮在原生工�
 
 [动作协议解码与反馈](../../src/personal_agent/application/conversation/model_actions.py) · [服务方响应解析](../../src/personal_agent/infra/model_response.py) · [修复提示](../../src/personal_agent/kernel/prompt_templates/runtime.py) · [目标和协议提示](../../src/personal_agent/kernel/prompt_templates/conversation.py) · [通用拒绝及原件提示](../../src/personal_agent/kernel/prompt_templates/supplemental.py)
 
-## 3. 目标、意图与工作计划
+## 3. 目标、规划与进度
 
 | 出现场景 | 模型收到的反馈及处理出口 |
 | --- | --- |
 | 会话目标已存在、目标版本过期、来源无权变更或阻塞轮数不足 | Goal 工具在原调用 ID 下返回具体错误。模型可以查询当前目标，再依据当前真实委托决定下一步。 |
-| 已接纳本轮暂停、只读或先审阅请求 | 运行时报告生效的 `mode`，同时收窄可用工具。待审工作计划只允许规划安全操作，提交审阅后等待用户。 |
+| 已接纳本轮暂停、只读或先审阅请求 | 运行时报告生效模式并收窄可用工具。Plan Mode 仅允许规划安全操作，送审步骤结算后等待用户决定。 |
+| Todo 更新拒绝或历史清单压缩 | 更新拒绝通过原调用返回。压缩覆盖当前回执时，运行时在步骤上下文尾部补回清单及可用引用。 |
 | 正在运行的自动轮失效 | 目标已暂停、版本变化或用户接管时，Runtime 停止旧轮并报告受限结果。 |
 
-[会话 Goal 工具](../../src/personal_agent/application/conversation/session_goal_tools.py) · [计划接纳](../../src/personal_agent/application/conversation/working_plan.py)
+[会话 Goal 工具](../../src/personal_agent/application/conversation/session_goal_tools.py) · [Plan 审阅工具](../../src/personal_agent/application/conversation/plan_mode_tools.py) · [Todo 工具及投影](../../src/personal_agent/application/conversation/todo_tools.py)
 
 
 ## 4. 工具与委托准入
@@ -123,8 +124,8 @@ Toolathlon `detect-revised-terms` 再次运行时，第 10、11 轮在原生工�
 
 ## 7. 状态回执与终止边界
 
-- **目标与计划。** `get_goal` 返回目标及进程激活状态。目标更新回执提供实际写入的状态和版本。计划回执保存进入等待的版本和显示文字。[目标服务](../../src/personal_agent/application/conversation/session_goal.py) · [计划](../../src/personal_agent/application/conversation/working_plan.py)
-- **用户确认和直接结束。** 等待计划确认、准备保存或删除、用户取消或确认后的执行结果，由用户交互或实际执行回执承载。运行时限或总预算耗尽、服务方不可用、容量拒绝、记录恢复失败，按各自边界结束或报告失败。预算允许继续时，重复被拒的动作也按原调用回送每次拒绝反馈。[动作拒绝后的下一步](../optimization/to_verify/conversation-loop-boundaries.md#动作拒绝后的下一步2026-11-22) · [服务停止分支](../../src/personal_agent/application/conversation/service.py)
+- **目标、审阅和进度。** `get_goal` 返回目标及进程激活状态。Goal 更新回执给出状态和版本。Plan 回执通过审阅版本恢复提交的原文。Todo 回执通过清单版本恢复成员引用和状态。[目标服务](../../src/personal_agent/application/conversation/session_goal.py) · [历史回执](../../src/personal_agent/application/conversation/model_history.py)
+- **用户确认和直接结束。** 等待计划确认、准备保存或删除、用户取消或确认后的执行结果，由用户交互或实际执行回执承载。运行时限或总预算耗尽、服务方不可用、容量拒绝、记录恢复失败，按各自边界结束或报告失败。预算允许继续时，重复被拒的动作也按原调用回送每次拒绝反馈。[动作拒绝后的下一步](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/conversation-loop-boundaries.md#L881) · [服务停止分支](../../src/personal_agent/application/conversation/service.py)
 - **历史压缩拒绝。** 来源、快照、覆盖范围或决策身份不匹配，原件导出失败，摘要为空、截断或没有缩减，来源变化与激活冲突，以及没有安全旧前缀，均按历史恢复或容量失败处理。摘要不激活，仍按原记录处理。[摘要处理](../../src/personal_agent/application/conversation/history_compaction.py)
 - **内部反馈。**控制动作延期文案仍可渲染，当前源码没有生成该延期状态的调用点。通用网关的无待执行工具调用、仅内部流程使用的工具错误，以及专用入口的工具反馈按实际消费者区分。只有进入模型请求的内容才适用入模反馈审查。[工具入口](../../src/personal_agent/application/conversation/service.py) · [控制回执](../../src/personal_agent/application/conversation/model_history.py) · [能力暴露](../../src/personal_agent/governance/registry.py)
 
@@ -149,7 +150,7 @@ Toolathlon `detect-revised-terms` 再次运行时，第 10、11 轮在原生工�
 
 有具体修复路径的例子包括目标待维护时的未知动作拒绝、计划步骤绑定错误、独占动作混批和已有产物后的依赖委托。它们分别提供实际名称及可用动作、错误步骤及合法 ID、应单独提交的工具名，或真实产物引用及下一步。语义核验的动态意见仍按每份报告判断。结构中存在修订字段只能证明承载可用，具体性取决于该次意见的内容。
 
-已复核 2026-11-04 归档的实发请求 `0d1533f8ad754b6e9c0cb4d5dc8e0266.http.request.json`。第 4 条消息是与原目标调用配对的工具反馈，包含目标未通过、逐项结果、实际修订意见及修复要求。该归档用于确认这次反馈的实际承载。当时的文稿及开关分支按封存版本源码审查，其余未触发分支保留为静态结论。[归档与证据范围](../optimization/completed/verification-context-goal-binding.md#决定性证据与边界)
+已复核 2026-11-04 归档的实发请求 `0d1533f8ad754b6e9c0cb4d5dc8e0266.http.request.json`。第 4 条消息是与原目标调用配对的工具反馈，包含目标未通过、逐项结果、实际修订意见及修复要求。该归档用于确认这次反馈的实际承载。当时的文稿及开关分支按封存版本源码审查，其余未触发分支保留为静态结论。[归档与证据范围](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/verification-context-goal-binding.md#L26)
 
 ## 9. 硬编码审查
 
@@ -162,7 +163,7 @@ Toolathlon `detect-revised-terms` 再次运行时，第 10、11 轮在原生工�
 | 相同请求再次抓取 | `pw-104232` 第 19 轮的三条拒绝都指定了本地读搜工具。 | 当前请求只保留重复和未执行的事实，与被拒调用配对。模型从已有上下文和当前声明决定下一步。 |
 | 创建文稿、提交补丁或生成补丁后正文超过限制 | 三处错误文案另写固定数字 `65536`。 | 判断与文案都读取 `DRAFT_MAX_BYTES`。已用 UTF-8 边界反事实核对原有通过、失败和文字。 |
 
-历史验证覆盖两个真实拒绝阶段、仅声明读取和资源超出声明范围的反事实，以及三项字节限制，共 7 项。检查到 SDK 请求构造，无新模型或工具调用。现行精确编辑的字节判断见[编辑契约](../optimization/to_verify/program-artifact-contract.md#模型编辑工具)。[外置原件反馈设计](../optimization/completed/runtime-feedback-repair.md#原件和调用身份) · 回放结果（`.tmp/runtime-feedback-declarations-20261106/final-review-regression/report.json`） · [反馈物化](../../src/personal_agent/application/conversation/context_materialization.py)
+历史验证覆盖两个真实拒绝阶段、仅声明读取和资源超出声明范围的反事实，以及三项字节限制，共 7 项。检查到 SDK 请求构造，无新模型或工具调用。现行精确编辑的字节判断见[编辑契约](../optimization/to_verify/program-artifact-contract.md#模型编辑工具)。[外置原件反馈设计](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/runtime-feedback-repair.md#L5) · 回放结果（`.tmp/runtime-feedback-declarations-20261106/final-review-regression/report.json`） · [反馈物化](../../src/personal_agent/application/conversation/context_materialization.py)
 
 重复抓取的反馈按 `offloaded_output_refetch` 区分。Admission 仍按已提交外置结果的工具名和参数摘要判定。主请求生成新反馈时使用具名中英文提示，重建旧 Journal 时也按同一契约投影。已封存请求保留原文。以 `pw-104232` 第 18 轮三条原提议和第 19 轮完整请求做离线回放，检查拒绝、调用配对、两种语言及无修复建议。离线回放通过。三个重复提议仍被拒绝，三条后继工具消息与原调用配对，其他交互内容及第 25 轮 `page_size` 类型修复保持原样。报告保存在 `.tmp/tool-feedback-brief-20261110/result.json`。
 
@@ -174,4 +175,4 @@ Toolathlon `detect-revised-terms` 再次运行时，第 10、11 轮在原生工�
 | 原生调用 ID 已绑定一次已提交动作 | 把 Runtime 管理的 `action_id` 列为可编辑参数。 | 先使用已提交结果，确需新操作时发起新的合法调用。 |
 | 退役前的知识保存或删除被拦截 | 固定英文、内部工具名和共用来源说明缺少具体错误。 | 当时改用对应语言、实际位置和范围。退役决定见 [ADR 0061](../adr/0061-remove-local-knowledge-management.md)。 |
 
-历史验证包含 12 项真实阶段及确定性反事实、8 项审查补充回放。E14 和 E22 正式入口覆盖保存、删除、确认和相应副作用反事实。当时的目标协议及证据由对应实施记录保存。[实施与验收](../optimization/completed/runtime-feedback-repair.md#目标修复和知识确认)
+历史验证包含 12 项真实阶段及确定性反事实、8 项审查补充回放。E14 和 E22 正式入口覆盖保存、删除、确认和相应副作用反事实。当时的目标协议及证据由对应实施记录保存。[实施与验收](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/runtime-feedback-repair.md#L13)

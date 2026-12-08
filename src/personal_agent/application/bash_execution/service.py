@@ -68,7 +68,7 @@ class BashExecutionService:
         self._deadline_for = deadline_for
         self._background = None
         if profile.allow_background:
-            if (profile.persistent_bash or profile.workspace is not None or profile.task_workspace is not None
+            if (profile.persistent_bash or profile.workspace is not None or profile.task_workspace
                     or not isinstance(execution, BashBackgroundExecutionPort)
                     or jobs is None or parent_for is None or enqueue is None or reserve is None
                     or max_background_workers < 1):
@@ -148,13 +148,13 @@ class BashExecutionService:
         )
         if request_digest != expected:
             raise PermissionError(self._prompts.render('bash_execution.request_digest'))
-        if arguments.run_in_background and (self._background is None or arguments.workspace_file is not None):
+        if arguments.run_in_background and self._background is None:
             raise PermissionError(self._prompts.render("bash_execution.background.unavailable"))
         view = self.journal.load_bash_execution(
             execution_scope=execution_scope,
             action_id=action_id,
             request_digest=request_digest,
-            retain_task_workspace=self.profile.task_workspace is not None,
+            retain_task_workspace=self.profile.task_workspace,
         )
         if (
             view.execution_scope != execution_scope
@@ -338,6 +338,7 @@ class BashExecutionService:
             action_id=view.action_id,
             request_digest=view.request_digest,
             deployment_digest=view.deployment_digest,
+            sandbox_policy=view.sandbox_policy,
             limits=limits,
             program=source,
             inputs=inputs,
@@ -346,7 +347,6 @@ class BashExecutionService:
             deadline_at=deadline,
             reserved_seconds=reserved,
             task_workspace=view.task_workspace,
-            workspace_file=view.arguments.workspace_file,
             background_parent=background_parent,
         )
         # Reparse the full payload so the digest uses exactly the persisted JSON
@@ -366,13 +366,13 @@ class BashExecutionService:
             or command.action_id != view.action_id
             or command.request_digest != view.request_digest
             or command.deployment_digest != view.deployment_digest
+            or command.sandbox_policy != view.sandbox_policy
             or command.deadline_at > view.run_deadline_at
             or command.limits.model_dump(exclude={"timeout_seconds"})
             != self.profile.limits.model_dump(exclude={"timeout_seconds"})
             or command.limits.timeout_seconds > self.profile.limits.timeout_seconds
             or command.workdir != view.arguments.workdir
             or command.task_workspace != view.task_workspace
-            or command.workspace_file != view.arguments.workspace_file
             or (command.background_parent is not None) != view.arguments.run_in_background
         ):
             raise PermissionError(self._prompts.render('bash_execution.command_request'))
@@ -456,9 +456,12 @@ class BashExecutionService:
                 else:
                     stderr_ref = ref
         elif fact.elapsed_seconds != 0 or status not in {"cancelled", "timed_out"}:
-            prompt = "bash_execution.task_workspace_unavailable" if error == "workspace_unavailable" else (
-                "bash_execution.output_unavailable"
-            )
+            prompt = {
+                "workspace_unavailable": "bash_execution.task_workspace_unavailable",
+                "sandbox_unavailable": "bash_execution.sandbox_unavailable",
+                "sandbox_busy": "bash_execution.sandbox_busy",
+                "sandbox_policy_changed": "bash_execution.sandbox_policy_changed",
+            }.get(error, "bash_execution.output_unavailable")
             limitations.append(self._prompts.render(prompt))
             if status == "succeeded":
                 status, error = "failed", "output_unavailable"

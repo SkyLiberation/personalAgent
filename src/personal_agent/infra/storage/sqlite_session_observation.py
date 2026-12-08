@@ -11,16 +11,18 @@ from pydantic import TypeAdapter
 from personal_agent.application.conversation.deferred_results import DeferredTurnState
 from personal_agent.application.conversation.errors import ConversationOperationConflict, ConversationOperationNotFound
 from personal_agent.application.conversation.models import InteractionTrace
+from personal_agent.application.conversation.plan_mode import PlanChange
 from personal_agent.application.conversation.session_goal import SessionGoalView
 from personal_agent.application.conversation.session_inbox import SessionInputReceipt
 from personal_agent.application.conversation.observation.session_observation import (
-    Change, GoalChange, InputChange, SessionCommit, SessionObservationRead, TurnChange, TurnObservationFact,
+    Change, GoalChange, InputChange, SessionCommit, SessionObservationRead, SessionSandboxModeChanged, TurnChange,
+    TurnObservationFact,
 )
 from personal_agent.application.conversation.observation.turn_updates import turn_updates as plan_turn_updates
 from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal, SessionId
 
 from . import sqlite_session_inbox as inbox
-from . import sqlite_task_outcome, sqlite_turn_messages
+from . import sqlite_plan_mode, sqlite_session_sandbox, sqlite_task_outcome, sqlite_turn_messages
 from .conversation_cursors import SignedObservationCursors
 
 SCHEMA = """
@@ -48,18 +50,53 @@ def head(db: sqlite3.Connection, scope: Scope) -> int:
     return db.execute(f"SELECT COALESCE(MAX(seq),0) FROM session_change WHERE {_SCOPE}", scope).fetchone()[0]
 
 
-def append(db: sqlite3.Connection, scope: Scope, items: list[Change] | tuple[Change, ...]) -> bool:
-    if not items:
-        return False
+def _write_commit(db: sqlite3.Connection, scope: Scope, items: tuple[Change, ...]) -> None:
     seq = head(db, scope) + 1
     db.execute("INSERT INTO session_change VALUES (?,?,?,?,?)",
-               (*scope, seq, _ITEMS.dump_json(tuple(items)).decode()))
+               (*scope, seq, _ITEMS.dump_json(items).decode()))
     db.executemany("""INSERT INTO session_turn_observation_head VALUES (?,?,?)
         ON CONFLICT(turn_id) DO UPDATE SET seq=excluded.seq, ordinal=excluded.ordinal""",
         ((item.turn_id, seq, ordinal) for ordinal, item in enumerate(items) if isinstance(item, TurnChange)))
     sqlite_turn_messages.index_commit(db, scope, seq, items)
     sqlite_task_outcome.index_commit(db, scope, seq, items)
-    return True
+
+
+class SessionAppend:
+    """Append-only access to the current transaction's ordered session changes."""
+
+    def __init__(self, scope: Scope) -> None:
+        self._scope = scope
+        self._items: list[Change] | None = []
+
+    def append(self, change: Change) -> None:
+        if self._items is None:
+            raise RuntimeError("会话追加事务已结束")
+        self._items.append(change)
+
+    def _seal(self) -> tuple[Scope, tuple[Change, ...]] | None:
+        items, self._items = self._items, None
+        return (self._scope, tuple(items)) if items else None
+
+
+class _SessionTransaction:
+    def __init__(self, db: sqlite3.Connection, *, write: bool) -> None:
+        self.db = db
+        self._write = write
+        self._closed = False
+        self._session: SessionAppend | None = None
+
+    def session(self, scope: Scope) -> SessionAppend:
+        if self._closed or not self._write:
+            raise RuntimeError("会话追加需要有效的写事务")
+        if self._session is None:
+            self._session = SessionAppend(scope)
+        elif self._session._scope != scope:
+            raise ConversationOperationConflict("一个写事务只能向同一会话追加变更")
+        return self._session
+
+    def _seal(self) -> tuple[Scope, tuple[Change, ...]] | None:
+        self._closed = True
+        return self._session._seal() if self._session is not None else None
 
 
 def input_change(row) -> InputChange:
@@ -113,6 +150,20 @@ class SqliteSessionObservation:
             self.cursors = SignedObservationCursors(secret)
 
     @contextmanager
+    def transaction(self, *, write: bool) -> Iterator[_SessionTransaction]:
+        with closing(self._journal._connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
+            tx = _SessionTransaction(db, write=write)
+            try:
+                yield tx
+            finally:
+                batch = tx._seal()
+            if batch is not None:
+                _write_commit(db, *batch)
+        if batch is not None:
+            self._notify(batch[0])
+
+    @contextmanager
     def subscribe(self, principal: AuthenticatedPrincipal, session_id: SessionId,
                   hint: Callable[[], None]) -> Iterator[None]:
         scope = inbox.scope_key(principal, session_id)
@@ -127,7 +178,7 @@ class SqliteSessionObservation:
                 if not listeners:
                     del self._listeners[scope]
 
-    def notify(self, scope: Scope) -> None:
+    def _notify(self, scope: Scope) -> None:
         with self._lock:
             listeners = tuple(self._listeners.get(scope, ()))
         for hint in listeners:
@@ -210,12 +261,15 @@ class SqliteSessionObservation:
             tail = (turns[-1].trace.turn_id,) if turns else None
             receipts = tuple(journal._input_receipt(db, principal, session_id, row, tail)
                              for row in inbox.rows(db, principal, session_id, 0, -1))
-            return SessionObservationRead(maximum, (), turns, receipts, _goal(db, scope), reset=after is not None)
+            return SessionObservationRead(maximum, (), turns, receipts, _goal(db, scope), reset=after is not None,
+                plan_selection=sqlite_plan_mode.latest_selection(db, scope), sandbox_mode=sqlite_session_sandbox.read_selection(db, scope))
 
     def _changes(self, db, principal, session_id, maximum, commits) -> SessionObservationRead:
         turns: dict[str, TurnChange] = {}
         inputs: dict[str, InputChange] = {}
         goal = None
+        plan_selection = None
+        sandbox_mode = None
         through = commits[-1].seq
         for commit in commits:
             for item in commit.items:
@@ -225,6 +279,10 @@ class SqliteSessionObservation:
                     inputs[item.client_request_id] = item
                 elif isinstance(item, GoalChange):
                     goal = item
+                elif isinstance(item, PlanChange) and item.selection is not None:
+                    plan_selection = item.selection
+                elif isinstance(item, SessionSandboxModeChanged):
+                    sandbox_mode = item.selection
         journal = self._journal
         scope = inbox.scope_key(principal, session_id)
         facts = []
@@ -245,7 +303,8 @@ class SqliteSessionObservation:
             for row in inbox.queued_rows(db, principal, session_id):
                 receipts[row[1]] = journal._input_receipt(db, principal, session_id, row, tail)
         return SessionObservationRead(through, commits, tuple(facts), tuple(receipts.values()),
-            _goal(db, scope, goal) if goal is not None else None, goal_changed=goal is not None)
+            _goal(db, scope, goal) if goal is not None else None, goal_changed=goal is not None,
+            plan_selection=plan_selection, plan_selection_changed=plan_selection is not None, sandbox_mode=sandbox_mode)
 
     @staticmethod
     def _turn_fact(db: sqlite3.Connection, trace: InteractionTrace, number: int, waiting: bool,

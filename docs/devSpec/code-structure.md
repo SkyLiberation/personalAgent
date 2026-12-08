@@ -51,7 +51,7 @@
 - Router 或智能体输出 Goal、Intent 或 Application Capability Proposal，不选择 Repository、Provider、内部 Workflow 或 Project 模式，也不输出执行完成事实。
 - Workflow 只编排具体能力内的固定业务不变量，不是框架层、用户入口或能力类型。新增 Workflow 须有真实多阶段协作、固定不变量，以及实际需要的事务、审批、恢复、审计、重试或补偿边界；简单顺序调用保留在 Service 或 Application Pipeline。纯职责抽取按 [EVD](change-evidence.md#12-按实际影响选择证据)证明工程约束与行为保持，产品行为改变才适用对应失败 baseline 与 target，不为命名或目录补造产品失败。
 - 固定依赖由契约或具体 Workflow 定义；只有 Observation 会改变未知依赖时才使用 Planner，Planner 不负责授权、执行或完成判定。
-- Plan 只有其依据、依赖、进度、预算或完成义务被生产代码消费时，才能成为强制契约；审阅与执行迁移遵守 [EXE Plan 协议](agentic-execution.md#21-plan-控制与具体工具不得混装)。
+- Plan 只有其依据、依赖、进度、预算或完成义务被生产代码消费时，才能成为强制契约。审阅与执行迁移遵守 [EXE Plan 协议](agentic-execution.md#21-plan-审阅todo-进度与具体工具分开)。
 - Project 是拥有动态、需持久保存的业务事实的 Product Aggregate，不得作为通用 Workflow、路由分支标签或所有长任务的容器。
 - Workflow 内固定低风险步骤优先由 Service 执行；模型动态选择或需要统一执行网关治理的执行资源才封装为工具。
 

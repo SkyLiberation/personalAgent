@@ -12,6 +12,8 @@ from typing import Any
 
 from personal_agent.capabilities.contracts.grants import AtomicCapabilityGrant, ProcedureNodeGrant
 from personal_agent.governance.policy import PolicyEngine
+from personal_agent.capabilities.contracts.interaction import InteractionToolCallValidation
+from personal_agent.kernel.contracts.derivation import canonical_digest
 from personal_agent.governance.tool_attempt import ToolAttempt
 from personal_agent.kernel.contracts.policy import (
     PolicyDecision,
@@ -29,7 +31,7 @@ from personal_agent.kernel.contracts.tool import (
     ToolExecutionAttempt,
     ToolInvocationEvent,
 )
-from personal_agent.kernel.contracts.tool_runtime import ToolAuditSink, ToolGatewayContext
+from personal_agent.kernel.contracts.tool_runtime import ApprovedToolDispatch, ToolAuditSink, ToolGatewayContext
 from personal_agent.kernel.observability import (
     _current_langsmith_run_id,
     PolicyDecisionRecorder,
@@ -95,11 +97,9 @@ class ToolGateway:
         policy_engine: PolicyEvaluator | None = None,
         policy_decisions: PolicyDecisionRecorder | None = None,
         prompts: PromptCatalog = DEFAULT_PROMPTS,
-        application_owned_tools: frozenset[str] = frozenset(),
         authorize_dispatch: Callable[[ToolDefinition, dict[str, Any], ToolGatewayContext], bool] | None = None,
     ) -> None:
         self._prompts = prompts
-        self._application_owned_tools = application_owned_tools
         self._authorize_dispatch = authorize_dispatch
         self.audit_sink = audit_sink
         self._policy = policy_engine or PolicyEngine(prompts=prompts)
@@ -119,29 +119,17 @@ class ToolGateway:
         context: ToolGatewayContext,
         *,
         grant: AtomicCapabilityGrant | ProcedureNodeGrant | None = None,
+        approval: ApprovedToolDispatch | None = None,
     ) -> dict[str, Any]:
-        return self._invoke(definition, args, context, grant=grant, confirmed=False)
-
-    def invoke_confirmed(
-        self, definition: ToolDefinition, args: dict[str, Any], context: ToolGatewayContext,
-    ) -> dict[str, Any]:
-        """Dispatch a command already approved by the owning Application."""
-        if definition.name not in self._application_owned_tools:
-            raise PermissionError("tool has no application-owned approval binding")
-        return self._invoke(definition, args, context, grant=None, confirmed=True)
-
-    def interaction_admission_denial(
-        self, definition: ToolDefinition, args: dict[str, Any], context: ToolGatewayContext,
-    ) -> str | None:
-        """Check current dispatch permissions before the scheduler accepts the call."""
-        violation = (self._validate_policy(definition, context, confirmed=False, record_allowed=False)
-                     or self._validate_access(definition, args, context))
-        return violation.message if violation is not None else None
-
-    def _invoke(
-        self, definition: ToolDefinition, args: dict[str, Any], context: ToolGatewayContext, *,
-        grant: AtomicCapabilityGrant | ProcedureNodeGrant | None, confirmed: bool,
-    ) -> dict[str, Any]:
+        confirmed = False
+        approval_error = None
+        if approval is not None:
+            preflight = self.interaction_preflight(definition, args, context)
+            confirmed = (preflight.status == "require_confirmation"
+                         and preflight.policy_digest == approval.policy_digest
+                         and approval.matches(definition.name, definition.binding, args, context))
+            if not confirmed:
+                approval_error = _PolicyViolation("原批准的工具、参数、策略或执行范围已变化。")
         started = perf_counter()
         timeout = definition.governance.timeout_seconds
         if timeout is not None:
@@ -157,9 +145,10 @@ class ToolGateway:
         )
         audit_id = self.audit_sink.begin_call(call) if self.audit_sink is not None else None
         violation = (
-            self._validate_execution_grant(definition, args, context, grant)
-            or self._validate_policy(definition, context, confirmed=confirmed)
-            or self._validate_access(definition, args, context)
+            approval_error or self._validate_execution_grant(definition, args, context, grant)
+            or self._validate_dispatch_permissions(
+                definition, args, context, confirmed=confirmed, record_allowed=True,
+            )
         )
         if violation is not None:
             dispatch = _Dispatch(tool_failure(violation.message, error_kind=violation.kind))
@@ -228,7 +217,7 @@ class ToolGateway:
             provider_timed_out |= attempt.provider_timed_out
             if (
                 output.ok or output.error_kind != "transient"
-                or not governance.retry_safe or attempts > governance.max_retries
+                or confirmed or not governance.retry_safe or attempts > governance.max_retries
             ):
                 return _Dispatch(output, timed_out=provider_timed_out)
             backoff = governance.retry_backoff_seconds * attempts
@@ -267,6 +256,33 @@ class ToolGateway:
         subject = context.execution_scope.principal.principal_id
         key = f"{definition.binding.operation_id}:{subject}"
         return not self._rate_limiter.allow(key, limit=limit)
+
+    def interaction_preflight(
+        self, definition: ToolDefinition, args: dict[str, Any], context: ToolGatewayContext,
+    ) -> InteractionToolCallValidation:
+        decision = self.policy_decision(definition, principal=context.execution_scope.principal,
+                                        source_platform=context.source_platform, execution_mode=context.execution_mode)
+        if not decision.allowed:
+            self._record_policy_decision(definition, context, decision)
+        if not (decision.allowed or decision.needs_confirmation):
+            return InteractionToolCallValidation(status="permission_denied", message=decision.reason)
+        if (violation := self._validate_access(definition, args, context)) is not None:
+            return InteractionToolCallValidation(status="permission_denied", message=violation.message)
+        if decision.needs_confirmation:
+            return InteractionToolCallValidation(status="require_confirmation", message=decision.reason,
+                policy_digest=canonical_digest({"binding": definition.binding.stable_contract().model_dump(mode="json"),
+                                               "rule": decision.rule, "reason": decision.reason,
+                                               "obligations": decision.obligations}))
+        return InteractionToolCallValidation(status="accepted")
+
+    def _validate_dispatch_permissions(
+        self, definition: ToolDefinition, args: dict[str, Any], context: ToolGatewayContext, *,
+        confirmed: bool, record_allowed: bool,
+    ) -> _PolicyViolation | None:
+        return (
+            self._validate_policy(definition, context, confirmed=confirmed, record_allowed=record_allowed)
+            or self._validate_access(definition, args, context)
+        )
 
     def _validate_policy(
         self,

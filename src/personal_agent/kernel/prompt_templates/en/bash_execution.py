@@ -4,39 +4,51 @@ from personal_agent.kernel.prompt_registry import PromptTranslation
 
 TRANSLATIONS = {
     "bash_execution.description": PromptTranslation(
-        "v2-native-workspace", "v2-native-workspace-en.1",
+        "v3", "v3-en.1",
         "Run Bash in a native Linux sandbox. The default directory is the read-only /workspace. "
         "User attachments are under attachments/. Use ls or find to discover names. "
         "Read saved tool results at the relative paths from their tool receipts. "
-        "You can use python and store temporary files in /tmp for this command. "
+        "Python is available. /tmp is isolated between calls. "
         "The result includes stdout, stderr, and exit status. Each command runs independently.",
     ),
     "bash_execution.shared_workspace": PromptTranslation(
-        "v3-native-workspace", "v3-native-workspace-en.1",
-        "Run Bash in a native Linux sandbox. The default working directory is the writable task directory "
-        "{workspace_root}, shared with the connected MCP tools. Use ls to discover files and save and reread "
-        "deliverables there. User-uploaded attachments are read-only under {inputs_root}/attachments/. "
-        "Use /tmp for temporary files within a command. The result includes stdout, stderr, and exit status.",
+        "v4", "v4-en.1",
+        "Run Bash in a native Linux sandbox. The default working directory is {workspace_root}. "
+        "User-uploaded attachments are read-only under {inputs_root}/attachments/. "
+        "/tmp is isolated between calls. The result includes stdout, stderr, and exit status.",
     ),
     "bash_execution.task_workspace": PromptTranslation(
-        "v3-native-task-tmp", "v3-native-task-tmp-en.1",
+        "v4", "v4-en.1",
         "Run Bash in a native Linux sandbox. The default directory is read-only /workspace, "
-        "with user attachments under attachments/. Save scripts, extracted data, and intermediate results in "
-        "{temp_dir}. These files are available to later commands and user turns in the same authorized "
-        "analysis task. They are cleared when the task workspace closes. Each command starts a fresh "
+        "with user attachments under attachments/. Existing task files in {temp_dir} can be read by later "
+        "commands and turns in the same authorized analysis task. Each command starts a fresh "
         "Bash process. The result includes stdout, stderr, and exit status.",
     ),
     "bash_execution.persistent_bash": PromptTranslation(
-        "v1", "v1-en.1",
+        "v2", "v2-en.1",
         "Run commands in the persistent Bash sandbox for this authorized task. The initial directory /workspace "
         "is read-only, with attachments under attachments/. The working directory, shell state, and background "
-        "processes are shared across commands and user turns. Use {temp_dir} for writable files. A command timeout "
-        "or shell exit ends the shell and its background processes. The result includes stdout, stderr, and exit status.",
+        "processes are shared across commands and user turns. Task files are in {temp_dir}. A command timeout, mode "
+        "change, or shell exit ends the shell and its background processes. The result includes stdout, stderr, and exit status.",
+    ),
+    "bash_execution.sandbox_policy": PromptTranslation(
+        "v1", "v1-en.1",
+        "Current sandbox mode: {mode}. Writable roots: {writable}. Read-only roots: {readonly}. "
+        "Working directory selection does not expand permissions.",
     ),
     "bash_execution.task_workspace_unavailable": PromptTranslation(
         "v3", "v3-en.1",
         "This command could not use the task's sandbox workspace and did not run. Resume the original task "
         "or create a workspace in a new authorized conversation.",
+    ),
+    "bash_execution.sandbox_unavailable": PromptTranslation(
+        "v1", "v1-en.1", "The required Linux sandbox is unavailable. The Bash program did not start.",
+    ),
+    "bash_execution.sandbox_policy_changed": PromptTranslation(
+        "v2", "v2-en.1", "The sandbox permissions changed. Bash did not start. Submit a new request under the current permissions.",
+    ),
+    "bash_execution.sandbox_busy": PromptTranslation(
+        "v1", "v1-en.1", "A sandbox operation is still running. Bash did not start. Submit a new request once it finishes.",
     ),
     **{
         f"bash_execution.background.{name}": PromptTranslation(

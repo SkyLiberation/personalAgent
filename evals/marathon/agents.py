@@ -23,11 +23,9 @@ from personal_agent.capabilities.contracts.model_usage import ModelUsageSample
 from evals.longDS.run_longds_harness import write_record
 from evals.Toolathlon.runner import container, postgres_url, product_environment
 from personal_agent.adapters.web.auth import WEB_OWNER_PRINCIPAL
-from personal_agent.application.bash_execution.models import (
-    BashExecutionAuthorization,
-    BashWorkspaceBinding,
-)
-from personal_agent.infra.bash_execution.deployment import BashExecutionDeploymentConfig
+from personal_agent.application.bash_execution.models import BashExecutionSettings
+from personal_agent.application.workspace.sandbox import WorkspaceBinding, WorkspaceDirectoryBinding
+from personal_agent.infra.workspace.deployment import WorkspaceDeployment
 
 
 WORKSPACE = "/workspace/marathon/work"
@@ -72,24 +70,31 @@ def personal(
     project_skill_root: Path | None = None,
 ):
     session_id = f"marathon-{uuid4().hex}"
-    authorization = BashExecutionAuthorization(
-        authorized_principal=WEB_OWNER_PRINCIPAL,
-        conversation_id=session_id,
-        turn_timeout_seconds=TURN_TIMEOUT,
-        max_total_tokens=TASK_TOKENS,
-        max_execution_seconds=212 * TURN_TIMEOUT,
-        allow_network=False,
-        hidden_directories=(Path(__file__).resolve().parents[2], output.parent.resolve()),
-        workspace=BashWorkspaceBinding(
+    binding = WorkspaceBinding(
+        id=session_id,
+        principal=WEB_OWNER_PRINCIPAL,
+        session_id=session_id,
+        default_mode="workspace-write",
+        maximum_mode="workspace-write",
+        directory=WorkspaceDirectoryBinding(
             mcp_server_id="marathon-files",
-            host_path=host_workspace,
+            host_path=host_workspace.resolve(),
             root=workspace,
+            access="workspace-write",
         ),
     )
-    deployment = output / "bash-deployment.json"
+    deployment = output / "workspace-sandbox.json"
     deployment.write_text(
-        BashExecutionDeploymentConfig(
-            authorization=authorization,
+        WorkspaceDeployment(
+            bindings=(binding,),
+            bash=BashExecutionSettings(
+                binding_id=binding.id,
+                turn_timeout_seconds=TURN_TIMEOUT,
+                max_total_tokens=TASK_TOKENS,
+                max_execution_seconds=212 * TURN_TIMEOUT,
+                allow_network=False,
+                hidden_directories=(Path(__file__).resolve().parents[2], output.parent.resolve()),
+            ),
         ).model_dump_json(indent=2),
         encoding="utf-8",
     )
@@ -113,7 +118,7 @@ def personal(
                 },
             ],
             model_env,
-            bash_deployment=deployment,
+            workspace_deployment=deployment,
         )
         auth = env["PERSONAL_AGENT_WEB_OWNER_KEY"]
         for name in (
@@ -128,7 +133,6 @@ def personal(
                 env["OPENAI_" + name] = value
         env.update(
             PERSONAL_AGENT_PROMPT_LANGUAGE="en",
-            PERSONAL_AGENT_WORKSPACE_CHANGES="",
             PERSONAL_AGENT_WEB_SEARCH_ALLOWED_DOMAINS="marathon-offline.invalid",
             PERSONAL_AGENT_POLICY_DENY_SCOPES="network:read",
             PERSONAL_AGENT_CONVERSATION_TOOLS='{"enabled_groups":["bash","conversation_control"]}',

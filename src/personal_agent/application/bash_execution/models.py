@@ -19,6 +19,7 @@ from pydantic import (
     model_validator,
 )
 
+from personal_agent.application.workspace.sandbox import EffectiveSandboxPolicy, TaskWorkspaceAccess, WorkspaceBinding
 from personal_agent.kernel.contracts.background import CompletionNotice, DeferredWorkRef, ParentTaskBinding
 from personal_agent.kernel.contracts.resource import ResourceRef
 from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal, ExecutionScope, TurnId
@@ -54,6 +55,9 @@ ErrorCode = Literal[
     "invalid_output",
     "output_unavailable",
     "workspace_unavailable",
+    "sandbox_unavailable",
+    "sandbox_busy",
+    "sandbox_policy_changed",
     "cancelled",
 ]
 _FILENAME = re.compile(r"[A-Za-z0-9_.-]{1,64}\Z")
@@ -125,33 +129,18 @@ class BashShellArgs(BashModel):
         return validate_workspace_path(workdir, prompts=prompts)
 
 
-class BashWorkspaceFileAction(BashModel):
-    operation: Literal["read", "edit"]
-    file_path: str = Field(pattern=rf"^{BASH_TEMP_DIR}/[^\x00-\x1f]+$", max_length=4096)
-
-
-class BashForegroundArgs(BashShellArgs):
-    model_config = ConfigDict(title="BashArgs")
-
-    workspace_file: BashWorkspaceFileAction | None = None
-
-    @model_serializer(mode="wrap")
-    def serialize_workspace_file(self, handler):
-        value = handler(self)
-        if self.workspace_file is None:
-            value.pop("workspace_file", None)
-        if value.get("run_in_background") is False:
-            value.pop("run_in_background")
-        return value
-
-
 class BashBackgroundShellArgs(BashShellArgs):
     run_in_background: bool = Field(default=False, description=DEFAULT_PROMPTS.get(
         "bash_execution.parameter.run_in_background").template)
 
 
-class BashArgs(BashForegroundArgs, BashBackgroundShellArgs):
-    pass
+class BashArgs(BashBackgroundShellArgs):
+    @model_serializer(mode="wrap")
+    def serialize_background(self, handler):
+        value = handler(self)
+        if not self.run_in_background:
+            value.pop("run_in_background")
+        return value
 
 
 class BashWorkspaceFile(BashModel):
@@ -170,69 +159,77 @@ class BashExecutionLimits(BashModel):
     stderr_bytes: Annotated[int, Field(strict=True, gt=0, le=64 * 1024)] = 64 * 1024
 
 
-class BashWorkspaceBinding(BashModel):
-    """Writable native directory expressly shared with the named MCP server."""
-
-    mcp_server_id: Identifier
-    host_path: Path
-    root: str = Field(pattern=r"^/workspace/(?:[A-Za-z0-9_-]+/)+[A-Za-z0-9_-]+$")
-
-    @field_validator("host_path")
-    @classmethod
-    def absolute_host_path(cls, path: Path) -> Path:
-        if not path.is_absolute():
-            raise ValueError("The Bash workspace host path must be absolute")
-        return path
-
-
-class BashTaskWorkspacePolicy(BashModel):
-    conversation_id: Identifier
-
-
-class BashTaskWorkspaceAccess(BashModel):
-    task_id: Identifier
-    predecessor_turn_ids: tuple[Identifier, ...]
-
-
 class BashExecutionProfile(BashModel):
     authorized_principal: AuthenticatedPrincipal
     deployment_digest: Digest
     limits: BashExecutionLimits
-    workspace: BashWorkspaceBinding | None = None
-    task_workspace: BashTaskWorkspacePolicy | None = None
+    workspace_binding: WorkspaceBinding | None = None
     persistent_bash: bool = False
     allow_background: bool = False
     allow_network: bool = True
     hidden_directories: tuple[Path, ...] = ()
 
+    @property
+    def workspace(self):
+        return self.workspace_binding.directory if self.workspace_binding is not None else None
 
-class BashExecutionAuthorization(BashModel):
-    """Operator-owned permit for one analysis conversation."""
+    @property
+    def task_workspace(self) -> bool:
+        return self.workspace_binding is not None and self.workspace_binding.task_workspace
 
-    authorized_principal: AuthenticatedPrincipal
-    conversation_id: str = Field(min_length=1, max_length=200, pattern=r"^[A-Za-z0-9._:-]+$")
+
+class BashExecutionSettings(BashModel):
+    """Process resources and budgets for a named workspace binding."""
+
+    binding_id: Identifier
     turn_timeout_seconds: PositiveSeconds = 3600
     max_total_tokens: PositiveInteger
     max_execution_seconds: PositiveSeconds
     limits: BashExecutionLimits = Field(default_factory=BashExecutionLimits)
-    workspace: BashWorkspaceBinding | None = None
-    retain_task_workspace: Literal[True] | None = None
-    persistent_bash: Literal[True] | None = None
-    allow_background: Literal[True] | None = None
+    persistent_bash: bool = False
+    allow_background: bool = False
     allow_network: bool = True
     hidden_directories: tuple[Path, ...] = ()
 
     @model_validator(mode="after")
-    def validate_workspace_modes(self) -> BashExecutionAuthorization:
-        if self.workspace is not None and self.retain_task_workspace:
-            raise ValueError("Task workspaces require the standalone Bash profile")
-        if self.persistent_bash and not self.retain_task_workspace:
-            raise ValueError("Persistent Bash requires an authorized task workspace")
-        if self.allow_background and (self.workspace is not None or self.retain_task_workspace):
-            raise ValueError("Background Bash requires an isolated workspace per command")
+    def validate_hidden_directories(self) -> BashExecutionSettings:
         if any(not path.is_absolute() or path.parent == path for path in self.hidden_directories):
             raise ValueError("Hidden Bash directories must be absolute non-root paths")
         return self
+
+
+class BashExecutionAuthorization(BashExecutionSettings):
+    """The deployed process limits bound to the canonical workspace scope."""
+
+    binding: WorkspaceBinding
+
+    @model_validator(mode="after")
+    def validate_workspace_modes(self) -> BashExecutionAuthorization:
+        if self.binding.id != self.binding_id:
+            raise ValueError("Bash must reference the exact workspace binding")
+        if self.binding.directory is not None and self.binding.task_workspace:
+            raise ValueError("Task workspaces require the standalone Bash profile")
+        if self.persistent_bash and not self.binding.task_workspace:
+            raise ValueError("Persistent Bash requires an authorized task workspace")
+        if self.allow_background and (self.binding.directory is not None or self.binding.task_workspace):
+            raise ValueError("Background Bash requires an isolated workspace per command")
+        return self
+
+    @property
+    def authorized_principal(self) -> AuthenticatedPrincipal:
+        return self.binding.principal
+
+    @property
+    def conversation_id(self) -> str:
+        return self.binding.session_id
+
+    @property
+    def retain_task_workspace(self) -> bool:
+        return self.binding.task_workspace
+
+    @property
+    def workspace(self):
+        return self.binding.directory
 
     @property
     def authorization_digest(self) -> Digest:
@@ -247,14 +244,11 @@ class BashExecutionAuthorization(BashModel):
             authorized_principal=self.authorized_principal,
             deployment_digest=self.authorization_digest,
             limits=self.limits,
-            workspace=self.workspace,
-            persistent_bash=self.persistent_bash is True,
-            allow_background=self.allow_background is True,
+            workspace_binding=self.binding,
+            persistent_bash=self.persistent_bash,
+            allow_background=self.allow_background,
             allow_network=self.allow_network,
             hidden_directories=self.hidden_directories,
-            task_workspace=BashTaskWorkspacePolicy(
-                conversation_id=self.conversation_id,
-            ) if self.retain_task_workspace else None,
         )
 
 
@@ -276,6 +270,7 @@ class BashExecutionCommand(BashModel):
     action_id: Identifier
     request_digest: Digest
     deployment_digest: Digest
+    sandbox_policy: EffectiveSandboxPolicy
     limits: BashExecutionLimits
     program: BashInputIdentity
     inputs: tuple[BashInputIdentity, ...]
@@ -284,16 +279,8 @@ class BashExecutionCommand(BashModel):
     deadline_at: AwareDatetime
     reserved_seconds: PositiveSeconds
     command_digest: Digest
-    task_workspace: BashTaskWorkspaceAccess | None = None
-    workspace_file: BashWorkspaceFileAction | None = None
+    task_workspace: TaskWorkspaceAccess | None = None
     background_parent: ParentTaskBinding | None = None
-
-    @model_serializer(mode="wrap")
-    def serialize_workspace_file(self, handler):
-        value = handler(self)
-        if self.workspace_file is None:
-            value.pop("workspace_file", None)
-        return value
 
     def bound_digest(self) -> str:
         payload = self.model_dump(mode="json", exclude={"command_digest"})
@@ -306,12 +293,9 @@ class BashExecutionCommand(BashModel):
     @model_validator(mode="after")
     def validate_command(self, info: ValidationInfo) -> BashExecutionCommand:
         prompts = info.context if isinstance(info.context, PromptCatalog) else DEFAULT_PROMPTS
-        if self.workspace_file is not None and self.task_workspace is None:
-            raise ValueError("file operations require an authorized task workspace")
         if self.background_parent is not None and (
             self.background_parent.principal != self.execution_scope.principal
             or self.background_parent.session_id != self.execution_scope.session_id
-            or self.workspace_file is not None
         ):
             raise ValueError("Bash background job is outside its authorized execution scope")
         if self.deadline_at <= self.accepted_at:
@@ -386,13 +370,14 @@ class BashJournalView(BashModel):
     arguments: BashArgs
     request_digest: Digest
     deployment_digest: Digest
+    sandbox_policy: EffectiveSandboxPolicy
     workspace_files: tuple[BashWorkspaceFile, ...]
     run_deadline_at: AwareDatetime
     remaining_execution_seconds: Seconds
     command: BashExecutionCommand | None = None
     execution: BashExecutionFact | None = None
     receipt: BashExecutionReceipt | None = None
-    task_workspace: BashTaskWorkspaceAccess | None = None
+    task_workspace: TaskWorkspaceAccess | None = None
 
 
 class BashBackendOutcome(BashModel):

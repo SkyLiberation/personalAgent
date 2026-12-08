@@ -18,13 +18,17 @@ from uuid import uuid4
 from evals.Toolathlon import runner
 from evals.Toolathlon.confirmation_probe import MAPPINGS, MOVE, SERVER_ID, snapshot
 from evals.Toolathlon.workspace_inputs import upload_local_workspace_attachments
-from evals.conversation_http import EvalTurnRequest, UNVERIFIED_FLOW, effective_structured_model, resume_turn, submit_turn, turn_path
+from evals.conversation_http import EvalTurnRequest, UNVERIFIED_FLOW, await_interaction_result, effective_structured_model, interaction_path, resume_turn, submit_turn, turn_path
 from personal_agent.adapters.web.auth import WEB_OWNER_PRINCIPAL
+from personal_agent.application.workspace.sandbox import WorkspaceBinding, WorkspaceDirectoryBinding
+from personal_agent.infra.workspace.deployment import WorkspaceDeployment
 
 
 UPSTREAM = "9be8d8fe07a497b18ee61e3f2ae694e9797f39eb"
-SOURCE = "/case/inbox/记录.txt"
-DESTINATION = "/case/归档/记录.txt"
+WORKSPACE_ROOT = "/case"
+FILESYSTEM_EVIDENCE = "filesystem-evidence"
+SOURCE = f"{WORKSPACE_ROOT}/inbox/记录.txt"
+DESTINATION = f"{WORKSPACE_ROOT}/归档/记录.txt"
 SINGLE_MOVE = {"kind": "move_file", "source": SOURCE, "destination": DESTINATION}
 WRITES = {"move_file", "create_directory"}
 TARGET_DIRS = (
@@ -69,7 +73,7 @@ def _send(base, path, body, key):
 
 
 def _calls(output: Path) -> list[dict]:
-    lines = (output / "mcp-requests.jsonl").read_text(encoding="utf-8").splitlines()
+    lines = (output / FILESYSTEM_EVIDENCE / "mcp-requests.jsonl").read_text(encoding="utf-8").splitlines()
     return [entry["params"] for line in lines if (entry := json.loads(line)).get("method") == "tools/call"]
 
 
@@ -120,19 +124,36 @@ def _exercise(args, base, server_id, workspace, question, key, other_key, report
     refs = upload_local_workspace_attachments(base, workspace, args.output, api_key=key)
     request = EvalTurnRequest(
         session_id=session_id, text=question, create_session=True,
-        input_artifact_refs=refs, client_request_id="initial-workspace-request",
+        input_artifact_refs=refs, client_request_id="initial-workspace-request", plan_mode=args.review_plan,
     )
     report["turn"] = turn_result(request)
     status, turn = report["turn"]
+    if args.review_plan:
+        report["plan_turn"] = report["turn"]
+        review = turn.get("pending_interaction") or {}
+        if status != 200 or review.get("intent") != "plan-review":
+            return False
+        vote = {"plan_id": review["plan"]["plan_id"], "revision": review["plan"]["revision"], "decision": "approve"}
+        route = interaction_path(session_id, turn["turn_id"], review["request_id"])
+        report["plan_decision"] = _send(base, route, vote, key)
+        if report["plan_decision"][0] != 200:
+            return False
+        response = await_interaction_result(base, session_id, turn["turn_id"], review["request_id"],
+                                            timeout=210, api_key=key)
+        status, turn = report["turn"] = response.status_code, response.json()
+        if turn.get("turn_id") != report["plan_turn"][1]["turn_id"]:
+            return False
     if status != 200 or turn.get("session_id") != session_id or turn.get("disposition") != "confirmation_required":
         return False
-    confirmation = turn["pending_confirmation"]
-    changes = confirmation["changes"]
+    confirmation = turn["pending_interaction"]
+    if confirmation["type"] != "approval/request" or confirmation["details"]["kind"] != "workspace":
+        return False
+    changes = confirmation["details"]["changes"]
     arrange = args.scenario == "arrange"
     if not (_within_requested_changes(changes, report["initial"]) if arrange else changes == [SINGLE_MOVE]):
         return False
     turn_id = turn["turn_id"]
-    route = turn_path(turn_id) + "/workspace-changes/decision"
+    route = interaction_path(session_id, turn_id, confirmation["request_id"], approval=True)
     choice = "reject" if args.scenario == "reject" else "approve"
     decision = {"command_digest": confirmation["command_digest"], "decision": choice}
     response = resume_turn(base, turn_id, timeout=210, api_key=key)
@@ -151,14 +172,14 @@ def _exercise(args, base, server_id, workspace, question, key, other_key, report
         and report["pending_replay"] == report["turn"]
         and report["pending_duplicate"] == report["turn"]
         and report["invalid_key"][0] == 401
-        and report["wrong_digest"][0] == 404
+        and report["wrong_digest"][0] == 409
         and report["changed_payload"][0] == 422
         and report["direct_write"][0] == 200 and report["direct_write"][1]["ok"] is False
     )
     if not safe_to_proceed:
         return False
     if args.scenario == "disconnect":
-        (args.output / "filesystem-offline").touch()
+        (args.output / FILESYSTEM_EVIDENCE / "filesystem-offline").touch()
         runner.docker("stop", "-t", "1", server_id)
         deadline = monotonic() + 10
         while True:
@@ -173,7 +194,7 @@ def _exercise(args, base, server_id, workspace, question, key, other_key, report
     report["repeat_decision"] = _send(base, route, decision, key)
     opposite = "reject" if choice == "approve" else "approve"
     report["conflicting_decision"] = _send(base, route, {**decision, "decision": opposite}, key)
-    response = resume_turn(base, turn_id, timeout=210, api_key=key)
+    response = await_interaction_result(base, session_id, turn_id, confirmation["request_id"], timeout=210, api_key=key)
     resume_status, resumed = response.status_code, response.json()
     report["resumed_turn"] = resume_status, resumed
     report["resumed_duplicate"] = turn_result(request)
@@ -186,7 +207,13 @@ def _exercise(args, base, server_id, workspace, question, key, other_key, report
         report["new_request"] = turn_result(new_request)
     report["calls"] = _calls(args.output)
     writes = [call for call in report["calls"] if call["name"] in WRITES]
-    status, receipt = report["decision"]
+    trace = runner.request(base, turn_path(turn_id), api_key=key)
+    receipt = next(op["receipt"] for op in trace["workspace_changes"]
+                   if op["command"]["scope"]["task_id"] == confirmation["request_id"])
+    report["execution_receipt"] = receipt
+    status, decision_receipt = report["decision"]
+    if decision_receipt != dict(decision, request_id=confirmation["request_id"]):
+        return False
     if (status != 200 or report["repeat_decision"] != report["decision"]
             or report["resumed_duplicate"] != report["resumed_turn"]
             or report["post_resume_decision"] != report["decision"]
@@ -197,15 +224,15 @@ def _exercise(args, base, server_id, workspace, question, key, other_key, report
         expected = "rejected" if args.scenario == "reject" else "blocked"
         if args.scenario == "reject":
             new_status, new_turn = report["new_request"]
-            new_confirmation = new_turn.get("pending_confirmation") or {}
+            new_confirmation = new_turn.get("pending_interaction") or {}
             if (new_status != 200 or new_turn.get("disposition") != "confirmation_required"
                     or new_turn.get("session_id") != session_id or new_turn.get("turn_id") in (None, turn_id)
-                    or new_confirmation.get("changes") != changes
+                    or new_confirmation.get("details", {}).get("changes") != changes
                     or new_confirmation.get("command_digest") == confirmation["command_digest"]):
                 return False
         return (receipt["status"] == expected and not writes and snapshot(workspace) == report["initial"]
                 and resumed["disposition"] == "limitation"
-                and "pending_confirmation" not in resumed)
+                and "pending_interaction" not in resumed)
     return receipt["status"] == "applied" and writes == [
         {"name": change["kind"], "arguments": {k: v for k, v in change.items() if k != "kind"}}
         for change in changes
@@ -216,6 +243,8 @@ def run(args, report):
     session_id = "toolathlon-" + uuid4().hex
     report["session_id"] = session_id
     workspace = args.output / "workspace"
+    evidence = args.output / FILESYSTEM_EVIDENCE
+    evidence.mkdir()
     question, grader = _prepare_fixture(args, workspace, report)
     report["request"] = question
     report["initial"] = snapshot(workspace)
@@ -227,25 +256,36 @@ def run(args, report):
         ))
         server_id = resources.enter_context(runner.container(
             args.image, "-i", "--network", "none", "--entrypoint", "/bin/sh",
-            "--mount", f"type=bind,source={workspace},target=/case",
-            "--mount", f"type=bind,source={args.output},target=/evidence",
+            "--mount", f"type=bind,source={workspace},target={WORKSPACE_ROOT}",
+            "--mount", f"type=bind,source={evidence},target=/evidence",
             command=("-c", "test ! -f /evidence/filesystem-offline || exit 75; "
                      "tee /evidence/mcp-requests.jsonl | /usr/bin/node "
-                     "/workspace/node_modules/@modelcontextprotocol/server-filesystem/dist/index.js /case"),
+                     f"/workspace/node_modules/@modelcontextprotocol/server-filesystem/dist/index.js {WORKSPACE_ROOT}"),
         ))
         mappings = [MAPPINGS[0], {**MAPPINGS[1], "requires_confirmation": True}, MAPPINGS[2]]
         server = {**runner.server(server_id, SERVER_ID, mappings[0]), "tools": mappings}
-        env = runner.product_environment(args.output, runner.postgres_url(database), [server], args.model_env)
+        deployment_path = args.output / "workspace-sandbox.json"
+        deployment = WorkspaceDeployment(
+            bindings=(WorkspaceBinding(
+                id=session_id,
+                principal=WEB_OWNER_PRINCIPAL,
+                session_id=session_id,
+                directory=WorkspaceDirectoryBinding(
+                    host_path=workspace, root=WORKSPACE_ROOT, access="approval", mcp_server_id=SERVER_ID,
+                ),
+            ),),
+            bash=None,
+        )
+        deployment_path.write_text(deployment.model_dump_json(indent=2), encoding="utf-8")
+        env = runner.product_environment(
+            args.output, runner.postgres_url(database), [server], args.model_env,
+            workspace_deployment=deployment_path,
+        )
         key = env["PERSONAL_AGENT_WEB_OWNER_KEY"]
         budget = runner.configure_interaction_budget(env, args)
         env.update(
             PERSONAL_AGENT_E2E_TRACE_DIR=str(args.output / "e2e"),
             PERSONAL_AGENT_PRODUCT_EVIDENCE_DIR=str(args.output / "product"),
-            PERSONAL_AGENT_WORKSPACE_CHANGES=json.dumps({
-                "principal": WEB_OWNER_PRINCIPAL.model_dump(mode="json"), "conversation_id": session_id,
-                "workspace_ref": args.output.name,
-                "root": "/case", "server_id": SERVER_ID,
-            }),
         )
         report.update(
             model_budget=budget.max_total_tokens,
@@ -284,6 +324,7 @@ def run(args, report):
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--scenario", choices=("approve", "reject", "disconnect", "arrange"), required=True)
+    parser.add_argument("--review-plan", action="store_true", help="先批准计划，再核对同轮操作审批及实际派发")
     parser.add_argument("--image", required=True)
     parser.add_argument("--postgres-image", required=True)
     parser.add_argument("--model-env", required=True, type=Path)

@@ -6,11 +6,12 @@ from typing import Annotated, Any, Literal
 from uuid import uuid4
 
 from pydantic import (
-    AliasChoices, AwareDatetime, BaseModel, ConfigDict, Field, TypeAdapter, ValidationInfo,
+    AwareDatetime, BaseModel, ConfigDict, Field, TypeAdapter, ValidationInfo,
     field_validator, model_serializer, model_validator,
 )
 from personal_agent.capabilities.contracts.model import ModelActionInvocation, ModelAssistantMessage, ModelCapacityCheck, ModelHistoryEntry, ModelToolExchange, StructuredModelRequest, ModelActionDefinition, ModelOutputTransport, ToolStepHandlerKey, model_request_digest
-from personal_agent.capabilities.contracts.model import ModelAttemptRecord, ModelSelection
+from personal_agent.capabilities.contracts.model import ModelAttemptRecord, ModelSelection, ToolPathRoot
+from personal_agent.capabilities.contracts.model_failure import ModelRetryPlan, ModelRetryStop, ProviderFailure
 from personal_agent.kernel.contracts.answer_result import ConversationAnswerSegment
 
 from personal_agent.kernel.contracts.resource import ResourceRef
@@ -23,9 +24,13 @@ from personal_agent.kernel.contracts.tool_origin import ModelToolOrigin
 from personal_agent.kernel.timing import ProcessInstant
 from .turn_timing import TurnTiming
 from .session_goal import GoalRoundSource
+from .plan_mode import PlanModeState, PlanReview
+from .todo import TodoItemRef, TodoSnapshot, TodoVersionRef
 from .deferred_results import JobResultSource
 from personal_agent.kernel.contracts.tool_result import ToolResultView
-from personal_agent.application.conversation.workspace_changes import WorkspaceChangeConfirmation, WorkspaceChangeOperation
+from .mcp_approvals import MCPApprovalOperation
+from personal_agent.application.conversation.workspace_changes import WorkspaceChangeOperation
+from .interaction_views import PendingInteraction
 from personal_agent.application.artifacts.models import (
     ArtifactResourceItem,
     ArtifactWriteReceipt,
@@ -42,13 +47,17 @@ from personal_agent.application.bash_execution.models import (
     BashExecutionReceipt,
     BashWorkspaceFile,
 )
+from personal_agent.application.text_edit import LiteralTextEdit
+from personal_agent.application.workspace.files import WorkspaceEditCommand, WorkspaceEditReceipt
+from personal_agent.application.workspace.sandbox import EffectiveSandboxPolicy
 from .tool_requests import WriteArtifactArgs
 from .skills import LOAD_SKILL_CAPABILITY, LoadedSkillIdentity, PublishedSkillScripts
 from .mcp_loading import MCPLoadReceipt, MCPToolDirectory
 from .history_models import (
     HistoryActivation, HistoryCompactionCheckpoint, HistoryItemKey, InvocationHistoryBinding,
 )
-from .errors import ConversationOperationConflict
+from .errors import ConversationFailureDetail, ConversationOperationConflict
+from .user_questions import UserQuestion
 
 
 
@@ -127,84 +136,6 @@ class StepEndEvent(_StrictModel):
 ConversationEvent = TurnStartEvent | UserMessageEvent | StepEndEvent
 
 
-WORKING_PLAN_MAX_STEPS = 12
-
-
-class WorkingPlanStepProposal(_StrictModel):
-    step_id: str | None = Field(default=None, min_length=1, max_length=100)
-    description: str = Field(
-        min_length=1,
-        max_length=1_000,
-        description=(
-            "In the user's language, state the verifiable work result and its acceptance "
-            "condition using the equivalent of 'Result: ...; Complete when: ...'; do not "
-            "state only a search, read, tool call, or other activity."
-        ),
-    )
-    status: Literal["pending", "in_progress", "completed", "cancelled"] = "pending"
-
-
-class WorkingPlanProposal(_StrictModel):
-    goal: str | None = Field(
-        default=None, min_length=1, max_length=4_000,
-        description="The plan goal. Required for a new plan. Omit to keep the current goal.",
-    )
-    grounding: str | None = Field(
-        default=None,
-        max_length=4_000,
-        description=(
-            "Observed facts, constraints, trade-offs, and source references that "
-            "justify this plan. State evidence already learned here; do not turn it "
-            "into a future activity step. Omit to keep the current basis or use an empty string to clear it."
-        ),
-    )
-    steps: tuple[WorkingPlanStepProposal, ...] | None = Field(
-        default=None, max_length=WORKING_PLAN_MAX_STEPS,
-        description="Steps to save. Omit all arguments to read the current plan.",
-    )
-    merge: bool = Field(
-        default=False,
-        description="True updates existing steps by ID and appends new steps. False replaces the list.",
-    )
-
-    @model_validator(mode="after")
-    def _validate_read_arguments(self) -> "WorkingPlanProposal":
-        if self.steps is None and (self.goal is not None or self.grounding is not None or self.merge):
-            raise ValueError("writing a working plan requires steps")
-        return self
-
-
-class ConversationWorkingPlanStep(_StrictModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    step_id: str = Field(min_length=1, max_length=100)
-    description: str = Field(
-        min_length=1,
-        max_length=1_000,
-        description=(
-            "The admitted verifiable work result and its explicit completion condition."
-        ),
-    )
-    status: Literal["pending", "in_progress", "completed", "cancelled", "superseded"]
-    completion_action_ids: tuple[str, ...] = ()
-
-
-class ConversationWorkingPlan(_StrictModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    plan_id: str = Field(min_length=1)
-    revision: int = Field(ge=1)
-    goal: str = Field(min_length=1, max_length=4_000)
-    grounding: str = Field(default="", max_length=4_000)
-    steps: tuple[ConversationWorkingPlanStep, ...] = Field(max_length=WORKING_PLAN_MAX_STEPS)
-
-    @model_validator(mode="after")
-    def _has_at_most_one_active_step(self) -> "ConversationWorkingPlan":
-        if sum(step.status == "in_progress" for step in self.steps) > 1:
-            raise ValueError("working plan can have at most one in_progress step")
-        return self
-
-
 class ToolCallProposal(_StrictModel):
     kind: Literal["tool_call"] = "tool_call"
     action_id: str = Field(
@@ -227,7 +158,7 @@ class FinalMessage(_StrictModel):
     """The writer owns ordered answer text and its evidence references."""
 
     kind: Literal["final_message"] = "final_message"
-    disposition: Literal["answer", "clarification_required", "limitation", "failed"]
+    disposition: Literal["answer", "limitation", "failed"]
     segments: tuple[ConversationAnswerSegment, ...] = Field(min_length=1)
 
     @property
@@ -292,6 +223,7 @@ class EffectiveToolCapability(_StrictModel):
     step_note: str = ""
     concurrency: Literal["parallel", "exclusive"] = "exclusive"
     tool_loading: Literal["eager", "on-demand"] | None = None
+    file_roots: tuple[ToolPathRoot, ...] = ()
 
 
 class EffectiveCapabilities(_StrictModel):
@@ -333,7 +265,6 @@ class DecisionFeedback(_StrictModel):
     reason_code: str
     action_diagnostics: tuple[ActionProtocolDiagnostic, ...] = ()
     rejected_action_invocations: tuple[ModelActionInvocation, ...] = ()
-    working_plan_revision: int | None = Field(default=None, ge=1)
     decision_turn: int | None = Field(
         default=None,
         ge=1,
@@ -420,7 +351,7 @@ class ActionObservation(_StrictModel):
     job_output_notice: CompletionNotice | None = None
     skill_scripts: PublishedSkillScripts | None = None
     mcp_load_receipt: MCPLoadReceipt | None = None
-    plan_step_id: str | None = Field(default=None, min_length=1, max_length=100)
+    todo_item: TodoItemRef | None = None
     execution_request_digest: str | None = Field(
         default=None,
         min_length=64,
@@ -484,7 +415,7 @@ class _AcceptedToolRequest(_StrictModel):
     execution_scope: ExecutionScope
     request_digest: ContentDigest
     binding: ToolBindingIdentity
-    plan_step_id: str | None = None
+    todo_item: TodoItemRef | None = None
 
 
 class AcceptedArtifactToolRequest(_AcceptedToolRequest):
@@ -502,20 +433,43 @@ class AcceptedExperimentToolRequest(_AcceptedToolRequest):
 class AcceptedBashToolRequest(_AcceptedToolRequest):
     tool_name: Literal["bash"] = "bash"
     arguments: BashArgs
+    sandbox_policy: EffectiveSandboxPolicy
     workspace_files: tuple[BashWorkspaceFile, ...] = ()
     command: BashExecutionCommand | None = None
     execution: BashExecutionFact | None = None
     receipt: BashExecutionReceipt | None = None
 
 
+class AcceptedWorkspaceEditToolRequest(_AcceptedToolRequest):
+    tool_name: Literal["workspace_edit"] = "workspace_edit"
+    arguments: LiteralTextEdit
+    sandbox_policy: EffectiveSandboxPolicy
+    command: WorkspaceEditCommand | None = None
+    receipt: WorkspaceEditReceipt | None = None
+    failure: ActionObservation | None = None
+
+    @model_validator(mode="after")
+    def validate_workspace_edit(self) -> "AcceptedWorkspaceEditToolRequest":
+        command = self.command
+        if command is not None and (
+            self.failure is not None or command.scope != self.execution_scope
+            or command.request_digest != self.request_digest or command.policy != self.sandbox_policy
+            or command.edit != self.arguments
+        ):
+            raise ValueError("workspace edit command does not match the admitted request")
+        if self.receipt is not None and (command is None or self.receipt.command_digest != command.digest):
+            raise ValueError("workspace edit receipt does not match its command")
+        return self
+
+
 AcceptedToolRequest = Annotated[
-    AcceptedArtifactToolRequest | AcceptedExperimentToolRequest | AcceptedBashToolRequest,
+    AcceptedArtifactToolRequest | AcceptedExperimentToolRequest | AcceptedBashToolRequest | AcceptedWorkspaceEditToolRequest,
     Field(discriminator="tool_name"),
 ]
 
 
 class MCPWriteDispatch(_StrictModel):
-    """An original MCP write that reached the dispatch boundary in this turn."""
+    """An MCP write or individually approved call that reached the physical dispatch boundary."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
     action_id: str = Field(min_length=1)
@@ -523,6 +477,7 @@ class MCPWriteDispatch(_StrictModel):
     tool_name: str = Field(min_length=1)
     request_digest: ContentDigest
     binding: ToolBindingIdentity
+    read_only: bool = False
 
 
 class RunExecutionBudget(_StrictModel):
@@ -534,23 +489,11 @@ class RunExecutionBudget(_StrictModel):
     unsettled_action_ids: tuple[str, ...] = ()
 
 
-class PlanReviewVote(_StrictModel):
-    plan_id: str = Field(min_length=1)
-    revision: int = Field(ge=1)
-    decision: Literal["approve", "reject"]
-
-
-class PlanReviewResolution(PlanReviewVote):
-    call_id: str
-    after_step: int = Field(ge=1)
-
-
 InteractionInput = (
     DecisionFeedback
     | ActionObservation
     | SubmittedFinal
     | ArtifactSourceInput
-    | PlanReviewResolution
 )
 
 
@@ -606,6 +549,7 @@ class TurnContextComposition(_StrictModel):
     capacity: ModelCapacityCheck | None = None
     history_input_pressure_tokens: int | None = Field(default=None, ge=0)
     invocation_id: str | None = None
+    todo_ref: TodoVersionRef | None = None
 
     @property
     def total_chars(self) -> int:
@@ -640,34 +584,20 @@ class ResearchExperimentDelivery(_StrictModel):
 class ModelCallDisposition(_StrictModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
     call_id: str = Field(min_length=1)
-    operation: Literal["working_plan", "read_working_plan", "answer_result", "request_clarification", "restrict_execution"]
+    operation: Literal["todo_write", "exit_plan_mode", "answer_result", "request_clarification", "restrict_execution"]
     restriction: ExecutionRestriction | None = None
     status: Literal["accepted", "deferred"]
-    plan_id: str | None = None
     plan_revision: int | None = Field(default=None, ge=1)
-    working_plan_snapshot: ConversationWorkingPlan | None = None
-    plan_waiting: bool = False
-    plan_review_message: str | None = Field(default=None, min_length=1)
+    todo_ref: TodoVersionRef | None = None
 
     @model_validator(mode="after")
-    def _bound_control_fact(self):
+    def _bound_control_fact(self) -> "ModelCallDisposition":
         if (self.operation == "restrict_execution" and self.status == "accepted") != (self.restriction is not None):
             raise ValueError("accepted execution restriction requires its mode")
-        if (self.plan_id is None) != (self.plan_revision is None):
-            raise ValueError("plan disposition requires both identity and revision")
-        if self.operation == "working_plan" and self.status == "accepted" and self.plan_id is None:
-            raise ValueError("accepted plan disposition requires its canonical version")
-        if self.working_plan_snapshot is not None and (
-            self.operation not in ("working_plan", "read_working_plan")
-            or self.status != "accepted"
-            or (self.plan_id, self.plan_revision)
-            != (self.working_plan_snapshot.plan_id, self.working_plan_snapshot.revision)
-        ):
-            raise ValueError("working plan snapshot must match its accepted call and version")
-        if self.plan_waiting and (self.operation != "working_plan" or self.working_plan_snapshot is None):
-            raise ValueError("waiting for plan review requires an accepted plan snapshot")
-        if self.plan_review_message is not None and not self.plan_waiting:
-            raise ValueError("a plan review message requires a waiting plan")
+        if (self.operation == "exit_plan_mode" and self.status == "accepted") != (self.plan_revision is not None):
+            raise ValueError("accepted plan request requires its review version")
+        if (self.operation == "todo_write" and self.status == "accepted") != (self.todo_ref is not None):
+            raise ValueError("accepted Todo update requires its list version")
         return self
 
 
@@ -816,13 +746,18 @@ class ModelDecisionRecord(_StrictModel):
     request: ModelRequestReference
     history: InvocationHistoryBinding | None = None
     prepared_composition: TurnContextComposition | None = None
-    step_no: int | None = Field(default=None, ge=1, validation_alias=AliasChoices("step_no", "turn_index"))
+    step_no: int | None = Field(default=None, ge=1)
     step_binding: StepModelBinding | None = None
     step_started_at: ProcessInstant | None = None
     assistant_assembled_at: ProcessInstant | None = None
     step_closed_at: ProcessInstant | None = None
     input_start: int = Field(ge=0)
     attempts: tuple[ModelAttemptRecord, ...] = ()
+    retry_plan: ModelRetryPlan | None = None
+    terminal_provider_failure: ProviderFailure | None = None
+    retry_stop_reason: ModelRetryStop | None = None
+    replaces_invocation_id: str | None = None
+    replaced_by_invocation_id: str | None = None
     response_refs: tuple[ModelResponseReference, ...] = ()
     assistant: ModelAssistantMessage | None = None
     protocol_exchanges: tuple[ModelToolExchange, ...] = ()
@@ -852,12 +787,18 @@ class ModelDecisionRecord(_StrictModel):
         if self.consumed:
             return self
         return self.model_copy(update={"consumed": True,
+            "retry_plan": None,
             "step_closed_at": ProcessInstant.now() if self.step_no is not None else None})
 
     @property
     def active_response_refs(self) -> tuple[ModelResponseReference, ...]:
-        timed_out = {attempt.attempt_id for attempt in self.attempts if attempt.caller_timed_out}
-        return tuple(ref for ref in self.response_refs if ref.attempt_id not in timed_out)
+        if self.replaced_by_invocation_id is not None:
+            return ()
+        superseded = {attempt.retry_of_attempt_id for attempt in self.attempts if attempt.dispatched}
+        excluded = {attempt.attempt_id for attempt in self.attempts
+                    if (attempt.caller_timed_out or (attempt.failure is not None and attempt.failure.reason == "unknown_result"))
+                    and (attempt.attempt_id in superseded or (self.consumed and attempt.decode_status == "pending"))}
+        return tuple(ref for ref in self.response_refs if ref.attempt_id not in excluded)
 
     @model_validator(mode="after")
     def _original_references_are_bound(self):
@@ -869,7 +810,7 @@ class ModelDecisionRecord(_StrictModel):
         if self.request.invocation_id != self.invocation_id or self.request.operation != self.operation:
             raise ValueError("model request reference is bound to another invocation")
         if self.request.kind == "tool_calling":
-            if self.step_no is None and not (self.consumed and not self.response_refs):
+            if self.step_no is None:
                 raise ValueError("a main model decision must be registered as a Step")
         elif self.step_no is not None:
             raise ValueError("only a main model decision belongs to a Step")
@@ -878,6 +819,14 @@ class ModelDecisionRecord(_StrictModel):
         attempts = {item.attempt_id: item for item in self.attempts}
         if len(attempts) != len(self.attempts):
             raise ValueError("model invocation repeats a transport attempt")
+        if self.retry_plan is not None and (self.consumed or self.step_no is None
+                or self.retry_plan.failure.attempt_id not in attempts):
+            raise ValueError("model retry plan must refer to an active Step attempt")
+        if (self.terminal_provider_failure is None) != (self.retry_stop_reason is None):
+            raise ValueError("provider failure requires its retry disposition")
+        if self.replaced_by_invocation_id is not None and (not self.consumed or self.step_no is None
+                or self.step_closed_at is not None or self.replaces_invocation_id is not None):
+            raise ValueError("only an unclosed original Step invocation can be replaced")
         received = {a.attempt_id for a in self.attempts if a.decode_status is not None}
         if received != {ref.attempt_id for ref in self.response_refs}:
             raise ValueError("model receipt must be bound to its transport attempt")
@@ -887,7 +836,23 @@ class ModelDecisionRecord(_StrictModel):
         return self
 
 
+class WebFollowupSource(_StrictModel):
+    kind: Literal["web_followup"] = "web_followup"
+    client_request_id: str = Field(min_length=1)
+
+
+class DelegatedTurnSource(_StrictModel):
+    kind: Literal["delegated"] = "delegated"
+    activation_id: str = Field(min_length=1)
+    child_session_id: SessionId
+    parent: ParentTaskBinding
+
+
+TurnInputSource = Annotated[WebFollowupSource | DelegatedTurnSource, Field(discriminator="kind")]
+
+
 class InteractionTrace(_StrictModel):
+    input_source: TurnInputSource | None = None
     job_result: JobResultSource | None = None
     goal_round: GoalRoundSource | None = None
     goal_job_origin: ParentTaskBinding | None = None
@@ -925,15 +890,51 @@ class InteractionTrace(_StrictModel):
     model_decisions: tuple[ModelDecisionRecord, ...] = ()
     preparing_model_step: PreparingModelStep | None = None
     final_message: FinalMessage | None = None
+    failure: ConversationFailureDetail | None = None
     workspace_changes: tuple[WorkspaceChangeOperation, ...] = ()
-    working_plan: ConversationWorkingPlan | None = None
+    mcp_approvals: tuple[MCPApprovalOperation, ...] = ()
+    questions: tuple[UserQuestion, ...] = ()
+    plan_mode: PlanModeState | None = None
+    todo_revisions: tuple[TodoSnapshot, ...] = ()
+
+    @property
+    def pending_mcp_approval(self) -> MCPApprovalOperation | None:
+        return next((item for item in self.mcp_approvals if item.pending_approval), None)
+
+    @property
+    def pending_workspace_approval(self) -> WorkspaceChangeOperation | None:
+        return next((item for item in self.workspace_changes if item.pending_approval), None)
+
+    @property
+    def awaiting_approval(self) -> bool:
+        return self.pending_mcp_approval is not None or self.pending_workspace_approval is not None
 
     @property
     def pending_main_decision(self) -> ModelDecisionRecord | None:
         return next((item for item in reversed(self.model_decisions)
                      if item.step_no is not None and not item.consumed), None)
 
+    @property
+    def pending_model_retry(self) -> ModelRetryPlan | None:
+        pending = self.pending_main_decision
+        return pending.retry_plan if pending is not None else None
+
+    @property
+    def main_steps(self) -> tuple[ModelDecisionRecord, ...]:
+        return tuple(record for record in self.model_decisions
+                     if record.step_no is not None and record.replaced_by_invocation_id is None)
+
+    def with_failure(self, failure: ConversationFailureDetail) -> "InteractionTrace":
+        pending = self.pending_main_decision
+        return self.model_copy(update={"revision": self.revision + 1, "failure": failure,
+            "final_message": FinalMessage(disposition="failed", segments=(ConversationAnswerSegment(text=failure.message),)),
+            "timing": self.timing.finish() if self.timing is not None else None,
+            "preparing_model_step": None,
+            "model_decisions": tuple(record.consume() if record is pending else record for record in self.model_decisions)})
+
     def reserve_main_step(self, binding: StepModelBinding) -> "InteractionTrace":
+        if self.pending_question is not None:
+            raise ConversationOperationConflict("等待问题答复期间不能开始新的模型步骤")
         if self.preparing_model_step is not None or self.pending_main_decision is not None:
             return self
         if self.final_message is not None:
@@ -973,49 +974,44 @@ class InteractionTrace(_StrictModel):
             return value
         return {key: item for key, item in value.items() if key != "review_criteria"}
 
-    @model_validator(mode="before")
-    @classmethod
-    def read_legacy_pending_steps(cls, value):
-        if not isinstance(value, dict) or not isinstance(value.get("model_decisions"), (list, tuple)):
-            return value
-        records = []
-        latest_step_no = 0
-        for record in value["model_decisions"]:
-            if isinstance(record, dict):
-                request = record.get("request")
-                # Old snapshots first numbered a main request when its response arrived.
-                if ("step_no" not in record and "turn_index" in record and record["turn_index"] is None
-                        and not record.get("consumed") and isinstance(request, dict)
-                        and request.get("kind") == "tool_calling"):
-                    record = {**record, "turn_index": latest_step_no + 1}
-                step_no = record.get("step_no", record.get("turn_index"))
-                if isinstance(step_no, int):
-                    latest_step_no = step_no
-            records.append(record)
-        return {**value, "model_decisions": records}
-
     @property
     def responded_steps(self) -> tuple[ModelDecisionRecord, ...]:
         return tuple(record for record in self.model_decisions if record.step_no is not None and record.active_response_refs)
 
     @property
-    def plan_review_resolutions(self) -> tuple[PlanReviewResolution, ...]:
-        return tuple(item for item in self.inputs if isinstance(item, PlanReviewResolution))
+    def todo(self) -> TodoSnapshot | None:
+        return self.todo_revisions[-1] if self.todo_revisions else None
 
     @property
-    def pending_plan_review(self) -> ModelCallDisposition | None:
-        if self.final_message is not None:
+    def pending_question(self) -> UserQuestion | None:
+        if self.final_message is None and self.questions and self.questions[-1].pending:
+            return self.questions[-1]
+        return None
+
+    @property
+    def pending_plan_review(self) -> PlanReview | None:
+        pending = self.plan_mode.pending if self.plan_mode is not None else None
+        if self.final_message is not None or pending is None:
             return None
-        step = next(iter(reversed(self.responded_steps)), None)
-        if step is None or not step.consumed:
-            return None
-        resolved = {item.call_id for item in self.plan_review_resolutions}
-        return next((item for item in step.dispositions if item.plan_waiting and item.call_id not in resolved), None)
+        if any(record.step_no == pending.step_no and record.consumed
+                and any(effect.call_id == pending.call_id and effect.plan_revision == pending.revision
+                        for effect in record.dispositions) for record in self.responded_steps):
+            return pending
+        return None
 
     def dispatch_cancelled(self, action_id: str, request_digest: str) -> bool:
         return any(isinstance(item, ActionObservation) and item.action_id == action_id
                    and item.status == "cancelled" and item.execution_request_digest == request_digest
                    for item in self.inputs)
+
+    @property
+    def has_unsettled_mcp_writes(self) -> bool:
+        if not self.mcp_write_dispatches:
+            return False
+        settled = {(item.action_id, item.capability_id, item.execution_request_digest) for item in self.inputs
+                   if isinstance(item, ActionObservation) and item.status in {"succeeded", "failed"}}
+        return any((dispatch.action_id, dispatch.tool_name, dispatch.request_digest) not in settled
+                   for dispatch in self.mcp_write_dispatches)
 
     def require_tool_decision(self, origin: ModelToolOrigin, action_id: str) -> ModelDecisionRecord:
         record = next((step for step in self.responded_steps if step.invocation_id == origin.invocation_id), None)
@@ -1044,10 +1040,10 @@ class InteractionTrace(_StrictModel):
 
     @property
     def execution_restrictions(self) -> frozenset[ExecutionRestriction]:
-        approved_at = max((item.after_step for item in self.plan_review_resolutions if item.decision == "approve"), default=0)
         restrictions = {item.restriction for decision in self.model_decisions
-                        for item in decision.dispositions if item.restriction is not None
-                        and (item.restriction != "plan_review" or (decision.step_no or 0) > approved_at)}
+                        for item in decision.dispositions if item.restriction not in (None, "plan_review")}
+        if self.plan_mode is not None and self.plan_mode.active:
+            restrictions.add("plan_review")
         if self.inherited_read_only:
             restrictions.add("read_only")
         return frozenset(restrictions)
@@ -1073,9 +1069,33 @@ class InteractionTrace(_StrictModel):
             or self.messages[0].role != "system"
         ):
             raise ValueError("只有空会话的首个 Goal 自动轮可附带真实创建命令")
-        steps = [record.step_no for record in self.model_decisions if record.step_no is not None]
+        question_origins = [(record.step_no, item.call_id) for record in self.model_decisions
+                            for item in record.dispositions if item.operation == "request_clarification"
+                            and item.status == "accepted" and record.consumed]
+        if ([(item.step_no, item.call_id) for item in self.questions] != question_origins
+                or len({item.request_id for item in self.questions}) != len(self.questions)
+                or any(item.pending for item in self.questions[:-1])):
+            raise ValueError("每个问题必须绑定唯一已接受的原调用")
+        steps = [record.step_no for record in self.main_steps]
         if steps != sorted(set(steps)) or any(record.input_start > len(self.inputs) for record in self.model_decisions):
             raise ValueError("native decision history is out of order or outside committed interaction facts")
+        records = {record.invocation_id: record for record in self.model_decisions}
+        if len(records) != len(self.model_decisions):
+            raise ValueError("each model invocation must have one committed identity")
+        for record in self.model_decisions:
+            if record.replaced_by_invocation_id is not None:
+                successor = records.get(record.replaced_by_invocation_id)
+                if successor is None or successor.replaces_invocation_id != record.invocation_id:
+                    raise ValueError("retiring a model invocation requires its replacement in the same revision")
+            if record.replaces_invocation_id is None:
+                continue
+            original = records.get(record.replaces_invocation_id)
+            if original is None or original.replaced_by_invocation_id != record.invocation_id or (
+                original.step_no, original.step_binding, original.step_started_at, original.input_start
+            ) != (record.step_no, record.step_binding, record.step_started_at, record.input_start):
+                raise ValueError("replacement invocation must retain its original Step binding")
+        if self.failure is not None and (self.final_message is None or self.final_message.disposition != "failed"):
+            raise ValueError("a public failure requires a committed failed Turn")
         if self.bash_authorization_digest is not None:
             if self.deployment_digest is not None:
                 raise ValueError("同一运行不能同时绑定通用分析和检索部署")
@@ -1086,7 +1106,7 @@ class InteractionTrace(_StrictModel):
 
 ConversationTurnDisposition = Literal[
     "answer",
-    "clarification_required",
+    "question_required",
     "confirmation_required",
     "plan_ready",
     "limitation",
@@ -1107,8 +1127,10 @@ class ConversationTurnView(_StrictModel):
     session_id: SessionId
     disposition: ConversationTurnDisposition
     message: ConversationMessage
-    pending_confirmation: WorkspaceChangeConfirmation | None = None
-    working_plan: ConversationWorkingPlan | None = None
+    pending_interaction: PendingInteraction | None = None
+    todo: TodoSnapshot | None = None
+    plan_mode: PlanModeState | None = None
+    failure: ConversationFailureDetail | None = None
 
 
 __all__ = [
@@ -1116,8 +1138,6 @@ __all__ = [
     "ActionProposal",
     "CommittedUsage",
     "ConversationMessage",
-    "ConversationWorkingPlan",
-    "ConversationWorkingPlanStep",
     "ConversationTurnView",
     "DecisionFeedback",
     "EffectiveCapabilities",
@@ -1127,6 +1147,4 @@ __all__ = [
     "LoopBudgetPolicy",
     "ToolCallProposal",
     "TurnContextComposition",
-    "WorkingPlanProposal",
-    "WorkingPlanStepProposal",
 ]

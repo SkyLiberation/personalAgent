@@ -8,8 +8,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from personal_agent.kernel.contracts.scope import TurnId
 from personal_agent.kernel.llm_schemas import model_tool_wire_name
 
-from ..models import ConversationTurnDisposition, InteractionTrace, ModelCallDisposition, ModelDecisionRecord
-from ..workspace_changes import WorkspaceChangeOperation
+from ..models import ConversationTurnDisposition, InteractionTrace, ModelDecisionRecord
+from ..interaction_views import PendingInteraction, pending_interaction
 
 
 class _Fact(BaseModel):
@@ -51,13 +51,11 @@ class _ActiveTool(_ToolSource):
 
 
 ActiveActivity = Annotated[_ActiveModel | _ActiveTool, Field(discriminator="kind")]
-ApprovalKind = Literal["plan", "workspace"]
-ActivityState = Literal["pending", "approval", "waiting_results", "finished"]
+ActivityState = Literal["pending", "waiting_user", "waiting_results", "finished"]
 
 
 class TurnActivity(_Fact):
     state: ActivityState
-    approvals: tuple[ApprovalKind, ...] = ()
     active: tuple[ActiveActivity, ...] = ()
 
 
@@ -68,27 +66,18 @@ class TurnActivityFacts:
     deferred_closed: bool
 
     @property
-    def workspace_approval(self) -> WorkspaceChangeOperation | None:
-        if self.trace.final_message is not None:
-            return None
-        return next((item for item in self.trace.workspace_changes
-                     if item.receipt is None and not item.dispatching and not item.outcomes), None)
-
-    @property
-    def plan_review(self) -> ModelCallDisposition | None:
-        return self.trace.pending_plan_review
+    def pending_interaction(self) -> PendingInteraction | None:
+        return pending_interaction(self.trace)
 
     @property
     def disposition(self) -> ConversationTurnDisposition | Literal["pending"]:
         if self.trace.final_message is not None:
             return self.trace.final_message.disposition
-        if self.workspace_approval is not None:
-            return "confirmation_required"
+        if (pending := self.pending_interaction) is not None:
+            return pending.disposition
         changes = self.trace.workspace_changes
         if changes and (receipt := changes[-1].receipt) is not None and receipt.status != "applied":
             return "limitation"
-        if self.plan_review is not None:
-            return "plan_ready"
         if self.deferred_closed:
             return "limitation"
         return "waiting_results" if self.waiting else "pending"
@@ -96,14 +85,14 @@ class TurnActivityFacts:
     @property
     def state(self) -> ActivityState:
         disposition = self.disposition
-        if disposition in ("plan_ready", "confirmation_required"):
-            return "approval"
+        if disposition in ("plan_ready", "question_required", "confirmation_required"):
+            return "waiting_user"
         if disposition in ("pending", "waiting_results"):
             return disposition
         return "finished"
 
     def active_sources(self) -> dict[_ModelSource | _ToolSource, str | None]:
-        if self.state == "finished":
+        if self.state in ("finished", "waiting_user"):
             return {}
         if (preparing := self.trace.preparing_model_step) is not None:
             source = _ModelSource(kind="model_preparing", step_no=preparing.step_no,
@@ -122,19 +111,13 @@ class TurnActivityFacts:
         return sources
 
     def view(self) -> TurnActivity:
-        approvals: list[ApprovalKind] = []
-        if self.state != "finished":
-            if self.workspace_approval is not None:
-                approvals.append("workspace")
-            if self.plan_review is not None:
-                approvals.append("plan")
         active = tuple(
             _ActiveModel(**source.model_dump(), revision=self.trace.revision)
             if isinstance(source, _ModelSource)
             else _ActiveTool(**source.model_dump(), revision=self.trace.revision, name=name)
             for source, name in self.active_sources().items()
         )
-        return TurnActivity(state=self.state, approvals=tuple(approvals), active=active)
+        return TurnActivity(state=self.state, active=active)
 
 
 def _model_activity(record: ModelDecisionRecord) -> _ModelSource | None:
@@ -146,7 +129,7 @@ def _model_activity(record: ModelDecisionRecord) -> _ModelSource | None:
     kind = "model_preparing"
     attempt_id = None
     if latest is not None:
-        if (latest.caller_timed_out or latest.transport_error is not None or latest.original_write_failed
+        if (latest.caller_timed_out or latest.failure is not None or latest.original_write_failed
                 or latest.decode_status is not None
                 or any(ref.attempt_id == latest.attempt_id for ref in record.response_refs)):
             return None

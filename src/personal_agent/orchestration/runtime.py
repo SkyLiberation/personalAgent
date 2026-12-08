@@ -10,7 +10,7 @@ from urllib.parse import urlparse
 
 from personal_agent.kernel.config import Settings
 from personal_agent.kernel.contracts.policy import EntryPolicyDenied, EntrySource, PolicyDecision, PolicyDecisionEvent, PolicyInput
-from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal, ExecutionScope, SessionId
+from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal, ExecutionScope, SessionId, TurnId
 from personal_agent.kernel.contracts.agent import AgentGovernance, SubagentProfile
 from personal_agent.kernel.contracts.background import ParentTaskBinding
 from personal_agent.kernel.contracts.tool_origin import ModelToolOrigin
@@ -31,6 +31,9 @@ from personal_agent.infra.storage.postgres_agent_run_store import PostgresAgentR
 from personal_agent.governance import ToolExecutor
 from personal_agent.orchestration.mcp_bindings import MCPToolSource
 from personal_agent.orchestration.workspace_changes import bind_workspace_changes
+from personal_agent.orchestration.workspace_sandbox import WorkspaceSandbox
+from personal_agent.application.workspace.sandbox import SandboxBusy, SandboxModeChange, SandboxModeUnavailable, SandboxModeView
+from personal_agent.infra.workspace.directories import WorkspaceUnavailable
 from personal_agent.tools import (
     build_enterprise_knowledge_search_tool,
     build_write_artifact_tool,
@@ -59,15 +62,20 @@ from personal_agent.application.conversation.deferred_controls import deferred_c
 from personal_agent.application.conversation.deferred_runtime import DeferredConversation
 from personal_agent.application.conversation.local_tools import conversation_tool_definitions
 from personal_agent.application.conversation.model_history import LoopFeedbackProvider
-from personal_agent.application.conversation.model_invocations import read_model_request, read_model_response
+from personal_agent.application.conversation.model_invocations import read_model_attempt_wire, read_model_request, read_model_response
 from personal_agent.application.conversation.session_inbox import SessionInput
 from personal_agent.application.conversation.session_model import SessionModels
+from personal_agent.application.conversation.todo_tools import todo_for_turn
 from personal_agent.application.conversation.observation.session_observation import ObservedTurn, SessionObservation, project_observed_turn
 from personal_agent.application.conversation.observation.diagnostics import ConversationDiagnostics
 from personal_agent.application.conversation.observation.task_outcome import TaskOutcomePage, TaskOutcomes
 from personal_agent.application.conversation.injected_context import ContextFact, InjectedContext, ProducerId
-from personal_agent.application.conversation.errors import ConversationInputError, ConversationOperationNotFound
-from personal_agent.application.conversation.models import ConversationSessionSummary, PlanReviewVote
+from personal_agent.application.conversation.errors import (
+    ConversationInputError, ConversationOperationConflict, ConversationOperationNotFound,
+)
+from personal_agent.application.conversation.models import ConversationSessionSummary, ConversationTurnView
+from personal_agent.application.conversation.plan_mode import PlanModeCommand, PlanModeSelection, PlanReviewVote
+from personal_agent.application.conversation.approvals import ApprovalDecision, ApprovalDecisionReceipt
 from personal_agent.orchestration.capability_inventory import (
     build_runtime_capability_inventory,
 )
@@ -105,7 +113,7 @@ class AgentRuntime:
         *, prompts: PromptCatalog | None = None,
         mcp_sources: tuple[MCPToolSource, ...] = (),
         skill_catalog: "SkillCatalog | None" = None,
-        host_web_goals: bool = False,
+        host_web_sessions: bool = False,
     ) -> None:
         if not settings.postgres_url:
             raise ValueError(
@@ -129,10 +137,15 @@ class AgentRuntime:
         self._session_model_catalog = build_session_model_catalog(settings, prompts=self._prompts)
         conversation_root = self.settings.data_dir / "conversation_journal"
         conversation_journal = SqliteInteractionJournal(conversation_root)
+        self._workspace_sandbox = WorkspaceSandbox(settings.data_dir, settings.workspace_sandbox_config_path,
+                                                  conversation_journal)
+        sandbox_policies = self._workspace_sandbox.policies
         self.session_models = SessionModels(conversation_journal, self._session_model_catalog,
                                             partial(self.authorize_entry, source_platform="web", preflight=True))
         self._session_goals = (
-            SessionGoalService(conversation_journal.session_goal_store(), prompts=self._prompts) if host_web_goals else None
+            SessionGoalService(conversation_journal.session_goal_store(), prompts=self._prompts)
+            if host_web_sessions and settings.web.session_goal == "enabled"
+            else None
         )
         self._goal_host = GoalRoundHost(self._session_goals, self._advance_goal) if self._session_goals else None
         loop_policy = LoopBudgetPolicy(**self.settings.interaction_loop.model_dump())
@@ -146,7 +159,7 @@ class AgentRuntime:
         from personal_agent.orchestration.deferred_workspace import DeferredWorkspace
 
         workspace_grants = DeferredWorkspace(settings.deferred_work, conversation_journal, deferred.read_only)
-        if settings.deferred_work.workspace_dir is not None and settings.workspace_changes is not None:
+        if settings.deferred_work.workspace_dir is not None and self._workspace_sandbox.approval_binding is not None:
             raise ValueError("共享子任务写入与独立工作区确认不能指向同一运行配置")
         self._tool_executor = ToolExecutor(
             prompts=self._prompts,
@@ -171,12 +184,12 @@ class AgentRuntime:
         experiment_deployment = None
         experiment_completion = None
         bash_profile = None
-        bash_authorization = None
+        bash_authorization = self._workspace_sandbox.deployment.bash_authorization()
         bash_execution = None
         bash_service = None
         bash_jobs = None
         if (self.settings.retrieval_experiment_config_path is not None
-                and self.settings.bash_execution_config_path is not None):
+                and bash_authorization is not None):
             raise ValueError("Python通用分析许可与检索部署不能同时配置")
         if self.settings.retrieval_experiment_config_path is not None:
             from personal_agent.infra.retrieval_experiment.deployment import load_retrieval_deployment
@@ -211,19 +224,7 @@ class AgentRuntime:
                     experiments=experiment_service, prompts=self._prompts,
                 ), artifacts=self.artifact_service, prompts=self._prompts,
             )
-        if self.settings.bash_execution_config_path is not None:
-            from personal_agent.infra.bash_execution.deployment import load_bash_deployment
-
-            bash_config = load_bash_deployment(self.settings.bash_execution_config_path)
-            bash_authorization = bash_config.authorization
-            workspace = bash_authorization.workspace
-            if workspace is not None and (
-                not self.settings.mcp.enabled or not any(
-                    server.enabled and server.server_id == workspace.mcp_server_id
-                    for server in self.settings.mcp.servers
-                )
-            ):
-                raise ValueError("The MCP server bound to the Bash workspace is not enabled")
+        if bash_authorization is not None:
             bash_profile = bash_authorization.execution_profile()
         if bash_profile is not None:
             from personal_agent.application.bash_execution.service import BashExecutionService
@@ -232,16 +233,20 @@ class AgentRuntime:
             from personal_agent.tools.bash import build_bash_job_tools, build_bash_tool
             from personal_agent.infra.bash_execution.jobs import SqliteBashBackgroundJobs
 
-            if bash_profile.allow_background:
-                bash_jobs = SqliteBashBackgroundJobs(self.settings.data_dir / "bash_jobs.sqlite3")
-
             bash_execution = NativeBashExecutionBackend(
                 work_root=self.settings.data_dir / "bash_execution_jobs",
-                profile=bash_profile, prompts=self._prompts,
+                profile=bash_profile, policies=sandbox_policies,
+                directories=self._workspace_sandbox.directories, prompts=self._prompts,
             )
+            if not bash_execution.available:
+                logger.warning("Native Bash sandbox runner unavailable")
+        if bash_execution is not None:
+            if bash_profile.allow_background:
+                bash_jobs = SqliteBashBackgroundJobs(self.settings.data_dir / "bash_jobs.sqlite3")
             bash_service = BashExecutionService(
                 artifacts=self.artifact_service, journal=BashExecutionRecords(conversation_journal, jobs=bash_jobs), execution=bash_execution,
-                profile=bash_profile, prompts=self._prompts,
+                profile=bash_profile.model_copy(update={"allow_background": False}) if not bash_execution.available else bash_profile,
+                prompts=self._prompts,
                 jobs=bash_jobs, parent_for=deferred.parent_for, enqueue=conversation_journal.enqueue,
                 reserve=deferred.reserve,
                 deadline_for=lambda parent: (conversation_journal.budget_limits(parent) or deferred.limits(parent)).deadline_at,
@@ -253,6 +258,7 @@ class AgentRuntime:
                 for definition in build_bash_job_tools(bash_service, prompts=self._prompts):
                     self._tool_executor.register(definition)
         self._bash_backend = bash_execution
+        self._sandbox_bash_jobs = bash_jobs
         skill_scripts = None
         if skill_catalog is None and settings.skill_root is not None:
             from personal_agent.infra.skill_files import load_skill_catalog
@@ -275,13 +281,28 @@ class AgentRuntime:
         from personal_agent.application.conversation.durable_tools import ConversationDurableTools
         from personal_agent.application.conversation.history_compaction import bind_history_context
         from personal_agent.application.conversation.skill_tool import SkillToolContribution
+        from personal_agent.application.conversation.workspace_file_tools import WorkspaceFileContribution
+        from personal_agent.application.workspace.files import WorkspaceFiles
+        from personal_agent.infra.workspace.files import LocalWorkspaceFiles
         from personal_agent.orchestration.conversation_tools import bind_child_tool_access, bind_parent_tool_access, bind_tool_step_handlers
 
         answer_result = DirectAnswerResult(self.settings.answer_result)
         workspace_changes, self._close_workspace_tools = bind_workspace_changes(
             settings, mcp_sources, policy=self._policy_engine, decisions=self._policy_decisions,
             audit=self.tool_governance_store, journal=conversation_journal, prompts=self._prompts,
+            binding=self._workspace_sandbox.approval_binding, policies=sandbox_policies,
         )
+        workspace_files = None
+        if self._workspace_sandbox.deployment.bindings:
+            workspace_files = WorkspaceFileContribution(
+                files=WorkspaceFiles(LocalWorkspaceFiles(settings.data_dir / "workspace_observations.sqlite3")),
+                policies=sandbox_policies, journal=conversation_journal,
+                directory=self._workspace_sandbox.file_directory, prompts=self._prompts,
+                before_edit=self._close_persistent_for_scope,
+            )
+            for definition in workspace_files.definitions:
+                self._tool_executor.register(definition)
+        self._workspace_files = workspace_files
         artifact_search = RipgrepArtifactSearch(prompts=self._prompts)
         for definition in conversation_tool_definitions(
             artifact_port=self.artifact_service, artifact_search=artifact_search,
@@ -298,6 +319,7 @@ class AgentRuntime:
             read_revision=conversation_journal.get_revision, session_runs=conversation_journal.session_runs,
             load_request=partial(read_model_request, model_originals),
             load_response=partial(read_model_response, model_originals),
+            load_wire=partial(read_model_attempt_wire, model_originals),
             load_audit=self.tool_governance_store.load_turn_tool_audit, prompts=self._prompts,
         )
         self._continuable_agents = None
@@ -315,6 +337,7 @@ class AgentRuntime:
             def build_child(activation, checkpoint):
                 return ConversationService(self._structured_client,
                     tool_handlers_factory=partial(bind_tool_step_handlers, tools=self._tool_executor,
+                        artifacts=self.artifact_service,
                         journal=conversation_journal, skill=None, workspace=None, prompts=self._prompts,
                         profile=settings.conversation_tools),
                     durable_tools=ConversationDurableTools(journal=conversation_journal, artifact_port=self.artifact_service,
@@ -375,10 +398,14 @@ class AgentRuntime:
 
         self._conversation_service = ConversationService(
             self._structured_client,
+            interaction_channel_available=lambda principal, platform: platform == "web" and entry_allowed(principal, platform),
             session_model_catalog=self._session_model_catalog,
             tool_handlers_factory=partial(bind_tool_step_handlers, tools=self._tool_executor,
+                                          artifacts=self.artifact_service,
                                           journal=conversation_journal, skill=skill_tools,
                                           workspace=workspace_changes, prompts=self._prompts,
+                                          workspace_files=workspace_files,
+                                          sandbox_policies=sandbox_policies,
                                           session_goals=self._session_goals,
                                           profile=settings.conversation_tools),
             durable_tools=ConversationDurableTools(
@@ -386,6 +413,8 @@ class AgentRuntime:
                 experiment_deployment=experiment_deployment, bash_authorization=bash_authorization,
                 prompts=self._prompts,
                 bash_jobs=bash_jobs,
+                workspace_files=workspace_files,
+                sandbox_policies=sandbox_policies,
             ),
             deferred=deferred if hosts_deferred_work else None,
             tool_access=parent_tool_access if settings.deferred_work.workspace_dir is not None else None,
@@ -423,14 +452,17 @@ class AgentRuntime:
             ),
         )
         self._conversation_journal = conversation_journal
-        project = partial(project_observed_turn, read_artifact=self.artifact_service.resource_item)
+        project = partial(
+            project_observed_turn, read_artifact=self.artifact_service.resource_item,
+            read_todo=partial(todo_for_turn, journal=conversation_journal),
+        )
         cursors = conversation_journal.observation.cursors
         self._session_observation = SessionObservation(conversation_journal.observation, cursors=cursors, project=project)
         self._task_outcomes = TaskOutcomes(conversation_journal.task_outcomes, cursors, project)
         self._session_drive = SessionDrive(conversation_journal, self._conversation_service, self.artifact_service,
             self._session_goals, entry_allowed=entry_allowed)
         self._deferred_host = None
-        if host_web_goals or hosts_deferred_work:
+        if host_web_sessions or hosts_deferred_work:
             self._deferred_host = DeferredHost(ready=self._session_drive.ready, advance=self._advance_deferred_session,
                                                 agents=self._continuable_agents, bash=background_bash)
         for source in mcp_sources:
@@ -446,7 +478,7 @@ class AgentRuntime:
         if self._close_workspace_tools is not None:
             self._close_workspace_tools()
         if self._bash_backend is not None:
-            self._bash_backend.close_task_workspace()
+            self._bash_backend.close_persistent()
 
     def startup(self) -> None:
         if self._deferred_host is not None:
@@ -572,10 +604,11 @@ class AgentRuntime:
         message = kwargs.get("message")
         if message is not None and (source_platform == "web" or is_goal_command(message.content)):
             raise ConversationInputError("请使用会话输入入口或 Web Goal 命令入口。")
-        view = self._conversation_service.respond(principal=principal, source_platform=source_platform, **kwargs)
-        if source_platform == "web":
-            self._wake_session(principal, kwargs["session_id"])
-        return view
+        try:
+            return self._conversation_service.respond(principal=principal, source_platform=source_platform, **kwargs)
+        finally:
+            if source_platform == "web":
+                self._wake_session(principal, kwargs["session_id"])
 
     def _wake_session(self, principal: AuthenticatedPrincipal, session_id: SessionId) -> None:
         if self._deferred_host is not None:
@@ -603,6 +636,22 @@ class AgentRuntime:
         if receipt.state == "queued":
             self._wake_session(principal, session_id)
         return receipt
+
+    def stop_web_turn(self, principal: AuthenticatedPrincipal, session_id: SessionId, turn_id: TurnId) -> ConversationTurnView:
+        self.authorize_entry(principal, "web")
+        result = self._conversation_service.stop_web_turn(principal, session_id, turn_id)
+        self._wake_session(principal, session_id)
+        return result
+
+    def set_plan_mode(self, principal: AuthenticatedPrincipal, session_id: SessionId,
+                      command: PlanModeCommand) -> PlanModeSelection:
+        self.authorize_entry(principal, "web")
+        if command.action == "enter" and self.settings.answer_result.test_mode:
+            raise ConversationOperationConflict("当前配置没有可回交规划决定的交互入口")
+        result = self._session_drive.set_plan_mode(principal, session_id, command)
+        if result.target_turn_id is not None and result.state != "refused":
+            self._wake_session(principal, session_id)
+        return result
 
     def session_inputs(self, principal: AuthenticatedPrincipal, session_id: SessionId, *, after: int, limit: int):
         self.authorize_entry(principal, "web", preflight=True)
@@ -650,6 +699,10 @@ class AgentRuntime:
         if self._goal_host is not None:
             self._goal_host.wake(principal, session_id)
         return advanced
+
+    @property
+    def session_goal_enabled(self) -> bool:
+        return self._session_goals is not None
 
     def session_goal(self, session_id: SessionId, *, principal: AuthenticatedPrincipal, command: str | None = None) -> SessionGoalView:
         self.authorize_entry(principal, "web", preflight=command is None)
@@ -701,21 +754,88 @@ class AgentRuntime:
             raise ConversationOperationNotFound("conversation session not found")
         return self._session_observation.history(principal, session_id)
 
-    def resolve_plan_review(self, principal: AuthenticatedPrincipal, turn_id: str, vote: PlanReviewVote):
+    def answer_plan_review(self, *, principal: AuthenticatedPrincipal, session_id: SessionId,
+                           turn_id: TurnId, request_id: str, vote: PlanReviewVote):
         self.authorize_entry(principal, "web")
-        trace = self.conversation_trace(turn_id, principal=principal)
-        if trace is None:
+        if session_id.startswith("child_"):
             raise ConversationOperationNotFound("轮次不存在")
-        scope = ExecutionScope(principal=principal, turn_id=turn_id, session_id=trace.session_id)
-        result = self._conversation_journal.resolve_plan_review(scope, vote)
-        self._wake_session(principal, trace.session_id)
+        scope = ExecutionScope(principal=principal, turn_id=turn_id, session_id=session_id)
+        result = self._conversation_journal.resolve_plan_review(scope, request_id, vote,
+            channel_available=self._conversation_service.question_channel_open(principal, "web"))
+        self._wake_session(principal, session_id)
         return result
 
-    def decide_workspace_changes(self, *, principal: AuthenticatedPrincipal, **kwargs):
+    def answer_question(self, *, principal: AuthenticatedPrincipal, session_id: SessionId,
+                        turn_id: TurnId, request_id: str, answer: str):
         self.authorize_entry(principal, "web")
-        result = self._conversation_service.decide_workspace_changes(principal=principal, **kwargs)
-        self._wake_session(principal, kwargs["session_id"])
+        if session_id.startswith("child_"):
+            raise ConversationOperationNotFound("轮次不存在")
+        result = self._conversation_service.answer_question(
+            principal=principal, session_id=session_id, turn_id=turn_id, request_id=request_id, answer=answer,
+        )
+        self._wake_session(principal, session_id)
         return result
+
+    def decide_approval(self, *, principal: AuthenticatedPrincipal, session_id: SessionId, turn_id: TurnId,
+                        request_id: str, command_digest: str, decision: ApprovalDecision) -> ApprovalDecisionReceipt:
+        self.authorize_entry(principal, "web")
+        if session_id.startswith("child_"):
+            raise ConversationOperationNotFound("轮次不存在")
+        result = self._conversation_service.decide_approval(principal=principal, session_id=session_id, turn_id=turn_id,
+            request_id=request_id, command_digest=command_digest, decision=decision)
+        self._wake_session(principal, session_id)
+        return result
+
+    def session_sandbox_mode(
+        self, session_id: SessionId, *, principal: AuthenticatedPrincipal, change: SandboxModeChange | None = None,
+    ) -> SandboxModeView:
+        self.authorize_entry(principal, "web", preflight=change is None)
+        self._conversation_journal.require_session(principal, session_id)
+        policies = self._workspace_sandbox.policies
+        view = policies.view(principal, session_id)
+        if view is None or session_id.startswith("child_"):
+            raise ConversationOperationNotFound("该会话未绑定沙箱")
+        if change is None:
+            return view
+        return policies.change(principal, session_id, change,
+                               stop_idle_work=lambda: self._retire_sandbox_work(principal, session_id))
+
+    def close_task_workspace(self, session_id: SessionId, *, principal: AuthenticatedPrincipal) -> None:
+        self.authorize_entry(principal, "web")
+        self._conversation_journal.require_session(principal, session_id)
+        sandbox = self._workspace_sandbox
+        binding = sandbox.policies.binding_for(principal, session_id)
+        task = sandbox.directories.task(binding) if binding is not None else None
+        if session_id.startswith("child_") or task is None or self._workspace_files is None:
+            raise ConversationOperationNotFound("该会话未绑定任务盘")
+        with sandbox.policies.exclusive(principal, session_id):
+            self._retire_sandbox_work(principal, session_id)
+            try:
+                task.close(self._workspace_files.forget_workspace)
+            except WorkspaceUnavailable as error:
+                raise SandboxModeUnavailable(str(error)) from error
+
+    def _retire_sandbox_work(self, principal: AuthenticatedPrincipal, session_id: SessionId) -> None:
+        jobs = self._sandbox_bash_jobs
+        if jobs is not None and any(
+            job.source.parent.principal == principal and job.source.parent.session_id == session_id
+            and job.dispatched and (job.receipt is None or job.status == "unknown")
+            for job in jobs.execution_candidates()
+        ):
+            raise SandboxBusy("有 Bash 作业正在执行或退出状态未知")
+        if self._bash_backend is not None and self._bash_backend.has_unsettled_execution(principal, session_id):
+            raise SandboxBusy("有 Bash 命令尚未确认退出")
+        self._close_persistent_for_session(principal, session_id)
+
+    def _close_persistent_for_scope(self, scope: ExecutionScope) -> None:
+        if scope.session_id is not None:
+            self._retire_sandbox_work(scope.principal, scope.session_id)
+
+    def _close_persistent_for_session(self, principal: AuthenticatedPrincipal, session_id: SessionId) -> None:
+        backend = self._bash_backend
+        if backend is not None and (binding := backend.profile.workspace_binding) is not None:
+            if binding.principal == principal and binding.session_id == session_id:
+                backend.close_persistent()
 
     # ---- digest / intent (formerly RuntimeEntryMixin) ----
 

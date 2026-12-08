@@ -74,6 +74,6 @@ Product E2E、Application Integration、Runtime Conformance、Capability Profile
 
 `RESEARCH-ANSWER-OUTCOME-001` 直接将中文用户请求、实际答案和带来源的参考交给真实模型，检查评分器能否拒绝真实错误及相邻负例、接受满足同一契约的合法表达。它不启动目标 Agent 或数据库，也不证明生产研究回答已修复。
 
-当前评分契约与资格边界见[评分固化记录](../optimization/completed/research-grader-qualification.md)，实际样本与历史评分差异见[评测盘点](../evals/02-current-case-inventory.md)。
+当前评分契约与资格边界见[评分固化记录](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/research-grader-qualification.md)，实际样本与历史评分差异见[评测盘点](../evals/02-current-case-inventory.md)。
 
 详细的证据等级、历史结果与发布资格见[证据、指标与发布资格](06-evidence-and-release.md)。

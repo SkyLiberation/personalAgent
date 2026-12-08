@@ -72,7 +72,7 @@ def _window_pressure(facts: RuntimeMetricInputs) -> Reading:
 
 def _transport_failures(facts: RuntimeMetricInputs) -> Reading:
     settled = [a for a in facts.dispatched if a.transport_finished]
-    errors = sum(a.lifecycle.transport_error is not None for a in settled)
+    errors = sum(a.lifecycle.failure is not None for a in settled)
     return Reading(errors if settled or not facts.dispatched else None, len(settled), len(facts.dispatched))
 
 

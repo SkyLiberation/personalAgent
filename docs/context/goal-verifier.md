@@ -6,7 +6,7 @@
 
 在旧实验组中，`features.goal_verification` 决定是否为当轮补丁调用独立模型。该开关随旧实现退役。
 
-目标核验器判断目标维护结果是否忠实、完整地表达当前及仍有效的用户要求。按[增量目标契约](../optimization/to_verify/analysis-goal-maintenance.md#当前改造版本化目标条目和增量提交)，Runtime 将原补丁施加到有效快照，提供本轮适用的候选条目、验收条件、执行控制、有效原目标及差异。核验器根据本轮用户原话核对变更，尤其是约束放宽、撤销和恢复执行。核验器只产生判决及问题反馈。
+目标核验器判断目标维护结果是否忠实、完整地表达当前及仍有效的用户要求。按[增量目标契约](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/analysis-goal-maintenance.md#L232)，Runtime 将原补丁施加到有效快照，提供本轮适用的候选条目、验收条件、执行控制、有效原目标及差异。核验器根据本轮用户原话核对变更，尤其是约束放宽、撤销和恢复执行。核验器只产生判决及问题反馈。
 
 这里的“目标维护结果”是由实际补丁确定的候选快照。它在 Runtime 提交后才生效。用户原话是权威依据。判决绑定候选内容、用户轮次及提交身份。
 
@@ -81,10 +81,10 @@ system prompt
 
 ## 4. 历史实现位置
 
-旧版使用 `build_verification_context`、`verification_messages` 和 `interaction_goal_verification` 构造请求；`_verify_goal_maintenance` 消费判决后才接纳补丁。构造与恢复过程按旧版请求和已封存的结果核对。[归档的实施记录](../optimization/completed/verification-context-goal-binding.md)
+旧版使用 `build_verification_context`、`verification_messages` 和 `interaction_goal_verification` 构造请求；`_verify_goal_maintenance` 消费判决后才接纳补丁。构造与恢复过程按旧版请求和已封存的结果核对。[归档的实施记录](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/verification-context-goal-binding.md)
 
 ## 5. 实现差异与验证边界
 
 旧版核验 Context 按 `goal` 职责恢复目标提交及判决，保留各轮用户原话。每轮原话独立为 user 消息，候选快照作为待验数据。已发生判决按原顺序恢复。通过投影显示“目标核验无问题”、原判决编号及快照摘要。失败保留具体反馈。空补丁是本轮沿用提议，同样服从核验与写入规则。
 
-当时的固定验收已覆盖直接通过、一次退回后的实际修订与复验、通过判决绑定和多用户轮接续。独占修改工具的门禁、连续多次修复及自然压缩未在本次验收；旧版按 GOAL-CTX-1 至 GOAL-CTX-6 核对真实轨迹，不把未触发路径记通过。实际样本、费用与边界见[固化方案](../optimization/completed/verification-context-goal-binding.md#决定性证据与边界)，原 task2 成绩保持。
+当时的固定验收已覆盖直接通过、一次退回后的实际修订与复验、通过判决绑定和多用户轮接续。独占修改工具的门禁、连续多次修复及自然压缩未在本次验收；旧版按 GOAL-CTX-1 至 GOAL-CTX-6 核对真实轨迹，不把未触发路径记通过。实际样本、费用与边界见[固化方案](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/verification-context-goal-binding.md#L26)，原 task2 成绩保持。

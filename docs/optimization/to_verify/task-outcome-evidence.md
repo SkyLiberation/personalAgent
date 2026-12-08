@@ -1,6 +1,6 @@
 # 怎样在一个任务里查全交付，并追溯模型使用的历史
 
-**2026-12-04 已实现跨轮交付归集和按调用追溯历史。R1 仍有两项待修正，详见第 6.1 节。** 用户可从原始请求查看关联答复、后台回报和最终交付。同轮等待时，任务面板尚漏显已提交的进度消息。开发者可从一次模型调用追查旧回执的替换及当时输入的正文。带标准答案的评测保留原评分，部分判据在原始材料缺失时仍会显示满足。正式切换采用新数据目录。[架构决定](../../adr/0069-task-outcome-evidence.md)
+跨轮交付归集与历史追溯已接入。首轮发现的进度漏显、缺件后仍判满足，已在后续读模型修订中分别验证。自然表达样本未取得所要求的两次交付，原评分保留。[架构决定](../../adr/0069-task-outcome-evidence.md) · [修订及复验](../completed/observation-read-model.md)
 
 ## 1. 两个业务问题及采用依据
 
@@ -122,9 +122,7 @@ SQLite 在同一读事务确定水位并取该水位下的范围及修订。索�
 | --- | --- |
 | R1 显式后台与独立任务 | 真实 MiniMax、Bash、Web 与 Chromium 交付 250 和 `payments.csv`。显式样本首答和同源结果轮均可重开查看，三个授权资源可下载。交错样本按 A 首答、B 答复、A 后台结果执行，浏览器重开后 A 有两次交付，B 没有 A 的作业回执。显式样本的原水位分页排除了随后提交。[显式样本](../../../.tmp/task-outcome-evidence-20261204/live-outcomes/v2-explicit/task-checkpoints.json) · [交错样本](../../../.tmp/task-outcome-evidence-20261204/offline-interleaved-reopened/task-checkpoints.json) |
 | R1 作业、子任务与索引 | 以真实归档回放同轮等待和 quiet，分别得到一次领取及零次领取。实际子 Agent 的三次回执各出现一次，两个子会话仍受独立权限保护。反向回报用例保留同一输出槽位的有效成果。重复交付、固定分页、失效水位、权限和索引重建均通过。[同轮等待](../../../.tmp/task-outcome-evidence-20261204/offline-live-storage/v1-wait/task-checkpoints.json) · [quiet](../../../.tmp/task-outcome-evidence-20261204/offline-live-storage/v3-quiet/task-checkpoints.json) · [任务索引](../../../.tmp/task-outcome-evidence-20261204/offline-task-index.json) · [子任务与成果](../../../.tmp/task-outcome-evidence-20261204/offline-child-outcomes.json) |
-| R1 同轮等待的进度正文，待修正 | 将同轮等待样本的任务接口响应交给当前 React 条目组件渲染。等待和完成两个修订均含“已读取附件与对账程序源码，后台作业正在计算三笔流水的净额。”，两个条目均未显示。等待条目只取 `wait_message`，该样本的文字在 `progress_messages`。验收时从原请求打开任务并重开，应能按提交顺序读到这条进度一次，并和最终答复区分。[原始响应](../../../.tmp/task-outcome-evidence-20261204/offline-live-storage/v1-wait/task-full.json) · [任务面板](../../../frontend/src/TaskOutcomePanel.tsx) |
 | R1 独立评分与自然表达 | 归档自然样本原评分为失败，显式样本为通过。新自然样本的原轮在程序退出后才首答，另一个未实际领取作业的 Goal 轮给出金额和来源。原任务视图只列原轮。移除浏览器观察时，“重开后可见”显示证据不足。[原评分回放](../../../.tmp/task-outcome-evidence-20261204/offline-report-checkpoints.json) · [新自然样本](../../../.tmp/task-outcome-evidence-20261204/offline-outcome-attribution/v2/independent-goal.json) |
-| R1 缺件后的逐项判断，待修正 | 从显式后台通过样本复制 `input.json`、`history.json`、`grade.json` 到空目录运行现行报告。缺少作业输出和时间事件时，“程序输出正确”“实际启动并退出一次”“退出前可见首答”“退出后交付净额和来源”仍显示满足。恢复验收应保留旧成绩，按每项判据所需的原件决定当前能否复核；原件齐全和上述缺件副本应分别验证。[原评分](../../../.tmp/bg_evidence/target-owner-fence-qualified/v2-explicit/grade.json) · [逐项报告](../../../evals/task_outcome_evidence.py) |
 | R2 折叠与恢复 | 以真实 Marathon 长回执和仓库原请求重放。剪枝后保留工具调用配对，普通与剪枝布局在同输入下分别与原实现一致。已登记旧调用停留在裁短节点，新调用可追到后续摘要，切换提示词语言仍读取已提交的短正文。两个轮次复用同一 provider 调用 ID 时仍各读自己的原件。提交回滚保留孤立原件而无调用效力，重复激活及过期候选按预期处理。没有活动历史读取器时，已登记调用仍读取原请求。缺件和摘要冲突可区分，离线查询零次派发。[历史回放](../../../.tmp/task-outcome-evidence-20261204/history-offline-replay.json) |
 | R2 实发请求与 Web | 仓库样本一次生成的摘要未达到缩减条件，被拒绝激活；复跑成功激活一次并交付 25 箱。旧答复已替换，摘要未列出 `PA003`，同一次主调用的 `messages[1]` 仍完整包含它。独立 Chromium 样本从任务页下钻，普通 owner 访问诊断返回 403，管理员能定位冻结请求并展开原文，查看前后轮次修订一致。普通 Turn 查询也不返回历史内部绑定。审批回归以真实模型通过。[摘要拒绝](../../../.tmp/task-outcome-evidence-20261204/live-compaction/turn-2-delivery.json) · [真实压缩与权限](../../../.tmp/task-outcome-evidence-20261204/live-final-permissions/checks.json) · [浏览器](../../../.tmp/task-outcome-evidence-20261204/history-ui/history-ui-checks.json) · [计划审批](../../../.tmp/session-observation-20261203/outcome-history-plan/checks.json) |
 

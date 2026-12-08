@@ -134,6 +134,9 @@ def _model_call(trace: InteractionTrace, call: ModelDecisionRecord, load: ModelR
         attempts.append(ModelAttemptFact(lifecycle=attempt, reference=ref, original_status=status, usage=sample,
                                          request_route=route))
     return ModelCallFact(invocation_id=call.invocation_id, step_no=call.step_no, operation=call.operation,
+                         replaces_invocation_id=call.replaces_invocation_id,
+                         replaced_by_invocation_id=call.replaced_by_invocation_id,
+                         retry_stop_reason=call.retry_stop_reason,
                          status=call.status, attempts=tuple(attempts),
                          consumed=call.consumed, step_started_at=call.step_started_at,
                          assistant_assembled_at=call.assistant_assembled_at, step_closed_at=call.step_closed_at,
@@ -225,9 +228,9 @@ def read_metrics_snapshot(trace: InteractionTrace, *, load_model_request: ModelR
     tools = tuple(build_step_tool_view(
         trace, call.step_no, load_model_request=request, load_revision=revision_reader,
         audit_evidence=StepAuditEvidence(status=audit_status, rows=tuple(by_invocation[call.invocation_id])),
-    ) for call in calls if call.step_no is not None)
+    ) for call in calls if call.step_no is not None and call.replaced_by_invocation_id is None)
     compositions = {item.invocation_id: item for item in trace.context_composition}
-    previous_ends = {c.step_no + 1: c.step_closed_at for c in trace.model_decisions if c.step_no is not None and c.consumed}
+    previous_ends = {c.step_no + 1: c.step_closed_at for c in trace.main_steps if c.consumed}
     return TurnMetricsSnapshot(
         turn_id=trace.turn_id, session_id=trace.session_id, principal_id=trace.principal.principal_id,
         # The Journal timeline carries the first input and one reply/input pair per successor.

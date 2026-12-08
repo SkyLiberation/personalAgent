@@ -8,7 +8,7 @@
 | --- | --- |
 | BCP-1 同题同资料 | 固定发布方数据版本，按 Hugging Face `test` split 原顺序取前五题 `769`–`773`。两边各以新会话收到未经改写的英文原题，各跑一次。 |
 | BCP-2 共用检索 | 下载全部四份官方 `Qwen3-Embedding-8B` 文档向量，以同一份 FAISS 内积索引提供 MCP `search`、`get_document`。正文通过 Hugging Face Dataset Viewer 按命中 ID 读取，逐次核对固定语料修订和截断标记。沿用上游 top-5 和 512 token 摘要。查询经硅基流动的同名 4096 维模型编码，使用上游查询前缀并归一化。 |
-| BCP-3 隔离与运行 | personalAgent 经正式 Conversation HTTP，沿用评测开关并设置 `PERSONAL_AGENT_CONVERSATION_GOAL_MODE=disabled`。DeepSeek Harness 经官方 SDK，MCP 外的文件、命令、联网工具不进入模型。两边使用同一聊天模型和服务方，保留各自原生 Prompt。 |
+| BCP-3 隔离与运行 | personalAgent 经正式 Conversation HTTP，使用共用评测入口的无 Goal 装配。DeepSeek Harness 经官方 SDK，MCP 外的文件、命令、联网工具不进入模型。两边使用同一聊天模型和服务方，保留各自原生 Prompt。 |
 | BCP-4 独立评分 | 双方运行产物封存后，用官方 `Qwen/Qwen3-32B`、评分模板和解析规则对最终答复做语义评分，沿用上游采样参数，改用已配置的硅基流动推理接口。评分材料单独保存。无答复、运行失败和判分失败单列。 |
 
 评测适配层复用仓库的 Conversation HTTP、DeepSeek SDK 容器及 MCP 配置。数据发布方拥有题目、标签、向量和文档。共用服务的数据入口限于向量和正文。每次运行归档实际模型设置、原始双方轨迹、检索调用、样本状态与校验和。五道题用于定向对照。

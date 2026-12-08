@@ -58,7 +58,7 @@ LongDS 的实发 HTTP 请求中 `user_id` 为 `null`。Skill-Use-Bench 的正例
 
 DeepSeek Harness 的 `dsh web` 默认在运行 Harness 的机器监听 `127.0.0.1:3080`。同一个 Web 服务托管已构建页面和 API。直接本机启动时默认打开浏览器，SSH 启动时打印访问地址。personalAgent 采用同样的默认部署位置，并复用已有静态托管。[DeepSeek 监听配置](https://github.com/deepseek-ai/deepseek-harness/blob/841f76d3c51966375ebed9b25512ebce4ac02079/packages/bundle/web-app/cordis.patch.yml#L194-L218) · [页面与浏览器启动](https://github.com/deepseek-ai/deepseek-harness/blob/841f76d3c51966375ebed9b25512ebce4ac02079/packages/bundle/web-app/src/index.ts#L210-L246) · [同服务 API 挂接](https://github.com/deepseek-ai/deepseek-harness/blob/841f76d3c51966375ebed9b25512ebce4ac02079/packages/client/connection/src/index.ts#L122-L134)
 
-本机部署便于 Agent 使用本机工程、文件和运行账号安装的 Skill。模型可以继续调用已配置的云端 API。[页面托管代码](../../../src/personal_agent/adapters/web/api.py#L84) · [现行前端构建流程](../../deploy.md#8-构建前端) · [开发代理](../../../frontend/vite.config.ts#L9)
+本机部署便于 Agent 使用本机工程、文件和运行账号安装的 Skill。模型可以继续调用已配置的云端 API。[页面托管代码](../../../src/personal_agent/adapters/web/api.py#L84) · [现行前端构建流程](../../deploy.md#7-构建前端) · [开发代理](../../../frontend/vite.config.ts#L9)
 
 **启动命令。** `personal-agent web` 复用现有 CLI 入口启动 FastAPI。启动器确认本次启动的应用已就绪且页面构建产物可用，再输出无凭据的访问地址。直接从本机交互终端启动时打开默认浏览器。SSH、非交互启动或指定 `--no-open` 时只打印地址。端口占用、配置无效或缺少页面产物时提示具体原因。仅需要 API 的评测继续从现有服务入口启动，不依赖页面产物。
 

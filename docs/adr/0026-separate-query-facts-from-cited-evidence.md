@@ -4,7 +4,7 @@
 
 ## 背景与决定
 
-搜索结果缺少实际查询参数，不同搜索产生相同零匹配时无法追溯。由原执行入口保留真实参数，在请求内投影；引用只消费来源正文、身份、版本与坐标。复用原参数契约，避免从摘要重建查询或增设查询库。采用固定的 Gemini CLI、OpenHands 动作与结果配对方式。[问题与取舍](../optimization/evidence-acquisition.md#115-完整查询交接与-context-重组的正式接入验证)
+搜索结果缺少实际查询参数，不同搜索产生相同零匹配时无法追溯。由原执行入口保留真实参数，在请求内投影；引用只消费来源正文、身份、版本与坐标。复用原参数契约，避免从摘要重建查询或增设查询库。采用固定的 Gemini CLI、OpenHands 动作与结果配对方式。[问题与取舍](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/evidence-acquisition.md#L488)
 
 ## 结果与撤回
 

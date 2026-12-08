@@ -1,6 +1,6 @@
 # ADR 0019：按模型决策回合统计反馈修复
 
-2026-11-22 更新：步骤绑定与 Journal 记录仍适用。原按拒绝次数停止的决定已替换为按现有运行边界推进，见[动作拒绝后的下一步](../optimization/to_verify/conversation-loop-boundaries.md#动作拒绝后的下一步2026-11-22)。下文保留历史决定和验证。
+2026-11-22 更新：步骤绑定与 Journal 记录仍适用。原按拒绝次数停止的决定已替换为按现有运行边界推进，见[动作拒绝后的下一步](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/conversation-loop-boundaries.md#L881)。下文保留历史决定和验证。
 
 ## 背景与决定
 
@@ -10,4 +10,4 @@
 
 ## 验证与退出
 
-原边界检查确认同批反馈可以送达、跨回合重复保护以及 Journal 重启恢复。两次正式目标仍因预算失败，工具获得修复机会与完整用户结果分别记录。参考 Agents SDK、Gemini CLI 将循环限制与并发工具数分离。若模型未收到合法纠错机会或恢复后失去停止保护，核对真实步骤身份与反馈记录。[原问题与结果](../optimization/revision-feedback-loop.md#53-按完整循环修复错误尝试计数并接入已证实改动)
+原边界检查确认同批反馈可以送达、跨回合重复保护以及 Journal 重启恢复。两次正式目标仍因预算失败，工具获得修复机会与完整用户结果分别记录。参考 Agents SDK、Gemini CLI 将循环限制与并发工具数分离。若模型未收到合法纠错机会或恢复后失去停止保护，核对真实步骤身份与反馈记录。[原问题与结果](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/revision-feedback-loop.md#L164)

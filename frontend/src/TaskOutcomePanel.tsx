@@ -87,7 +87,7 @@ function Entry({ item, sessionId, showMetrics }: {
     : turn.goal_round ? `Goal 第 ${turn.goal_round.round_number} 轮` : `第 ${turn.number} 轮`;
   const status = {
     started: "已开始",
-    waiting: turn.activity.state === "approval" ? "需要你确认" : "等待结果",
+    waiting: turn.activity.state === "waiting_user" ? "等待你回应" : "等待结果",
     delivered: turn.disposition === "failed" ? "已记录失败" : "已提交答复",
   }[phase];
   return <>

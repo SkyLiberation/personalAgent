@@ -13,7 +13,6 @@ from personal_agent.application.bash_execution.models import (
     BASH_DEFAULT_INPUTS_DIR, BashBackendOutcome, BashExecutionCommand, BashExecutionFact,
     ErrorCode, ProcessStatus,
 )
-from personal_agent.application.bash_execution.workspace_edit import WORKSPACE_VERSION_ENV
 
 
 def stop_process(process: Popen[bytes]) -> bool:
@@ -24,7 +23,7 @@ def stop_process(process: Popen[bytes]) -> bool:
             signalled = True
         except ProcessLookupError:
             pass
-    process.wait()
+    process.wait(timeout=5)
     return signalled
 
 
@@ -88,17 +87,12 @@ class _CommandStream:
         return bytes(self.output)
 
 
-def _submission(command: BashExecutionCommand, marker: str, version: str | None) -> bytes:
+def _submission(command: BashExecutionCommand, marker: str) -> bytes:
     start = f"builtin printf '\\036%s:' {marker}"
     end = f"builtin printf '\\036%s=%d\\n' {marker} \"$__pa_bash_status\""
     source = f"builtin source {BASH_DEFAULT_INPUTS_DIR}/command.sh </dev/null"
     if command.workdir != ".":
         source = f"builtin cd {quote(f'{BASH_DEFAULT_INPUTS_DIR}/{command.workdir}')} && {source}"
-    if command.workspace_file is not None:
-        version_command = f"unset {WORKSPACE_VERSION_ENV}" if version is None else (
-            f"export {WORKSPACE_VERSION_ENV}={quote(version)}"
-        )
-        source = f"{version_command}; {source}"
     return f"{start}; {start} >&2; {source}; __pa_bash_status=$?; {end}; {end} >&2\n".encode()
 
 
@@ -124,6 +118,10 @@ class PersistentBash:
     def __init__(self) -> None:
         self._process: Popen[bytes] | None = None
 
+    @property
+    def running(self) -> bool:
+        return self._process is not None and self._process.poll() is None
+
     def close(self) -> None:
         if (process := self._process) is not None:
             stop_process(process)
@@ -134,7 +132,7 @@ class PersistentBash:
 
     def run(
         self, argv: list[str], env: dict[str, str], command: BashExecutionCommand,
-        *, started: float, deadline: float, version: str | None,
+        *, started: float, deadline: float,
     ) -> BashBackendOutcome:
         if self._process is None or self._process.poll() is not None:
             self.close()
@@ -146,7 +144,7 @@ class PersistentBash:
         stdout = _CommandStream(marker.encode(), command.limits.stdout_bytes)
         stderr = _CommandStream(marker.encode(), command.limits.stderr_bytes)
         try:
-            process.stdin.write(_submission(command, marker, version))
+            process.stdin.write(_submission(command, marker))
             completed = _collect(process, stdout, stderr, deadline)
             out, err = stdout.finish(), stderr.finish()
         except BaseException:

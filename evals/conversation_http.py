@@ -26,7 +26,12 @@ from pydantic import BaseModel
 
 from personal_agent.adapters.web.auth import WEB_OWNER_PRINCIPAL
 from personal_agent.adapters.web.routes.artifacts import ArtifactResourceView
-from personal_agent.adapters.web.routes.conversation import ConversationTurnResponse, ObservedTurnResponse
+from personal_agent.adapters.web.routes.conversation import (
+    ConversationModelRetryResponse, ConversationTurnResponse, ObservedTurnResponse,
+)
+from personal_agent.adapters.web.routes.conversation_errors import conversation_failure_status_code
+from personal_agent.application.conversation.models import ConversationMessage
+from personal_agent.application.conversation.interaction_views import PlanReviewRequest
 from personal_agent.application.conversation.session_inbox import FollowupInput, SessionInputReceipt, SteerInput
 from personal_agent.kernel.contracts.scope import TurnId
 from personal_agent.kernel.config_models import InteractionLoopConfig
@@ -178,23 +183,51 @@ def submit_turn(base: str, body: EvalTurnRequest, *, timeout: float, api_key: st
                     return httpx.Response(409, request=response.request, json={"detail": item["reason"] or item["state"]})
                 if item["bound_turn_id"] is not None:
                     target = item["bound_turn_id"]
-            turn = next((item for item in frame["turns"] if item["turn_id"] == target), None)
-            if turn is None:
-                continue
-            observed = ObservedTurnResponse.model_validate(turn)
-            if observed.activity.state == "pending":
-                continue
-            reply = observed.active_reply
-            if reply is None:
-                raise RuntimeError("会话观察提交缺少当前回执消息")
-            projected = ConversationTurnResponse.model_validate({
-                "turn_id": turn["turn_id"], "session_id": body.session_id,
-                "message": {"role": "assistant", "content": reply.text},
-                "disposition": turn["disposition"], "resources": turn["resources"],
-                "pending_confirmation": turn["pending_confirmation"], "working_plan": turn["working_plan"],
-            })
-            return httpx.Response(200, request=response.request, json=projected.model_dump(mode="json", exclude_none=True))
+            if (result := _observed_response(frame, target, request=response.request)) is not None:
+                return result
     raise RuntimeError("会话观察结束前目标轮次没有交付")
+
+
+def interaction_path(session_id: str, turn_id: TurnId, request_id: str, *, approval: bool = False) -> str:
+    scope = f"/api/conversation/sessions/{quote(session_id, safe='')}/turns/{quote(turn_id, safe='')}"
+    action = "approvals/{}/decision" if approval else "questions/{}/answer"
+    return scope + "/" + action.format(quote(request_id, safe=""))
+
+
+def await_interaction_result(base: str, session_id: str, turn_id: TurnId, request_id: str,
+                             *, timeout: float, api_key: str) -> httpx.Response:
+    frames = observation_frames(base, session_id, deadline=monotonic() + timeout, api_key=api_key)
+    with closing(frames):
+        for frame in frames:
+            result = _observed_response(frame, turn_id, request=httpx.Request("GET", base), answered=request_id)
+            if result is not None:
+                return result
+    raise TimeoutError("等待原轮接续超时")
+
+
+def _observed_response(frame: dict, turn_id: TurnId | None, *, request: httpx.Request,
+                       answered: str | None = None) -> httpx.Response | None:
+    item = next((value for value in frame["turns"] if value["turn_id"] == turn_id), None)
+    if item is None:
+        return None
+    turn = ObservedTurnResponse.model_validate(item)
+    pending = turn.pending_interaction
+    if turn.disposition == "pending" or (pending is not None and pending.request_id == answered):
+        return None
+    if turn.failure is not None:
+        return httpx.Response(conversation_failure_status_code(turn.failure), request=request,
+            json={"detail": turn.failure.model_dump(mode="json", exclude_none=True)})
+    reply = turn.active_reply
+    if reply is None:
+        raise RuntimeError("会话观察提交缺少当前回执消息")
+    projected = ConversationTurnResponse(
+        turn_id=turn.turn_id, session_id=frame["session_id"],
+        message=ConversationMessage(role="assistant", content=pending.plan.markdown if isinstance(pending, PlanReviewRequest) else reply.text),
+        disposition=turn.disposition, resources=turn.resources, pending_interaction=pending,
+        plan_mode=turn.plan_mode, todo=turn.todo,
+    )
+    return httpx.Response(200, request=request, json=projected.model_dump(mode="json", exclude_none=True))
+
 
 def turn_path(turn_id: TurnId) -> str:
     return f"{TURNS_PATH}/{turn_id}"
@@ -203,10 +236,21 @@ def turn_path(turn_id: TurnId) -> str:
 def resume_turn(
     base: str, turn_id: TurnId, *, timeout: float, api_key: str,
 ) -> httpx.Response:
-    return httpx.post(
+    deadline = monotonic() + timeout
+    response = httpx.post(
         base + turn_path(turn_id) + "/resume",
         json={}, headers={"Authorization": f"Bearer {api_key}"}, timeout=timeout,
     )
+    if response.status_code != 202:
+        return response
+    pending = ConversationModelRetryResponse.model_validate_json(response.content)
+    if pending.turn_id != turn_id:
+        raise RuntimeError("恢复端返回了不一致的轮次身份")
+    with closing(observation_frames(base, pending.session_id, deadline=deadline, api_key=api_key)) as frames:
+        for frame in frames:
+            if (result := _observed_response(frame, turn_id, request=response.request)) is not None:
+                return result
+    raise RuntimeError("会话观察结束前恢复轮次没有交付")
 
 
 def wait_for_product(base: str, process: ActualWebProcess, timeout: float) -> bool:
@@ -251,6 +295,7 @@ class WebSettingsSnapshot(BaseModel):
     structured: WebModelSettings
     openai: WebModelSettings
     budget: InteractionLoopConfig
+    session_goal_enabled: bool
     conversation_tools: ConversationToolProfile = ConversationToolProfile()
     session_event_hooks: tuple[WebSessionEventHook, ...] = ()
     owner: AuthenticatedPrincipal | None = None
@@ -300,12 +345,14 @@ def _install_session_event_hooks(
 
 
 def _record_web_settings(
-    directory: Path, settings: Settings, *, skill_home: Path, session_event_hooks: tuple[WebSessionEventHook, ...] = (),
+    directory: Path, settings: Settings, *, skill_home: Path, session_goal_enabled: bool,
+    session_event_hooks: tuple[WebSessionEventHook, ...] = (),
 ) -> None:
     snapshot = WebSettingsSnapshot(
         structured=WebModelSettings.from_config(settings.structured),
         openai=WebModelSettings.from_config(settings.openai),
         budget=settings.interaction_loop,
+        session_goal_enabled=session_goal_enabled,
         conversation_tools=settings.conversation_tools,
         session_event_hooks=session_event_hooks,
         owner=WEB_OWNER_PRINCIPAL,
@@ -332,6 +379,7 @@ def product(
     turn_stopping_endpoint: str | None = None,
     session_event_hooks: tuple[Path, ...] = (),
     skill_home: Path | None = None,
+    session_goal_enabled: bool = False,
 ) -> Iterator[tuple[str, ActualWebProcess]]:
     log_path = output / log_name
     port_file = output / "web.port"
@@ -350,6 +398,7 @@ def product(
         command.extend(("--session-event-hook", str(hook.resolve())))
     environment = {
         **env,
+        "PERSONAL_AGENT_WEB_SESSION_GOAL": "enabled" if session_goal_enabled else "disabled",
         "PYTHONUTF8": "1",
         "PYTHON_DOTENV_DISABLED": "1",
         "PYTHONPATH": os.pathsep.join((str(ROOT), str(ROOT / "src"))),
@@ -425,7 +474,10 @@ def main() -> None:
                 httpx.post(args.turn_stopping_endpoint, timeout=15).raise_for_status()
 
             context.on_turn_stopping = notify_turn_stopping
-        _record_web_settings(args.output, context.settings, skill_home=args.skill_home, session_event_hooks=hooks)
+        _record_web_settings(
+            args.output, context.settings, skill_home=args.skill_home,
+            session_goal_enabled=context.service.session_goal_enabled, session_event_hooks=hooks,
+        )
         server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port))
 
         def shutdown() -> None:

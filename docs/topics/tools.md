@@ -20,7 +20,7 @@ Application Service
 
 普通工具注册已有执行定义即可进入会话投影。组合根为 Skill、文件读取、MCP 加载器和工作区确认注册各自的会话处理方式。步骤声明保存其版本与物理绑定，目录指引从当步动作筛选。缺原版本时按原调用 ID 拒绝。Bash、Artifact 写入和检索实验的请求登记、期限和恢复由各自策略处理。[组合根装配](../../src/personal_agent/orchestration/conversation_tools.py) · [步骤契约](../../src/personal_agent/application/conversation/tool_step.py) · [持久执行](../../src/personal_agent/application/conversation/durable_tools.py)
 
-模型原生动作由 [model_actions.py](../../src/personal_agent/application/conversation/model_actions.py)投影和解码。工具参数表达业务动作；工作进度通过独立 `control_working_plan` 提交，执行系统从已准入工作清单关联活动项。组合根为工作计划、澄清与执行限制注册本地控制工具。声明和处理方式绑定本步，控制结果由 Conversation 提交。主循环同时接受动作和合法 assistant 正文，回答模块将正文或显式提交恢复为同一种 `FinalMessage`。当前协议见 [ADR 0045](../adr/0045-native-intent-loop-and-recorded-model-output.md)，计划控制见 [ADR 0016](../adr/0016-separate-plan-control-from-action-execution.md)。
+模型原生动作由 `model_actions.py` 投影和解码。Plan Mode 用 `exit_plan_mode` 提交完整方案给用户审阅，Todo 用 `todo_write` 更新任务进度。派发时可记录当前活动项的固定版本引用。组合根分别装配每项本地控制。声明和处理方式绑定本步，控制结果由 Conversation 提交。主循环也接受合法的 assistant 正文，回答模块统一生成 `FinalMessage`。[动作源码](../../src/personal_agent/application/conversation/model_actions.py) · [Plan 与 Todo 契约](../adr/0075-plan-mode-and-todo.md) · [原生交互协议](../adr/0045-native-intent-loop-and-recorded-model-output.md)
 
 原生 `function.parameters` 直接表达业务参数。模型可见调用名来自本步 `ModelActionDefinition.name`。解码器从同一已存定义取得绑定身份和合法分支，并形成内部 `Proposal`。Artifact 与 `/tmp` 的分支按本步许可和实际路径单选。过期绑定按原调用 ID 返回拒绝。检索工具保留 `action`。`tool_edit` 使用 `strict=false` 保留可选的 `replace_all`，本地声明仍校验字段形状。参数类型、权限、接受摘要与恢复由原责任主体校验。[参数协议](../adr/0043-direct-code-agent-tool-parameters.md)
 
@@ -73,6 +73,10 @@ Conversation 按部署和当轮权限筛选定义，将适用的业务确认动�
 
 [governance/gateway.py](../../src/personal_agent/governance/gateway.py)消费 `ToolGatewayContext.execution_scope`、执行模式、调用 ID 和来源平台，统一处理 Policy、直接 URL 域名限制、限流、截止、分类重试及审计。Gateway 在物理尝试前原子预留限流名额。Conversation 按相邻的并发组与独占调用派发，原调用顺序保持。超时后物理尝试尚未结清时停止本步剩余组。`allowed_domains` 约束直接 URL 的域名后缀，网络重定向和地址安全仍按实际执行边界判断。
 
+**TOOLS-DISPATCH-01**　会话准入与实际派发分别维护 Policy 先于访问限制的短路顺序。由 `ToolGateway` 内部的一处检查维护该顺序，两处调用各自传入确认和审计参数。实际派发先检查适用的执行 grant。会话准入只记录 Policy 拒绝，实际派发按既有审计配置记录，技术重试只重新判定 Policy。
+
+验收以源码为对照，检查重复顺序由两处减为一处，并将私有方法内联后对照完整模块语法树。复用[技能重复加载](../context/skill.md#6-实发请求示例)中同批的两个工具输入，通过 `ToolExecutor` 的准入及执行入口核对返回和审计。对相同输入启用既有部署拒绝规则时，准入与执行返回对应拒绝，实际工具尝试为零。若顺序、回执或审计有差异，撤回本次提取。源码对照和回放均通过。两条放行、两条拒绝的准入结果、回执、审计及尝试次数在改动前后相同。
+
 Gateway 将 `ToolGatewayContext` 交给 LangChain 适配器。适配器经 `RunnableConfig.configurable` 传给工具，其中的 scope、合法资源及已接受请求摘要不进入模型参数。读取方只接受 `ToolGatewayContext` 实例，缺值或类型不匹配时抛出 `PermissionError`。[适配器和读取方](../../src/personal_agent/tools/base.py)
 
 **TOOLS-CONTEXT-01**　调用配置的键名原有两处字面量。写入与读取在同一适配模块内共用一个私有常量，保留原配置键值和校验。`rg -n '__personal_agent_gateway_context' src` 确认字面量由两处减为一处。通过 `ToolExecutor.invoke_interaction` 回放[技能重复加载](../context/skill.md#6-实发请求示例)的两个同批调用，改前和改后回执逐字段一致。缺少上下文和字典上下文两种输入在改动前后均以同样的异常类型与消息拒绝。验证限于工具执行边界。
@@ -84,6 +88,10 @@ Gateway 通过 `PolicyEvaluator` 获取并审计决定。只有 `allow` 才进�
 [PolicyEngine](../../src/personal_agent/governance/policy/engine.py)先检查部署拒绝规则，再对 ReAct 工具检查允许名单和自主执行限制。到达调用确认分支时，工具和子 Agent 均按策略请求中的 `requires_confirmation` 判断；高风险配置字段仍可读取，在该分支中不影响现行结果。
 
 内部分支简化以清理前源码为对照：在确认声明、部署配置、风险级别是否为高及是否含禁止副作用的 16 种布尔组合中，确认条件均等价；其余策略方法、ReAct 判断和审计规则值保持。已清理无调用方的旧规划校验，分层、导入及 diff 检查均通过。
+
+**TOOLS-POLICY-TYPES-01**　工具网关从 `ToolGovernance` 读取风险级别和副作用，再通过 `PolicyInput` 交给组合根装配的策略引擎。ReAct 谓词曾在内部将两种类型放宽为 `str`，使谓词参数和禁止集合的声明失去同一组字面量约束。移除两份本地类型别名，直接复用工具契约的 `RiskLevel` 和 `SideEffectType`。策略模块继续负责禁止集合及判定顺序。[策略请求](../../src/personal_agent/kernel/contracts/policy.py) · [ReAct 谓词](../../src/personal_agent/governance/policy/invariants.py)
+
+用 `typing.get_type_hints` 核对四处谓词参数从 0/4 提升到 4/4 使用工具契约，并检查禁止集合的元素类型。对照改动前后的语法树，除类型别名导入和集合注解外须完全一致。入口加载和分层检查用于发现导入回归。若发现判断逻辑或加载差异，撤回本次注解调整并复核依赖方向。类型对照、完整语法树对照和分层检查均通过。CLI 帮助可加载，Web 应用工厂和 Runtime 组合根可导入。
 
 工作区变更用例准备命令、接收确认并记录回执。Conversation 在确认前暂停派发，在恢复时读取原操作状态并继续处理。[工作区变更用例](../../src/personal_agent/application/conversation/workspace_changes.py)
 
@@ -99,7 +107,7 @@ Gateway 通过 `PolicyEvaluator` 获取并审计决定。只有 `allow` 才进�
 
 读取、搜索和编辑 Artifact 使用材料或回执提供的 `file_path`。检查 Artifact 使用 `resource_id`。Runtime 从当前获准集合恢复唯一完整引用和不可变字节，未知、歧义及跨主体引用会被拒绝。续读参数由文件路径和正文坐标组成。[文件路径契约](../context/tool.md#会话文件替换决定)
 
-`execute_python` 与检索实验并列，当前只要求完整 `code`，可选 `input_files` 省略默认空。已有程序绑定为只读输入，由模型用标准 Python 执行，Runtime 按原字节恢复；Command／Receipt 的程序引用仍保留实际执行身份。原 Artifact owner 保存确切源码、输入清单及 stdout／stderr，工具返回有界预览和原件引用；模型可以继续读取、修正程序或成文。它复用一次程序一个受限容器的技术沙箱，通用分析按显式对话许可聚合任务执行额度，检索部署保持原 run 内共享额度；两者沿用原 Journal 的不可变命令和未知终态对账。独立装配及跨轮原件接续见 [ADR 0040](../adr/0040-scoped-python-analysis-authorization.md)，实际验收状态由下述 Spec 拥有。程序输出不变成可信指标或完成事实；分析原件保留内部引用，完成时不生成用户清单／ZIP或触发下载；历史清单和CLI读取保持原离线身份。工具由模型自主选择，不以调用频次验收参数能力；详细契约及验证边界由 [Python 工具 Spec](../optimization/to_verify/python-data-analysis-tool.md)拥有。
+分析脚本由获准的 Bash 执行，文件操作和进程各自检查会话目录授权。受限检索实验使用独立部署及实验回执。[会话沙箱](../adr/0076-session-workspace-sandbox.md) · [实验执行协议](../optimization/to_verify/research-experiment-protocol.md)
 
 ## 证据入口
 

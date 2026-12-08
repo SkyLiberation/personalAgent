@@ -19,6 +19,8 @@ personalAgent 是一个受治理的知识智能体。模型负责开放世界语
 
 Proposal 不是权限、Command、Receipt 或完成证明。工具返回成功、子智能体进入终态、Artifact 存在和 Verifier 单独通过，都只能证明各自阶段的事实。
 
+人工交互通过同一会话快照和增量提供 `pending_interaction`。模型通过澄清工具或提交计划发起问答，工具策略和工作区能力发起操作审批。用户答复绑定原轮及请求引用；决定、派发、实际回执分别由对应能力登记。工作区、普通 MCP 和问题均从同一份持久状态重建等待，Web 只解释卡片和转交用户输入。[会话用户交互](../adr/0077-conversation-user-interactions.md)
+
 ## 2. 分层与依赖方向
 
 架构约束的依赖方向是 `Interface -> Application Capability -> Domain/Product Aggregate`。Application 在外部依赖与信任边界消费 Port，外层实现 Port，并在 Composition Root 装配；能力内部的确定性协作可以直接调用。
@@ -49,18 +51,18 @@ Proposal 不是权限、Command、Receipt 或完成证明。工具返回成功�
 5. 已准入动作经 Tool/Agent/Application 执行入口产生 `Observation`，回到同一循环。
 6. 模型以完整正文提交普通答复，以 `control_report_turn_status` 报告限制或失败。两者进入同一个 FinalMessage 出口。检索实验由其[领域交付入口](../adr/0037-experiment-submission-first-delivery.md)检查必需结果。
 
-常驻宿主可在原 Turn 结束后启动会话 Goal 的下一轮。模型动作与用户命令共用会话服务，旧轮投递不能越过暂停和版本检查。[会话 Goal](../adr/0066-session-goal.md)
+Web 会话宿主推进普通排队输入和可恢复工作。启用 Goal 时另装配自动续轮驱动，可在原 Turn 结束后启动会话 Goal 的下一轮。模型动作与用户命令共用会话服务，旧轮投递不能越过暂停和版本检查。[会话 Goal](../adr/0066-session-goal.md)
 
 相位、提交与重试见 [Runtime](../topics/runtime.md)，判据与交付边界见[核验专题](../topics/verification-and-completion.md)。
 
 
-`ConversationWorkingPlan` 只协调当前对话的可验收工作项。模型可以根据用户调整提出新版本，Application 保护已完成事实和新旧版本边界。工作项清单不拥有 queue、lease、审批或 Agent 运行事实。
+`PlanModeState` 保存原任务的模式、送审方案及逐版用户决定。`TodoSnapshot` 保存任务内的进度。执行按派发时的 Todo 引用留痕，用户批准和结果交付仍由各自的入口提交。[Plan Mode 与 Todo](../adr/0075-plan-mode-and-todo.md)
 
 ### 3.1 当前主循环的职责混合
 
-普通回答的权限、预算、步骤结算与用户交接由主循环协调。本地控制的参数和处置由步骤绑定的能力解释，工作计划拥有状态修订及审阅资格。业务结果检查位于各自的交付入口。[会话控制工具](code-map.md#2-从功能进入代码)
+普通回答的权限、预算、步骤结算与用户交接由主循环协调。本地控制的参数和处置由步骤绑定的能力解释。规划审阅与进度写入各有负责的模块。业务结果检查位于各自的交付入口。[会话控制工具](code-map.md#2-从功能进入代码)
 
-上述主链是责任说明，当前实现尚未完整隔离各职责。`answer_results.py` 解释完整正文及结构化提交；`ConversationService` 仍驱动请求、业务交付、Journal 和部分 Context 物化。原生协议的生成、交付及恢复证据见 [Loop 运行结果](../optimization/to_verify/conversation-loop-schema.md#16-完整运行结果与实际边界)。
+上述主链是责任说明，当前实现尚未完整隔离各职责。`answer_results.py` 解释完整正文及结构化提交；`ConversationService` 仍驱动请求、业务交付、Journal 和部分 Context 物化。原生协议的生成、交付及恢复证据见 [Loop 运行结果](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/conversation-loop-schema.md#L494)。
 
 网页及其他工具回执供主模型写作，最终答复仍由 Conversation 按统一契约交付。
 
@@ -70,7 +72,7 @@ Proposal 不是权限、Command、Receipt 或完成证明。工具返回成功�
 
 **Turn** 由 `InteractionTrace` 持有。新输入创建 `turn_id`，查询、确认和恢复使用原标识。Conversation 校验主体、会话、输入和适用执行绑定。SQLite 记录每轮的原话和已冻结的前驱修订。Trace、运行作用域、Hook 和审计使用 `session_id` 与 `turn_id`。独立的运行使用 `run_id`。[作用域契约](../optimization/to_verify/conversation-loop-boundaries.md#会话作用域的身份命名)
 
-**Step** 对应 Turn 中的一次主模型决策。Journal 在登记请求原件时分配 `step_no`，逻辑调用用 `invocation_id` 定位；重试消费原调用身份。历史和压缩从原决策记录读取顺序和对应结果。`ConversationWorkingPlanStep` 表达业务工作项。[代码坐标](code-map.md#2-从功能进入代码) · [生命周期 Spec](../optimization/to_verify/conversation-loop-boundaries.md#320-sessionturn-与-step-生命周期)
+**Step** 对应 Turn 中的一次主模型决策。Journal 分配 `step_no`，逻辑调用用 `invocation_id` 定位，重试消费原调用身份。历史和压缩从原决策记录读取顺序和对应结果。`TodoItemRef` 定位派发当时的清单条目。[代码坐标](code-map.md#2-从功能进入代码) · [生命周期 Spec](../optimization/to_verify/conversation-loop-boundaries.md#320-sessionturn-与-step-生命周期)
 
 续聊只提交当前用户输入。主循环读取已提交前驱，再恢复用户原话、已交付答复和适用的原生工具交互。[生命周期 Spec](../optimization/to_verify/conversation-loop-boundaries.md#320-sessionturn-与-step-生命周期)。
 
@@ -110,7 +112,7 @@ MCP 发现提供远端工具名和 Schema。部署映射声明本地名称、风
 
 模型适配的阅读入口按职责组织：`infra/structured_model.py` 拥有公开工厂、SDK 调用、超时、协议修复、重试与观测装配；`infra/model_response.py` 集中响应 envelope、流内容、原生动作调用和用量归一化。现有 Adapter 与计量包装器直接消费这些解析函数，业务准入仍由 Application 拥有。解析规则的局部修改从新模块及其 typed 契约进入，调用与恢复问题从原适配入口进入。
 
-Conversation 普通主请求使用 `auto`。没有工具调用时，`AnswerResult` 将完整合法的 assistant 正文转为 `FinalMessage` 候选。显式提交可以携带沟通状态和引用。稿件拒绝后沿同一循环修复。Conversation 在目标待维护阶段使用 `required`，提供增量、已有目标查询、澄清及受限结束动作。补丁接纳后，按执行控制开放业务工具及 `auto`。交付方式和验收条件来自已接纳目标。[主循环上下文](../context/agent-loop.md) · [Loop Spec](../optimization/to_verify/conversation-loop-schema.md#16-完整运行结果与实际边界)
+普通轮次由主模型使用获准工具或直接提交 Markdown。启用了会话 Goal 的顶层 Web 会话可通过专用工具创建、查询或更新目标。检索实验按本业务的执行事实检查交付。[主循环上下文](../context/agent-loop.md) · [会话 Goal 决定](../adr/0066-session-goal.md)
 
 模型工厂以显式包装器组合单次调用准入、观测、用量和重试，实际顺序、SDK 流式 transport 与正式 SSE 的边界见[横切机制](cross-cutting.md#2-模型调用的实际组合)。模型配置见[生成式模型配置](../env.md#llm-配置)；JSON Object Adapter 把版本化 Schema instruction 与 Pydantic 校验绑定，不做运行时 transport 降级。网页搜索绑定与正文读取配置由[工具专题](../topics/tools.md)和[环境配置](../env.md)拥有。配置只证明部署选择，不证明服务健康或产品结果。
 
@@ -120,7 +122,9 @@ GPT Researcher 在独立进程中运行，不会继承主工程的 `STRUCTURED_O
 
 PostgreSQL 保存工具治理、策略审计、委派运行和持久 Procedure 等运行记录。Artifact Store 保存大结果；其他状态只保存带责任主体和作用域的资源引用。
 
-组合根为 Conversation 配对装配 `SqliteInteractionJournal` 和 `FileModelInvocationOriginals`。SQLite Journal 持有 Session、Turn、冻结前驱、修订事务及补充指令队列。资源组件从已提交记录投影当前任务的可见输入。工具准入冻结已接纳请求，Bash 和检索实验的执行记录组件通过各自的接口绑定命令、执行事实与回执。模型调用记录按轮次与调用保存原件，再向同一 Journal 提交引用与用量。 [Conversation 代码入口](code-map.md#2-从功能进入代码) · [会话职责决定](../adr/0054-session-run-step-journal.md#存储启用与验收)
+组合根为 Conversation 配对装配 `SqliteInteractionJournal` 和 `FileModelInvocationOriginals`。SQLite Journal 持有 Session、Turn、冻结前驱、修订事务及补充指令队列。资源组件从已提交记录投影当前任务的可见输入。工具准入冻结已接纳请求，工作区编辑、Bash 和检索实验通过各自的执行记录绑定命令、执行事实与回执。模型调用记录按轮次与调用保存原件，再向同一 Journal 提交引用与用量。[Conversation 代码入口](code-map.md#2-从功能进入代码) · [会话职责决定](../adr/0054-session-run-step-journal.md#存储启用与验收)
+
+会话保存用户选择的沙箱模式。工作区能力按照部署上限解析实际目录权限，并在直接文件、Bash 和审批派发时用同一个执行锁复核。Bash 持有进程与运行事实，工作区持有任务盘和文件观察版本。[工作区授权](../adr/0076-session-workspace-sandbox.md)
 
 待确认命令及副作用回执沿所属业务入口恢复。普通 MCP 写调用在派发前登记，恢复时缺少结果的已登记写调用生成未知回执，交回原轮次的模型决策。 [MCP 派发与恢复](../mcpDesign/README.md#普通-mcp-写调用的进程恢复)
 

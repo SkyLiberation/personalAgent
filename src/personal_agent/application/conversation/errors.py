@@ -2,25 +2,29 @@
 
 from typing import Any, Literal, TypeAlias
 
+from pydantic import BaseModel, ConfigDict
+
 from personal_agent.capabilities.contracts.model import (
     ModelActionKind,
-    ModelInvocationFailureCategory,
     ProviderFailureDiagnostics,
     StructuredModelResponse,
     StructuredOutputFailureCode,
 )
+from personal_agent.capabilities.contracts.model_failure import ModelRetryPlan, ProviderFailureReason
 
 
 ConversationFailureReason: TypeAlias = (
-    ModelInvocationFailureCategory
-    | StructuredOutputFailureCode
+    StructuredOutputFailureCode
     | Literal[
+        "provider_quota_exhausted", "provider_authentication", "provider_rate_limited", "provider_timeout",
+        "provider_transport", "provider_temporarily_unavailable", "provider_context_overflow",
+        "provider_content_rejected", "provider_invalid_request", "provider_rejected", "turn_stopped",
         "model_not_configured",
         "dependency_unavailable",
         "context_capacity_exceeded", "output_capacity_exceeded",
         "capacity_profile_mismatch", "capacity_payload_unsupported",
         "model_selection_unavailable", "history_exchange_unsupported",
-        "run_deadline_exceeded", "model_token_budget_exhausted",
+        "run_deadline_exceeded", "model_token_budget_exhausted", "deferred_root_budget_exhausted",
         "runtime_failure",
     ]
 )
@@ -39,6 +43,36 @@ ConversationFailureStage = Literal[
 ]
 
 
+class ConversationFailureDetail(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    message: str
+    reason_code: ConversationFailureReason
+    failure_stage: ConversationFailureStage
+    provider_status_code: int | None = None
+    provider_response_complete: bool | None = None
+
+
+_PROVIDER_FAILURE_MESSAGES: dict[ProviderFailureReason, tuple[ConversationFailureReason, str]] = {
+    "quota_exhausted": ("provider_quota_exhausted", "模型服务的套餐额度已用尽，请检查提供方账户额度。"),
+    "authentication": ("provider_authentication", "模型服务鉴权失败，请检查提供方凭证和权限。"),
+    "rate_limit": ("provider_rate_limited", "模型服务暂时限流，请稍后重新提交任务。"),
+    "timeout": ("provider_timeout", "模型服务响应超时。"),
+    "connection": ("provider_transport", "与模型服务的连接中断。"),
+    "transport_error": ("provider_transport", "模型服务通信失败。"),
+    "unknown_result": ("provider_transport", "上次模型请求的结果未知。"),
+    "temporarily_unavailable": ("provider_temporarily_unavailable", "模型服务暂时不可用。"),
+    "context_overflow": ("provider_context_overflow", "模型服务报告输入超出上下文窗口。"),
+    "content_rejected": ("provider_content_rejected", "模型服务拒绝了请求内容。"),
+    "invalid_request": ("provider_invalid_request", "模型服务拒绝了请求参数。"),
+    "rejected": ("provider_rejected", "模型服务拒绝了请求。"),
+}
+
+
+def provider_failure_message(reason: ProviderFailureReason) -> tuple[ConversationFailureReason, str]:
+    return _PROVIDER_FAILURE_MESSAGES[reason]
+
+
 class ConversationFailure(RuntimeError):
     """Stable public failure, bounded diagnostics and an internal billable response."""
 
@@ -53,7 +87,6 @@ class ConversationFailure(RuntimeError):
         provider_status_code: int | None = None,
         provider_diagnostics: ProviderFailureDiagnostics | None = None,
         provider_response_complete: bool | None = None,
-        retryable: bool = False,
         action_name: str | None = None,
         action_kind: ModelActionKind | None = None,
         field_paths: tuple[str, ...] = (),
@@ -70,7 +103,6 @@ class ConversationFailure(RuntimeError):
         self.provider_status_code = provider_status_code
         self.provider_diagnostics = provider_diagnostics
         self.provider_response_complete = provider_response_complete
-        self.retryable = retryable
         self.action_name = action_name
         self.action_kind = action_kind
         self.field_paths = field_paths
@@ -79,6 +111,11 @@ class ConversationFailure(RuntimeError):
         self.response = response
         self.prior_responses = prior_responses
         super().__init__(message)
+
+    @property
+    def public_detail(self) -> ConversationFailureDetail:
+        return ConversationFailureDetail(message=str(self), reason_code=self.reason_code, failure_stage=self.failure_stage,
+            provider_status_code=self.provider_status_code, provider_response_complete=self.provider_response_complete)
 
 
 class ConversationOperationNotFound(LookupError):
@@ -105,6 +142,16 @@ class ConversationWriterBusy(ConversationOperationConflict):
 
 class ConversationTurnPending(RuntimeError):
     """A submitted turn is recorded but has no result to return yet."""
+
+
+class ConversationModelRetryWaiting(ConversationTurnPending):
+    def __init__(self, plan: ModelRetryPlan, turn_id: str, session_id: str) -> None:
+        self.plan, self.turn_id, self.session_id = plan, turn_id, session_id
+        super().__init__("模型请求等待重试")
+
+
+class ModelPredecessorResponseAvailable(RuntimeError):
+    """A completed predecessor takes priority over acquiring a new dispatch."""
 
 
 class ConversationSteeringPending(RuntimeError):

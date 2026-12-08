@@ -2,7 +2,7 @@
 
 **这份文档总结开发中出现的具体错误、尝试过的修正和证据支持的收益。** 首项复盘是“把局部没有观察到，写成整份文档没有规定”。后续按问题补充，不按会话追加流水，也不把失败候选写成已落地能力。
 
-本文是面试讲述与经验回顾入口。完整实验由 [optimization 总览](../optimization/conversation-source-support.md)和连续记录拥有，当前机制由专题与 ADR 拥有，产品验收由[评测盘点](../evals/02-current-case-inventory.md)拥有。工具参数协议的独立复盘见[第 08 篇](08-tool-calling-pitfall.md)，此处不重复展开。历史缺项门禁已经停用；下文保留原条件下的经验，并将取证、选证与修订缺口集中到第 14 节。
+本文是面试讲述与经验回顾入口。完整实验由 [优化记录索引](../optimization/README.md)和连续记录拥有，当前机制由专题与 ADR 拥有，产品验收由[评测盘点](../evals/02-current-case-inventory.md)拥有。工具参数协议的独立复盘见[第 08 篇](08-tool-calling-pitfall.md)，此处不重复展开。历史缺项门禁已经停用；下文保留原条件下的经验，并将取证、选证与修订缺口集中到第 14 节。
 
 准备“Agent 常见错误有哪些、怎样排障、项目如何证明相关能力”时，先读[第 15 节](#15-agent-常见错误与排障)，再按案例进入对应优化记录。
 
@@ -24,7 +24,7 @@
 | 强调禁止无据全文否定 | 有局部改善，后续生成和修订仍有反例；规则理解与实际交付分别验收 |
 | 分开识别声明与判断支持 | 两份主稿命中目标，确定性覆盖反馈改变后续路径；能力依赖语义识别准确 |
 
-详细尝试由[缺项问题记录](../optimization/document-absence.md)拥有，面试材料不复制逐轮实验。
+详细尝试由[缺项问题记录](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/document-absence.md)拥有，面试材料不复制逐轮实验。
 
 ### 1.3 生效的改动是拆分语义识别与确定性拒绝
 
@@ -42,11 +42,11 @@
 
 ### 1.6 语义职责分开后，还要移除不必要的转录职责
 
-**历史识别正确仍因逐字引句和来源身份复制失败而无法交接。** 改为模型按给定来源顺序作判断、Runtime 恢复身份后，局部交接成立，完整研究仍未交付。该经验支持让代码恢复已有对象身份，不证明分类与修订都准确；原依据见[第 104 节](../optimization/document-absence.md#104-按来源顺序返回缺项分类)。当前分类协议已随停用删除。
+**历史识别正确仍因逐字引句和来源身份复制失败而无法交接。** 改为模型按给定来源顺序作判断、Runtime 恢复身份后，局部交接成立，完整研究仍未交付。该经验支持让代码恢复已有对象身份，不证明分类与修订都准确；原依据见[第 104 节](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/document-absence.md#L630)。当前分类协议已随停用删除。
 
 ### 1.7 模型能复述反馈，不等于已经有效修订
 
-**反馈进入请求、模型提到问题、实际修改和用户交付是不同事实。** 后续历史候选补充了读取数量与单位说明，但正式轨迹在触发该反馈前停止，因此没有修订收益证据。这个结果不能否定原交接机制，也不能证明增加说明即可改善研究；见[第 105 节](../optimization/document-absence.md#105-用自然语言解释未完整读取与修订边界)。
+**反馈进入请求、模型提到问题、实际修改和用户交付是不同事实。** 后续历史候选补充了读取数量与单位说明，但正式轨迹在触发该反馈前停止，因此没有修订收益证据。这个结果不能否定原交接机制，也不能证明增加说明即可改善研究；见[第 105 节](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/document-absence.md#L687)。
 
 ## 2. 这次经历如何改变开发方法
 
@@ -75,7 +75,7 @@
 | 固定原文范围后由代码绑定 | 来源可保真恢复，模型仍会产生无据结论，核验也有误拒；自动绑定不证明语义正确 |
 | 统一搜索、读取与引用坐标 | 历史八稿引用都可还原，但整例未交付；交接改善与研究质量分别计证 |
 
-这些失败和决定性证据由[对象错位记录](../optimization/answer-object-mismatch.md)与[坐标统一记录](../optimization/evidence-acquisition.md#103-正文行坐标统一与预编号引用联动)拥有。保留正确的坐标校验与反馈恢复，不将自由生成引用字段视为供应商原生位置保证，也不把引用可定位当成结论有据。
+这些失败和决定性证据由[对象错位记录](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/answer-object-mismatch.md)与[坐标统一记录](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/evidence-acquisition.md#L394)拥有。保留正确的坐标校验与反馈恢复，不将自由生成引用字段视为供应商原生位置保证，也不把引用可定位当成结论有据。
 
 ## 4. 把可修订进度误当成不可变执行事实
 
@@ -86,19 +86,19 @@
 已成立的经验是：应整体核对进度修订、工具准入、跨轮资料恢复和最终验收各自消费什么事实。
 实际动作保持历史记录，进度可以重开，是否交付以已接纳的最终答案为准；不会因此增加第二个循环。
 局部组合验证与完整研究结果须分开报告，详细记录与限制见
-[优化记录 §108](../optimization/revision-feedback-loop.md#108-plan-生命周期整体修正)，当前机制见
+[优化记录 §108](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/revision-feedback-loop.md#L273)，当前机制见
 [运行外壳 §2](03-capability-axes.md#2-按需工作清单提升复杂任务的跨轮完成能力)。
 
 另一次真实运行暴露了内容层面的冲突：Plan 自称已读完全文，运行系统推导的覆盖仍明显不足。
 计划状态可修订并不自动解决这一点。模型生成的计划依据不能代替执行事实；问题分析还要检查它
 被放在什么消息位置、是否与权威反馈冲突。现有证据只确认并存，尚未证明移除计划自述能修好
-决策；见[计划输入观察](../optimization/revision-feedback-loop.md#后续观察计划自述与读取事实冲突)。
+决策；见[计划输入观察](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/revision-feedback-loop.md#L377)。
 
 ## 5. 把减少文本当成保留有效正文
 
 **正文提取先保护条件、代码和表格，再讨论输入成本。** 导航可能命中主题词，通用提取也可能删掉真正条款。历史候选使用页面声明的唯一主区域并保持内部顺序，还修复了 `noscript` 祖先语义丢失的问题；后续 Verifier 无法恢复已经丢掉的来源。
 
-修正版的原文消费成立，研究仍有预算和成文失败。结论限定为提取保真与正式消费，原依据见[正文提取第 110 节](../optimization/source-extraction.md#110-唯一主区域选择的保真与正式消费验证)。格式错误也须核对实际原始响应，不能凭一次摘要就改解析器；诊断见[协议边界第 112 节](../optimization/action-final-protocol.md#112-final-原始响应与结构修复输入审计)。
+修正版的原文消费成立，研究仍有预算和成文失败。结论限定为提取保真与正式消费，原依据见[正文提取第 110 节](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/source-extraction.md#L87)。格式错误也须核对实际原始响应，不能凭一次摘要就改解析器；诊断见[协议边界第 112 节](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/action-final-protocol.md#L97)。
 
 查询参数与来源条款也有不同用途。仅凭相同零结果去重会丢掉本轮实际搜索条件；现行执行方返回真实参数，Context 单向投影，同一 Journal 的引用保真由[查询交接完成记录](../optimization/completed/query-execution-handoff.md)拥有。准确交接不能证明搜索策略合适，也不能替代生成稿的来源支持验收。
 
@@ -108,22 +108,22 @@
 
 开发中的误区是将后续独立失败重新归入已解决问题，导致不断重验旧能力。正确做法是按问题固化收益、条件与失败尝试摘要；确认不是该方案引入的问题另行登记。文档压缩删除过程流水，保留决定性证据，不能删除失败事实或把局部能力升级为完整任务成功。
 
-这一经验的唯一详细结论见[多错误修订完成文档](../optimization/completed/multi-error-verification-revision.md)，整理准则见[固化规则](../optimization/README.md#已解决问题的固化规则)。
+这一经验的唯一详细结论见[多错误修订完成文档](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/multi-error-verification-revision.md)，整理准则见[固化规则](../optimization/README.md#已解决问题的固化规则)。
 
 ## 7. 让模型识别问题，让代码关联原文
 
 核验器已经识别错误，却因为复述原句时少了反引号，被运行系统丢弃整份报告。这里缺失的是可靠的定位交接：既然调用已经限定当前段落，就无需再让模型抄一份原文证明位置。模型描述支持缺口，代码带回本次实际输入，减少一个容易失败的输出要求。
 
-历史回放和正式观察支持这一局部收益；反馈完整不代表意见正确，更不代表修订收敛。原正式运行中断后完整临时日志未封存，也说明停止前必须先保存需要的证据，不能把尚未完成的复制当成成功。证据范围及限制见[核验绑定固化记录](../optimization/completed/verifier-finding-binding.md)，本文不维护第二份验收状态。
+历史回放和正式观察支持这一局部收益；反馈完整不代表意见正确，更不代表修订收敛。原正式运行中断后完整临时日志未封存，也说明停止前必须先保存需要的证据，不能把尚未完成的复制当成成功。证据范围及限制见[核验绑定固化记录](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/verifier-finding-binding.md)，本文不维护第二份验收状态。
 
 
-2026-10-02 同类责任错误又出现在最终验收项：模型漏句号或同义改写，导致五份正常报告全部被字符串身份检查拒绝。当前改为本次 criterion_id、Runtime 恢复原文，固定历史绑定 5/5、真实局部 3/3，正式一次回执到达同稿 Completion；完整研究语义仍由原验收判断。机制与经验由[验收项引用恢复](../optimization/completed/final-criterion-transcription.md)拥有，通用约束由 [COD 文本引用规则](../devSpec/code-structure.md#21-已有文字通过引用传递)拥有。
+2026-10-02 同类责任错误又出现在最终验收项：模型漏句号或同义改写，导致五份正常报告全部被字符串身份检查拒绝。当前改为本次 criterion_id、Runtime 恢复原文，固定历史绑定 5/5、真实局部 3/3，正式一次回执到达同稿 Completion；完整研究语义仍由原验收判断。机制与经验由[验收项引用恢复](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/final-criterion-transcription.md)拥有，通用约束由 [COD 文本引用规则](../devSpec/code-structure.md#21-已有文字通过引用传递)拥有。
 
 ## 8. 要求保留引用之前，先交回完整基稿
 
 提示模型保留旧引用，前提是下一轮真的拿到了原稿与引用关系。此前反馈只有正文和意见，丢失了逐段映射；在原日志保存完整提交并投影最新版本后，这个交接问题才有明确责任主体。局部修改由模型选择内容，代码保留未修改部分，合成后的完整稿仍须接受核验。
 
-可复用的经验是把信息交接、机械保留、模型选择和用户交付分开验收。完整重写仍可能漏引，相同段落也不能证明模型采用了补丁；没有保存原始提交种类就应承认证据缺口。详细结论及边界见[完整基稿交接固化记录](../optimization/completed/complete-rejected-draft-handoff.md)，不把局部收益讲成完整研究已经成功。
+可复用的经验是把信息交接、机械保留、模型选择和用户交付分开验收。完整重写仍可能漏引，相同段落也不能证明模型采用了补丁；没有保存原始提交种类就应承认证据缺口。详细结论及边界见[完整基稿交接固化记录](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/complete-rejected-draft-handoff.md)，不把局部收益讲成完整研究已经成功。
 
 ## 9. 协议拒绝要能回到正确的恢复责任主体
 
@@ -133,33 +133,33 @@
 
 正文片段只改一处时，Runtime 已保留整条 claim 的引用，准入却要求模型在本轮重新选齐全部引用。两个合法 ID 动作因此被拒，精确指出漏项后仍失败。修复将已有绑定与新增依据分开：已有引用从实际来源恢复，新增引用由模型选择，完整新版继续核验。
 
-经验是沿动作的实际读写边界检查契约：保留字段的操作应继承其合法绑定，输入也应交回这些绑定对应的原文。原失败回放和正式模型动作共同验证这一交接；具体结论见[引用继承固化记录](../optimization/completed/claim-retained-references.md)。
+经验是沿动作的实际读写边界检查契约：保留字段的操作应继承其合法绑定，输入也应交回这些绑定对应的原文。原失败回放和正式模型动作共同验证这一交接；具体结论见[引用继承固化记录](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/claim-retained-references.md)。
 
 
 ### 正文修订与证据绑定保持一个版本
 
-新事实已经读回并选中，旧协议却要求先改正文再改引用，使中间版本再次缺证。现在由模型同次明确提交新增引用，Runtime 校验并保留旧依据，整条新版继续交给语义核验。工程交接成立与语义正确分别计分；正式用户任务另有缺项时，仍能固化已经成立的责任边界。方案及证据见[原子修订完成记录](../optimization/completed/claim-atomic-evidence-revision.md)。
+新事实已经读回并选中，旧协议却要求先改正文再改引用，使中间版本再次缺证。现在由模型同次明确提交新增引用，Runtime 校验并保留旧依据，整条新版继续交给语义核验。工程交接成立与语义正确分别计分；正式用户任务另有缺项时，仍能固化已经成立的责任边界。方案及证据见[原子修订完成记录](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/claim-atomic-evidence-revision.md)。
 
 ## 11. 按判断输入决定结果失效
 
 修改集合中的其他项，不应让相同来源输入的已完成判断失效。先由 binder 恢复当前原文，再按正文、引用、来源身份和判据版本判断适用性；最新拒绝与通过同样保留，已修改项重新核验全部事实。判断事实继续由原 Journal 拥有，代码只决定适用范围。
 
-反事实应消费同一真实轨迹的实际报告，只移除复用决定；两条随机模型轨迹的用量差异不能替代这种责任证据。具体机制及重新打开条件见[来源报告复用固化记录](../optimization/completed/claim-source-review-reuse.md)。
+反事实应消费同一真实轨迹的实际报告，只移除复用决定；两条随机模型轨迹的用量差异不能替代这种责任证据。具体机制及重新打开条件见[来源报告复用固化记录](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/claim-source-review-reuse.md)。
 
 
 ## 12. 评分预算应覆盖实际思考模式
 
 评分正文很短，也需要为实际启用的思考预留输出额度。短预算下原六次请求都没有正文；扩大同一个真实请求的额度后，一次形成合法判决，实际只消耗所用 token。模型参数、评分规则和原始结果身份分别保持，避免把预算恢复变成放宽评分。
 
-合法评分仍须审查参考覆盖和用户要求映射。原预算问题的唯一机制及证据见[评分输出预算固化记录](../optimization/completed/research-grader-output-budget.md)。
+合法评分仍须审查参考覆盖和用户要求映射。原预算问题的唯一机制及证据见[评分输出预算固化记录](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/research-grader-output-budget.md)。
 
 ## 13. 评分器与控制标签都要受审查
 
 评分理由不能把参考中的全部事实变成用户清单，也不能用评分者掌握的全文反推作者读过全文。缺项须说明为什么阻止用户获得所需结果，实际错误须定位答案断言与相应原文，参考缺页独立报告。模型选择引用，Runtime 恢复原文，代码聚合有效分类。
 
-控制也可能写错：仅删除专门条款，若总结还保留同一职责，就没有形成干净反事实；只允许某种预定拒绝理由，也会把新发现的真实错误判成评分失败。原失败保留，先审查目标和控制，再独立预声明新身份；已完成报告以校验和复用，不重复采样寻找成功。具体机制、样本与成本由[评分资格固化记录](../optimization/completed/research-grader-qualification.md)拥有。
+控制也可能写错：仅删除专门条款，若总结还保留同一职责，就没有形成干净反事实；只允许某种预定拒绝理由，也会把新发现的真实错误判成评分失败。原失败保留，先审查目标和控制，再独立预声明新身份；已完成报告以校验和复用，不重复采样寻找成功。具体机制、样本与成本由[评分资格固化记录](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/research-grader-qualification.md)拥有。
 
-实际引用的页面或规范版本缺少时，先补齐独立来源并用明确正反控制校准，不能把单次缺项理由直接当成生产修复标签。2026-10-08 补齐参考后，原“协作未知必然导致未交付”的判断未获确认，相关覆盖候选保持隔离并撤回；旧产品失败和新文本重评分分别保存。评分依据修复、标签复核与生产收益各自需要证据，详见[精确引用资格](../optimization/completed/research-grader-qualification.md#实际引用页面与版本的参考资格)。
+实际引用的页面或规范版本缺少时，先补齐独立来源并用明确正反控制校准，不能把单次缺项理由直接当成生产修复标签。2026-10-08 补齐参考后，原“协作未知必然导致未交付”的判断未获确认，相关覆盖候选保持隔离并撤回；旧产品失败和新文本重评分分别保存。评分依据修复、标签复核与生产收益各自需要证据，详见[精确引用资格](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/research-grader-qualification.md#L36)。
 
 
 ## 14. 核验优化不能代替研究能力优化
@@ -181,20 +181,20 @@
 
 这条链分别需要证据证明反馈实际送达、选证或取证发生变化、正文与引用完成修订、被指出的缺口解除，以及原用户任务交付。模型复述了意见、调用了更多工具或再次被拒，都不能替代实际产物改善。反馈在当前任务中用于纠偏；持续改善还需要把真实错误用于研究侧设计和评测，循环存在本身不代表之后的首次研究会更好。
 
-历史真实模型回放中，strict 条件与参数／执行结果对象错误曾被逐轮发现并修复，支持[渐进修订能力](../optimization/completed/multi-error-verification-revision.md)。另一条汇总修订把部分列举写成完整清单，说明后续表达也能改变已研究事实的范围，见[实际枚举反例](../optimization/claim-revision-nonconvergence.md#2026-10-02-汇总将部分列举改为完整枚举)。保留已有验收和交接的限定成果，同时检查修订质量；这些证据没有证明独立核验整体优于加强研究自查。
+历史真实模型回放中，strict 条件与参数／执行结果对象错误曾被逐轮发现并修复，支持[渐进修订能力](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/multi-error-verification-revision.md)。另一条汇总修订把部分列举写成完整清单，说明后续表达也能改变已研究事实的范围，见[实际枚举反例](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/claim-revision-nonconvergence.md#L109)。保留已有验收和交接的限定成果，同时检查修订质量；这些证据没有证明独立核验整体优于加强研究自查。
 
 ### 14.2 现有研究侧不足有可定位证据
 
 | 真实失败或观察 | 应审查的研究责任 | 证据边界 |
 | --- | --- | --- |
-| 授权建议进入稿件时，说明章节性质的相邻限定未进入来源请求 | 判断结论需要哪些前提，决定必要补读并选择完整适用语境 | 输入缺失已确认；原句不等于明确 MUST，不能制造强度冲突标签。见[规范性取证记录](../optimization/completed/source-proof-boundary-isolation.md#问题与机制) |
-| 相关条款已在同次读取资料中，四条断言却未提交对应依据；修订还删除了有据内容 | 证据适合性、引用选择及修订时的事实保留 | 7 条当轮拒绝均有据，最早责任在生成侧；见[第 120 节审计](../optimization/evidence-acquisition.md#120-生成侧越界的最早责任边界归因) |
-| 反馈指出“原文未把配置主体指定为应用”，下一修订却扩大成“原文未指定配置主体” | 区分缺少特定角色映射与不存在任何主体，按原文支持范围修订 | 历史首次修订错误与后续收窄分别保留；当前实际链已修订对应稿，不声称该错误持续未修。见[支持范围修订](../optimization/to_verify/claim-supported-scope-repair.md) |
-| 新资料返回后，旧缺项句与总结仍保留，后置来源核验再次发现冲突 | 将新证据用于受影响论断及相关总结，而非只修改当前被点名句 | 2026-10-11 实际续接确认该状态；后续反馈消费已修复这一稿，不据历史反例声称现行普遍未修。见[真实消费记录](../optimization/completed/source-proof-boundary-isolation.md#生产接入与真实消费) |
+| 授权建议进入稿件时，说明章节性质的相邻限定未进入来源请求 | 判断结论需要哪些前提，决定必要补读并选择完整适用语境 | 输入缺失已确认；原句不等于明确 MUST，不能制造强度冲突标签。见[规范性取证记录](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/source-proof-boundary-isolation.md#L37) |
+| 相关条款已在同次读取资料中，四条断言却未提交对应依据；修订还删除了有据内容 | 证据适合性、引用选择及修订时的事实保留 | 7 条当轮拒绝均有据，最早责任在生成侧；见[第 120 节审计](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/evidence-acquisition.md#L568) |
+| 反馈指出“原文未把配置主体指定为应用”，下一修订却扩大成“原文未指定配置主体” | 区分缺少特定角色映射与不存在任何主体，按原文支持范围修订 | 历史首次修订错误与后续收窄分别保留；当前实际链已修订对应稿，不声称该错误持续未修。见[支持范围修订](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/claim-supported-scope-repair.md) |
+| 新资料返回后，旧缺项句与总结仍保留，后置来源核验再次发现冲突 | 将新证据用于受影响论断及相关总结，而非只修改当前被点名句 | 2026-10-11 实际续接确认该状态；后续反馈消费已修复这一稿，不据历史反例声称现行普遍未修。见[真实消费记录](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/source-proof-boundary-isolation.md#L21) |
 
-历史反馈精确性对照补充了“哪条断言缺哪类条款”，但更精确的反馈没有带来更好的条款提交。该探索性对照样本很小、输入重建有已记录限制，只能说明当轮结果不支持“增加反馈线索即可修好”的假设，不能外推稳定收益或失败。原结果见[实际对照](../optimization/evidence-acquisition.md#反馈精确性对照的实际结果)。应回到取证、选证、写作和修订的具体决策，而非继续叠加同义提示。
+历史反馈精确性对照补充了“哪条断言缺哪类条款”，但更精确的反馈没有带来更好的条款提交。该探索性对照样本很小、输入重建有已记录限制，只能说明当轮结果不支持“增加反馈线索即可修好”的假设，不能外推稳定收益或失败。原结果见[实际对照](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/evidence-acquisition.md#L627)。应回到取证、选证、写作和修订的具体决策，而非继续叠加同义提示。
 
-正文与引用分两次提交的旧协议缺口已经[独立关闭](../optimization/completed/claim-atomic-evidence-revision.md)。它证明新依据能与正文进入同一新版；修订是否语义正确、是否保留其他必要事实以及用户是否收到完整结果，继续分别判断。
+正文与引用分两次提交的旧协议缺口已经[独立关闭](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/claim-atomic-evidence-revision.md)。它证明新依据能与正文进入同一新版；修订是否语义正确、是否保留其他必要事实以及用户是否收到完整结果，继续分别判断。
 
 ### 14.3 按真实失败选择最早修复边界
 
@@ -208,9 +208,9 @@
 | 反馈误解原稿、漏放错误或误拒合法结果 | 核验输入与判据 | 判断和解释是否忠实于同一稿件、证据与实际支持范围 |
 | 反馈指向旧稿，引用丢失或新版合并错误 | Runtime 版本与交接协议 | 当前对象绑定、原文恢复、机械保留和失败边界是否正确 |
 
-近期真实反馈也出现过将含混的“实践建议”确定解释成“非规范性”的问题，见[同请求输出差异诊断](../optimization/completed/source-proof-boundary-isolation.md#失败尝试与取舍)。这种意见不能直接作为研究者应修正的事实。核验模型的分类、解释与原文仍需核对；取证与原稿已经足够时，不能为了迎合错误反馈编造新来源结论。
+近期真实反馈也出现过将含混的“实践建议”确定解释成“非规范性”的问题，见[同请求输出差异诊断](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/source-proof-boundary-isolation.md#L58)。这种意见不能直接作为研究者应修正的事实。核验模型的分类、解释与原文仍需核对；取证与原稿已经足够时，不能为了迎合错误反馈编造新来源结论。
 
-另一个边界是“看到了材料”与“为本条结论提交了依据”。历史正式 P1 中返回目录有客户端 SHOULD 引导句，本条引用却没有，Source 混看两者后漏放。证明集合隔离的机制与真实用例由[固化记录](../optimization/completed/source-proof-boundary-isolation.md)拥有；自动反馈复核已删除。现行统一核验在同次判断中区分绑定依据和其他返回材料，实际反馈直接交回研究模型，当前契约见[核验专题](../topics/verification-and-completion.md)。
+另一个边界是“看到了材料”与“为本条结论提交了依据”。历史正式 P1 中返回目录有客户端 SHOULD 引导句，本条引用却没有，Source 混看两者后漏放。证明集合隔离的机制与真实用例由[固化记录](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/source-proof-boundary-isolation.md)拥有；自动反馈复核已删除。现行统一核验在同次判断中区分绑定依据和其他返回材料，实际反馈直接交回研究模型，当前契约见[核验专题](../topics/verification-and-completion.md)。
 
 ### 14.4 把修订暴露的错误前移到首次研究
 
@@ -230,7 +230,7 @@
 
 若准确反馈反复到达，却不能促成正确修订和预算内交付，研究与反馈的组合设计仍有问题，不能用职责分离解释为已充分。反过来，整体尚未通过不撤销已经达到原判据的交接或局部修订成果；应按最早责任定位剩余失败。
 
-相关设计及证据见[选证候选](../optimization/to_verify/claim-evidence-selection.md)、[研究目标覆盖](../optimization/to_verify/research-goal-coverage.md)及[上下文取得与反馈消费](../optimization/completed/source-proof-boundary-isolation.md#生产接入与真实消费)拥有。面试材料不另存待实施方案或新验收门槛。
+相关设计及证据见[选证候选](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/claim-evidence-selection.md)、[研究目标覆盖](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/research-goal-coverage.md)及[上下文取得与反馈消费](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/source-proof-boundary-isolation.md#L21)拥有。面试材料不另存待实施方案或新验收门槛。
 
 原研究目标已在 2026-10-16 正式续验中交付并通过独立评分，该用例关闭，详见[正式结果](../evals/02-current-case-inventory.md#2026-10-16-统一研究与最终回答的正式验证)。本节区分初稿、真实修订与完整交付的贡献，其他既定边界及成本收益仍按各自证据判断。
 
@@ -252,7 +252,7 @@
 8. **循环控制和结束判断错误。** 草稿被拒就结束整个任务，步骤全完成就宣布交付，或同批多个错误提前耗尽修复机会。
 9. **反馈或执行结果交接失败。** 有效意见因解析、绑定、裁剪或超时没有进入下一轮；搜索结果没有保留实际查询条件，使后继模型无法区分查过什么。
 
-实际反例入口：目标转移见[反馈消费 §51](../optimization/revision-feedback-loop.md#51-验证输入的读取边界与真实反馈的循环修订)，工具参数混用见[正文工具夹带引用](../optimization/claim-field-tool-mixup.md)，无据推断见[权限责任推断](../optimization/permission-inference.md)，核验波动见[相同输入判决审计](../optimization/claim-verifier-consistency.md)，查询丢失见[查询交接固化记录](../optimization/completed/query-execution-handoff.md)。其余代表案例见下文。
+实际反例入口：目标转移见[反馈消费 §51](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/revision-feedback-loop.md#L93)，工具参数混用见[正文工具夹带引用](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/claim-field-tool-mixup.md)，无据推断见[权限责任推断](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/permission-inference.md)，核验波动见[相同输入判决审计](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/claim-verifier-consistency.md)，查询丢失见[查询交接固化记录](../optimization/completed/query-execution-handoff.md)。其余代表案例见下文。
 
 ### 15.2 按 Trace 和实际 Context 排障
 
@@ -268,7 +268,7 @@
 
 Context 冲突分析要逐项核对：当前用户目标与历史任务、最新反馈与旧自评、当前稿与旧版本、执行事实与模型计划自述、当前引用与其他已读材料、允许的修订动作与实际状态限制。文本很长或信息同时出现只构成待验证线索，不能直接认定干扰的因果。
 
-例如，[反馈输入审计 §125](../optimization/revision-feedback-loop.md#125-保留自检与最新反馈的输入审计)的实际系统消息含 146,145 个字符、24 个执行投影，末两项分别为最新完整稿和最新拒稿，旧核验回执已经过滤。这排除了该输入中“最新反馈丢失”的解释。重复基稿、旧充分性自评与拒稿并存，以及错误类型称不可恢复却允许修订，仍需分别核对；原记录没有把它们直接认定为唯一原因。
+例如，[反馈输入审计 §125](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/revision-feedback-loop.md#L472)的实际系统消息含 146,145 个字符、24 个执行投影，末两项分别为最新完整稿和最新拒稿，旧核验回执已经过滤。这排除了该输入中“最新反馈丢失”的解释。重复基稿、旧充分性自评与拒稿并存，以及错误类型称不可恢复却允许修订，仍需分别核对；原记录没有把它们直接认定为唯一原因。
 
 已有同轨迹推理记录时，只摘要核对模型注意了什么、采用了哪些依据，以及问题在哪个阶段被接受、放弃或遗漏。记录不足以解释决定时，可按[输入审计规则](../devSpec/context-memory-retrieval.md#121-利用-think-与中立追问核对决策依据)进行有界中立追问。可见理由与事后解释不能替代真实输出、执行事实或因果验证。
 
@@ -289,7 +289,7 @@ Context 冲突分析要逐项核对：当前用户目标与历史任务、最新
 
 最早可观察的范围扩大在模型判断中出现，不是代码将空结果写成文档事实。明确续读的独立控制取得缺失条款，只证明工具能读到，不能证明原任务会自主补证，也不能与另一现场拼成产品成功。
 
-原依据见[Action 到 Final 来源追踪 §29](../optimization/evidence-acquisition.md#29-缺失条款的-action-到-final-来源追踪)。该记录还限定了实际 seed 和追踪范围，范围之外没有归档的读取不推定成功。
+原依据见[Action 到 Final 来源追踪 §29](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/evidence-acquisition.md#L89)。该记录还限定了实际 seed 和追踪范围，范围之外没有归档的读取不推定成功。
 
 #### 15.3.2 完整资料目录干扰当前引用核验
 
@@ -302,7 +302,7 @@ Context 冲突分析要逐项核对：当前用户目标与历史任务、最新
 
 2026-10-13 的固定十项真实阶段资格为 10/10，两份实际反馈的目标修订及完整目标 Source 为 2/2。它们分别支持局部核验与实际消费，不替代完整用户结果。曾把范围和引用拆成两次核验的候选已经撤回，不能讲成当前增加了两套检查。
 
-机制、失败取舍及决定性证据见[来源核验的证据边界](../optimization/completed/source-proof-boundary-isolation.md)，其他研究责任见[§14.3](#143-按真实失败选择最早修复边界)。
+机制、失败取舍及决定性证据见[来源核验的证据边界](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/source-proof-boundary-isolation.md)，其他研究责任见[§14.3](#143-按真实失败选择最早修复边界)。
 
 #### 15.3.3 修正新问题时丢掉前轮有效引用
 
@@ -315,7 +315,7 @@ Context 冲突分析要逐项核对：当前用户目标与历史任务、最新
 
 该次丢失发生在模型完整重写，输入交接和机械合并没有复现失守。原连续保留轨迹为 0/1；模型回应反馈不能代替目标修正，也不能证明前轮成果保持。后续应在实际修订边界分析，不能据此重新宣称已经关闭的交接问题失效。
 
-原依据见[连续修订保留验证 §128](../optimization/revision-feedback-loop.md#128-连续反馈中的修订保留验证)，完整基稿交接的独立机制见[§8](#8-要求保留引用之前先交回完整基稿)。
+原依据见[连续修订保留验证 §128](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/revision-feedback-loop.md#L518)，完整基稿交接的独立机制见[§8](#8-要求保留引用之前先交回完整基稿)。
 
 #### 15.3.4 已识别的核验意见没有进入下一轮
 
@@ -326,7 +326,7 @@ Context 冲突分析要逐项核对：当前用户目标与历史任务、最新
 3. 检查后继输入，确认两条意见均未送达；这次没有证据评价写作模型消费该反馈的能力。
 4. 改为由调用方关联当前原段落后，分别核对意见保持、下一轮输入和实际修订检查点。
 
-采用机制与有限证据由[§7](#7-让模型识别问题让代码关联原文)和[核验意见绑定固化记录](../optimization/completed/verifier-finding-binding.md)拥有。报告完整、意见正确、实际修订与完整交付分别验收。
+采用机制与有限证据由[§7](#7-让模型识别问题让代码关联原文)和[核验意见绑定固化记录](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/verifier-finding-binding.md)拥有。报告完整、意见正确、实际修订与完整交付分别验收。
 
 #### 15.3.5 模型尚未消费错误反馈，系统就提前停止
 
@@ -339,7 +339,7 @@ Context 冲突分析要逐项核对：当前用户目标与历史任务、最新
 
 历史恢复确实解除同批误停，但下一轮模型再次提交旧计划，仍未成功补读。误计数修复与后续语义无进展分别记录；增加预算不能替代这次计数修正，也不能证明任务已完成。
 
-原依据见[完整循环计数 §53](../optimization/revision-feedback-loop.md#53-按完整循环修复错误尝试计数并接入已证实改动)。核验报告输出截断与外层工具超时另见[输出额度记录](../optimization/verifier-output-truncation.md)，没有有效报告时不计为语义拒稿。
+原依据见[完整循环计数 §53](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/revision-feedback-loop.md#L164)。核验报告输出截断与外层工具超时另见[输出额度记录](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/verifier-output-truncation.md)，没有有效报告时不计为语义拒稿。
 
 ### 15.4 面试中怎样证明排障能力
 

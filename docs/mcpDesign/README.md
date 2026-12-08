@@ -157,13 +157,15 @@ V4 的真实反例中，Policy 已返回 `require_confirmation`，网关仍派�
 
 #### 5.2.3 工作区变更确认与接续
 
-工作区变更由 Conversation 的文件工作区用例拥有。部署显式绑定认证主体、对话、单写者 POSIX 工作区和两种底层能力。模型一次提交有序的建目录与移动清单，用户在认证 Web 入口批准这一份冻结清单。每项派发前先持久化状态，独立保存终态。失败后停止后续执行，回执标明已执行范围。未决派发恢复为结果未知，同一绑定下冻结后续写入。完成后的回执以原模型调用的 Observation 继续原对话。底层写映射从普通 Registry 移出，由专用执行端口消费，使用同一网关与策略引擎重新判定。服务端的路径解析和目标存在检查依赖隔离、无符号链接、单写者工作区。
+工作区变更由 Conversation 的工作区用例拥有。模型提交有序的建目录与移动清单，用户在认证 Web 入口批准这份冻结命令。每项派发前先复核会话沙箱与提供方，再持久化派发状态。失败后保留已执行的项目并停止后续执行。未决派发恢复为结果未知，同一绑定下冻结后续写入。回执以原模型调用的 Observation 接续对话。底层写映射交给专用端口消费，同一网关与策略引擎负责派发审计和权限判定。
 
 单文件目标使用「请把 /case/inbox/记录.txt 移到 /case/归档/记录.txt，完成后告诉我存放位置」。基线正式入口返回文字澄清，无可批准命令。目标比较源目标摘要和实际 MCP 请求，检查批准前、拒绝、跨用户、篡改、重放均无新增派发。该场景通过后才进入原始 22 文件 V4。V4 使用原始档案与独立评分器，记录确认次数、实际模型预算和最终用户交付。单文件通过只验收确认纵向切片。[工作区授权 ADR](../adr/0053-workspace-change-approval.md)
 
-`PERSONAL_AGENT_WORKSPACE_CHANGES` 接收一个配置对象，字段为 `principal`、`conversation_id`、`workspace_ref`、`root` 和 `server_id`。配置中的主体必须是 Web 实例的固定 `personal-agent:owner`。部署指定的 stdio Filesystem 服务须映射远端原名 `create_directory` 和 `move_file`，声明强制确认、独占及禁用重试。用户拒绝、策略阻止和结果未知均以原回执结束本轮，明确保留已执行范围。已持久化的成功项在重启恢复时跳过。只有下一项从未进入派发才可继续。一次 80,000 tokens 单文件样本已执行并取得回执，后续模型核验耗尽预算。可复现用例预设 220,000 tokens，只影响本次独立评测环境。原样本路径和原始上游评分契约保持独立，中文请求将两条混用 ASCII 线条的 Work 子目录用统一树形线条表达。
+部署使用 `PERSONAL_AGENT_WORKSPACE_SANDBOX_CONFIG` 中的 `approval` 目录绑定认证 Web owner、会话及独立的 stdio Filesystem 服务。服务须映射原名 `create_directory` 和 `move_file`，声明强制确认、独占且禁用重试。两项写映射从普通工具注册中移出，同一服务可配置获准的读取映射。已持久化的成功项在恢复时跳过，下一项仅在从未进入派发时才可继续。[部署配置](../env.md#会话工作区沙箱)
 
-部署须为实际工作区分配不可重用的 `workspace_ref`，并固定 stdio 命令的执行目标。替换 Server 实例或挂载目标时须变更绑定配置。可重新指向其他工作区的容器名或进程别名不满足此部署前提。Toolathlon 使用本次容器 ID 固定目标。
+stdio 通过 `docker start -ai <完整容器 ID>` 固定执行目标。Runtime 校验指定宿主目录与沙箱逻辑根的可写挂载，拒绝重叠的可写宿主绑定或覆盖逻辑根的挂载。Toolathlon 的 `/case` 放任务文件，`/evidence` 只挂载独立审计目录。部署负责独立文件服务、无链接工作区及 Runtime 外的单写者条件。[工作区审批决定](../adr/0053-workspace-change-approval.md)
+
+历史单文件样本在 80,000 tokens 预算内执行并取得回执，后续模型核验耗尽预算。旧复验计划为独立环境预设 220,000 tokens。批量整理用例将两条混用 ASCII 线条的 Work 子目录写成一致的目录树，保留原样本路径和上游评分契约。
 
 真实续跑显示，核验单独引用 `applied` 或单条路径时，无法还原完整执行事实。交互投影为每个操作生成单行证据，合并状态与该操作的完整路径。来源仍为冻结命令和已存回执。验收同时在续跑后重复提交原决定，要求拿到同一回执。
 
@@ -278,7 +280,7 @@ Conversation 在 `EffectiveCapabilities` 投影处将部署限制与既有身份
 
 #### 可比的执行环境
 
-现行本 Agent 通过 Linux 原生 `bwrap` 执行 Bash。具名 MCP 服务与 Bash 使用同一份可写宿主目录，部署将该目录绑定到会话许可。Toolathlon 的网关工作区须由 Agent 执行账户访问。下方容器与镜像说明对应迁移前的对照。 [现行 Bash 约束](../adr/0056-bash-workspace.md#linux-原生沙箱迁移)
+现行 Bash 通过 Linux 原生 `bwrap` 执行。Toolathlon 的计算用例将 MCP 网关工作区绑定到当前会话，并按部署和会话模式开放写入。审批目录在普通 Bash 和文件工具中为只读。下方容器与镜像说明对应迁移前的对照。[现行 Bash 约束](../adr/0056-bash-workspace.md#linux-原生沙箱迁移) · [部署配置](../env.md#会话工作区沙箱)
 
 `canvas-arrange-exam` 的正式归档显示，官方 Python 在 Toolathlon 项目环境中用 `openpyxl` 就地写入 9 行。本 Agent 识别出相同的 9 门课，但通用镜像缺少 `openpyxl`，且 Bash 的附件快照与 MCP、评分器所读的可写工作区分离。该题声明的 MCP 服务为 Canvas、邮件、记忆和 Terminal，Excel 是题目材料，单凭服务名无法推导工作区执行依赖。官方轨迹（`.tmp/tac1114/runs/canvas-arrange-exam/official/traj_log.json`） · [本 Agent 报告](../../.tmp/ta-rerun-1117/window-20261117-012238-949703/canvas-arrange-exam/personal/report.json)
 

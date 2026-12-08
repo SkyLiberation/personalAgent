@@ -43,7 +43,7 @@ export function ConversationMetricsPanel({turn, session, traceRevision, closedSt
       if (abort.signal.aborted) return;
       setView(result);
       if (scope === "turn" && "snapshot" in result)
-        setSteps(pinnedSteps ?? result.snapshot.model_calls.flatMap(c => c.step_no === null ? [] : [c.step_no]));
+        setSteps([...new Set(pinnedSteps ?? result.snapshot.model_calls.flatMap(c => c.step_no === null ? [] : [c.step_no]))]);
     }).catch(() => { if (!abort.signal.aborted) setError(true); });
     return () => abort.abort();
   }, [turn, session, scope, open, revision, pinned, pinnedSteps]);
@@ -81,13 +81,18 @@ export function ConversationMetricsPanel({turn, session, traceRevision, closedSt
         </tbody></table>
         {"snapshot" in view && <details><summary>模型与工具尝试</summary>
           {view.snapshot.model_calls.map(c => <div key={c.invocation_id} className="metrics-model-call">
-            <strong>{c.step_no === null ? "轮次级调用" : `第 ${c.step_no} 步`} · {c.operation}</strong>
+            <strong>{c.step_no === null ? "轮次级调用" : `第 ${c.step_no} 步`} · {c.operation}
+              {c.replaced_by_invocation_id ? " · 已替换" : c.replaces_invocation_id ? " · 压缩后重建" : ""}</strong>
+            {c.replaces_invocation_id && <p>替换请求 <code>{c.replaces_invocation_id}</code></p>}
             {c.attempts.map(a => <p key={a.lifecycle.attempt_id}><code>{a.lifecycle.attempt_id}</code>{" "}
-              {a.lifecycle.dispatched ? "已派发" : "派发未知"} · {({
+              {a.lifecycle.dispatched ? "已登记派发" : "未派发"} · {({
                 available: "原件已校验", missing: "原件缺失", corrupt: "原件校验失败",
                 unavailable: "原件暂不可读", not_received: "尚无收件记录",
               })[a.original_status]}
-              {a.lifecycle.transport_error && ` · 传输错误 ${a.lifecycle.transport_error}`}
+              {a.lifecycle.failure && <> · 服务失败 <code>{a.lifecycle.failure.reason}</code>
+                {a.lifecycle.failure.status_code !== null && `（HTTP ${a.lifecycle.failure.status_code}）`}</>}
+              {a.lifecycle.retry_of_attempt_id && <> · 接续 <code>{a.lifecycle.retry_of_attempt_id}</code></>}
+              {!!a.lifecycle.protocol_repair_no && ` · 协议修复 ${a.lifecycle.protocol_repair_no}`}
               {a.lifecycle.decode_status && ` · 解码 ${a.lifecycle.decode_status}`}
               {" · 用量 "}{display(a.usage.total_tokens, "tokens", "")}{" · 耗时 "}{display(a.lifecycle.elapsed_ms, "ms", "")}
               {a.lifecycle.caller_timed_out && " · 调用方超时"}</p>)}
@@ -98,6 +103,7 @@ export function ConversationMetricsPanel({turn, session, traceRevision, closedSt
               (c.gateway.known_attempts === null ? "未知" : `至少 ${c.gateway.known_attempts}`)} 次 · {gatewayLabels[c.gateway.status]}
             {c.gateway.unsettled && " · 执行结果未结算"}
             {c.conversation.rejection_phase && ` · ${c.conversation.rejection_phase === "before_dispatch" ? "派发前" : "结果接收后"}拒绝`}
+            {c.conversation.todo_item && <> · Todo 第 {c.conversation.todo_item.revision} 版 <code>{c.conversation.todo_item.item_id}</code></>}
             {" · 后续请求 "}{inputLabels[c.next_request.status]}
             {c.next_request.variant === "shortened" && "（短版）"}
           </p>))}

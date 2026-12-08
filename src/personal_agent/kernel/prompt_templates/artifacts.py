@@ -23,27 +23,46 @@ PROMPTS = {
     ),
     "artifact.edit_action.description": PromptSpec(
         name="artifact.edit_action.description",
-        version="v3-literal-edit-newlines",
+        version="v4-workspace-file-edit",
         owner="artifacts",
-        output_contract="LiteralTextEdit -> ArtifactWriteReceipt | BashToolResult",
+        output_contract="LiteralTextEdit -> ArtifactWriteReceipt | WorkspaceEditResult",
         template=(
             "精确编辑已有 UTF-8 文件。file_path 使用实际路径，当前可用前缀为 {paths}。"
             "从读取结果或当前会话刚完成的写入获取原文。匹配保留空格和缩进，统一 CRLF 和 LF。"
             "默认要求恰好一次匹配。replace_all 为 true 时替换全部匹配。"
-            "Artifact 返回新快照路径。任务工作区文件原地更新。"
+            "Artifact 返回新快照路径。工作区文件原地更新，并返回替换次数和新版本。"
         ),
     ),
     "artifact.edit_action.workspace_guard": PromptSpec(
-        name="artifact.edit_action.workspace_guard", version="v1", owner="artifacts",
+        name="artifact.edit_action.workspace_guard", version="v2", owner="artifacts",
         template=(
-            "编辑 /tmp 文件前先用 tool_read_file 读取该路径。上一次成功编辑已记录新版本，可以继续编辑。"
-            "通过 Bash 创建或改写文件后，先用 tool_read_file 取得当前版本。"
+            "编辑工作区文件前先用 tool_read_file 读取该路径。成功编辑会记录新版本，可继续编辑。"
+            "文件经其他操作改写后，重新读取当前版本再编辑。"
         ),
     ),
     "artifact.edit_action.workspace_read": PromptSpec(
-        name="artifact.edit_action.workspace_read", version="v1", owner="artifacts",
-        template="也可读取任务沙箱 /tmp 下的文件。此读取记录文件版本，供 tool_edit 使用。",
+        name="artifact.edit_action.workspace_read", version="v2", owner="artifacts",
+        template="读取获准路径下的工作区文件会记录文件版本。若返回 next_read，可用它续读。",
     ),
+    **{
+        f"workspace.file.{name}": PromptSpec(
+            name=f"workspace.file.{name}", version="v1", owner="workspace", template=message,
+        )
+        for name, message in {
+            "invalid_path": "请使用工具声明中的完整工作区文件路径。",
+            "permission": "当前会话权限或目录绑定不允许此文件操作。",
+            "regular_file": "请指定工作区中的普通文本文件。",
+            "unobserved": "FS_NOT_OBSERVED：先用 tool_read_file 读取文件，再提交编辑。",
+            "stale": "FS_STALE_VERSION：文件已经改变或消失，请用 tool_read_file 重新读取后再编辑。",
+            "platform": "当前执行环境无法校验工作区目录身份。",
+            "directory": "工作区目录当前不可用。",
+            "unreadable": "工作区文件不可读。",
+            "busy": "工作区被占用，请稍后重试。",
+            "deadline": "当前轮次已到截止时间，不能开始新的工作区编辑。",
+            "utf8": "请选择 UTF-8 文本文件。",
+            "unknown": "工作区编辑的结果无法确认。请读取当前文件并核对。",
+        }.items()
+    },
     **{
         f"artifact.edit_action.field.{name}": PromptSpec(
             name=f"artifact.edit_action.field.{name}", version="v1", owner="artifacts", template=description,

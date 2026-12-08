@@ -23,6 +23,7 @@ from ..models import (
     StoredModelRequest,
     ToolCallInterval,
 )
+from ..todo import TodoItemRef
 from .frozen_request import (
     BoundRequestPart, FrozenRequestHistory, ModelRequestReader, RequestEvidence, RevisionReader, bind_request_history, read_request,
 )
@@ -64,6 +65,7 @@ class StepToolConversation(_View):
     result_validation_failed: bool = False
     local_processing: bool = False
     workspace_receipt_status: ReceiptStatus | None = None
+    todo_item: TodoItemRef | None = None
 
 
 class StepToolNextRequest(_View):
@@ -153,6 +155,7 @@ def _conversation_evidence(
             result_failed=not observation.payload["ok"] if isinstance(observation.payload.get("ok"), bool) else None,
             result_validation_failed=rejection is not None and rejection.phase == "after_result",
             local_processing=observation.mcp_load_receipt is not None,
+            todo_item=observation.todo_item,
             **disposition,
         )
     if rejected is not None:
@@ -301,7 +304,7 @@ def build_step_tool_view(
     load_revision: RevisionReader | None = None, audit_evidence: StepAuditEvidence = StepAuditEvidence("unauthorized"),
 ) -> StepToolView:
     """Project only committed identities, outcomes and the supplied audit sample."""
-    steps = {record.step_no: record for record in trace.model_decisions if record.step_no is not None}
+    steps = {record.step_no: record for record in trace.main_steps}
     record = steps.get(step_no)
     if record is None:
         raise ConversationOperationNotFound("conversation step not found")
@@ -343,8 +346,11 @@ def build_step_tool_view(
         elif call.classification == "control" or (interval is not None and interval.local_handler):
             conversation = conversation.model_copy(update={"local_processing": True})
         workspace = workspace_changes.get(call.call_id)
-        if workspace is not None and workspace.receipt is not None:
-            conversation = conversation.model_copy(update={"workspace_receipt_status": workspace.receipt.status})
+        if workspace is not None:
+            conversation = conversation.model_copy(update={
+                "workspace_receipt_status": workspace.receipt.status if workspace.receipt is not None else None,
+                "todo_item": workspace.command.todo_item,
+            })
         gateway = _gateway_evidence(conversation, tuple(audited.get(call.call_id, ())),
             status=audit_evidence.status, workspace=workspace, expected=_expected_bindings(call, interval, workspace))
         rows.append(StepToolCall(
