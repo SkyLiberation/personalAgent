@@ -31,11 +31,13 @@ from personal_agent.application.artifacts.models import (
 
 
 class ConversationRevisionStore(TaskHistorySource, Protocol):
-    def get(self, turn_id: str) -> InteractionTrace | None: ...
-
     def update(
         self, execution_scope: ExecutionScope, change: Callable[[InteractionTrace], InteractionTrace],
     ) -> InteractionTrace: ...
+
+    def update_execution(
+        self, scope: ExecutionScope, change: Callable[[InteractionTrace], InteractionTrace],
+    ) -> None: ...
 
     def exclusive_run(self, run_ref: str) -> AbstractContextManager[None]: ...
 

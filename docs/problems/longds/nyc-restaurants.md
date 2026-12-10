@@ -506,7 +506,7 @@ Task 2 总耗时下降 60.6%，总 tokens 下降 14.0%。两次的主模型与�
 - Task 2 含续跑一行合计两个采集进程的用时，共 264 次生成 HTTP 请求。用时范围为两段采集，沙箱重建和评分分别归档。DeepSeek Harness 在 2026-11-19 的 Task 2 对照档案中交付 33 轮，答对 10 轮，生成用量 12,539,860 tokens。最新续跑采用独立副本及更高的整题额度，两份记录各反映其运行条件。[本 Agent 续跑汇总](../../../.tmp/nyc2r-1120/summary.json) · [DeepSeek Harness 采集](../../../.tmp/nyc23-20261119/t2/harness-retry/report.json) · [DeepSeek Harness 评分](../../../.tmp/nyc23-20261119/t2/judge/harness-score/report.json)
 - Task 3 上次在第 16 轮以 `terminal_clarification_required` 结束，18 轮未提交。生成 HTTP 请求 104 次，主模型最高输入 209,795 tokens。[生成归档](../../../.tmp/nyc23-pressure-20261120/t3/capture/report.json) · [逐轮评分](../../../.tmp/nyc23-pressure-20261120/t3/judge/personal-score/report.json) · [逐轮对照与压缩统计](../../../.tmp/nyc23-pressure-20261120/t3/comparison.json)
 - Task 3 第 16 轮请求澄清。该轮目标更新先收到 constraint_change_requires_verification。共同有分的 15 轮由 11 分变为 12 分。本次耗时仅覆盖实际提交的轮次。[终止轨迹](../../../.tmp/nyc23-pressure-20261120/t3/capture/turn-16.trace.json)
-- 后续使用该轮真实阶段输入定向回放。新的无人值守配置撤下提问入口，模型一次提交了可接纳的目标补丁，保留原任务约束并记录本轮新要求。此次回放未生成答复，原评分沿用上表。[澄清协议与验收](../../adr/0055-unified-conversation-answer.md#澄清由独立工具提交)
+- 后续使用该轮真实阶段输入定向回放。新的无人值守配置撤下提问入口，模型一次提交了可接纳的目标补丁，保留原任务约束并记录本轮新要求。此次回放未生成答复，原评分沿用上表。[澄清协议与验收](https://github.com/SkyLiberation/personalAgent/blob/eaa7639bdbc4c9fe6ea2a0dd7d4c6883597e2108/docs/adr/0055-unified-conversation-answer.md#澄清由独立工具提交)
 
 #### 生成用量对齐回放
 

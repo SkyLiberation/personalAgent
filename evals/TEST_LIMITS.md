@@ -6,8 +6,11 @@
 
 | 数据集 | 累计 token | 单次输出 token | 模型步骤、工具调用与并发 | 时间与其他限制 |
 | --- | --- | --- | --- | --- |
+| [CooperBench 原生 Team](CooperBench/README.md) | 每个会话每轮 1,600,000 | 32,768 | 每个会话每轮 64 步，子级并发由 SDK 控制 | 每组提交后 1,200 秒截止，官方逐功能评分执行超时 600 秒 |
+| [ClawArena-Team](ClawArena-Team/README.md) | personalAgent 主任务 1,600,000，每个子激活预留 400,000；Harness 每个会话每轮 1,600,000 | 32,768 | personalAgent 主任务 64 步、子激活 16 步、4 次委派；Harness 每个会话每轮 64 步，子级并发由 SDK 控制 | 每端每用户轮等待 1,200 秒；评分超时按上游题目声明 |
 | [DelegationBench Tool-Loop](DelegationBench/README.md) | 双方每用户轮 500,000 | 32,768 | 每轮最多 16 次主决策，业务工具串行，按首个业务调用计分 | 每轮等待 1,200 秒。首阶段最多 3 轮，固定同意回复后最多 2 轮 |
-| [SwarmBench Batch Download](SwarmBench/README.md) | 沿用固定版本 Harness 的 `sdk` profile | 32,768 | 步数、工具并发和委托深度由原生 SDK 控制 | SDK 提交题面到返回或超时，上限 1,200 秒 |
+| [SwarmBench Batch Download · DeepSeek Harness](SwarmBench/README.md) | 沿用固定版本 Harness 的 `sdk` profile | 32,768 | 步数、工具并发由原生 SDK 控制，仅主会话可派工，仅直接子会话可用业务工具 | 提交题面至 `session/wait` 返回或截止，整题上限 1,200 秒 |
+| [SwarmBench Omni-MATH](SwarmBench/README.md#omni-math-图论题验证) | 双方每题单轮 500,000 | 32,768 | 每轮 16 个模型步骤，工具并发 1，无题目工具 | 作答上限 1,200 秒，宿主独立评分 |
 | [SwarmBench Batch Download · personalAgent](SwarmBench/README.md) | 主任务共享 1,600,000，每个子激活预留 400,000 | 32,768 | 整题 64 步，每个子激活 16 步，工具并发上限 8，最多 4 次子激活 | Web 任务观察上限 1,200 秒 |
 | Gaia2 Time 定时任务 | 两方每轮 1,600,000 | 32,768 | 每轮最多 64 次主决策，工具调用总数不限，串行 | 原题提交后各观察 600 秒；两侧同时运行，独立环境与评分。[样本和停止条件](../docs/optimization/to_verify/conversation-schedule.md#首轮公开验证与准入) |
 | [τ²-bench Telecom](τ²-bench/README.md) | 双方每用户轮 500,000 | 32,768 | 每轮 16 个模型步骤，工具总次数不限，并发 1 | 双方每轮等待 1,200 秒。整题采用上游 200 步、10 个错误的停止条件，模拟用户独立计量 |

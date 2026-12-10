@@ -3,10 +3,11 @@
 from contextlib import contextmanager
 from pathlib import Path
 
+from personal_agent.application.conversation.bash_authorization import require_bash_authorization
 from personal_agent.application.conversation.errors import ConversationWriterBusy
 from personal_agent.application.conversation.execution_records import task_workspace_access
 from personal_agent.application.conversation.journal_lock import exclusive_run_lock
-from personal_agent.application.conversation.models import InteractionTrace
+from personal_agent.application.conversation.models import DelegatedTurnSource, InteractionTrace
 from personal_agent.application.conversation.resource_projection import bash_workspace_files
 from personal_agent.application.workspace.files import WorkspaceDirectory, WorkspaceFileTarget
 from personal_agent.application.workspace.sandbox import EffectiveSandboxPolicy, SandboxBusy, WorkspaceBinding, WorkspacePolicies
@@ -21,6 +22,7 @@ class WorkspaceSandbox:
     def __init__(self, data_dir: Path, deployment_path: Path | None, journal: SqliteInteractionJournal) -> None:
         self._journal = journal
         self.deployment = load_workspace_deployment(deployment_path) if deployment_path else WorkspaceDeployment()
+        self.bash_authorization = self.deployment.bash_authorization()
         self.directories = LocalWorkspaceDirectories(
             data_dir / "workspace_tasks", self.deployment.bindings, private_data=data_dir,
         )
@@ -38,7 +40,19 @@ class WorkspaceSandbox:
 
         self.policies = WorkspacePolicies(
             self.deployment.bindings, journal.session_sandbox_store(), session_fence, self.directories.identity,
+            bash_owner=self._bash_workspace_owner,
         )
+
+    def _bash_workspace_owner(self, scope: ExecutionScope) -> ExecutionScope:
+        if not (scope.session_id or "").startswith("child_"):
+            return scope
+        trace = self._journal.get(scope.turn_id) if scope.turn_id is not None else None
+        if (trace is None or trace.principal != scope.principal or trace.session_id != scope.session_id
+                or not isinstance(trace.input_source, DelegatedTurnSource)):
+            raise PermissionError("子轮缺少可信委托来源")
+        require_bash_authorization(trace, self.bash_authorization, self._journal)
+        parent = trace.input_source.parent
+        return ExecutionScope(principal=parent.principal, session_id=parent.session_id, turn_id=parent.turn_id)
 
     @property
     def approval_binding(self) -> WorkspaceBinding | None:

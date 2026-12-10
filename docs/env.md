@@ -1,6 +1,6 @@
 # 环境变量
 
-`PERSONAL_AGENT_CONVERSATION_TOOLS` 配置 Conversation 的[工具组](context/local-tools.md#conversation-工具组配置)。未设置时使用当前部署的工具。旧配置若显式启用 `research_and_operations`，须删除该组。[退役决定](adr/0062-remove-research-tools.md)
+`PERSONAL_AGENT_CONVERSATION_TOOLS` 选择部署开放的 [Conversation 工具组](context/local-tools.md#conversation-工具组配置)。
 
 `PERSONAL_AGENT_SKILL_ROOT` 指向部署打包技能的只读根目录，适用于该服务实例。仓库内置技能目录为 `src/personal_agent/bundled_skills`。显式配置 `PERSONAL_AGENT_CONVERSATION_TOOLS` 时通过 `skills` 组启用加载。Web 使用运行账号的主目录发现个人技能。可选 `PERSONAL_AGENT_SKILL_SCOPES` 用 `projects` 将 `session_id` 绑定到绝对工程路径 `root`。目录内部按 `.dsh/skills`、`.agents/skills` 发现技能，进程启动时读取。[技能发现和加载](context/skill.md)
 
@@ -14,7 +14,6 @@ PERSONAL_AGENT_SKILL_SCOPES='{"projects":[{"session_id":"pdf-project","root":"D:
 
 `PERSONAL_AGENT_ANSWER_RESULT` 的 JSON 字段 `test_mode` 默认 false，部署可显式开启回答测试模式。
 
-
 参考 [.env.example](../.env.example)。
 
 ## 基础配置
@@ -25,22 +24,18 @@ PERSONAL_AGENT_LOG_LEVEL=INFO
 PERSONAL_AGENT_ACTION_DIAGNOSTICS_REVEAL_FIELD_NAMES=false
 PERSONAL_AGENT_DEFAULT_USER=default
 PERSONAL_AGENT_POSTGRES_URL=postgresql://postgres:postgres@127.0.0.1:15432/personal_agent?sslmode=disable
-PERSONAL_AGENT_FEISHU_ENABLED=false
-FEISHU_APP_ID=cli_xxx
-FEISHU_APP_SECRET=xxx
-FEISHU_BASE_URL=https://open.feishu.cn
 ```
 
 说明：
 
-- `PERSONAL_AGENT_POSTGRES_URL` 为必填项。受治理执行及 Agent 运行记录使用各自的 PostgreSQL 存储。Conversation 的 Turn 修订和模型原件保存在 `PERSONAL_AGENT_DATA_DIR/conversation_journal`。
+- `PERSONAL_AGENT_POSTGRES_URL` 为必填项。工具治理与 Agent 运行记录各自写入 PostgreSQL。会话轮次写入 `PERSONAL_AGENT_DATA_DIR/conversation_journal/sessions.sqlite3`，模型原件保存在同一 Journal 目录。
 - `uploads/` 保存上传的 Artifact 原件。
 
 `PERSONAL_AGENT_ACTION_DIAGNOSTICS_REVEAL_FIELD_NAMES` 控制动作协议失败日志是否显示未知字段名。默认值 `false` 把未知字段写为 `<unexpected>`；显式设置为 `true` 后，只显示符合标识符格式的字段名。字段值、完整 `arguments`、用户文本和服务提供方原始响应始终不写入该日志。该开关只应用于有界的本地诊断，修改后需要重启进程；生产环境应保持 `false`。
 
 ## 对话运行预算
 
-当前本地 `.env` 与 `.env.example` 保留以下运行 profile，供后续启动与验证使用：
+仓库的 `.env.example` 使用以下单轮预算：
 
 ```env
 PERSONAL_AGENT_INTERACTION_MAX_MODEL_TURNS=32
@@ -52,7 +47,6 @@ PERSONAL_AGENT_INTERACTION_MAX_TOTAL_TOKENS=2000000
 工具次数接受非负整数或 `unlimited`。设为 `0` 时从首步隐藏普通工具。设为 `unlimited` 时仍记录每次工具调用，运行按模型决策轮数、累计 token 和适用截止时间停止。
 token 边界按已提交用量检查，最后一次模型请求可能使实际累计量超过上限。
 已有应用进程需要重启以重新加载配置；未配置上述环境变量时，代码默认仍为 8 轮、12 次工具和 32,000 tokens。
-历史评测继续保留原配置身份，新 profile 不等同于答案质量已验收。
 
 ## 会话工作区沙箱
 
@@ -101,13 +95,15 @@ token 边界按已提交用量检查，最后一次模型请求可能使实际�
 }
 ```
 
-旧部署迁移到这份 JSON 后启用新绑定。历史归档和检查点沿原版本查阅。
-
 ## 子会话与后台作业
 
 `PERSONAL_AGENT_DEFERRED_WORK` 接受 JSON。`local_agents: true` 开放本地子会话。`deadline_seconds` 默认 1200，`max_active_agents` 和 `max_active_jobs` 默认各 2。`child_tokens` 和 `child_steps` 默认 8000 与 3，每次激活从原轮的共享额度中预留。启用具名工具组时加入 `delegation` 才开放子会话工具。
 
 子会话共享工作区使用 `workspace_dir` 和 `tool_workspace_root` 绑定同一目录。`workspace_writers` 和 `workspace_readers` 登记工具完整名称及需要检查的所有目标参数。`workspace_handles` 登记内存文档工具的句柄参数 `argument` 和目标后缀 `suffix`。其他可供子级读取的已隔离原件服务由 `child_read_tools` 选择。子会话只能用其授权路径操作生成中的工作区文件。委派共享工作区与审批文件系统的装配互斥。
+
+普通本地子会话在未绑定共享工作区、也未设置 `child_read_tools` 时，共用父任务的 MCP 服务和执行限制。显式设置 `child_read_tools` 将普通子会话的 MCP 范围收紧到列出的只读工具，空列表关闭其 MCP 访问。委托不转交个人材料的资源授权或用户审批。
+
+要让普通本地子会话使用前台 Bash，给父会话配置具名沙箱目录和 Bash 执行授权，并启用 `bash` 工具组。子级命令使用同一目录、沙箱策略和执行额度；每次调用的回执保存在子轮。供父子共用的目录须独立于 MCP 服务、逐文件审批与唯一写者授权。部署采用专属输出路径或显式 `child_read_tools` 时，子级沿用该限制。保留进程的 Bash、任务私有临时区和后台作业不随委托转交。[子会话授权决定](adr/0064-continuable-agents-and-background-results.md)
 
 Bash 许可中的 `allow_background: true` 开放 `run_in_background` 和 `job_list`、`job_output`、`job_kill`。后台命令使用独立临时沙箱，与共享或持久 Bash 工作区互斥。`max_job_workers` 默认 2，限制同时占用的执行位。Web 进程从持久记录恢复可继续的工作。
 
@@ -115,44 +111,36 @@ Bash 许可中的 `allow_background: true` 开放 `run_in_background` 和 `job_l
 
 ## 飞书配置
 
-- `PERSONAL_AGENT_FEISHU_ENABLED=true` 后才会启用飞书集成
-- `FEISHU_APP_ID` 和 `FEISHU_APP_SECRET` 用于：
-  - 建立飞书长连接事件监听
-  - 把 Agent 的处理结果回发到飞书会话
-- `FEISHU_BASE_URL` 默认使用 `https://open.feishu.cn`
+在 Web 服务的环境中启用长连接，并提供已发布飞书应用的凭据。
 
-当前项目默认推荐使用“长连接接收事件”模式，因此通常只要配置：
-
-```env
+```dotenv
 PERSONAL_AGENT_FEISHU_ENABLED=true
 FEISHU_APP_ID=cli_xxx
-FEISHU_APP_SECRET=xxx
+FEISHU_APP_SECRET=your_app_secret
+FEISHU_BASE_URL=https://open.feishu.cn
+PERSONAL_AGENT_FEISHU_USE_DEFAULT_USER=true
 ```
 
-即可完成本地开发接入。
+`FEISHU_BASE_URL` 默认指向飞书开放平台。`PERSONAL_AGENT_FEISHU_USE_DEFAULT_USER` 决定未映射的飞书用户是否使用默认用户。事件订阅与应用权限见[飞书接入](deploy.md#52-飞书接入注意事项)。
 
 ## LLM 配置
 
-```env
-MIMO_API_KEY=your_token_plan_key
-STRUCTURED_BASE_URL=https://token-plan-cn.xiaomimimo.com/v1
-STRUCTURED_PROVIDER=mimo
-STRUCTURED_API_KEY=${MIMO_API_KEY}
-STRUCTURED_MODEL=mimo-v2.6-flash
+`.env.example` 将主模型配置为 MiniMax，并给出该模型的输入窗口和输出额度。部署可在 `STRUCTURED_*` 指定其他模型。代码未收到模型名时使用 `mimo-v2.6-flash`。[配置样例](../.env.example) · [代码默认值](../src/personal_agent/kernel/config_models.py)
+
+```dotenv
+MINIMAX_API_KEY=your_minimax_key_here
+STRUCTURED_API_KEY=${MINIMAX_API_KEY}
+STRUCTURED_BASE_URL=https://api.minimax.cn/v1
+STRUCTURED_PROVIDER=minimax
+STRUCTURED_MODEL=MiniMax-M3.1-Flash
 STRUCTURED_OUTPUT_TRANSPORT=json_object
-STRUCTURED_EXTRA_BODY={"thinking":{"type":"enabled"}}
+STRUCTURED_EXTRA_BODY={"thinking":{"type":"adaptive"},"reasoning_effort":"medium"}
 PERSONAL_AGENT_PROMPT_LANGUAGE=zh
 PERSONAL_AGENT_STRUCTURED_TIMEOUT_SECONDS=480
 PERSONAL_AGENT_STRUCTURED_MAX_RETRIES=2
-
-OPENAI_BASE_URL=${STRUCTURED_BASE_URL}
-OPENAI_API_KEY=${STRUCTURED_API_KEY}
-OPENAI_MODEL=${STRUCTURED_MODEL}
-OPENAI_SMALL_MODEL=${STRUCTURED_MODEL}
 ```
 
-`STRUCTURED_*` 是生成式模型的 canonical 配置。直接回答和结构化决策在没有显式 Adapter override 时从这里解析；当前部署统一使用
-`MiniMax-M3.1-Flash`，使用既有中国区订阅端点 `https://api.minimax.cn/v1` 和 `adaptive + medium`。凭据别名须写在对应定义之后，以便 dotenv 展开。
+`STRUCTURED_MODEL_CAPACITY` 绑定服务主机、模型、上下文窗口、最大输出和协议预留。`OPENAI_MODEL_CAPACITY` 可为普通文本模型声明容量。同一实际绑定可在 dotenv 中引用前面已定义的变量。
 
 ### 会话主模型路线
 
@@ -190,57 +178,7 @@ MiniMax/MiMo 的输出额度投影为 `max_completion_tokens`，DeepSeek 使用 
 
 从 MiniMax 切到已内置的 MiMo 时，更新 canonical 的 `STRUCTURED_PROVIDER=mimo`、`STRUCTURED_BASE_URL`、`STRUCTURED_API_KEY`、`STRUCTURED_MODEL`，把 `STRUCTURED_EXTRA_BODY` 改成该模型支持的参数，例如 `{"thinking":{"type":"enabled"}}`，删除 MiniMax 的 effort。核对独立 `OPENAI_*` 覆盖值及绑定 host/model 的容量声明，再重建 Runtime。策略随配置自动切换，已有消费者不修改代码；正在运行的任务仍使用原身份。
 
-主 `StructuredModelClient` 链路继续显式选择 `json_object`。`JsonObjectStructuredAdapter` 将 Pydantic Schema 作为实例语言的版本化 system
-instruction 提供给模型，Runtime 随后执行同一 Pydantic 校验；首次校验失败时只允许一次完整重写，
-不会自动降级到 `json_schema` 或 plain text。`json_schema` 仍作为其他明确支持原生 strict Schema
-的 Provider capability profile 保留，必须由部署显式选择。
-
-2026-10-27按用户要求切换过MiMo Flash；2026-10-28又按用户要求切回`MiniMax-M3.1-Flash`并重新测试task2，计划由[切回MiniMax](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/prompt-language-selection.md#L122)拥有。沿用现有`STRUCTURED_*`、Provider Policy、OpenAI兼容Adapter及配置装配，不增加生产模块。中国区订阅接口和模型标识按 [MiniMax 官方接入说明](https://platform.minimax.cn/docs/m-plan/other-tools)核对，接口为 `https://api.minimax.cn/v1`。思考沿用2026-10-24已选定的`adaptive + medium`；保留已有请求输出额度、超时和重试策略，容量声明绑定MiniMax host／model；原已核对容量为1,000,000上下文、524,288最大输出，来源为[官方 SDK 文档](https://platform.minimax.cn/docs/api-reference/text-openai-api)和[接口参数](https://platform.minimax.cn/docs/api-reference/text-chat-openai)。独立MiMo Pro评分器及其容量、凭据和有效资格保持。密钥仅放入被Git忽略的本地`.env`，示例和归档不保存密钥。
-
-当时先核对 `Settings.from_env()` 中主模型、直接回答、Graphiti 和 LangExtract 的解析身份，再用实际 JSON Adapter 做一次真实环境连通性检查：中文输入、最多 4,096 输出 tokens、单次最多 120 秒、零 SDK／服务／结构重试，失败即停止。该检查只验证凭据和结构化调用，不计完整 Product E2E 或长任务成绩。当时发现 `HistoryCompactor` 的关闭思考覆盖与新模型冲突，现按用户后续指令移除该局部政策，统一继承部署参数。
-
-上述连通性检查已通过：一次实际请求返回模型名 `MiniMax-M3.1-Flash`，typed JSON 校验通过、403 tokens、未知零，约 2.23 秒。各生成式 Adapter 的配置身份一致，尚未逐一执行其业务集成；完整长任务没有重跑。配置和响应原件见[切换验证](../.tmp/minimax-switch-20261023/report.json)，当前用例边界由[评测盘点](evals/02-current-case-inventory.md#2026-10-23-minimax-配置切换与真实环境检查)拥有。
-
-### 统一思考参数（2026-10-23）
-
-历史MiniMax档位于2026-10-24按用户要求由 low 调为 medium，thinking.type 保持 adaptive；`.env` 与 `.env.example` 的 canonical STRUCTURED_EXTRA_BODY 同步。同一实际绑定的配置投影继承该档位，独立绑定按上节解析，显式调用参数的既有优先级保持。官方 [SDK 文档](https://platform.minimax.cn/docs/api-reference/text-openai-api)支持 medium；新完整36轮运行的判据、预算、恢复与状态由 [MiniMax medium 的完整36轮验证](optimization/to_verify/verify_results/longds-analysis.md#5-minimax-medium-的完整36轮验证)拥有。下文 low 的接入和2/2实发证据是历史身份，不重标为 medium 验证。
-
-2026-10-23用户要求 MiniMax 部署统一开启思考、深度为 `low`。当时实发请求采用省略深度的默认值，摘要还带 `thinking.type=disabled`；普通回答、Graphiti 和 LangExtract 没有消费 canonical 附加参数，单改 `.env` 不足以实现统一。架构保持现有模型 Port、Adapter、Graphiti 工厂和 LangExtract SDK 包装；`STRUCTURED_EXTRA_BODY` 是唯一部署来源，配置加载器只向现有消费者生成只读配置投影，不新增独立环境变量、路由或服务。
-
-实施顺序：先保存当前源码与既有实际请求；在 `OpenAIConfig`、`LangExtractConfig` 加入外部服务方参数投影并共用原配置解析，Graphiti 工厂直接传同一来源；移除摘要及 Graphiti 的局部关闭思考逻辑；最后更新 SDK 投影和容量检查。主 Adapter 将深度投影到 SDK 原生 `reasoning_effort`，显式请求字段优先于部署默认，MiniMax 沿推荐的 `max_completion_tokens` 传递相同输出额度。当时的附件图片描述也补齐了同源参数传递。该调用随旧附件检查工具退役。已核对安装的 LangExtract：其 SDK 参数构造只传白名单字段，构造函数收到 `extra_body` 并不会发出。因此只在既有 LangExtract 包装中增加明确的 SDK 子类，沿原参数构造点补入服务方扩展及默认深度，显式运行深度仍优先；不修改依赖包或采用运行时 monkey patch。容量检查只追加已核对的 `thinking.type=adaptive`，不放宽受管字段覆盖和非文本载荷拒绝。当时所有调用统一为 `adaptive + low`；当前按同一来源继承 `adaptive + medium`，配置副本与错误反馈不能清空该值；原重试、计量、Prompt、Schema、权限、摘要原件和激活机制保持。
-
-验证先核对真实配置及各 SDK 构造的实际参数，保留候选前拒绝证据；再执行两个完整真实 SDK 阶段：首次 MiniMax 连通性请求和已封存的真实历史摘要请求。前者最多 4,096、后者沿原 8,192 输出上限，最多两次物理发送、500,000 新 tokens、15 分钟；单请求分别 120／480 秒，SDK／服务／格式重试为零，未知用量、截断或任一校验失败即停止。请求保留实际材料，仅调整本次声明的模型配置和等额输出字段投影，保存实发 HTTP 正文、响应和校验和。该验证只验参数交接及相应 typed 输出；摘要激活、后继消费、语义保真、Graphiti／LangExtract 业务集成及完整 LongDS 不由这两次调用证明。归档为 `.tmp/minimax-thinking-low-20261023/`，结果另登记评测盘点。
-
-已按原计划完成两次实际请求，最终 HTTP 正文均为 `adaptive + low`，typed 输出 2/2 合法；完整历史摘要在原 8,192 上限内返回正文，未发生参数冲突或截断。候选前容量检查拒绝已解除，受管字段覆盖仍被拒绝；Graphiti 工厂、LangExtract 参数构造及直接回答参数已核对，独立评审发现的图片附件描述遗漏已补齐并复核关闭。该次验证覆盖当时的主路径、摘要、Graphiti 和 LangExtract。该轮构造检查的覆盖范围见评测记录。实际成本、时延与边界由[评测盘点](evals/02-current-case-inventory.md#2026-10-23-minimax-统一思考与-low-验证)拥有。
-
-2026-09-26 曾按用户要求统一切换到 MiMo v2.6 Flash，后续使用 MiMo Token Plan 接口，单请求等待时间为 480 秒。相关历史
-[DeepSeek 对照](evals/02-current-case-inventory.md#thinking-与输出额度的隔离诊断)保留原配置身份。
-截至 2026-09-29，当前使用的 [MiMo Chat Completions API](https://mimo.mi.com/docs/en-US/api/chat/openai-api) 对该模型只公布 `thinking.type=enabled|disabled`，没有思考强度档位或 `reasoning_effort` 参数。[MiMo Responses API](https://mimo.mi.com/docs/en-US/api/chat/responses) 虽接受 `reasoning.effort` 的 `none`、`minimal`、`low`、`medium`、`high` 等值，官方明确说明 `none` 关闭思考，其余有效值当前均以相同方式开启思考，不能调节实际强度；`max_completion_tokens` 只限制思考与正文的总输出量。本轮研究验证维持现有 `enabled` 配置。
-诊断输出额度独立声明，不通过 `extra_body` 覆盖调用方的 typed 输出预算。已有应用进程需
-重新加载配置才能使用切换后的模型；配置不代表所有生成式 Adapter 已通过真实集成验收。
-正式 Conversation 意图识别及其既有修订请求共用 32,768 输出上限，Action/Final 调用方也指定 32,768，额度均包含思考与正文；具体构造和职责见[核验专题](topics/verification-and-completion.md)。这些额度修正用于避免已复现的思考截断，不代表完整链路预算或答案质量已验收。正式入口的预算诊断和独立组件请求分别记录于[连续链路证据](evals/02-current-case-inventory.md#mimo-thinking-连续链路与意图输出预算)与[MiMo thinking 组件诊断](evals/02-current-case-inventory.md#mimo-thinking-成文与对话反问诊断)，不能混算。
-
-旧后台调查路径在正式 20 样本中为 `0/20 delivered`，且没有证明独立生命周期不可替代的
-需求 baseline，因此相关服务、队列和配置已经撤回。当前 Conversation 同类研究请求重跑也为
-`0/20 delivered`；这是独立的执行资源选择与答案质量缺口，不能通过恢复旧后台循环处理。
-`PERSONAL_AGENT_GPT_RESEARCHER_A2A_MAX_SEARCH_RESULTS` 继续保持为 1，后续调整必须先建立新的
-单变量 baseline 与 target。
-
-`STRUCTURED_*` 也是相邻 GPT Researcher `docker-compose.deepseek.yml` 的唯一配置源；通过
-`docker compose --env-file ../personalAgent/.env` 注入，不复制令牌。OpenAI SDK transport
-不做隐式 retry，`*_MAX_RETRIES` 由 typed model-operation decorator 唯一执行；流式响应
-在出现部分输出后不会自动重放。release E2E 默认使用
-`PERSONAL_AGENT_E2E_MODEL_PROFILE=configured` 和 120 秒单请求 timeout。
-
-默认值（不设环境变量时）：
-- 所有生成式 Adapter：`mimo-v2.6-flash`
-
-可选调参：
-
-```env
-PERSONAL_AGENT_OPENAI_TIMEOUT_SECONDS=30
-PERSONAL_AGENT_OPENAI_MAX_RETRIES=2
-```
+`STRUCTURED_OUTPUT_TRANSPORT` 默认 `json_object`，也可为支持严格 Schema 的服务配置 `json_schema`。结构化消费者按各自请求选择承载并校验结果。普通文本客户端可通过 `PERSONAL_AGENT_OPENAI_TIMEOUT_SECONDS` 和 `PERSONAL_AGENT_OPENAI_MAX_RETRIES` 配置超时与重试。[模型调用组合](architecture/cross-cutting.md#2-模型调用的实际组合)
 
 ## Web 搜索配置
 
@@ -255,16 +193,13 @@ PERSONAL_AGENT_WEB_SEARCH_TIMEOUT_MS=60000
 PERSONAL_AGENT_URL_CAPTURE_PROVIDER=builtin
 ```
 
-Provider 由 Composition Root 静态绑定，不做运行时 fallback；AnySearch Adapter 使用
-`POST /v1/search`、Bearer API Key 和结构化 `data.results`；SerpAPI Adapter 仅保留为显式
-历史/对照配置，已移除 Firecrawl Web Search Adapter。
-`PERSONAL_AGENT_URL_CAPTURE_PROVIDER` 独立决定 URL 正文读取使用 `firecrawl` 还是 `builtin`；
-它是一个单值绑定，不会在执行失败后自动切换 Provider。未显式设置时，有 Firecrawl key 的
-环境解析为 `firecrawl`，否则解析为 `builtin`。
+搜索服务在启动时绑定。AnySearch 使用 `POST /v1/search`、Bearer API Key 和响应中的 `data.results`。部署也可显式选择 SerpAPI。
+
+`PERSONAL_AGENT_URL_CAPTURE_PROVIDER` 单独选择正文读取服务。省略时，有 Firecrawl key 则使用 `firecrawl`，否则使用 `builtin`。运行中读取失败会返回原服务的错误。[Firecrawl 配置](#firecrawl-配置)
 
 ## MCP 工具接入
 
-启用且声明工具映射的 Server 由 `AgentService` 连接。必需工具缺失或名称冲突会拒绝启动。服务结束会关闭所持连接和本地 stdio 进程。stdio Server 中途退出时，重启宿主以重新装配。详细责任见[连接生命周期 ADR](adr/0051-mcp-client-lifecycle.md)。
+服务启动时连接已启用的 MCP 来源，发现工具后按部署名单发布。宿主关闭时回收连接。首次发现失败的处理取决于 `required`。运行中断线后按来源有界重连，写操作已派发但结果未知时保留原执行记录。[来源与重连决定](adr/0060-tool-binding-and-mcp-source.md)
 
 需要人工审批的普通 MCP 操作，在工具映射上声明 `requires_confirmation` 和 `approval_visible_arguments`。后者列出允许在卡片上展示完整值的参数名。举例，采购映射可配置 `{"remote_name":"place_order","business_effect":"write","requires_confirmation":true,"approval_visible_arguments":["item","quantity","total_usd"]}`。部署方应选择适合用户查看的业务字段。实际调用含未列出的参数或当前渠道无法受理决定时，工具预检拒绝派发。批准后 Runtime 使用原命令及其摘要复核绑定，再执行。[会话审批契约](adr/0077-conversation-user-interactions.md)
 
@@ -285,23 +220,13 @@ PERSONAL_AGENT_GITHUB_MCP_TOOLS=search_code,get_file_contents,search_repositorie
 
 这些工具都声明为 `public_agent`、`low` 风险、`external_network`、`github:repo:read`，并通过 ToolGateway 统一执行审计、超时、重试和限流。默认 Docker 启动参数会传入 `GITHUB_READ_ONLY=1`，避免暴露 issue/PR/文件写入类工具。
 
-同时，每个 GitHub MCP mapping 会注册一份 `MCPCapability`：
-
-| Tool | semantic_domains | resource_types | operations | trust / credential / egress / attestation |
-| --- | --- | --- | --- | --- |
-| `mcp__github__search_code` | `codebase` | `repository`, `file`, `code` | `search` | `scoped` / `delegated_token` / `content` / `pinned` |
-| `mcp__github__get_file_contents` | `codebase`, `docs` | `repository`, `file` | `read` | `scoped` / `delegated_token` / `content` / `pinned` |
-| `mcp__github__search_repositories` | `codebase`, `repository_discovery` | `repository` | `search` | `scoped` / `delegated_token` / `content` / `pinned` |
-
-Notion MCP 也有一组一等配置，默认只映射 personal knowledge 只读能力：
+Notion MCP 也有一组一等配置，默认开放授权工作区中的页面搜索与正文读取。
 
 ```env
 PERSONAL_AGENT_NOTION_MCP_ENABLED=true
 NOTION_TOKEN=your_notion_integration_token_here
 PERSONAL_AGENT_NOTION_MCP_TOKEN_ENV=NOTION_TOKEN
 PERSONAL_AGENT_NOTION_MCP_TOOLS=API-post-search,API-retrieve-page-markdown
-PERSONAL_AGENT_E2E_NOTION_PAGE_ID=<explicit non-sensitive test page id>
-PERSONAL_AGENT_E2E_NOTION_EXPECTED_TEXT=PERSONAL_AGENT_NOTION_E18_MARKER
 ```
 
 启用后会注册：
@@ -309,14 +234,7 @@ PERSONAL_AGENT_E2E_NOTION_EXPECTED_TEXT=PERSONAL_AGENT_NOTION_E18_MARKER
 - `mcp__notion__api_post_search`：搜索当前 Notion integration 授权可见的页面和 data source。
 - `mcp__notion__api_retrieve_page_markdown`：读取指定 Notion 页面 Markdown 正文。
 
-默认 stdio 命令是 `npx -y @notionhq/notion-mcp-server`。这些工具都声明为 `public_agent`、`low` 风险、`external_network`、`notion:personal knowledge:read`，并通过 ToolGateway 统一执行审计、超时、重试和限流。当前 preset 不映射 `update-page-markdown`、`move-page`、评论、data source 更新等写操作；这些能力应作为单独 workflow 接入，并声明中高风险、确认和幂等策略。
-
-每个 Notion MCP mapping 也会注册一份 `MCPCapability`：
-
-| Tool | semantic_domains | resource_types | operations | trust / credential / egress / attestation |
-| --- | --- | --- | --- | --- |
-| `mcp__notion__api_post_search` | `personal_knowledge`, `docs` | `page`, `data_source` | `search` | `scoped` / `delegated_token` / `content` / `pinned` |
-| `mcp__notion__api_retrieve_page_markdown` | `personal_knowledge`, `docs` | `page` | `read` | `scoped` / `delegated_token` / `content` / `pinned` |
+默认 stdio 命令是 `npx -y @notionhq/notion-mcp-server`。这些工具都声明为 `public_agent`、`low` 风险、`external_network`、`notion:workspace:read`，并通过 ToolGateway 统一执行审计、超时、重试和限流。当前 preset 不映射 `update-page-markdown`、`move-page`、评论、data source 更新等写操作；这些能力应作为单独 workflow 接入，并声明中高风险、确认和幂等策略。
 
 `PERSONAL_AGENT_MCP_SERVERS` 接收一个 JSON 对象。每个启用的服务先握手并发现完整工具目录，随后只发布 `tools` 允许列表中的远端工具。映射填写 `remote_name` 和部署治理字段。调用名由服务标识和远端原名生成，描述以及输入与输出 Schema 来自服务发现。
 
@@ -329,7 +247,7 @@ PERSONAL_AGENT_E2E_NOTION_EXPECTED_TEXT=PERSONAL_AGENT_NOTION_E18_MARKER
 | `side_effects`、`allowed_domains` 和 `permission_scope` | 声明出网等副作用、允许域名和业务权限。 |
 | `output_schema` | 可选业务消费约束。远端声明的 `outputSchema` 先独立校验。 |
 
-`http` 使用 `endpoint`、`headers` 或 `authorization`。支持 Streamable HTTP 响应和服务协商的通知订阅。`stdio` 使用 `command`、`args` 和显式 `env`。子进程仅继承启动所需环境和显式绑定变量，例如 `${GITHUB_PAT}`。发现通知会暂停对应服务的新派发，完整目录刷新后恢复。断线会在原宿主内重新握手。
+`http` 使用 `endpoint`、`headers` 或 `authorization`。支持 Streamable HTTP 响应和服务协商的通知订阅。`stdio` 使用 `command`、`args` 和显式 `env`。子进程仅继承启动所需环境和显式绑定变量，例如 `${GITHUB_PAT}`。发现通知会暂停对应服务的新派发，完整目录刷新后恢复。
 
 普通工具只需映射和治理字段。参与业务等价选择的工具还须一并填写 `semantic_domains`、`resource_types`、`operations`、`trust_level`、`credential_mode`、`data_egress_class`、`attestation_status`、`freshness_profile`、`output_contract`、`evidence_contract` 和 `failure_semantics`。
 
@@ -378,10 +296,6 @@ PERSONAL_AGENT_GPT_RESEARCHER_A2A_MAX_CONCURRENT_RUNS=4
 
 父级对话使用[对话运行预算](#对话运行预算)，与外部研究服务的单次请求 timeout 分开配置；提高父级预算不保证子级成功或最终答案正确。
 
-GPT Researcher 的 OpenAI 兼容客户端把单次请求限制为 60 秒，并允许一次 SDK 重试。该限制只能约束单次服务提供方长尾；一次研究包含多个模型阶段，因此仍可能超过父任务的授权预算。历史 20 样本为 `10/20 delivered`；2026-08-27 当前同配置组只有 `2/20 delivered`，包含 11 次子级超时和 7 次子级完成但父级未交付。该配置不得表述为稳定上线，也不得把问题简化为统一增加到 240 秒。
-
-A2A 入口在构造 GPT Researcher 时绑定一个确定性的通用研究角色，不再额外调用模型生成展示名称和角色 Prompt；普通 GPT Researcher 入口仍保留原有自动角色选择。同任务 MiMo 诊断由 240.14 秒超时改善为 96.26 秒完成并生成两个官方来源组，但完整内容 grader 与 usage 契约仍未通过，因此该配置只关闭角色输出兼容问题，不代表研究能力已经稳定上线。
-
 ## Firecrawl 配置
 
 Firecrawl 仅作为可选的 URL 正文读取 Provider，不再提供 Web Search：
@@ -393,14 +307,7 @@ FIRECRAWL_TIMEOUT_MS=60000
 PERSONAL_AGENT_URL_CAPTURE_PROVIDER=firecrawl
 ```
 
-生产配置使用 `PERSONAL_AGENT_URL_CAPTURE_PROVIDER=builtin`；若显式选择 Firecrawl，
-它只改变 URL 正文读取；`web_search` 由独立的 `PERSONAL_AGENT_WEB_SEARCH_*` 绑定。
-
-## 飞书补充配置
-
-```env
-PERSONAL_AGENT_FEISHU_USE_DEFAULT_USER=true  # 飞书用户未映射时是否回退到默认用户
-```
+`PERSONAL_AGENT_URL_CAPTURE_PROVIDER` 控制 URL 正文读取。搜索服务另由 `PERSONAL_AGENT_WEB_SEARCH_*` 配置。
 
 ## Web 鉴权与来源
 
@@ -446,29 +353,4 @@ LANGSMITH_WORKSPACE_ID=
 - `PERSONAL_AGENT_TRACE_UPLOAD_INPUTS=true` 时，允许上传 wrapper 的完整输入输出，可能包含用户原文、
   prompt、检索上下文和模型输出，仅建议用于经过授权的开发环境或非敏感测试数据。
 
-该开关不等于关闭 tracing，也不控制采样。是否启用 LangSmith 由
-`PERSONAL_AGENT_LANGSMITH_ENABLED` 决定，采样比例由 `PERSONAL_AGENT_TRACE_SAMPLE_RATE` 决定。
-生产环境建议保持 `PERSONAL_AGENT_TRACE_UPLOAD_INPUTS=false`。
-
-结构化模型调用通过 composition root 注入观测装饰器，Conversation 组件不读取该开关。该策略不能保证覆盖第三方库自动产生的全部 trace，
-也不能覆盖尚未迁移到统一 Model Client 的旧 LLM 路径。其他 trace metadata 中不要放用户正文、URL token、
-文件内容或密钥。
 完整边界见 [可观测与治理边界](topics/observability-governance.md#2-llm-trace-脱敏策略)。
-
-## PostgreSQL 与遗留 Checkpoint 配置
-
-```env
-PERSONAL_AGENT_POSTGRES_URL=postgresql://postgres:postgres@127.0.0.1:15432/personal_agent?sslmode=disable
-```
-
-说明：
-
-- Tool governance 和 Agent run 共享该 PostgreSQL 连接，各自拥有记录与恢复语义；
-- 普通 Conversation 通过 `SqliteInteractionJournal` 使用 `conversation_journal/sessions.sqlite3` 和同目录下的模型原件。
-- 数据库仍可能包含历史 LangGraph checkpoint/迁移表；它们用于旧数据与运维兼容，不定义当前
-  Conversation 主链；
-- `scripts/export_thread_checkpoints.py` 只用于历史 checkpoint 诊断，不能作为当前 Interaction
-  恢复证据。
-## 应用内 Research 退役
-
-一次性与订阅研究的专用配置、LangExtract 配置和后台调度已退役。独立委派仍使用 [GPT Researcher A2A 配置](#gpt-researcher-a2a-配置)，网页工具仍使用各自的网络配置。[退役决定](adr/0062-remove-research-tools.md)

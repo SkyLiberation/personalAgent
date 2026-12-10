@@ -20,7 +20,7 @@
 
 ## `GET /api/tools`
 
-返回当前已注册工具的名称、描述与 `exposure`。注册清单不代表普通 Conversation 的可调用清单；曝光与准入规则见[工具专题](topics/tools.md#注册与曝光)。
+返回 Web 清单可见工具的名称、描述与 `exposure`，包括 `public_agent`、`scoped_agent` 和 `admin`。注册清单不代表普通 Conversation 的可调用清单；曝光与准入规则见[工具专题](topics/tools.md#注册与曝光)。
 
 示例响应：
 
@@ -62,7 +62,7 @@
 
 ## Conversation
 
-普通对话按认证主体和 `session_id` 接续。请求只提交本轮用户原话。历史来源见 [Session、Turn 与 Step 生命周期](optimization/to_verify/conversation-loop-boundaries.md#320-sessionturn-与-step-生命周期)。
+普通对话按认证主体和 `session_id` 接续。新输入携带本次文本及可选附件引用，历史由服务端读取。历史来源见 [Session、Turn 与 Step 生命周期](optimization/to_verify/conversation-loop-boundaries.md#320-sessionturn-与-step-生命周期)。
 
 模型根据用户原话和当前获得的工具选择动作。提交文件时，先上传 Artifact，再在本轮请求中附上引用。
 
@@ -79,8 +79,6 @@
 `PUT /api/conversation/sessions/{session_id}/plan-mode` 接受 `client_request_id`、`action`（`enter` 或 `cancel`）和可选 `target_turn_id`。空闲时的 `enter` 绑定下一个直接人类请求。运行中的选择在原任务下一安全步骤边界生效。原轮已开始非规划安全执行时拒绝事前审阅。
 
 轮次的 `pending_interaction` 给出当前请求的 `type`、`request_id` 与展示内容。`user-questions/request` 的 `intent=question` 携带问题原文，`intent=plan-review` 携带原计划及修订。向 `POST /api/conversation/sessions/{session_id}/turns/{turn_id}/questions/{request_id}/answer` 提交 `{"answer":"用户原话"}`，或提交原计划的 `plan_id`、`revision`、`decision`（`approve`、`revise`、`cancel`）。要求修改时附 `feedback`。宿主接续原轮；普通聊天仍按会话输入排队。同一答复可重试，冲突答复或过期版本返回 409。[会话交互契约](adr/0077-conversation-user-interactions.md)
-
-`POST /api/conversation/turns/{turn_id}/resume` 恢复同一轮次。等待模型重试时返回 HTTP 202，包含 `turn_id`、`session_id`、`disposition=waiting_model_retry` 和最早可派发的 `retry_at`。历史和订阅在 `model_retry.retry_at` 发布同一时刻。已受理轮次的 `failure` 与同步 REST 的错误详情来自同一终态。
 
 `POST /api/conversation/sessions/{session_id}/turns/{turn_id}/stop` 停止待答的澄清、待决的执行审批，或尚未取得派发权的模型重试。原轮登记停止原因，尚未派发的操作不执行。原轮已有不可中止的执行或没有可停止的等待时返回 409。认证主体与会话或轮次不匹配时返回 404。关闭浏览器连接只结束订阅。
 
@@ -110,6 +108,10 @@ Conversation Runtime 的失败详情包括 `message`、`reason_code`、`failure_
 `approval/request` 携带原因、`command_digest` 和操作明细。工作区展示有序变更清单，普通 MCP 展示提供方、工具和可审参数。认证用户提交 `command_digest` 与 `decision`（`approve` 或 `reject`）。答复返回决定回执，原轮自动恢复。执行结果见原轮观察与历史。重复同一决定返回相同回执，冲突决定或摘要不符返回 409，找不到该主体的请求返回 404。
 
 配置入口允许名单时，对话、SSE 和直接工具 API 的未授权请求在执行前返回 403。认证与工作区部署配置见 [MCP 接入 Spec](mcpDesign/README.md#523-工作区变更确认与接续)。
+
+### 等待会话收工
+
+向 `POST /api/conversation/sessions/{session_id}/wait` 发送一次请求。服务在同一提交位置确认根会话已空闲、已受理成员的执行结果均已送达、当前可执行的输入与后续轮次已处理，然后返回 `session_id`、提交序号 `sequence`、末轮 `turn_id`、`disposition` 和可见答复 `answer`。需要用户答复或批准时，可从返回状态识别该停顿。空闲时重复调用可直接读取当前结果。未知会话、其他主体会话或直接访问子会话返回 404。可选正数参数 `timeout_seconds` 到期返回 408；超时或断开仅结束这次等待。等待的事实来源见[会话观察决定](adr/0068-web-session-observation.md)。
 
 ### SSE 响应
 
@@ -159,8 +161,7 @@ Web 进程关闭 Goal 装配时，本节的两个接口返回 404。[部署配�
 - `GET /api/conversation/turns/{turn_id}/invocations/{invocation_id}/history` 返回该调用绑定的历史修订、有效节点和请求区块位置。管理员在同一已授权 Turn 内可用 `node` 展开直接来源、替换链和可用摘录，用 `search` 在该次冻结输入做字面查找。权限不足返回 `403`，未知或不可见的调用返回 `404`。原件缺失或绑定冲突分别标为 `missing`、`conflict`。模型提供方的实际派发另见运行指标。[历史来源契约](adr/0069-task-outcome-evidence.md)
 - `GET /api/conversation/turns/{turn_id}/invocations/{invocation_id}/attempts/{attempt_id}/request` 允许轮次所有者以管理员身份读取已派发尝试的规范化 JSON 请求正文。按尝试摘要校验原件，响应带 `Cache-Control: no-store`。请求头和认证信息由传输层单独处理。
 - `GET /api/conversation/sessions/{session_id}/metrics` 读取当前主体可见的完整会话。`turns` 按会话顺序列出轮次、Journal 修订及工具审计状态，已读到授权审计时还标出独立的 `audit_sample`。`metrics` 给出跨轮结果。子会话或不可见的会话返回 `404`。提供查询参数返回 `422`。[统计口径](topics/observability-governance.md#14-会话步骤与尝试的统计口径)
-- `POST /api/conversation/turns/{turn_id}/resume` 恢复原 Turn。服务端读取
-  已冻结的消息、原件引用和执行绑定。正在执行时按会话锁返回冲突，已交付则返回原结果。
+- `POST /api/conversation/turns/{turn_id}/resume` 恢复同一轮次。等待模型重试时返回 HTTP 202，包含 `turn_id`、`session_id`、`disposition=waiting_model_retry` 和最早可派发的 `retry_at`。历史和订阅在 `model_retry.retry_at` 发布同一时刻。已受理轮次的 `failure` 与同步 REST 的错误详情来自同一终态。 服务端使用原轮冻结的输入，已交付时返回原结果。
 
 ### Artifact 原件与成果内容
 
@@ -168,32 +169,6 @@ Web 进程关闭 Goal 装配时，本节的两个接口返回 404。[部署配�
 
 `GET /api/artifacts/{resource_id}/revisions/{revision}` 按当前认证主体恢复确切引用，校验原始字节摘要与长度后下载。缺资源或非 owner 返回 `404`，非法引用或完整性失败返回 `422`；下载返回已核验字节，不暴露存储路径。
 
-旧 `POST /api/entry/upload`、`GET /api/entry/runs` 和
-`POST /api/entry/runs/{run_id}/resume` 已删除并返回 `404`。文件上传使用上述 Artifact 入口。Conversation 恢复事实由 Interaction journal 与公开
-`turn_id` 合约拥有，不再暴露 LangGraph run snapshot。
-
----
-
-## Research
-
-应用内 Research 已退役，原 `/api/research/*` 端点返回 `404`。当前会话通过 Conversation 入口按授权使用网页、文件和外部工具。[退役决定](adr/0062-remove-research-tools.md)
-
 ## 飞书长连接
 
-当前飞书接入方式使用飞书官方 SDK 长连接（非 HTTP webhook）。
-
-行为说明：
-
-- FastAPI 启动时会自动调用飞书长连接监听器
-- 已订阅 `im.message.receive_v1`
-- 收到事件后，会把消息转成内部 `FeishuIncomingMessage`
-- 文本对话调用 `AgentService.converse(...)`
-- 最终优先使用 `message_id` 回复原消息
-
-日志关键字：
-
-- `Feishu long connection startup requested`
-- `Feishu long connection thread started`
-- `connected to wss://...`
-- `Feishu long connection event accepted`
-- `Feishu reply sent`
+启用飞书后，Web 宿主启动 SDK 长连接。飞书消息通过订阅事件进入对话，服务按原消息 ID 回复。权限、订阅事件和启动步骤见[飞书接入](deploy.md#52-飞书接入注意事项)。

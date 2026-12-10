@@ -15,9 +15,10 @@ from personal_agent.application.conversation.plan_mode import PlanChange
 from personal_agent.application.conversation.session_goal import SessionGoalView
 from personal_agent.application.conversation.session_inbox import SessionInputReceipt
 from personal_agent.application.conversation.observation.session_observation import (
-    Change, GoalChange, InputChange, SessionCommit, SessionObservationRead, SessionSandboxModeChanged, TurnChange,
+    Change, GoalChange, IdleSessionFact, InputChange, SessionCommit, SessionObservationRead, SessionSandboxModeChanged, TurnChange,
     TurnObservationFact,
 )
+from personal_agent.application.conversation.observation.activity import TurnActivityFacts
 from personal_agent.application.conversation.observation.turn_updates import turn_updates as plan_turn_updates
 from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal, SessionId
 
@@ -161,7 +162,7 @@ class SqliteSessionObservation:
             if batch is not None:
                 _write_commit(db, *batch)
         if batch is not None:
-            self._notify(batch[0])
+            self.notify(batch[0])
 
     @contextmanager
     def subscribe(self, principal: AuthenticatedPrincipal, session_id: SessionId,
@@ -178,7 +179,8 @@ class SqliteSessionObservation:
                 if not listeners:
                     del self._listeners[scope]
 
-    def _notify(self, scope: Scope) -> None:
+    def notify(self, scope: Scope) -> None:
+        """Signal committed changes only. Subscribers always recheck their own durable facts."""
         with self._lock:
             listeners = tuple(self._listeners.get(scope, ()))
         for hint in listeners:
@@ -192,6 +194,53 @@ class SqliteSessionObservation:
         with closing(self._journal._connect()) as db:
             return tuple(row[0] for row in db.execute("""SELECT DISTINCT session_id FROM session_change
                 WHERE tenant_id=? AND user_id=?""", (principal.tenant_id, principal.user_id)))
+
+    def idle(self, principal: AuthenticatedPrincipal, session_id: SessionId) -> IdleSessionFact | None:
+        """Pin root, admitted child deliveries and runnable continuations to one commit."""
+        scope = inbox.scope_key(principal, session_id)
+        with self.transaction(write=False) as tx:
+            db = tx.db
+            sequence = head(db, scope)
+            if not sequence or session_id.startswith("child_"):
+                raise ConversationOperationNotFound("会话不存在")
+            queued = inbox.head(db, principal, session_id)
+            tail = self._journal._tail_row(db, principal, session_id)
+            if tail is None:
+                return None if queued else IdleSessionFact(sequence, None)
+            if db.execute("SELECT 1 FROM turn_model_work WHERE turn_id=? AND ready_at=0", (tail[0],)).fetchone():
+                return None
+            trace = self._journal._latest(db, tail[0])
+            state = self._journal._deferred_state(db, tail[0])
+            activity = TurnActivityFacts.from_committed(trace, state)
+            if activity.state in {"pending", "waiting_results"}:
+                return None
+            parked = activity.state == "waiting_user"
+            if not parked and queued and self._journal.input_blocker(trace, state) is None:
+                return None
+            for member_scope, deferred, ready_at in self._managed_work(db, scope):
+                if deferred.awaiting_child_delivery():
+                    return None
+                if member_scope == scope and not parked and ready_at == 0:
+                    return None
+            fact = self._turn_fact(db, trace, tail[1], activity.waiting, activity.deferred_closed, sequence)
+            return IdleSessionFact(sequence, fact)
+
+    @staticmethod
+    def _managed_work(db: sqlite3.Connection, root: Scope) -> Iterator[tuple[Scope, DeferredTurnState, float | None]]:
+        scopes = [root]
+        visited = {root}
+        while scopes:
+            scope = scopes.pop()
+            for raw, ready_at in db.execute(f"""SELECT state,ready_at FROM turn_deferred
+                    JOIN turn ON turn.id=turn_deferred.turn_id WHERE {_SCOPE}""", scope):
+                state = DeferredTurnState.model_validate_json(raw)
+                yield scope, state, ready_at
+                for reservation in state.reservations:
+                    if reservation.child_ref is not None:
+                        child = (scope[0], scope[1], reservation.child_ref)
+                        if child not in visited:
+                            visited.add(child)
+                            scopes.append(child)
 
     def history(self, principal: AuthenticatedPrincipal, session_id: SessionId) -> tuple[TurnObservationFact, ...]:
         if session_id.startswith("child_"):

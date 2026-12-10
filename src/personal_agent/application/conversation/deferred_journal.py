@@ -15,7 +15,7 @@ from .deferred_results import (
     DeferredWait, DeferredWaiting, can_finish_with_jobs, parent_task,
 )
 from .errors import ConversationDeferredPending, ConversationOperationConflict, ConversationOperationNotFound
-from .models import ActionObservation, DecisionFeedback, InteractionTrace
+from .models import ActionObservation, DecisionFeedback, DelegatedTurnSource, InteractionTrace
 
 
 @dataclass(slots=True)
@@ -478,6 +478,16 @@ class DeferredConversationJournal:
         with self._deferred_turn(parent.turn_id) as turn:
             turn.require_turn(parent)
             return turn.state.unfinished(parent)
+
+    def child_activations(self, parent: ParentTaskBinding, *, active_only: bool = False) -> tuple[DelegatedTurnSource, ...]:
+        with self._deferred_turn(parent.turn_id) as turn:
+            trace = turn.require_turn(parent)
+            if active_only and (trace.final_message is not None or parent in turn.state.closed_parents):
+                return ()
+            return tuple(DelegatedTurnSource(parent=parent, child_session_id=item.child_ref, activation_id=item.work.id)
+                         for item in turn.state.reservations
+                         if item.parent == parent and item.work.kind == "activation" and item.child_ref is not None
+                         and (not active_only or item.actual is None))
 
     def close_deferred(self, parent: ParentTaskBinding) -> None:
         with self._deferred_turn(parent.turn_id, write=True) as turn:

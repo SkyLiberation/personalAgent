@@ -39,7 +39,7 @@
 
 初次写入时运行时分配清单和条目 ID。后续提交使用本步冻结的清单基准版本，拒绝失效版本、重复或异任务条目引用。重放同一调用得到原回执，相同内容不增修订。回执含本次版本、条目引用和状态，让模型下次可以直接指向已有项。模型要改变已关联历史动作的事项含义时，结束旧项并新建条目，历史动作仍指向派发时的版本。派发模块只读取当前活动项的可选引用；清单为空或全部勾完时，后续合法调用仍可执行。
 
-**T2　生命周期按任务区分。** 同一 Agent、同一已绑定任务的下一步或恢复轮可以接续清单；新任务从空清单开始。后台结果只有在已有来源绑定指向原任务时才可归回，子 Agent 使用自己的清单。沿用现有前驱选择和任务来源，不能仅凭“同一会话的最后一张表”继承。交付、取消或失败时，界面显示任务结果及最后一次更新的清单；后续读取历史不会把剩余项改成已完成。用户批准 Plan 时也不会自动建表。Goal 是否完成继续由原 Goal 与交付契约决定。[现行计划接续](../../../src/personal_agent/application/conversation/service.py#L619) · [任务归属](../../../src/personal_agent/application/conversation/task_identity.py) · [历史进度误作执行门禁的反例](../../adr/0025-revisable-plan-progress.md)
+**T2　生命周期按任务区分。** 同一 Agent、同一已绑定任务的下一步或恢复轮可以接续清单；新任务从空清单开始。后台结果只有在已有来源绑定指向原任务时才可归回，子 Agent 使用自己的清单。沿用现有前驱选择和任务来源，不能仅凭“同一会话的最后一张表”继承。交付、取消或失败时，界面显示任务结果及最后一次更新的清单；后续读取历史不会把剩余项改成已完成。用户批准 Plan 时也不会自动建表。Goal 是否完成继续由原 Goal 与交付契约决定。[现行计划接续](../../../src/personal_agent/application/conversation/service.py#L619) · [任务归属](../../../src/personal_agent/application/conversation/task_identity.py) · [历史进度误作执行门禁的反例](https://github.com/SkyLiberation/personalAgent/blob/eaa7639bdbc4c9fe6ea2a0dd7d4c6883597e2108/docs/adr/0025-revisable-plan-progress.md)
 
 **T3　面向模型与用户的读取。** 执行时优先用原生工具调用与同版本回执延续清单。压缩覆盖回执或版本已变化时，在步骤上下文尾部提供当前任务的清单与有效引用。如果完整描述超过预算，保留全部成员的 ID 和状态，优先展示进行中项，并按固定任务和修订生成可读的只读快照引用。复用获准的 Artifact 读取入口按需读取正文。快照可从 Journal 重建。模型据此能提交完整成员集合，避免因上下文截断误删项目。Web 从提交后的进度投影显示列表。后台没有进度更新时，界面分别显示最后上报的清单和实际运行活动。[旧清单的压缩接续证据](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/working-plan-context.md) · [Artifact 读取入口](../../../src/personal_agent/application/conversation/artifact_read_tool.py)
 

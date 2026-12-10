@@ -27,7 +27,7 @@
 
 ## Graph 边界
 
-应用内知识图谱已经退役。旧图谱证据契约及退役范围见 [ADR 0012](../adr/0012-graph-retrieval-evidence-only-boundary.md) 和 [ADR 0061](../adr/0061-remove-local-knowledge-management.md)。
+应用内知识图谱的退役范围见 [ADR 0061](../adr/0061-remove-local-knowledge-management.md)。
 
 ## Evidence Engine 与离线策略
 

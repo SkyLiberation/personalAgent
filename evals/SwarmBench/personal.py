@@ -3,6 +3,7 @@
 from hashlib import file_digest, sha256
 import json
 from pathlib import Path
+import secrets
 import subprocess
 from time import monotonic, sleep
 from urllib.error import HTTPError
@@ -10,17 +11,18 @@ from uuid import uuid4
 
 from evals.conversation_http import (
     EvalTurnRequest,
-    product,
     request,
     submit_input,
     turn_path,
     wait_for_product,
 )
 from evals.longDS.run_longds_harness import write_record
+from evals.linux_product import IMAGE, linux_product
 from evals.mcp_harness_profile import ModelSettings, OUTPUT_LIMIT
 from evals.Toolathlon.runner import container, postgres_url, product_environment
 from personal_agent.application.conversation.session_inbox import submitted_turn_id
 from personal_agent.application.conversation.models import DelegatedTurnSource
+from personal_agent.adapters.web.auth import WEB_OWNER_PRINCIPAL
 from personal_agent.adapters.web.routes.conversation import ObservedTurnResponse
 from personal_agent.infra.storage.model_invocation_originals import (
     FileModelInvocationOriginals,
@@ -35,12 +37,14 @@ from .batch import delivery_fields
 from .world import REVISION, episode
 
 TIMEOUT = 1200
-GROUPS = ("conversation_control", "delegation", "extensions")
+GROUPS = ("conversation_control", "delegation", "extensions", "bash")
+BASH_WIRE_NAME = "tool_bash"
 
 
 def environment(out, database, connector, model_env):
     env = product_environment(
-        out, postgres_url(database), [connector.model_dump(mode="json")], model_env
+        out, postgres_url(database).replace("@127.0.0.1:", "@host.docker.internal:"),
+        [connector.model_dump(mode="json")], model_env,
     )
     config = DeferredWorkConfig(
         local_agents=True,
@@ -103,7 +107,7 @@ def child_evidence(out, principal, session, activations):
     root = out / "product-data" / "conversation_journal"
     journal = SqliteInteractionJournal(root)
     originals = FileModelInvocationOriginals(root)
-    helpers, wire_tools = {}, {}
+    helpers, wire_tools, bash_inventories = {}, {}, {}
     for activation, child in activations.items():
         trace = journal.get(submitted_turn_id(principal, child, activation))
         if trace is None:
@@ -124,7 +128,7 @@ def child_evidence(out, principal, session, activations):
             if getattr(item, "status", None) == "succeeded"
             and getattr(item, "capability_id", "").startswith("mcp__swarmbench__")
         ]
-        inventories = set()
+        inventories, bash = set(), set()
         for decision in trace.model_decisions:
             for attempt in decision.attempts:
                 if not attempt.dispatched:
@@ -137,10 +141,11 @@ def child_evidence(out, principal, session, activations):
                     or sha256(raw.encode()).hexdigest() != attempt.wire_request_sha256
                 ):
                     raise ValueError("Missing or inconsistent child wire request")
-                names = (
+                names = {
                     tool["function"]["name"]
                     for tool in json.loads(raw).get("tools", [])
-                )
+                }
+                bash.add(BASH_WIRE_NAME in names)
                 inventories.add(
                     tuple(
                         sorted(
@@ -151,13 +156,15 @@ def child_evidence(out, principal, session, activations):
                     )
                 )
         wire_tools[activation] = sorted(inventories)
+        bash_inventories[activation] = sorted(bash)
     return {
         "successful_child_tools": helpers,
         "child_wire_environment_tools": wire_tools,
+        "child_wire_bash_visible": bash_inventories,
     }
 
 
-def run_conversation(base, owner, prompt, out, session):
+def run_conversation(base, owner, prompt, out, session, *, timeout=TIMEOUT, on_delivery=None):
     body = EvalTurnRequest(
         session_id=session,
         text=prompt,
@@ -172,7 +179,7 @@ def run_conversation(base, owner, prompt, out, session):
     activations = {}
     settled = set()
     archived = set()
-    deadline = monotonic() + TIMEOUT
+    deadline = monotonic() + timeout
     while monotonic() < deadline:
         try:
             turns = request(
@@ -205,6 +212,11 @@ def run_conversation(base, owner, prompt, out, session):
         sleep(2)
     else:
         latest = {"disposition": "timeout", "active_reply": None}
+    reply = (ObservedTurnResponse.model_validate(latest).active_reply
+             if latest["disposition"] != "timeout" else None)
+    answer = reply.text if reply else ""
+    if origin and on_delivery is not None:
+        on_delivery({"finish_reason": latest["disposition"], "answer": answer})
     if origin:
         items = outcome_work(base, owner, session, origin)
         settled = {
@@ -230,19 +242,14 @@ def run_conversation(base, owner, prompt, out, session):
         trace = request(base, turn_path(turn["turn_id"]), api_key=owner, timeout=30)
         write_record(out / f"{turn['turn_id']}.trace.json", trace)
         activations.update(child_activations(trace))
-        principal = AuthenticatedPrincipal.model_validate(trace["principal"])
-    reply = (
-        ObservedTurnResponse.model_validate(latest).active_reply
-        if latest["disposition"] != "timeout"
-        else None
-    )
+        if AuthenticatedPrincipal.model_validate(trace["principal"]) != WEB_OWNER_PRINCIPAL:
+            raise ValueError("Root observation does not belong to the Web owner")
     return {
         "disposition": latest["disposition"],
-        "answer": reply.text if reply else "",
+        "answer": answer,
         "failure": latest.get("failure"),
         "child_activations": activations,
         "claimed_results": sorted(settled),
-        **child_evidence(out, principal, session, activations),
     }
 
 
@@ -250,15 +257,20 @@ def run(args):
     args.out.mkdir(parents=True, exist_ok=False)
     out = args.out.resolve()
     session = "swarm-" + uuid4().hex
+    token = secrets.token_urlsafe(32)
     with (
-        episode(args.source.resolve(), args.instance, out) as (
+        episode(args.source.resolve(), args.instance, out, bridge_token=token) as (
             prompt,
             schemas,
             endpoint,
             grader,
         ),
-        mcp_world(schemas, endpoint) as connector,
+        mcp_world(schemas, endpoint, docker_client=True) as host_connector,
     ):
+        connector = host_connector.model_copy(update={
+            "endpoint": host_connector.endpoint.replace("127.0.0.1", "host.docker.internal"),
+            "authorization": f"Bearer {token}",
+        })
         (out / "prompt.txt").write_text(prompt, encoding="utf-8")
         with container(
             "pgvector/pgvector:pg17",
@@ -279,6 +291,9 @@ def run(args):
                     "session": session,
                     "model": model.model,
                     "entry": "Conversation Web",
+                    "image": subprocess.check_output(
+                        ["docker", "image", "inspect", IMAGE, "--format", "{{.Id}}"], text=True,
+                    ).strip(),
                     "revision": subprocess.check_output(
                         ["git", "rev-parse", "HEAD"], text=True
                     ).strip(),
@@ -287,7 +302,7 @@ def run(args):
             )
             elapsed = None
             try:
-                with product(out, env, sdk_directory=out / "sdk") as (base, process):
+                with linux_product(out, env, session, timeout=TIMEOUT) as (base, process):
                     if not wait_for_product(base, process, 60):
                         raise RuntimeError("Conversation Web failed to start")
                     owner = env["PERSONAL_AGENT_WEB_OWNER_KEY"]
@@ -315,13 +330,14 @@ def run(args):
                         raise
                     elapsed = monotonic() - started
             except Exception as exc:
-                if elapsed is None or not process.stopped:
+                if elapsed is None or process.poll() is None:
                     raise
                 # The product returned a terminal observation before its launcher failed to close.
                 write_record(
                     out / "cleanup-failure.json",
                     {"exception": type(exc).__name__, "detail": str(exc)},
                 )
+        result.update(child_evidence(out, WEB_OWNER_PRINCIPAL, session, result["child_activations"]))
         return save_report(
             out, args.instance, model.model, result, elapsed, grader, expected
         )
@@ -355,6 +371,7 @@ def save_report(out, instance, model, result, elapsed, grader, expected):
         **result,
         "wire_inventories": sorted(inventories),
         "root_environment_tools": sorted(expected.intersection(initial or ())),
+        "root_wire_bash_visible": BASH_WIRE_NAME in (initial or ()),
         "finish_reason": result["disposition"],
         "completed": result["disposition"] == "answer" and bool(answer),
         "model_usage_events": len(usages),

@@ -26,9 +26,10 @@ class _ChildLeaseLost(RuntimeError):
 
 
 class LocalChildAgent:
-    def __init__(self, *, journal, workspace, artifacts, build_conversation: Callable,
+    def __init__(self, *, journal, workspace, tool_access, artifacts, build_conversation: Callable,
                  is_closed: Callable[[str], bool], parent_closed: Callable[[ParentTaskBinding], bool]) -> None:
         self._journal = journal
+        self._tool_access = tool_access
         self._workspace = workspace
         self._artifacts = artifacts
         self._build_conversation = build_conversation
@@ -70,11 +71,12 @@ class LocalChildAgent:
         try:
             checkpoint()
             service: ConversationService = self._build_conversation(activation, checkpoint)
-            with self._workspace.activate(activation, can_dispatch):
+            with self._tool_access.activate(activation, can_dispatch):
                 view = service.run_delegated_turn(
                     DelegatedTurnSource(activation_id=activation.id, child_session_id=session_id, parent=activation.parent),
                     source_platform=activation.source_platform, task=activation.message + self._workspace.instructions(activation),
                     input_artifact_refs=activation.input_refs,
+                    deadline=activation.deadline,
                 )
                 record = self._journal.get(turn_id)
                 if not current_lease():

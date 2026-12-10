@@ -36,7 +36,7 @@ from personal_agent.application.workspace.sandbox import SandboxBusy, WorkspaceP
 from personal_agent.infra.workspace.directories import LocalWorkspaceDirectories, WorkspaceUnavailable, write_record
 from personal_agent.kernel.prompt_registry import PromptCatalog
 from personal_agent.kernel.prompts import DEFAULT_PROMPTS
-from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal, SessionId
+from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal, ExecutionScope, SessionId
 
 from .persistent import PersistentBash, stop_process
 from .inputs import publish_task_inputs, stage_inputs
@@ -72,6 +72,7 @@ class NativeBashExecutionBackend:
     def __init__(
         self, *, work_root: Path, profile: BashExecutionProfile,
         policies: WorkspacePolicies, directories: LocalWorkspaceDirectories,
+        foreground_cancellation: Callable[[ExecutionScope], Callable[[], bool] | None],
         prompts: PromptCatalog = DEFAULT_PROMPTS,
     ) -> None:
         bwrap = shutil.which("bwrap")
@@ -86,6 +87,7 @@ class NativeBashExecutionBackend:
         self.profile = profile
         self._policies = policies
         self._directories = directories
+        self._foreground_cancellation = foreground_cancellation
         if profile.persistent_bash and not profile.task_workspace:
             raise ValueError("Persistent Bash requires an authorized task workspace")
         self._persistent = PersistentBash() if profile.persistent_bash else None
@@ -133,7 +135,8 @@ class NativeBashExecutionBackend:
     ) -> BashBackendOutcome:
         if command.background_parent is not None:
             raise ValueError("Background Bash requires its worker dispatch path")
-        return self._execute(command, locate_input, run_deadline_at=run_deadline_at)
+        return self._execute(command, locate_input, run_deadline_at=run_deadline_at,
+                             cancellation_requested=self._foreground_cancellation(command.execution_scope))
 
     @contextmanager
     def background_claim(self, command: BashExecutionCommand) -> Iterator[bool]:
@@ -169,11 +172,12 @@ class NativeBashExecutionBackend:
     ) -> BashBackendOutcome:
         with ExitStack() as dispatch:
             try:
-                dispatch.enter_context(self._policies.dispatch(command.execution_scope, command.sandbox_policy))
+                owner = self._policies.bash_owner(command.execution_scope)
+                dispatch.enter_context(self._policies.dispatch(owner, command.sandbox_policy))
             except SandboxBusy:
-                return _unavailable(status="failed", error_code="sandbox_busy")
+                return _unavailable(status="failed", error_code="sandbox_busy", elapsed_seconds=0.0)
             except PermissionError:
-                return _unavailable(status="failed", error_code="sandbox_policy_changed")
+                return _unavailable(status="failed", error_code="sandbox_policy_changed", elapsed_seconds=0.0)
             return self._dispatch(command, locate_input, run_deadline_at=run_deadline_at,
                                   cancellation_requested=cancellation_requested, on_started=on_started)
 
@@ -201,7 +205,7 @@ class NativeBashExecutionBackend:
             except FileExistsError:
                 return self.reconcile(command)
             if not self.available:
-                outcome = _unavailable(status="failed", error_code="sandbox_unavailable")
+                outcome = _unavailable(status="failed", error_code="sandbox_unavailable", elapsed_seconds=0.0)
                 self._persist(output, command.command_digest, outcome)
                 return outcome
             # Claim execution before launching. Parent death terminates the
@@ -222,10 +226,10 @@ class NativeBashExecutionBackend:
                         raise WorkspaceUnavailable("任务盘身份已改变")
                     scratch = directory.verify()
             except (WorkspaceUnavailable, FileNotFoundError):
-                outcome = _unavailable(status="failed", error_code="workspace_unavailable")
+                outcome = _unavailable(status="failed", error_code="workspace_unavailable", elapsed_seconds=0.0)
             except Exception:
                 logger.exception("Native Bash input staging failed for %s", command.command_digest)
-                outcome = _unavailable(status="failed", error_code="execution_failed")
+                outcome = _unavailable(status="failed", error_code="execution_failed", elapsed_seconds=0.0)
             else:
                 try:
                     outcome = self._run(command, inputs, scratch, stable_inputs=task.inputs if task else None,
@@ -418,7 +422,10 @@ class NativeBashExecutionBackend:
                 command = BashExecutionCommand.model_validate_json(record.read_bytes(), context=self._prompts)
             except (OSError, ValueError):
                 return True
-            scope = command.execution_scope
+            try:
+                scope = self._policies.bash_owner(command.execution_scope)
+            except PermissionError:
+                return True
             if scope.principal == principal and scope.session_id == session_id:
                 return True
         return False
@@ -467,17 +474,21 @@ def _capture(
     limits = {"stdout": command.limits.stdout_bytes, "stderr": command.limits.stderr_bytes}
     truncated: set[str] = set()
     status: _SettledStatus = "timed_out"
+    next_cancel_check = monotonic()
     with DefaultSelector() as selector:
         selector.register(process.stdout, EVENT_READ, "stdout")
         selector.register(process.stderr, EVENT_READ, "stderr")
         while not truncated:
-            remaining = deadline - monotonic()
+            now = monotonic()
+            remaining = deadline - now
             if remaining <= 0:
                 break
-            if (cancellation_requested is not None and process.poll() is None and cancellation_requested()
-                    and stop_process(process) and process.returncode == -signal.SIGKILL):
-                status = "cancelled"
-                break
+            if cancellation_requested is not None and now >= next_cancel_check:
+                next_cancel_check = now + _CANCEL_POLL_SECONDS
+                if (process.poll() is None and cancellation_requested() and stop_process(process)
+                        and process.returncode == -signal.SIGKILL):
+                    status = "cancelled"
+                    break
             timer = min(remaining, _CANCEL_POLL_SECONDS) if cancellation_requested is not None else remaining
             if not selector.get_map():
                 try:

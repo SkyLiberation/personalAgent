@@ -713,6 +713,19 @@ class InMemoryInteractionJournal(DeferredConversationJournal):
             self.put(updated, expected_revision=latest.revision)
             return updated
 
+    def update_execution(
+        self, scope: ExecutionScope, change: Callable[[InteractionTrace], InteractionTrace],
+    ) -> None:
+        """Arbitrate shared quota checks and command writes across all affected turns."""
+        with self._deferred_turn(scope.turn_id, write=True) as turn:
+            trace = turn.trace
+            if trace is None or (trace.principal, trace.session_id) != (scope.principal, scope.session_id):
+                raise PermissionError("执行记录与当前轮次作用域不符")
+            updated = change(trace)
+            if updated != trace:
+                turn.trace = self._validate_trace_change(updated, trace)
+                turn.expected_revision = trace.revision
+
     def decide_approval(self, scope: ExecutionScope, reply: ApprovalDecisionReceipt, *,
                         available: Callable[[InteractionTrace], bool]) -> ApprovalDecisionReceipt:
         """A short storage transaction arbitrates votes independently of the execution lease."""

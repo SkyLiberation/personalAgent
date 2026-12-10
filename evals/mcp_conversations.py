@@ -117,7 +117,7 @@ def personal(out: Path, config: MCPServerConfig, model_env: Path, model: ModelSe
 
 
 @contextmanager
-def deepseek(out: Path, config: MCPServerConfig, model: ModelSettings, key: str, image: str):
+def deepseek(out: Path, config: MCPServerConfig, model: ModelSettings, key: str, image: str, *, accept_blocked: bool = False):
     tools = QuestionTools(config.server_id, {}, config.server_id)
     profile = write_harness_profile(out / "profile", urlsplit(config.endpoint).port, model, BUDGET, tools=tools,
                                     headers=config.headers, per_turn=True)
@@ -147,10 +147,11 @@ def deepseek(out: Path, config: MCPServerConfig, model: ModelSettings, key: str,
                     inventory = {t["name"] for t in header["tools"]}
                     if inventory != expected:
                         raise ValueError("Unexpected Harness request tool inventory")
-                if (inventory != expected
-                        or result.session_id != session.id or result.finish_reason != "completed" or not result.final_response):
+                terminal_block = accept_blocked and result.finish_reason == "blocked"
+                if (inventory != expected or result.session_id != session.id
+                        or not (terminal_block or result.finish_reason == "completed" and result.final_response)):
                     raise ValueError(f"Unexpected Harness tools or terminal state: {result.finish_reason}")
-                return result.final_response
+                return result.final_response or ""
 
             yield reply
             write_record(out / "mode.json", {"session": session.id, "turns": turns, "tools": sorted(expected),

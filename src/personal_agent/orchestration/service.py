@@ -174,6 +174,9 @@ class AgentService:
     def observe_session(self, *args, **kwargs):
         return self.runtime.observe_session(*args, **kwargs)
 
+    async def wait_session(self, principal: AuthenticatedPrincipal, session_id: SessionId):
+        return await self.runtime.wait_session(principal, session_id)
+
     def read_task_outcome(self, *args, **kwargs):
         return self.runtime.read_task_outcome(*args, **kwargs)
 

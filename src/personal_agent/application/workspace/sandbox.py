@@ -125,11 +125,13 @@ class WorkspacePolicies:
     def __init__(
         self, bindings: tuple[WorkspaceBinding, ...], selections: SandboxSelectionStore,
         fence: SessionFence, identity: Callable[[WorkspaceBinding, SandboxPurpose], str | None],
+        *, bash_owner: Callable[[ExecutionScope], ExecutionScope],
     ) -> None:
         self._bindings = {(item.principal, item.session_id): item for item in bindings}
         self._selections = selections
         self._fence = fence
         self._identity = identity
+        self.bash_owner = bash_owner
 
     def binding(self, scope: ExecutionScope) -> WorkspaceBinding | None:
         return self.binding_for(scope.principal, scope.session_id) if scope.session_id is not None else None
@@ -207,6 +209,9 @@ class WorkspacePolicies:
                 "principal": scope.principal.model_dump(mode="json"), "session_id": scope.session_id,
             }),
         )
+
+    def resolve_bash(self, scope: ExecutionScope) -> EffectiveSandboxPolicy:
+        return self.resolve(self.bash_owner(scope))
 
     @contextmanager
     def dispatch(self, scope: ExecutionScope, expected: EffectiveSandboxPolicy) -> Iterator[None]:

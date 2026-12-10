@@ -1,18 +1,42 @@
-# SwarmBench Batch Download
+# SwarmBench 评测
 
-## 验证范围与入口
+## Omni-MATH 图论题验证
 
-personalAgent 对照使用同一份固定版本题单、题面、独立任务环境和官方评分器，按同一套文件与原始答复判据统计。通过生产 Conversation Web 提交原题，在生产 MCP 配置中注册同一组上游工具。开启原生本地委托能力，工具投影和调用沿用产品策略。两个入口均允许直接作答，委托次数只作观察。每侧每题运行一次，启动阶段发生且无模型调用的基础设施故障可另存重试；保留原始故障。比较结果归档到 [SwarmBench 对照报告](../../docs/problems/SwarmBench/README.md)。
+本轮从同一上游提交的 `data/Omni-MATH/task.jsonl` 取题，由上游 `OmniMathDatasetAdapter` 生成英文原题。首轮按文件顺序选第 1 题，比较双方各一次独立作答。两侧同时运行，均使用单会话、无业务工具的配置，沿用共用宿主的每轮 16 个模型步骤、500,000 个累计 tokens、32,768 个单次输出 tokens 与 1,200 秒等待上限。作答进程仅向模型提供题面。两侧交付后在评分端运行上游 `OmniMathEvaluator`，其等价判定为 TRUE 时得 1 分，无法解析判定时单列评分异常。
 
-本轮全量验证覆盖固定提交的 Batch Download 任务族。入口从上游 `tasks/task.jsonl` 枚举全部 ID。单题与全量共用相同的题面读取、SDK 配置、工具、截止和官方评分，每题启动独立进程、会话、容器和下载目录。全量运行记录选中的完整清单，逐题保存终态、官方得分和错误；报告区分已评分题、满分题、到时退出和基础设施失败。完整覆盖要求清单内每道题都有可追溯结果，基础设施失败不能记作模型成绩。
+单题、批量与复跑共用同一入口。用 `--list` 代替 `--instance` 可列出上游题号，重复传入 `--instance` 可批量选题。每次使用新的输出目录。
 
-汇总中的 `passed` 统计正常完成且官方下载得分为 1 的题目。`complete_user_results` 还核对所有题面共同的交付要求：整段最终答复须是指定结构的 JSON 清单，清单与实际输出一致，指定目录外没有额外文件。两项都沿用原始答复和封存工作区。
+```powershell
+.\.venv\Scripts\python.exe -m evals.SwarmBench.omni_math --instance omni_math_mathematics_discrete_mathematics_graph_theory_0001 --out .tmp/omni-run-01
+```
 
-评测在官方 `sdk` profile 自带的 `mcp-manager.config.servers` 中登记本题的 Batch Download MCP 服务。Harness 自行发现服务提供的工具，并按默认规则向会话公开。根会话可以直接使用题目工具，模型也可以通过原生派工接口创建助手。上游多 Agent 模式另有主会话只能委派的限制，两种运行条件应分别报告。
+## Batch Download 验证范围与入口
 
-入口提交上游原题，使用独立工作区、1,200 秒截止、32,768 tokens 单次输出上限和官方评分。报告根据 SDK 事件记录各会话实际看到和调用的工具，以及实际发生的委托。入口成功条件为 SDK 返回最终答复且官方任务得分为 1。
+personalAgent 继续通过生产 Conversation Web 提交原题，工具投影和调用沿用产品策略。它与下述 Harness 的角色权限和预算不同，两侧结果分开记录，暂停配对比较。[SwarmBench 结果](../../docs/problems/SwarmBench/README.md)
 
-在 `bd_preview_015` 的工具环境中，SDK 自动请求 MCP 工具目录，根会话发出的首个模型请求中包含五个业务工具和原生派工接口。接线检查在接收该请求后结束，未执行模型决策或整题评分验收。[默认 MCP 配置](../../.tmp/swarmbench-default-mcp-wnpuvgs6/episode/profile/cordis.json) · [首轮工具记录](../../.tmp/swarmbench-default-mcp-wnpuvgs6/episode/report.json)
+全量入口从固定提交的 `tasks/task.jsonl` 枚举全部 50 道 Batch Download 题。单题与全量共用相同的题面读取、SDK 配置、工具、截止和官方评分，每题启动独立进程、会话、容器和下载目录。全量运行记录选中的完整清单，逐题保存终态、官方得分和错误。基础设施失败不计作模型成绩。
+
+汇总中的 `full_downloads` 只统计官方文件 F1 满分。`passed` 还要求正常完成，Harness 须通过下表的编排检查。SDK 已完成但编排未通过的题目记为 `orchestration_failed`，保留原始评分。`complete_user_results` 在通过基础上再核对整段最终答复是否为指定结构的 JSON 清单、清单与实际输出是否一致，以及指定目录外是否没有额外文件。
+
+### Harness 主子会话隔离
+
+旧配置把题目 MCP 服务登记在宿主的 `mcp-manager`，50 道题的根会话都直接调用过下载工具。这与[上游主会话角色](https://github.com/ying1973/SwarmBench/blob/a90eea402810e46291f004843ae3013346290c3f/swarm-bench/benchmark/tasks/batch_download/refined_prompts.py#L1-L18)冲突。单题、批量和复跑统一由 [run.py](run.py) 配置官方 SDK，保留原题、原生派工和上游评分。只更换下载题的 Harness 适配，不改 Harness 源码、数学题或产品运行时。
+
+| 要求 | 实施与验收 |
+| --- | --- |
+| BD1 角色隔离 | 去掉全局业务注册，启用官方 Preset 注册表。仅在 `swarmbench-worker` 中挂载 `dsh-mcp-client`。根会话保留 `subagent`、`send_message`、`list_agents`、`wait_agent`，关闭 Fork。子会话仅能通信、查询、等待和调用题目声明的五个工具。在创建与恢复时使用官方工具限制和执行守卫。检查所有实发工具清单，越权调用不得抵达业务服务。 |
+| BD2 完整采集 | [sdk_episode.py](sdk_episode.py) 先订阅会话树，调用 `session/prompt` 和 `session/wait`，保存子会话起止与根会话最后答复。沿用整题 1,200 秒和单次输出 32,768 tokens。超时、缺失终态、缺少委托或越权不得计通过。 |
+| BD3 自主编排 | 由模型决定如何分工，脚本不代派。评测侧检查委托、子级业务回执与父级回传，另报官方文件 F1 和严格交付。未委托直接判编排失败，不模拟上游拒绝提交后的再次决策。采用固定模型和工具集，不启用额外 Team 任务板，不宣称复现上游异构模型调度。 |
+
+验证先列出全量题号，使用 `bd_preview_015` 环境进行隔离接线诊断，检查父级拒绝、子级恢复和延迟回传。诊断不计分。通过后用同题原题单边实跑一次，检查模型自主派工、真实下载和收尾。以历史同题 6 个目标、旧授权运行接近 1,200 秒为依据，按原预算完成该题即停。权限泄漏时停止并保留现场，不回退到全局注册。接线与交付分别验收。
+
+[角色插件](roles.mjs) 由 SDK 配置加载，在 `agent/created` 核对会话谱系，通过 `tools.restrict` 限制可见工具，并用 `tools.guard` 拦截越权执行。子会话由原生 `subagent` 创建和恢复。封存的 `identity.json` 以 `tool_access=sdk-worker-preset` 标识该配置。可从 [SDK 协议](../agents/deepseek-harness/packages/sdk/server/README.zh.md) 和 [Python SDK](../agents/deepseek-harness/python/sdk/README.zh.md) 核对订阅、提交和等待接口。
+
+在 [SDK 隔离诊断](../../.tmp/sb-role-20261210/verification-final.json) 中，脚本化模型发出 7 次主会话请求和 4 次子会话请求。主会话直接列目录和执行 Bash 均被拒绝。子会话首次运行和再次激活各成功列目录一次。主会话先后结束三轮，采集器取到第三轮答复。另一次无委托诊断被记为编排失败。两次诊断均不计入模型成绩。
+
+[原题实跑](../../docs/problems/SwarmBench/README.md#整体表现) 使用 [sb1210 封存的适配器](../../.tmp/sb1210/source/run.py)。实跑期间将守卫拒绝文案移入评测配置，并将答复提取改为直接读取 SDK 公开事件。实跑没有进入最终答复阶段。最终版的会话收尾由上述 SDK 诊断验证，隔离与回传统计另用实跑轨迹复核。
+
+历史全局配置下，`bd_preview_015` 的根会话首个请求包含五个业务工具和原生派工接口。[旧配置](../../.tmp/swarmbench-default-mcp-wnpuvgs6/episode/profile/cordis.json) · [首轮工具记录](../../.tmp/swarmbench-default-mcp-wnpuvgs6/episode/report.json)
 
 历史上的固定子会话 preset 使用脚本化模型响应验证过一次委托，记录归属旧配置。[历史接线记录](../../.tmp/native-interface-fm4681k5/episode/report.json)
 
@@ -73,19 +97,22 @@ docker build -t personal-agent-swarmbench-sdk:0.2.3-alpha.4 -f evals/SwarmBench/
 .\.venv\Scripts\python.exe -X utf8 -m evals.SwarmBench.run --out .tmp/swarmbench/full
 ```
 
-`--source` 可指向含指定提交的已有 SwarmBench Git 仓库。首次使用默认路径会自动克隆。`--list` 只列出该版本的全部题号，`--instance ID` 执行其中一题。全量入口默认串行，`--jobs N` 指定并行题数。每次使用新的 `--out`。全量目录的 `manifest.json` 保存清单，`summary.json` 随每题结束更新。各题分别保留原始题面、轨迹、答案、实际文件、官方 `grade.json` 和 `report.json`。单题退出码 0 表示 SDK 返回完成答复且官方得分为 1；全量退出码 0 表示每题均达到该标准。清单一致性与输出目录以外的文件另列。
+`--source` 可指向含指定提交的已有 SwarmBench Git 仓库。首次使用默认路径会自动克隆。`--list` 只列出该版本的全部题号，`--instance ID` 执行其中一题。全量入口默认串行，`--jobs N` 指定并行题数。每次使用新的 `--out`。全量目录的 `manifest.json` 保存清单，`summary.json` 随每题结束更新。各题分别保留原始题面、轨迹、答案、实际文件、官方 `grade.json` 和 `report.json`。Harness 单题退出码 0 对应上文的 `passed`，全量退出码 0 表示每题均达到该标准。
 
-personalAgent 入口需要 Docker 和 `pgvector/pgvector:pg17`。每次运行使用独立数据库、Web 进程和下载工作区。
+personalAgent 入口使用 Docker Desktop 的 Linux 容器。每题以同一部署启动独立的 Conversation Web、数据库和空白 Bash 工作区。Bash 的会话绑定只授予该工作区读写权限，关闭网络。上游五个 HTTP MCP 工具访问宿主侧的任务环境，文件下载及官方评分在容器外完成。题库、答案、下载目录均不挂载。父子会话由产品决定工具投影，模型自行选择是否委托。
+
+接线验证选用原题 `bd_preview_038`。分别核对父级实发请求中的 Bash 与五个 MCP 工具、实际出现的子会话及其工具、官方文件得分与最终清单。独立的沙箱检查核对共享目录、私有资料不可读及断网条件。历史运行保留各自的部署身份。
 
 ```powershell
+docker build -t personal-agent-conversation-linux:local -f evals/linux-product.Dockerfile .
 .\.venv\Scripts\python.exe -X utf8 -m evals.SwarmBench.run --agent personal --out .tmp/swarmbench/personal
 ```
 
-两侧全量运行结束后，可在宿主逐题核对题面、解压后的上游文件、评分、下载文件和归档摘要，并输出配对数据。需要合并模型启动前的失败重试时，通过 `--deepseek-recovery` 或 `--personal-recovery` 传入单独封存的批次。
+[归档比对工具](compare.py) 可复核历史批次。当前 personalAgent 允许根会话使用业务工具，预算也不同，不能与子会话专用 MCP 配置配对。
 
-```powershell
-.\.venv\Scripts\python.exe -X utf8 -m evals.SwarmBench.compare --deepseek .tmp/swarmbench/full --personal .tmp/swarmbench/personal --out .tmp/swarmbench/comparison.json
-```
+## Linux 接线的定向实跑
+
+采集器在 Web 退出后从 Linux 原生数据卷导出 Journal，按实发名称 `tool_bash`、会话身份和请求摘要核对工具。过渡版本曾用内部名称 `bash` 误报不可见，同次 17 个请求已另行复核。公开原题的实际成绩和独立子会话验证见[父子沙箱验证报告](../../docs/problems/SwarmBench/README.md#2026-12-09-子会话前台-bash-与服务端下载)。[过渡版本采集复核](../../.tmp/swarmbench-bash-20261209/038-linux-wire-audit.json)
 
 ## 2026-12-06 接入验证
 

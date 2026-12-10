@@ -8,7 +8,10 @@ import subprocess
 import sys
 
 from evals.longDS.run_longds_harness import write_record
+from evals.linux_product import IMAGE as LINUX_WEB_IMAGE
 from .world import REVISION
+
+WORKER_ONLY_ACCESS = "sdk-worker-preset"
 
 
 def run_case(args, instance: str) -> dict:
@@ -67,7 +70,9 @@ def case_result(directory: Path, instance: str, exit_code: int) -> dict:
     if report["instance"] != instance:
         raise ValueError(f"Report identity mismatch for {instance}")
     reason = report["finish_reason"]
-    if report.get("completed", report.get("sdk_completed")):
+    if report.get("sdk_completed") and report.get("orchestration_passed") is False:
+        status = "orchestration_failed"
+    elif report.get("completed", report.get("sdk_completed")):
         status = "completed"
     elif reason == "timeout" and report["model_usage_events"]:
         status = "timeout"
@@ -112,7 +117,13 @@ def batch_summary(instances: list[str], results: dict) -> dict:
         row
         for row in rows
         if row["status"]
-        in {"completed", "timeout", "limitation", "question_required"}
+        in {
+            "completed",
+            "orchestration_failed",
+            "timeout",
+            "limitation",
+            "question_required",
+        }
     ]
     passed = sum(
         row["status"] == "completed" and row["task_score"] == 1 for row in scored
@@ -152,7 +163,7 @@ def run_batch(args, instances: list[str]) -> bool:
             "agent": getattr(args, "agent", "deepseek"),
             "image": args.image
             if getattr(args, "agent", "deepseek") == "deepseek"
-            else "pgvector/pgvector:pg17",
+            else LINUX_WEB_IMAGE,
         },
     )
     results = {}

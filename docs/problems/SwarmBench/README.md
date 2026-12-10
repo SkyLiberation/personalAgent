@@ -1,116 +1,150 @@
-# SwarmBench Batch Download 对照
+# SwarmBench 表现总结
 
-2026-12-07，两侧各完成 50 次可评分的真实运行。personalAgent 的平均下载 F1 为 **0.9800**，DeepSeek Harness 为 **0.8082**。逐题比较，personalAgent 在 13 题得分更高，Harness 在 1 题更高，36 题持平。两侧严格满足整题交付要求的都是 **0/50**。[逐题机器可读结果](comparison.json)
+## 整体表现
 
-| 50 题汇总 | personalAgent | DeepSeek Harness |
-| --- | ---: | ---: |
-| 官方下载 F1 满分 | 49 | 37 |
-| 正常提交最终答复且下载满分 | 48 | 37 |
-| 路径和内容均正确的文件 / 目标文件 | 558 / 572 | 448 / 572 |
-| 官方提取的最终清单与工作区一致 | 49 | 38 |
-| 指定目录外无额外文件 | 50 | 40 |
-| 整段答复直接符合指定 JSON 结构 | 0 | 0 |
-| 终态 | 49 题作答，1 题达到预算限制 | 49 题作答，1 题超时 |
+截至 2026-12-10，前两列沿用各 100 道历史用例，含 50 道 Batch Download 和 50 道 Omni-MATH。新配置只实跑了 1 道下载题。按 Agent、配置和上游用例 ID 去重，每题只取最近一次正式运行。下载题取上游文件 F1，数学题取上游等价判定的 0 或 1 分。均分按该列有效评分等权计算。得分领先题数沿用前两列的历史统计，新配置单独报告。
 
-两侧各有 49 题在答复中使用了 Markdown 代码围栏。官方评分器可从围栏或说明文字中提取清单，下载 F1 只检查指定目录中的实际文件。因此，下载满分可以与最终答复格式不合格同时发生。personalAgent 的 `012` 已下载全部目标文件，随后达到执行预算，只返回了预算提示。Harness 的 `024` 在截止时正确保存了 7/11 个目标文件，官方 F1 为 0.636364。[personalAgent 012](../../../.tmp/sb-pa-native-20261207/cases/bd_preview_012/report.json) · [Harness 024](../../../.tmp/swarmbench-download-full-20261207/cases/bd_preview_024/report.json)
-
-本轮覆盖上游提交 `a90eea402810e46291f004843ae3013346290c3f` 的 Batch Download 任务族，共 50 题。DeepSeek Harness 通过官方 Python SDK 提交原题，personalAgent 通过生产 Conversation Web 提交原题。两侧使用 MiniMax-M3.1-Flash、独立初始工作区和同一上游下载评分器。[评测入口与复跑命令](../../../evals/SwarmBench/README.md)
-
-满分指上游评分器在目标输出目录计算的下载 F1 为 1。完整交付还要求正常提交最终答复、整段答复可以直接解析为原题指定的 JSON 清单、清单和落盘内容匹配，并且输出目录外没有额外文件。委托次数只描述执行路径。
-
-## 测试条件
-
-| 条件 | personalAgent | DeepSeek Harness |
-| --- | --- | --- |
-| 正式入口 | Conversation Web，每题独立进程和 PostgreSQL 数据库 | 官方 Python SDK，`sdk` profile，每题独立 Linux 容器 |
-| 被测版本 | Git `904f3644`，实际产品工作树另存源码摘要 | Git `da0d9842`，运行包 `0.2.3-alpha.4`，镜像 `sha256:8265e813…` |
-| 模型与预算 | MiniMax-M3.1-Flash，medium，单次输出上限 32,768。整题共享 160 万 tokens、64 步，子激活预留 40 万 tokens、16 步 | 相同模型、推理档位和单次输出上限。累计额度和步骤沿用 SDK 默认配置 |
-| 任务工具 | 在生产 MCP 配置中注册上游服务，启用原生本地委托；子会话按产品默认授权 | 在原生 `mcp-manager` 中注册同一服务，模型可以直接调用或自行委托 |
-| 停止条件 | Web 终态或每题 1,200 秒截止 | SDK 返回或每题 1,200 秒截止 |
-
-每侧并行运行 4 题，每题只提交上游原题。任务服务提供搜索、页面浏览、下载、校验和文件列表五个动作。实际下载目录、评分器与 gold 位于宿主，评分使用各自独立的下载目录。两侧有不同的内置工具和子会话权限，Harness 还可以使用其容器 Shell 与网络工具。这个对照衡量整套原生配置在该任务族的表现，无法据此分离模型、委托或某个单独工具的贡献。上游另有要求父会话只委托的多 Agent 编排，本轮使用两侧各自的原生工作方式。[接入与运行](../../../evals/SwarmBench/README.md) · [预算](../../../evals/TEST_LIMITS.md)
-
-## 工具与得分差异
-
-每侧 50 个根会话的首份实发工具清单均包含五个任务工具。personalAgent 根会话共 13 个工具，4 题创建了 10 个子会话；这 10 个子会话的实发请求均没有任务 MCP 工具。Harness 根会话共 39 个工具，5 题创建了 15 个子会话；这 15 个子会话均看到了五个任务工具，并有成功调用记录。以 `020` 为例，personalAgent 的父会话完成了下载，子会话缺少任务工具没有阻止本题拿到满分。[personalAgent 020](../../../.tmp/sb-pa-native-20261207/cases/bd_preview_020/report.json) · [Harness 全量归档复核](../../../.tmp/swarmbench-download-full-20261207/verified-summary.json)
-
-**`031` 是唯一一道 Harness 满分、personalAgent 失分的题。** 两侧下载的 14 个文件逐个比对，文件名与 SHA-256 全部相同。最早影响成绩的差异出现在下载工具的目标目录。personalAgent 将 8 个文件放进 `annual report`、6 个放进 `metadata sheet`，Harness 使用了评分器要求的 `annual_report` 和 `metadata_sheet`。personalAgent 收到了下载成功回执，并提交了与自己工作区一致的清单，但 14 个相对路径都未命中目标。[personalAgent 评分](../../../.tmp/sb-pa-native-20261207/cases/bd_preview_031/grade.json) · [Harness 评分](../../../.tmp/swarmbench-download-full-20261207/cases/bd_preview_031/grade.json)
-
-Harness 有 9 题下载得分为零。其中 8 题在指定输出目录内没有任何文件，任务目录的其他位置留有文件。例如 `020` 多拼接了一层 `tasks/bd_preview_020/output`。另一题 `034` 在输出目录内保存了 16 个文件，但相对路径全部不匹配。这两类错误在文件数量上很相似，核对评分器实际读取的目录和相对路径才能区分。[Harness 020](../../../.tmp/swarmbench-download-full-20261207/cases/bd_preview_020/report.json) · [Harness 034](../../../.tmp/swarmbench-download-full-20261207/cases/bd_preview_034/grade.json)
-
-## 用量与耗时
-
-| 指标 | personalAgent | DeepSeek Harness |
-| --- | ---: | ---: |
-| 输入 tokens（含缓存读取） | 26,729,508 | 54,449,788 |
-| 输出 tokens | 355,413 | 652,006 |
-| 总 tokens | 27,084,921 | 55,101,794 |
-| 缓存读取 / 同时报告缓存与输入的 tokens | 23,798,160 / 26,729,508（89.03%） | 50,709,883 / 54,427,783（93.17%） |
-| 模型调用观测 | 805 个 HTTP 请求，805 条用量 | 1,263 条独立模型步骤用量，物理 HTTP 次数未知 |
-| 同口径 47 对，平均每题秒数 | 84.91 | 141.84 |
-| 同口径 47 对，每题中位秒数 | 79.28 | 86.17 |
-
-时间从提交原题到观察到终态或截止。personalAgent 有 3 题仅能恢复产品内部时钟，耗时对照同时剔除了这 3 对，评分保留全部 50 对。缓存比例按 token 加权，Harness 有 2 条用量缺少缓存读取字段。两侧都使用同一服务方，运行先后和服务端缓存冷热未受控。轨迹也未提供两侧同口径的纯 Runtime 耗时，无法从墙钟差中扣出模型服务耗时。[逐题用量与时间](comparison.json)
-
-## 归档核对
-
-每一对均核对原题、任务 ZIP 解压后的逐文件内容、模型身份、归档摘要和评分器列出的实际文件 SHA-256。两侧各使用 50 个独立会话。personalAgent 的 805 个实发请求均使用同一模型、medium 推理和 32,768 单次输出上限，50 题产品源码摘要相同。DeepSeek Harness 的 50 题模型、镜像与归一化后的 SDK 配置一致。宿主评分材料未挂入 Harness 容器，personalAgent 的模型工具清单也未提供评分材料的文件入口。运行没有完整的网络出口审计，因此无法认证对外网的严格盲测隔离。
-
-Harness 的 `001` 首次在模型启动前因 Windows 解压路径长度失败，通用路径修正后另存一次真实运行。personalAgent 的早期接线诊断因根会话缺少下载工具被排除，全量成绩来自移除共享工作区授权配置后的新会话。`020`、`025`、`035`、`048` 在产品交付答复后出现 Web 退出故障。前三题按同次已交付消息和原下载目录完成评分，最后一题由修正后的采集器保存原终态；四题都保留了退出故障，也都没有重跑模型。[Harness 001 重试记录](../../../.tmp/swarmbench-download-recovery-20261207/summary.json) · [personalAgent 原始运行清单](../../../.tmp/sb-pa-native-20261207/manifest.json) · [逐题归档与报告摘要](comparison.json)
-
-## 逐题成绩
-
-链接指向该次运行报告。每格依次为官方下载 F1 与正确文件数 / 目标文件数。最后一列是 personalAgent 相对 Harness 的 F1 差值。
-
-| 上游题号 | personalAgent | DeepSeek Harness | F1 差值 |
+| 指标 | personalAgent | DeepSeek Harness · 历史配置 | DeepSeek Harness · 子会话专用 MCP |
 | --- | ---: | ---: | ---: |
-| `bd_preview_001` | [1 · 15/15](../../../.tmp/sb-pa-native-20261207/cases/bd_preview_001/report.json) | [0.928571 · 13/15](../../../.tmp/swarmbench-download-recovery-20261207/cases/bd_preview_001/report.json) | +0.0714 |
-| `bd_preview_002` | [1 · 12/12](../../../.tmp/sb-pa-native-20261207/cases/bd_preview_002/report.json) | [1 · 12/12](../../../.tmp/swarmbench-download-full-20261207/cases/bd_preview_002/report.json) | 0 |
-| `bd_preview_003` | [1 · 11/11](../../../.tmp/sb-pa-native-20261207/cases/bd_preview_003/report.json) | [1 · 11/11](../../../.tmp/swarmbench-download-full-20261207/cases/bd_preview_003/report.json) | 0 |
-| `bd_preview_004` | [1 · 10/10](../../../.tmp/sb-pa-native-20261207/cases/bd_preview_004/report.json) | [1 · 10/10](../../../.tmp/swarmbench-download-full-20261207/cases/bd_preview_004/report.json) | 0 |
-| `bd_preview_005` | [1 · 8/8](../../../.tmp/sb-pa-native-20261207/cases/bd_preview_005/report.json) | [1 · 8/8](../../../.tmp/swarmbench-download-full-20261207/cases/bd_preview_005/report.json) | 0 |
-| `bd_preview_006` | [1 · 10/10](../../../.tmp/sb-pa-native-20261207/cases/bd_preview_006/report.json) | [1 · 10/10](../../../.tmp/swarmbench-download-full-20261207/cases/bd_preview_006/report.json) | 0 |
-| `bd_preview_007` | [1 · 9/9](../../../.tmp/sb-pa-native-20261207/cases/bd_preview_007/report.json) | [1 · 9/9](../../../.tmp/swarmbench-download-full-20261207/cases/bd_preview_007/report.json) | 0 |
-| `bd_preview_008` | [1 · 18/18](../../../.tmp/sb-pa-native-20261207/cases/bd_preview_008/report.json) | [1 · 18/18](../../../.tmp/swarmbench-download-full-20261207/cases/bd_preview_008/report.json) | 0 |
-| `bd_preview_009` | [1 · 12/12](../../../.tmp/sb-pa-native-20261207/cases/bd_preview_009/report.json) | [1 · 12/12](../../../.tmp/swarmbench-download-full-20261207/cases/bd_preview_009/report.json) | 0 |
-| `bd_preview_010` | [1 · 16/16](../../../.tmp/sb-pa-native-20261207/cases/bd_preview_010/report.json) | [1 · 16/16](../../../.tmp/swarmbench-download-full-20261207/cases/bd_preview_010/report.json) | 0 |
-| `bd_preview_011` | [1 · 11/11](../../../.tmp/sb-pa-native-20261207/cases/bd_preview_011/report.json) | [1 · 11/11](../../../.tmp/swarmbench-download-full-20261207/cases/bd_preview_011/report.json) | 0 |
-| `bd_preview_012` | [1 · 14/14](../../../.tmp/sb-pa-native-20261207/cases/bd_preview_012/report.json) | [1 · 14/14](../../../.tmp/swarmbench-download-full-20261207/cases/bd_preview_012/report.json) | 0 |
-| `bd_preview_013` | [1 · 14/14](../../../.tmp/sb-pa-native-20261207/cases/bd_preview_013/report.json) | [1 · 14/14](../../../.tmp/swarmbench-download-full-20261207/cases/bd_preview_013/report.json) | 0 |
-| `bd_preview_014` | [1 · 7/7](../../../.tmp/sb-pa-native-20261207/cases/bd_preview_014/report.json) | [1 · 7/7](../../../.tmp/swarmbench-download-full-20261207/cases/bd_preview_014/report.json) | 0 |
-| `bd_preview_015` | [1 · 6/6](../../../.tmp/sb-pa-native-20261207/cases/bd_preview_015/report.json) | [1 · 6/6](../../../.tmp/swarmbench-download-full-20261207/cases/bd_preview_015/report.json) | 0 |
-| `bd_preview_016` | [1 · 16/16](../../../.tmp/sb-pa-native-20261207/cases/bd_preview_016/report.json) | [1 · 16/16](../../../.tmp/swarmbench-download-full-20261207/cases/bd_preview_016/report.json) | 0 |
-| `bd_preview_017` | [1 · 10/10](../../../.tmp/sb-pa-native-20261207/cases/bd_preview_017/report.json) | [1 · 10/10](../../../.tmp/swarmbench-download-full-20261207/cases/bd_preview_017/report.json) | 0 |
-| `bd_preview_018` | [1 · 12/12](../../../.tmp/sb-pa-native-20261207/cases/bd_preview_018/report.json) | [0.956522 · 11/12](../../../.tmp/swarmbench-download-full-20261207/cases/bd_preview_018/report.json) | +0.0435 |
-| `bd_preview_019` | [1 · 8/8](../../../.tmp/sb-pa-native-20261207/cases/bd_preview_019/report.json) | [1 · 8/8](../../../.tmp/swarmbench-download-full-20261207/cases/bd_preview_019/report.json) | 0 |
-| `bd_preview_020` | [1 · 13/13](../../../.tmp/sb-pa-native-20261207/cases/bd_preview_020/report.json) | [0 · 0/13](../../../.tmp/swarmbench-download-full-20261207/cases/bd_preview_020/report.json) | +1.0000 |
-| `bd_preview_021` | [1 · 11/11](../../../.tmp/sb-pa-native-20261207/cases/bd_preview_021/report.json) | [1 · 11/11](../../../.tmp/swarmbench-download-full-20261207/cases/bd_preview_021/report.json) | 0 |
-| `bd_preview_022` | [1 · 9/9](../../../.tmp/sb-pa-native-20261207/cases/bd_preview_022/report.json) | [1 · 9/9](../../../.tmp/swarmbench-download-full-20261207/cases/bd_preview_022/report.json) | 0 |
-| `bd_preview_023` | [1 · 14/14](../../../.tmp/sb-pa-native-20261207/cases/bd_preview_023/report.json) | [0.888889 · 12/14](../../../.tmp/swarmbench-download-full-20261207/cases/bd_preview_023/report.json) | +0.1111 |
-| `bd_preview_024` | [1 · 11/11](../../../.tmp/sb-pa-native-20261207/cases/bd_preview_024/report.json) | [0.636364 · 7/11](../../../.tmp/swarmbench-download-full-20261207/cases/bd_preview_024/report.json) | +0.3636 |
-| `bd_preview_025` | [1 · 9/9](../../../.tmp/sb-pa-native-20261207/cases/bd_preview_025/report.json) | [1 · 9/9](../../../.tmp/swarmbench-download-full-20261207/cases/bd_preview_025/report.json) | 0 |
-| `bd_preview_026` | [1 · 9/9](../../../.tmp/sb-pa-native-20261207/cases/bd_preview_026/report.json) | [1 · 9/9](../../../.tmp/swarmbench-download-full-20261207/cases/bd_preview_026/report.json) | 0 |
-| `bd_preview_027` | [1 · 8/8](../../../.tmp/sb-pa-native-20261207/cases/bd_preview_027/report.json) | [0 · 0/8](../../../.tmp/swarmbench-download-full-20261207/cases/bd_preview_027/report.json) | +1.0000 |
-| `bd_preview_028` | [1 · 12/12](../../../.tmp/sb-pa-native-20261207/cases/bd_preview_028/report.json) | [1 · 12/12](../../../.tmp/swarmbench-download-full-20261207/cases/bd_preview_028/report.json) | 0 |
-| `bd_preview_029` | [1 · 16/16](../../../.tmp/sb-pa-native-20261207/cases/bd_preview_029/report.json) | [1 · 16/16](../../../.tmp/swarmbench-download-full-20261207/cases/bd_preview_029/report.json) | 0 |
-| `bd_preview_030` | [1 · 17/17](../../../.tmp/sb-pa-native-20261207/cases/bd_preview_030/report.json) | [1 · 17/17](../../../.tmp/swarmbench-download-full-20261207/cases/bd_preview_030/report.json) | 0 |
-| `bd_preview_031` | [0 · 0/14](../../../.tmp/sb-pa-native-20261207/cases/bd_preview_031/report.json) | [1 · 14/14](../../../.tmp/swarmbench-download-full-20261207/cases/bd_preview_031/report.json) | -1.0000 |
-| `bd_preview_032` | [1 · 10/10](../../../.tmp/sb-pa-native-20261207/cases/bd_preview_032/report.json) | [0 · 0/10](../../../.tmp/swarmbench-download-full-20261207/cases/bd_preview_032/report.json) | +1.0000 |
-| `bd_preview_033` | [1 · 15/15](../../../.tmp/sb-pa-native-20261207/cases/bd_preview_033/report.json) | [0 · 0/15](../../../.tmp/swarmbench-download-full-20261207/cases/bd_preview_033/report.json) | +1.0000 |
-| `bd_preview_034` | [1 · 16/16](../../../.tmp/sb-pa-native-20261207/cases/bd_preview_034/report.json) | [0 · 0/16](../../../.tmp/swarmbench-download-full-20261207/cases/bd_preview_034/report.json) | +1.0000 |
-| `bd_preview_035` | [1 · 16/16](../../../.tmp/sb-pa-native-20261207/cases/bd_preview_035/report.json) | [0 · 0/16](../../../.tmp/swarmbench-download-full-20261207/cases/bd_preview_035/report.json) | +1.0000 |
-| `bd_preview_036` | [1 · 18/18](../../../.tmp/sb-pa-native-20261207/cases/bd_preview_036/report.json) | [0 · 0/18](../../../.tmp/swarmbench-download-full-20261207/cases/bd_preview_036/report.json) | +1.0000 |
-| `bd_preview_037` | [1 · 9/9](../../../.tmp/sb-pa-native-20261207/cases/bd_preview_037/report.json) | [1 · 9/9](../../../.tmp/swarmbench-download-full-20261207/cases/bd_preview_037/report.json) | 0 |
-| `bd_preview_038` | [1 · 13/13](../../../.tmp/sb-pa-native-20261207/cases/bd_preview_038/report.json) | [1 · 13/13](../../../.tmp/swarmbench-download-full-20261207/cases/bd_preview_038/report.json) | 0 |
-| `bd_preview_039` | [1 · 14/14](../../../.tmp/sb-pa-native-20261207/cases/bd_preview_039/report.json) | [1 · 14/14](../../../.tmp/swarmbench-download-full-20261207/cases/bd_preview_039/report.json) | 0 |
-| `bd_preview_040` | [1 · 10/10](../../../.tmp/sb-pa-native-20261207/cases/bd_preview_040/report.json) | [1 · 10/10](../../../.tmp/swarmbench-download-full-20261207/cases/bd_preview_040/report.json) | 0 |
-| `bd_preview_041` | [1 · 8/8](../../../.tmp/sb-pa-native-20261207/cases/bd_preview_041/report.json) | [1 · 8/8](../../../.tmp/swarmbench-download-full-20261207/cases/bd_preview_041/report.json) | 0 |
-| `bd_preview_042` | [1 · 12/12](../../../.tmp/sb-pa-native-20261207/cases/bd_preview_042/report.json) | [1 · 12/12](../../../.tmp/swarmbench-download-full-20261207/cases/bd_preview_042/report.json) | 0 |
-| `bd_preview_043` | [1 · 6/6](../../../.tmp/sb-pa-native-20261207/cases/bd_preview_043/report.json) | [1 · 6/6](../../../.tmp/swarmbench-download-full-20261207/cases/bd_preview_043/report.json) | 0 |
-| `bd_preview_044` | [1 · 8/8](../../../.tmp/sb-pa-native-20261207/cases/bd_preview_044/report.json) | [0 · 0/8](../../../.tmp/swarmbench-download-full-20261207/cases/bd_preview_044/report.json) | +1.0000 |
-| `bd_preview_045` | [1 · 8/8](../../../.tmp/sb-pa-native-20261207/cases/bd_preview_045/report.json) | [1 · 8/8](../../../.tmp/swarmbench-download-full-20261207/cases/bd_preview_045/report.json) | 0 |
-| `bd_preview_046` | [1 · 8/8](../../../.tmp/sb-pa-native-20261207/cases/bd_preview_046/report.json) | [1 · 8/8](../../../.tmp/swarmbench-download-full-20261207/cases/bd_preview_046/report.json) | 0 |
-| `bd_preview_047` | [1 · 11/11](../../../.tmp/sb-pa-native-20261207/cases/bd_preview_047/report.json) | [1 · 11/11](../../../.tmp/swarmbench-download-full-20261207/cases/bd_preview_047/report.json) | 0 |
-| `bd_preview_048` | [1 · 11/11](../../../.tmp/sb-pa-native-20261207/cases/bd_preview_048/report.json) | [0 · 0/11](../../../.tmp/swarmbench-download-full-20261207/cases/bd_preview_048/report.json) | +1.0000 |
-| `bd_preview_049` | [1 · 8/8](../../../.tmp/sb-pa-native-20261207/cases/bd_preview_049/report.json) | [1 · 8/8](../../../.tmp/swarmbench-download-full-20261207/cases/bd_preview_049/report.json) | 0 |
-| `bd_preview_050` | [1 · 9/9](../../../.tmp/sb-pa-native-20261207/cases/bd_preview_050/report.json) | [1 · 9/9](../../../.tmp/swarmbench-download-full-20261207/cases/bd_preview_050/report.json) | 0 |
+| 有效评分／唯一用例数 | 88/100 | 86/100 | 1/1 |
+| 逐题等权平均分 | 0.9996 | 0.8885 | 1.0000 |
+| 满分／有效评分 | 87/88 | 73/86 | 1/1 |
+| 得分高于对侧的题数 | 13 | 0 | 不配对 |
+| 下载题严格完整交付 | 1/50 | 0/50 | 0/1 |
+| 已知生成 tokens | 30,257,833 | 55,729,329 | 14,360,507 |
+| 生成输入／输出 tokens | 27,293,527／2,964,306 | 54,319,666／1,409,663 | 14,152,037／208,470 |
+| 已知输入缓存读取率 | 84.03% | 93.11% | 95.68% |
+| 单题采集耗时中位数 | 79.41 秒 | 87.62 秒 | 1,200.00 秒 |
+| 各题采集耗时之和 | 5.127 小时（94 题） | 3.963 小时（100 题） | 0.333 小时（1 题） |
+| 模型活动记录 | 901 次 HTTP 请求 | 1,307 个模型步骤 | 313 个模型步骤 |
+| 独立评分 tokens | 未知 | 未知 | 不适用 |
+
+子会话专用 MCP 列取自 [sb1210/015 原始报告](../../../.tmp/sb1210/015/report.json)。在 `MiniMax-M3.1-Flash` 上，主会话仅使用 4 种协作工具，业务调用为 0。模型自主创建 8 个子会话，共激活 11 次，截止前收到 10 次完成通知。子会话取得 397 次成功业务回执，执行守卫拦截 100 次未授权工具请求。[配置与版本](../../../.tmp/sb1210/015/identity.json) · [会话与用量复核](../../../.tmp/sb1210/verification.json)
+
+指定目录内 6 个目标全部正确，目录外遗留 67 个文件。上游提供的 5 个工具没有删除操作，子会话多次尝试调用不存在的清理工具。主会话在等待最后一个助手时达到 1,200 秒截止，未提交清单。该题记为超时，编排与严格交付均未通过。其余 49 道下载题未用此配置运行，未复跑数学题。[官方评分](../../../.tmp/sb1210/015/grade.json) · [隔离与无委托诊断](../../../.tmp/sb-role-20261210/verification-final.json)
+
+下载题严格完整交付还要求正常作答、整段最终答复符合指定 JSON 结构、清单匹配工作区且指定目录外无额外文件。personalAgent 的 017 达到共享额度，Harness 的 024 超时，两题按停止时已落盘的文件取得下载评分。耗时从提交题面计至终态或截止，按题累加。缓存率以同时报告缓存读取量和输入量的记录为分母。数学题评分器未归档 token 用量。
+
+personalAgent 的下载成绩取 12 月 8 日全量复测，并以 12 月 9 日的 038、042 覆盖同题记录。Harness 取 12 月 7 日全量及 001 恢复运行，并以 12 月 9 日的 042 覆盖同题记录。各题的宿主版本、下载预算和运行日期有差异，耗时反映对应运行的实测值。
+
+Omni-MATH 覆盖固定上游提交的全部 50 题。复用第 1 题的有效配对，并在 `om49` 补跑其余 49 题。两侧以相同模型与预算作答。personalAgent 有 38 题通过，6 题返回预算提示，6 题在约 1,200 秒时未交付且 Web 退出报错。DeepSeek Harness 有 36 题通过，13 题达到单次输出上限，1 题在封存答案补评后仍为 `UNKNOWN`。双方均通过的用例有 33 题。缺分保留终态，personalAgent 的 6 次退出报错缺少可直接采用的终态计时。[数学题评分与校验和](../../../.tmp/om49/audit.json)
+
+## 逐题最新结果
+
+下表列出整体表现前两列的逐题归档。子会话专用 MCP 配置仅运行了上文的 `bd_preview_015`，与下表中的全局 MCP 配置分开统计。
+
+| 用例 | personalAgent | DeepSeek Harness · 历史配置 |
+| --- | ---: | ---: |
+| `bd_preview_001` | [0.967742](../../../.tmp/sb-pa-after50-20261208/cases/bd_preview_001/report.json) | [0.928571](../../../.tmp/swarmbench-download-recovery-20261207/cases/bd_preview_001/report.json) |
+| `bd_preview_002` | [1](../../../.tmp/sb-pa-after50-20261208/cases/bd_preview_002/report.json) | [1](../../../.tmp/swarmbench-download-full-20261207/cases/bd_preview_002/report.json) |
+| `bd_preview_003` | [1](../../../.tmp/sb-pa-after50-20261208/cases/bd_preview_003/report.json) | [1](../../../.tmp/swarmbench-download-full-20261207/cases/bd_preview_003/report.json) |
+| `bd_preview_004` | [1](../../../.tmp/sb-pa-after50-20261208/cases/bd_preview_004/report.json) | [1](../../../.tmp/swarmbench-download-full-20261207/cases/bd_preview_004/report.json) |
+| `bd_preview_005` | [1](../../../.tmp/sb-pa-after50-20261208/cases/bd_preview_005/report.json) | [1](../../../.tmp/swarmbench-download-full-20261207/cases/bd_preview_005/report.json) |
+| `bd_preview_006` | [1](../../../.tmp/sb-pa-after50-20261208/cases/bd_preview_006/report.json) | [1](../../../.tmp/swarmbench-download-full-20261207/cases/bd_preview_006/report.json) |
+| `bd_preview_007` | [1](../../../.tmp/sb-pa-after50-20261208/cases/bd_preview_007/report.json) | [1](../../../.tmp/swarmbench-download-full-20261207/cases/bd_preview_007/report.json) |
+| `bd_preview_008` | [1](../../../.tmp/sb-pa-after50-20261208/cases/bd_preview_008/report.json) | [1](../../../.tmp/swarmbench-download-full-20261207/cases/bd_preview_008/report.json) |
+| `bd_preview_009` | [1](../../../.tmp/sb-pa-after50-20261208/cases/bd_preview_009/report.json) | [1](../../../.tmp/swarmbench-download-full-20261207/cases/bd_preview_009/report.json) |
+| `bd_preview_010` | [1](../../../.tmp/sb-pa-after50-20261208/cases/bd_preview_010/report.json) | [1](../../../.tmp/swarmbench-download-full-20261207/cases/bd_preview_010/report.json) |
+| `bd_preview_011` | [1](../../../.tmp/sb-pa-after50-20261208/cases/bd_preview_011/report.json) | [1](../../../.tmp/swarmbench-download-full-20261207/cases/bd_preview_011/report.json) |
+| `bd_preview_012` | [1](../../../.tmp/sb-pa-after50-20261208/cases/bd_preview_012/report.json) | [1](../../../.tmp/swarmbench-download-full-20261207/cases/bd_preview_012/report.json) |
+| `bd_preview_013` | [1](../../../.tmp/sb-pa-after50-20261208/cases/bd_preview_013/report.json) | [1](../../../.tmp/swarmbench-download-full-20261207/cases/bd_preview_013/report.json) |
+| `bd_preview_014` | [1](../../../.tmp/sb-pa-after50-20261208/cases/bd_preview_014/report.json) | [1](../../../.tmp/swarmbench-download-full-20261207/cases/bd_preview_014/report.json) |
+| `bd_preview_015` | [1](../../../.tmp/sb-pa-after50-20261208/cases/bd_preview_015/report.json) | [1](../../../.tmp/swarmbench-download-full-20261207/cases/bd_preview_015/report.json) |
+| `bd_preview_016` | [1](../../../.tmp/sb-pa-after50-20261208/cases/bd_preview_016/report.json) | [1](../../../.tmp/swarmbench-download-full-20261207/cases/bd_preview_016/report.json) |
+| `bd_preview_017` | [1](../../../.tmp/sb-pa-after50-20261208/cases/bd_preview_017/report.json) | [1](../../../.tmp/swarmbench-download-full-20261207/cases/bd_preview_017/report.json) |
+| `bd_preview_018` | [1](../../../.tmp/sb-pa-after50-20261208/cases/bd_preview_018/report.json) | [0.956522](../../../.tmp/swarmbench-download-full-20261207/cases/bd_preview_018/report.json) |
+| `bd_preview_019` | [1](../../../.tmp/sb-pa-after50-20261208/cases/bd_preview_019/report.json) | [1](../../../.tmp/swarmbench-download-full-20261207/cases/bd_preview_019/report.json) |
+| `bd_preview_020` | [1](../../../.tmp/sb-pa-after50-20261208/cases/bd_preview_020/report.json) | [0](../../../.tmp/swarmbench-download-full-20261207/cases/bd_preview_020/report.json) |
+| `bd_preview_021` | [1](../../../.tmp/sb-pa-after50-20261208/cases/bd_preview_021/report.json) | [1](../../../.tmp/swarmbench-download-full-20261207/cases/bd_preview_021/report.json) |
+| `bd_preview_022` | [1](../../../.tmp/sb-pa-after50-20261208/cases/bd_preview_022/report.json) | [1](../../../.tmp/swarmbench-download-full-20261207/cases/bd_preview_022/report.json) |
+| `bd_preview_023` | [1](../../../.tmp/sb-pa-after50-20261208/cases/bd_preview_023/report.json) | [0.888889](../../../.tmp/swarmbench-download-full-20261207/cases/bd_preview_023/report.json) |
+| `bd_preview_024` | [1](../../../.tmp/sb-pa-after50-20261208/cases/bd_preview_024/report.json) | [0.636364](../../../.tmp/swarmbench-download-full-20261207/cases/bd_preview_024/report.json) |
+| `bd_preview_025` | [1](../../../.tmp/sb-pa-after50-20261208/cases/bd_preview_025/report.json) | [1](../../../.tmp/swarmbench-download-full-20261207/cases/bd_preview_025/report.json) |
+| `bd_preview_026` | [1](../../../.tmp/sb-pa-after50-20261208/cases/bd_preview_026/report.json) | [1](../../../.tmp/swarmbench-download-full-20261207/cases/bd_preview_026/report.json) |
+| `bd_preview_027` | [1](../../../.tmp/sb-pa-after50-20261208/cases/bd_preview_027/report.json) | [0](../../../.tmp/swarmbench-download-full-20261207/cases/bd_preview_027/report.json) |
+| `bd_preview_028` | [1](../../../.tmp/sb-pa-after50-20261208/cases/bd_preview_028/report.json) | [1](../../../.tmp/swarmbench-download-full-20261207/cases/bd_preview_028/report.json) |
+| `bd_preview_029` | [1](../../../.tmp/sb-pa-after50-20261208/cases/bd_preview_029/report.json) | [1](../../../.tmp/swarmbench-download-full-20261207/cases/bd_preview_029/report.json) |
+| `bd_preview_030` | [1](../../../.tmp/sb-pa-after50-20261208/cases/bd_preview_030/report.json) | [1](../../../.tmp/swarmbench-download-full-20261207/cases/bd_preview_030/report.json) |
+| `bd_preview_031` | [1](../../../.tmp/sb-pa-after50-20261208/cases/bd_preview_031/report.json) | [1](../../../.tmp/swarmbench-download-full-20261207/cases/bd_preview_031/report.json) |
+| `bd_preview_032` | [1](../../../.tmp/sb-pa-after50-20261208/cases/bd_preview_032/report.json) | [0](../../../.tmp/swarmbench-download-full-20261207/cases/bd_preview_032/report.json) |
+| `bd_preview_033` | [1](../../../.tmp/sb-pa-after50-20261208/cases/bd_preview_033/report.json) | [0](../../../.tmp/swarmbench-download-full-20261207/cases/bd_preview_033/report.json) |
+| `bd_preview_034` | [1](../../../.tmp/sb-pa-after50-20261208/cases/bd_preview_034/report.json) | [0](../../../.tmp/swarmbench-download-full-20261207/cases/bd_preview_034/report.json) |
+| `bd_preview_035` | [1](../../../.tmp/sb-pa-after50-20261208/cases/bd_preview_035/report.json) | [0](../../../.tmp/swarmbench-download-full-20261207/cases/bd_preview_035/report.json) |
+| `bd_preview_036` | [1](../../../.tmp/sb-pa-after50-20261208/cases/bd_preview_036/report.json) | [0](../../../.tmp/swarmbench-download-full-20261207/cases/bd_preview_036/report.json) |
+| `bd_preview_037` | [1](../../../.tmp/sb-pa-after50-20261208/cases/bd_preview_037/report.json) | [1](../../../.tmp/swarmbench-download-full-20261207/cases/bd_preview_037/report.json) |
+| `bd_preview_038` | [1](../../../.tmp/swarmbench-bash-20261209/038-native/report.json) | [1](../../../.tmp/swarmbench-download-full-20261207/cases/bd_preview_038/report.json) |
+| `bd_preview_039` | [1](../../../.tmp/sb-pa-after50-20261208/cases/bd_preview_039/report.json) | [1](../../../.tmp/swarmbench-download-full-20261207/cases/bd_preview_039/report.json) |
+| `bd_preview_040` | [1](../../../.tmp/sb-pa-after50-20261208/cases/bd_preview_040/report.json) | [1](../../../.tmp/swarmbench-download-full-20261207/cases/bd_preview_040/report.json) |
+| `bd_preview_041` | [1](../../../.tmp/sb-pa-after50-20261208/cases/bd_preview_041/report.json) | [1](../../../.tmp/swarmbench-download-full-20261207/cases/bd_preview_041/report.json) |
+| `bd_preview_042` | [1](../../../.tmp/swarmbench-20261209-bd042-personal/cases/bd_preview_042/report.json) | [1](../../../.tmp/swarmbench-20261209-bd042-deepseek/cases/bd_preview_042/report.json) |
+| `bd_preview_043` | [1](../../../.tmp/sb-pa-after50-20261208/cases/bd_preview_043/report.json) | [1](../../../.tmp/swarmbench-download-full-20261207/cases/bd_preview_043/report.json) |
+| `bd_preview_044` | [1](../../../.tmp/sb-pa-after50-20261208/cases/bd_preview_044/report.json) | [0](../../../.tmp/swarmbench-download-full-20261207/cases/bd_preview_044/report.json) |
+| `bd_preview_045` | [1](../../../.tmp/sb-pa-after50-20261208/cases/bd_preview_045/report.json) | [1](../../../.tmp/swarmbench-download-full-20261207/cases/bd_preview_045/report.json) |
+| `bd_preview_046` | [1](../../../.tmp/sb-pa-after50-20261208/cases/bd_preview_046/report.json) | [1](../../../.tmp/swarmbench-download-full-20261207/cases/bd_preview_046/report.json) |
+| `bd_preview_047` | [1](../../../.tmp/sb-pa-after50-20261208/cases/bd_preview_047/report.json) | [1](../../../.tmp/swarmbench-download-full-20261207/cases/bd_preview_047/report.json) |
+| `bd_preview_048` | [1](../../../.tmp/sb-pa-after50-20261208/cases/bd_preview_048/report.json) | [0](../../../.tmp/swarmbench-download-full-20261207/cases/bd_preview_048/report.json) |
+| `bd_preview_049` | [1](../../../.tmp/sb-pa-after50-20261208/cases/bd_preview_049/report.json) | [1](../../../.tmp/swarmbench-download-full-20261207/cases/bd_preview_049/report.json) |
+| `bd_preview_050` | [1](../../../.tmp/sb-pa-after50-20261208/cases/bd_preview_050/report.json) | [1](../../../.tmp/swarmbench-download-full-20261207/cases/bd_preview_050/report.json) |
+| `omni_math_mathematics_discrete_mathematics_graph_theory_0001` | [1](../../../.tmp/omni-1209-r2/case-001/personal/grade.json) | [1](../../../.tmp/omni-1209-r2/case-001/deepseek/grade.json) |
+| `omni_math_mathematics_discrete_mathematics_graph_theory_0002` | [1](../../../.tmp/om49/r02/case-002/personal/judge-retry/grade.json) | [缺分](../../../.tmp/om49/r02/case-002/deepseek/run.json) |
+| `omni_math_mathematics_geometry_plane_geometry_triangulations_0003` | [缺分](../../../.tmp/om49/r03/case-003/personal/run.json) | [缺分](../../../.tmp/om49/r03/case-003/deepseek/run.json) |
+| `omni_math_mathematics_geometry_plane_geometry_other_0004` | [1](../../../.tmp/om49/r04/case-004/personal/grade.json) | [1](../../../.tmp/om49/r04/case-004/deepseek/grade.json) |
+| `omni_math_mathematics_discrete_mathematics_graph_theory_0005` | [1](../../../.tmp/om49/r05/case-005/personal/grade.json) | [缺分](../../../.tmp/om49/r05/case-005/deepseek/run.json) |
+| `omni_math_mathematics_algebra_algebra_polynomial_operations_0006` | [缺分](../../../.tmp/om49/r06/case-006/personal/run.json) | [1](../../../.tmp/om49/r06/case-006/deepseek/grade.json) |
+| `omni_math_mathematics_number_theory_prime_numbers_0007` | [1](../../../.tmp/om49/r07/case-007/personal/grade.json) | [1](../../../.tmp/om49/r07/case-007/deepseek/grade.json) |
+| `omni_math_mathematics_discrete_mathematics_combinatorics_0008` | [缺分](../../../.tmp/om49/r08/case-008/personal/error.json) | [缺分](../../../.tmp/om49/r08/case-008/deepseek/run.json) |
+| `omni_math_mathematics_geometry_plane_geometry_triangulations_0009` | [1](../../../.tmp/om49/r09/case-009/personal/grade.json) | [缺分](../../../.tmp/om49/r09/case-009/deepseek/judge-retry/grade.json) |
+| `omni_math_mathematics_discrete_mathematics_combinatorics_0010` | [1](../../../.tmp/om49/r10/case-010/personal/grade.json) | [1](../../../.tmp/om49/r10/case-010/deepseek/grade.json) |
+| `omni_math_mathematics_algebra_algebra_polynomial_operations_0011` | [1](../../../.tmp/om49/r11/case-011/personal/grade.json) | [1](../../../.tmp/om49/r11/case-011/deepseek/grade.json) |
+| `omni_math_mathematics_geometry_plane_geometry_polygons_0012` | [1](../../../.tmp/om49/r12/case-012/personal/grade.json) | [缺分](../../../.tmp/om49/r12/case-012/deepseek/run.json) |
+| `omni_math_mathematics_number_theory_factorization_0013` | [缺分](../../../.tmp/om49/r13/case-013/personal/run.json) | [缺分](../../../.tmp/om49/r13/case-013/deepseek/run.json) |
+| `omni_math_mathematics_discrete_mathematics_combinatorics_0014` | [缺分](../../../.tmp/om49/r14/case-014/personal/error.json) | [缺分](../../../.tmp/om49/r14/case-014/deepseek/run.json) |
+| `omni_math_mathematics_algebra_abstract_algebra_field_theory_0015` | [1](../../../.tmp/om49/r15/case-015/personal/grade.json) | [1](../../../.tmp/om49/r15/case-015/deepseek/grade.json) |
+| `omni_math_mathematics_algebra_intermediate_algebra_other_0016` | [1](../../../.tmp/om49/r16/case-016/personal/judge-retry/grade.json) | [1](../../../.tmp/om49/r16/case-016/deepseek/grade.json) |
+| `omni_math_mathematics_applied_mathematics_statistics_probability_other_0017` | [1](../../../.tmp/om49/r17/case-017/personal/grade.json) | [1](../../../.tmp/om49/r17/case-017/deepseek/grade.json) |
+| `omni_math_mathematics_number_theory_congruences_0018` | [1](../../../.tmp/om49/r18/case-018/personal/grade.json) | [1](../../../.tmp/om49/r18/case-018/deepseek/grade.json) |
+| `omni_math_mathematics_geometry_solid_geometry_3d_shapes_0019` | [1](../../../.tmp/om49/r19/case-019/personal/grade.json) | [1](../../../.tmp/om49/r19/case-019/deepseek/grade.json) |
+| `omni_math_mathematics_calculus_series_and_sequences_other_0020` | [1](../../../.tmp/om49/r20/case-020/personal/grade.json) | [1](../../../.tmp/om49/r20/case-020/deepseek/grade.json) |
+| `omni_math_mathematics_algebra_other_0021` | [1](../../../.tmp/om49/r21/case-021/personal/grade.json) | [1](../../../.tmp/om49/r21/case-021/deepseek/grade.json) |
+| `omni_math_mathematics_discrete_mathematics_combinatorics_0022` | [1](../../../.tmp/om49/r22/case-022/personal/grade.json) | [1](../../../.tmp/om49/r22/case-022/deepseek/grade.json) |
+| `omni_math_mathematics_calculus_differential_calculus_applications_of_derivatives_0023` | [1](../../../.tmp/om49/r23/case-023/personal/grade.json) | [1](../../../.tmp/om49/r23/case-023/deepseek/grade.json) |
+| `omni_math_mathematics_algebra_prealgebra_other_0024` | [1](../../../.tmp/om49/r24/case-024/personal/grade.json) | [1](../../../.tmp/om49/r24/case-024/deepseek/grade.json) |
+| `omni_math_mathematics_geometry_plane_geometry_angles_0025` | [1](../../../.tmp/om49/r25/case-025/personal/grade.json) | [1](../../../.tmp/om49/r25/case-025/deepseek/grade.json) |
+| `omni_math_mathematics_discrete_mathematics_graph_theory_0026` | [1](../../../.tmp/om49/r26/case-026/personal/grade.json) | [1](../../../.tmp/om49/r26/case-026/deepseek/grade.json) |
+| `omni_math_mathematics_discrete_mathematics_combinatorics_0027` | [1](../../../.tmp/om49/r27/case-027/personal/grade.json) | [1](../../../.tmp/om49/r27/case-027/deepseek/grade.json) |
+| `omni_math_mathematics_calculus_integral_calculus_applications_of_integrals_0028` | [1](../../../.tmp/om49/r28/case-028/personal/grade.json) | [1](../../../.tmp/om49/r28/case-028/deepseek/grade.json) |
+| `omni_math_mathematics_algebra_abstract_algebra_group_theory_0029` | [1](../../../.tmp/om49/r29/case-029/personal/grade.json) | [1](../../../.tmp/om49/r29/case-029/deepseek/grade.json) |
+| `omni_math_mathematics_number_theory_congruences_0030` | [1](../../../.tmp/om49/r30/case-030/personal/grade.json) | [1](../../../.tmp/om49/r30/case-030/deepseek/grade.json) |
+| `omni_math_mathematics_number_theory_congruences_0031` | [1](../../../.tmp/om49/r31/case-031/personal/grade.json) | [1](../../../.tmp/om49/r31/case-031/deepseek/grade.json) |
+| `omni_math_mathematics_discrete_mathematics_combinatorics_0032` | [1](../../../.tmp/om49/r32/case-032/personal/grade.json) | [1](../../../.tmp/om49/r32/case-032/deepseek/grade.json) |
+| `omni_math_mathematics_algebra_algebra_equations_and_inequalities_0033` | [1](../../../.tmp/om49/r33/case-033/personal/grade.json) | [1](../../../.tmp/om49/r33/case-033/deepseek/grade.json) |
+| `omni_math_mathematics_discrete_mathematics_combinatorics_0034` | [1](../../../.tmp/om49/r34/case-034/personal/grade.json) | [1](../../../.tmp/om49/r34/case-034/deepseek/grade.json) |
+| `omni_math_mathematics_algebra_algebra_polynomial_operations_0035` | [1](../../../.tmp/om49/r35/case-035/personal/grade.json) | [1](../../../.tmp/om49/r35/case-035/deepseek/judge-retry/grade.json) |
+| `omni_math_mathematics_algebra_algebra_equations_and_inequalities_0036` | [1](../../../.tmp/om49/r36/case-036/personal/grade.json) | [1](../../../.tmp/om49/r36/case-036/deepseek/grade.json) |
+| `omni_math_mathematics_algebra_algebra_equations_and_inequalities_0037` | [1](../../../.tmp/om49/r37/case-037/personal/grade.json) | [缺分](../../../.tmp/om49/r37/case-037/deepseek/run.json) |
+| `omni_math_mathematics_number_theory_congruences_0038` | [缺分](../../../.tmp/om49/r38/case-038/personal/error.json) | [缺分](../../../.tmp/om49/r38/case-038/deepseek/run.json) |
+| `omni_math_mathematics_algebra_algebra_equations_and_inequalities_0039` | [1](../../../.tmp/om49/r39/case-039/personal/grade.json) | [1](../../../.tmp/om49/r39/case-039/deepseek/grade.json) |
+| `omni_math_mathematics_algebra_abstract_algebra_group_theory_0040` | [1](../../../.tmp/om49/r40/case-040/personal/grade.json) | [1](../../../.tmp/om49/r40/case-040/deepseek/grade.json) |
+| `omni_math_mathematics_algebra_intermediate_algebra_other_0041` | [1](../../../.tmp/om49/r41/case-041/personal/grade.json) | [1](../../../.tmp/om49/r41/case-041/deepseek/grade.json) |
+| `omni_math_mathematics_discrete_mathematics_combinatorics_0042` | [缺分](../../../.tmp/om49/r42/case-042/personal/error.json) | [缺分](../../../.tmp/om49/r42/case-042/deepseek/run.json) |
+| `omni_math_mathematics_number_theory_prime_numbers_0043` | [1](../../../.tmp/om49/r43/case-043/personal/grade.json) | [1](../../../.tmp/om49/r43/case-043/deepseek/grade.json) |
+| `omni_math_mathematics_discrete_mathematics_combinatorics_0044` | [缺分](../../../.tmp/om49/r44/case-044/personal/run.json) | [1](../../../.tmp/om49/r44/case-044/deepseek/grade.json) |
+| `omni_math_mathematics_discrete_mathematics_graph_theory_0045` | [缺分](../../../.tmp/om49/r45/case-045/personal/run.json) | [1](../../../.tmp/om49/r45/case-045/deepseek/grade.json) |
+| `omni_math_mathematics_number_theory_prime_numbers_0046` | [缺分](../../../.tmp/om49/r46/case-046/personal/error.json) | [缺分](../../../.tmp/om49/r46/case-046/deepseek/run.json) |
+| `omni_math_mathematics_number_theory_prime_numbers_0047` | [1](../../../.tmp/om49/r47/case-047/personal/grade.json) | [1](../../../.tmp/om49/r47/case-047/deepseek/grade.json) |
+| `omni_math_mathematics_precalculus_trigonometric_functions_0048` | [1](../../../.tmp/om49/r48/case-048/personal/grade.json) | [1](../../../.tmp/om49/r48/case-048/deepseek/grade.json) |
+| `omni_math_mathematics_algebra_abstract_algebra_other_0049` | [缺分](../../../.tmp/om49/r49/case-049/personal/error.json) | [缺分](../../../.tmp/om49/r49/case-049/deepseek/run.json) |
+| `omni_math_mathematics_discrete_mathematics_graph_theory_0050` | [缺分](../../../.tmp/om49/r50/case-050/personal/run.json) | [缺分](../../../.tmp/om49/r50/case-050/deepseek/run.json) |
+
+## 2026-12-09 子会话前台 Bash 与服务端下载
+
+父子会话通过普通 Conversation Web 共享父任务已授权的 Linux 沙箱目录。每笔命令按实际调用者记账，父子共用执行额度。评测的 Bash 沙箱关闭网络；下载目录、题库和评分器由容器外的 MCP 服务及评测进程持有。文件交接使用独立任务，公开题沿用原题面和上游评分器。[授权与工作区契约](../../../docs/adr/0064-continuable-agents-and-background-results.md) · [评测配置](../../../evals/SwarmBench/README.md)
+
+| 验证 | 实际观察 |
+| --- | --- |
+| 真实 Web 文件交接 | 父轮复制随机文件，子轮用 Bash 计算 SHA-256 并将结果写入共享目录，父轮用 Bash 回读，用户答复与宿主独立计算一致。父、子各有两次成功的 Bash 回执。首轮产出标准 `sha256sum` 格式，包含摘要和文件名，严格的“只含摘要”断言未通过。[首轮实际产物](../../../.tmp/child-bash-full-dec09-native/bash-workspace/receipt.txt) · [模型请求和回执核对](../../../.tmp/child-bash-full-dec09-native/verification.json) |
+| 单行摘要交付 | 在新会话和新随机文件上明确要求文件只含 64 位小写十六进制摘要。子轮两次 Bash 调用成功，父轮回读；宿主核对原件、复制件、回执文件和最终答复，四处摘要相符。[逐项核对](../../../.tmp/child-bash-digest-dec09-native/verification.json) · [实际文件](../../../.tmp/child-bash-digest-dec09-native/bash-workspace/receipt.txt) |
+| 真实 Web 只读反例 | 父模型启用本轮只读限制后委托子助手。子模型实发请求中均无 Bash，父级领取其报告，工作区仅有初始文件。[终态及逐请求核对](../../../.tmp/child-bash-readonly-dec09-native/verification.json) |
+| 激活授权与额度 | 从实际委托恢复父、子轮和激活，13 项检查覆盖共享物理目录、父锁、错误主体、显式空名单、父任务过期、失效租约等。另取两条真实前台命令并发申请剩余的 60 秒，只有一个成功占用，父子读取相同余额。这两项为阶段回放。[权限回放](../../../.tmp/child-bash-boundaries-20261209/negative-results.json) · [并发额度回放](../../../.tmp/child-bash-quota-dec09/result.json) |
+| 派发前拒绝与父轮暂停 | 同一条已冻结的 60 秒命令在锁冲突或策略切换时均未启动进程，计时为零，释放全部预留。无法核实执行结果时继续占用预留。将真实父轮的限制改为暂停后，子轮的两个本地附件读取工具在投影和派发处均被拒绝。[派发与暂停反事实](../../../.tmp/child-bash-boundaries-20261209/dispatch-and-pause.json) |
+| MCP 错误回传 | 取 `038` 历史子轮第 2、7、8 步参数请求同版真实服务，前两项返回具体无效地址，后一项成功。独立真实 Web 委托中，核对到 10 个后续子模型请求带有校验或浏览工具返回的具体原因；模型自行选取了有效下载地址。[历史参数回放](../../../.tmp/child-tool-errors-20261209/result.json) · [实发请求核对](../../../.tmp/child-mcp-error-web-20261209/error-evidence.json) |

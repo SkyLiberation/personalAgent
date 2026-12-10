@@ -17,14 +17,14 @@ from personal_agent.kernel.contracts.derivation import canonical_digest
 from personal_agent.kernel.contracts.scope import ExecutionScope
 from personal_agent.kernel.prompt_registry import PromptCatalog
 
-from .bash_authorization import require_bash_authorization
+from .bash_authorization import delegated_bash_parent, require_bash_authorization
 from .budget import ConversationBudget, deadline_elapsed, execution_budget
 from .todo import TodoItemRef
 from .errors import ConversationOperationConflict, ConversationTurnBlocked
 from .execution_records import record_artifact_result
 from .models import (
     AcceptedArtifactToolRequest, AcceptedBashToolRequest, AcceptedToolRequest, ActionObservation, DecisionFeedback,
-    AcceptedWorkspaceEditToolRequest, InteractionTrace, ToolCallInterval, ToolCallProposal,
+    AcceptedWorkspaceEditToolRequest, DelegatedTurnSource, InteractionTrace, ToolCallInterval, ToolCallProposal,
 )
 from .ports import ConversationRevisionStore, InteractionArtifactPort
 from .resource_projection import readable_resource_refs
@@ -248,14 +248,18 @@ class _Bash(_DurableTool):
         self._sandbox_policies = sandbox_policies
 
     def has_execution_permission(self, trace: InteractionTrace | None) -> bool:
-        return trace is not None and trace.bash_profile_digest is not None
+        if trace is None or trace.bash_profile_digest is None:
+            return False
+        if isinstance(trace.input_source, DelegatedTurnSource):
+            return delegated_bash_parent(trace.input_source, self._authorization, self._journal) is not None
+        return True
 
     def visible(self, trace: InteractionTrace) -> bool:
         if not self.has_execution_permission(trace):
             return False
         budget = execution_budget(trace, self._journal, bash_jobs=self._jobs)
         if trace.bash_authorization_digest is not None:
-            require_bash_authorization(trace, self._authorization)
+            require_bash_authorization(trace, self._authorization, self._journal)
         elif (self._deployment is None or trace.principal != self._deployment.authorized_principal
               or trace.deployment_digest != self._deployment.deployment_digest):
             return False
@@ -276,12 +280,16 @@ class _Bash(_DurableTool):
         trace = self._journal.get(scope.turn_id)
         if trace is None or self._sandbox_policies is None:
             raise ConversationOperationConflict("Bash action requires a current conversation run with sandbox policies")
+        arguments = BashArgs.model_validate(action.arguments, context=self._prompts)
+        if isinstance(trace.input_source, DelegatedTurnSource) and (
+                arguments.run_in_background or not self.has_execution_permission(trace)):
+            raise PermissionError("当前委派任务没有此 Bash 执行授权")
         self._admission.accept_tool_request(
             execution_scope=scope, action_id=action.action_id, origin=call.origin, binding=action.binding,
-            arguments=BashArgs.model_validate(action.arguments, context=self._prompts),
+            arguments=arguments,
             todo_item=todo_item, interval=interval,
             bash_input_scope=self.input_scope(trace),
-            sandbox_policy=self._sandbox_policies.resolve(scope),
+            sandbox_policy=self._sandbox_policies.resolve_bash(scope),
         )
 
     def execution_record(self, trace: InteractionTrace, action_id: str) -> AcceptedBashToolRequest | None:

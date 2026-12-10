@@ -26,8 +26,18 @@ class ContextFact(BaseModel):
     target_turn_id: TurnId | None = None
 
 
+TEAM_PRODUCER = "agent_team"
+
+
 class InjectedContext(ContextFact):
     producer: ProducerId
+    # Team payload includes a runtime-authored sender envelope around up to 8000 characters.
+    text: str = Field(min_length=1, max_length=12_000)
+
+    def applies_to(self, trace: "InteractionTrace") -> bool:
+        if self.producer == TEAM_PRODUCER:
+            return self.target_turn_id == trace.turn_id and trace.final_message is None
+        return eligible(trace, self.target_turn_id)
 
 
 class ContextDelivery(BaseModel):
@@ -63,7 +73,7 @@ def new_step_facts(trace: "InteractionTrace", previous: "InteractionTrace | None
             or trace.model_decisions[:-1] != prior_decisions or trace.inputs[:len(before)] != before):
         raise ConversationOperationConflict("插件事实须随新模型请求接入")
     added = tuple(item.injected_context for item in facts[len(prior):])
-    if any(not eligible(trace, item.target_turn_id) for item in added):
+    if any(not item.applies_to(trace) for item in added):
         raise ConversationOperationConflict("插件事实超出当前轮次范围")
     return step.step_no, added
 
@@ -96,7 +106,7 @@ class MemoryContextInbox:
     def pending(self, trace: "InteractionTrace") -> tuple[InjectedContext, ...]:
         return tuple(item.pending for key, item in self._facts.items()
                      if key[:2] == (trace.principal, trace.session_id) and item.pending is not None
-                     and eligible(trace, item.pending.target_turn_id))[:16]
+                     and item.pending.applies_to(trace))[:16]
 
     def changes(self, trace: "InteractionTrace", previous: "InteractionTrace | None"):
         step, facts = new_step_facts(trace, previous)

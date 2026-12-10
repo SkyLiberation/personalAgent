@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Callable
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
@@ -114,6 +115,20 @@ class TurnObservationFact:
     waiting: bool
     deferred_closed: bool
     messages: tuple[VisibleMessage, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class IdleSessionFact:
+    sequence: int
+    tail: TurnObservationFact | None
+
+
+class SessionIdle(_Record):
+    session_id: SessionId
+    sequence: int
+    turn_id: TurnId | None
+    disposition: ConversationTurnDisposition | None
+    answer: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -256,6 +271,7 @@ class ObservationCursors(Protocol):
 
 
 class SessionObservationPort(Protocol):
+    def idle(self, principal: AuthenticatedPrincipal, session_id: SessionId) -> IdleSessionFact | None: ...
     def read(self, principal: AuthenticatedPrincipal, session_id: SessionId, after: int | None) -> SessionObservationRead: ...
     def history(self, principal: AuthenticatedPrincipal, session_id: SessionId) -> tuple[TurnObservationFact, ...]: ...
     def subscribe(self, principal: AuthenticatedPrincipal, session_id: SessionId,
@@ -272,6 +288,25 @@ class SessionObservation:
     def subscribe(self, principal: AuthenticatedPrincipal, session_id: SessionId,
                   hint: Callable[[], None]) -> AbstractContextManager[None]:
         return self._storage.subscribe(principal, session_id, hint)
+
+    async def wait(self, principal: AuthenticatedPrincipal, session_id: SessionId) -> SessionIdle:
+        loop = asyncio.get_running_loop()
+        changed = asyncio.Event()
+        with self.subscribe(principal, session_id, lambda: loop.call_soon_threadsafe(changed.set)):
+            while True:
+                changed.clear()
+                idle = await asyncio.to_thread(self._storage.idle, principal, session_id)
+                if idle is not None:
+                    turn = await asyncio.to_thread(self._project, idle.tail) if idle.tail else None
+                    reply = turn.active_reply if turn else None
+                    return SessionIdle(session_id=session_id, sequence=idle.sequence,
+                                       turn_id=turn.turn_id if turn else None,
+                                       disposition=turn.disposition if turn else None, answer=reply.text if reply else "")
+                # Another Web worker can commit to the shared journal without a local hint.
+                try:
+                    await asyncio.wait_for(changed.wait(), timeout=3)
+                except TimeoutError:
+                    continue
 
     def beginning(self, principal: AuthenticatedPrincipal, session_id: SessionId) -> str:
         return self._cursors.encode(principal, session_id, 0)

@@ -9,9 +9,10 @@ from personal_agent.kernel.contracts.background import CompletionNotice, Deferre
 from personal_agent.kernel.contracts.scope import ExecutionScope
 
 from .deferred_controls import AwaitResults
+from .budget import ConversationBudget
 from .deferred_results import AWAIT_RESULTS
 from .deferred_results import DeferredBudgetLimits, DeferredWait, parent_task, result_owner
-from .models import ActionObservation, InteractionInput, InteractionTrace, LoopBudgetPolicy
+from .models import ActionObservation, InteractionInput, InteractionTrace
 
 
 @dataclass(frozen=True, slots=True)
@@ -22,7 +23,7 @@ class DeferredStep:
 
 
 class DeferredConversation:
-    def __init__(self, journal, config: DeferredWorkConfig, budget: LoopBudgetPolicy) -> None:
+    def __init__(self, journal, config: DeferredWorkConfig, budget: ConversationBudget) -> None:
         self.journal = journal
         self.config = config
         self.budget = budget
@@ -33,11 +34,14 @@ class DeferredConversation:
             raise PermissionError("Deferred work requires its original parent task")
         return parent_task(trace)
 
-    def read_only(self, parent: ParentTaskBinding) -> bool:
+    def parent_trace(self, parent: ParentTaskBinding) -> InteractionTrace:
         trace = self.journal.get(parent.turn_id)
         if trace is None or (trace.principal, trace.session_id) != (parent.principal, parent.session_id):
             raise PermissionError("Deferred work requires its original parent turn")
-        return bool(trace.execution_restrictions)
+        return trace
+
+    def read_only(self, parent: ParentTaskBinding) -> bool:
+        return bool(self.parent_trace(parent).execution_restrictions)
 
     def step(self, trace: InteractionTrace) -> DeferredStep:
         parent = result_owner(trace)
@@ -53,10 +57,15 @@ class DeferredConversation:
         deadline = trace.deferred_deadline_at or datetime.now(UTC) + timedelta(seconds=self.config.deadline_seconds)
         if trace.run_deadline_at is not None:
             deadline = min(deadline, trace.run_deadline_at)
-        return DeferredBudgetLimits(max_total_tokens=self.budget.max_total_tokens,
-            max_steps=self.budget.max_model_turns, max_activations=self.config.max_active_agents,
-            max_total_activations=self.budget.max_agent_calls,
-            max_jobs=self.config.max_active_jobs, deadline_at=deadline, max_tool_calls=self.budget.max_tool_calls,
+        parent_limits = self.budget.limits
+        # Freeze the available session allowance at the first reservation. The Journal
+        # subsequently subtracts all sibling reservations and the parent's own usage.
+        token_limit = min(parent_limits.max_total_tokens, trace.usage.total_tokens +
+                          self.budget.remaining_model_tokens(trace, trace.usage))
+        return DeferredBudgetLimits(max_total_tokens=token_limit,
+            max_steps=parent_limits.max_model_turns, max_activations=self.config.max_active_agents,
+            max_total_activations=parent_limits.max_agent_calls,
+            max_jobs=self.config.max_active_jobs, deadline_at=deadline, max_tool_calls=parent_limits.max_tool_calls,
             job_result_delivery=self.config.job_result_delivery if self.config.max_result_wakeups else "quiet")
 
     def reserve(self, parent: ParentTaskBinding, work: DeferredWorkRef, *, tokens: int = 0, steps: int = 0,

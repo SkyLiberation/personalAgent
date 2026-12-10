@@ -71,4 +71,4 @@ Session 接受一条事件后，活跃进程即可读取。持久化后端另外
 
 用户想保留“按付款日统计”的分析，再从更改统计口径之前试一次“按开票日统计”。分叉（fork）创建独立会话，继承截至指定事件序号的日志前缀，包含截点本身。未指定截点时，核心 Session 使用源会话当时的最后一个事件。子会话记录继承边界，之后父子各自追加历史。[分叉入口](../../evals/agents/deepseek-harness/packages/core/session/src/index.ts) · [分叉历史构造](../../evals/agents/deepseek-harness/packages/core/session/src/fork.ts)
 
-分叉点如果恰好落在“模型说要写报告，工具还没返回”，子会话也需要完整可用的历史。它以 `forked` 闭合继承来的未完轮次，并为悬空调用补相应结果。**即使分支里没有工具开始记录，父会话也可能在截点之后完成写入。** 分叉复制的是对话历史的前缀，操作过的目录和外部系统仍有自己的状态。要在同一目录继续写，先看报告是否已经存在。子会话也不会接管父会话已领取但尚未开步的那批工作。[分叉边界用例](../../evals/agents/deepseek-harness/packages/core/session/tests/fork.spec.ts) · [分叉时的收件箱结算](../../evals/agents/deepseek-harness/packages/core/agent-loop/tests/inbox-settlement.spec.ts)
+分叉点如果恰好落在“模型说要写报告，工具还没返回”，子会话也需要完整可用的历史。它以 `forked` 闭合继承来的未完轮次，并为悬空调用补相应结果。**即使分支里没有工具开始记录，父会话也可能在截点之后完成写入。** 分叉复制的是对话历史的前缀，操作过的目录和外部系统仍有自己的状态。要在同一目录继续写，先看报告是否已经存在。子会话也不会接管父会话已领取但尚未开步的那批工作。[分叉边界用例](../../evals/agents/deepseek-harness/packages/core/session-store/tests/fork.spec.ts) · [分叉时的收件箱结算](../../evals/agents/deepseek-harness/packages/core/agent-loop/tests/inbox-settlement.spec.ts)

@@ -4,6 +4,8 @@
 
 ## 当前本地工具列表
 
+本地子会话从与父级相同的 MCP 注册表投影工具。普通委托继承的执行限制、共享工作区的路径授权和显式只读名单先于按需目录投影生效。子会话自行选择待加载的工具，加载回执记入本轮 Journal。[委托授权契约](../adr/0064-continuable-agents-and-background-results.md)
+
 组合根为已启用能力注册本地工具。已配置且实际存在的企业 Markdown 目录可生成 `enterprise.raw_wiki_<目录名>`。实际部署查看 `GET /api/capabilities/inventory` 的 `local_tools`，其中包含注册名、曝光级别、描述和完整输入 Schema。远端 MCP 和子 Agent 在能力清单中单列。[组合根注册](../../src/personal_agent/orchestration/runtime.py) · [能力清单投影](../../src/personal_agent/orchestration/capability_inventory.py) · [工具参数明细](local-tools.md)
 
 ### Conversation 的本地工具

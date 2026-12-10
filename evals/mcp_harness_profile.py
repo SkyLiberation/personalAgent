@@ -60,7 +60,7 @@ def model_provider(model: ModelSettings) -> dict:
 
 
 def write_harness_profile(
-    directory: Path, port: int, model: ModelSettings, budget: RunBudget,
+    directory: Path, port: int | None, model: ModelSettings, budget: RunBudget,
     *, tools: QuestionTools, headers: Mapping[str, str] | None = None, per_turn: bool = False,
 ) -> Path:
     directory.mkdir()
@@ -87,6 +87,9 @@ def write_harness_profile(
             }},
         ]},
     ]
+    if port is None:
+        rows[-1]["insert"] = [plugin for plugin in rows[-1]["insert"]
+                              if plugin["id"] != f"{tools.server_id}-mcp"]
     path = directory / "cordis.json"
     write_record(path, rows)
     return path

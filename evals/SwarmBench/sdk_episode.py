@@ -10,6 +10,66 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 from deepseek_harness import DeepSeekHarness
+from pydantic import BaseModel, ConfigDict
+
+
+class SessionWaitResponse(BaseModel):
+    """The public session/wait response is an empty object."""
+
+    model_config = ConfigDict(extra="forbid")
+
+
+def collect_tree(client, root: str, prompt: str, timeout: int, events, children):
+    answer = ""
+    reason = None
+
+    def record(notification):
+        nonlocal answer, reason
+        payload = notification.payload
+        if notification.method == "session.event":
+            session, event = payload["sessionId"], payload["event"]
+            events.write(json.dumps({"session": session, "event": event}) + "\n")
+            if session != root:
+                return
+            if event["type"] == "turn/start":
+                answer, reason = "", None
+            elif event["type"] == "assistant/message":
+                content = event["data"]["message"]["content"]
+                answer = "".join(
+                    part["text"] for part in content if part["type"] == "text"
+                )
+            elif event["type"] == "turn/end":
+                reason = event["data"]["reason"]["kind"]
+        elif notification.method in {"subagent.started", "subagent.finished"}:
+            row = {
+                "kind": "start" if notification.method == "subagent.started" else "end",
+                "id": payload["childSessionId"],
+                "parent": payload["parentSessionId"],
+                "stop_reason": payload.get("stopReason"),
+            }
+            children.write(json.dumps(row) + "\n")
+
+    with client.subscribe_session_notifications(root) as feed:
+        message_id = client.session_prompt(
+            root,
+            [{"type": "text", "text": prompt}],
+            notification_subscription=feed,
+            on_notification=record,
+        )
+        client.request(
+            "session/wait",
+            {"sessionId": root},
+            response_model=SessionWaitResponse,
+            timeout_seconds=timeout,
+            notification_subscription=feed,
+            on_notification=record,
+        )
+    return {
+        "message_id": message_id,
+        "tree_wait_completed": True,
+        "finish_reason": reason,
+        "answer": answer,
+    }
 
 
 def deadline_elapsed(_signal, _frame):
@@ -73,36 +133,16 @@ def main():
                         "w", encoding="utf-8", buffering=1
                     ) as children,
                 ):
-
-                    def record(notification):
-                        payload = notification.payload
-                        if notification.method == "session.event":
-                            row = {
-                                "session": payload["sessionId"],
-                                "event": payload["event"],
-                            }
-                            events.write(json.dumps(row) + "\n")
-                        elif notification.method in {
-                            "subagent.started",
-                            "subagent.finished",
-                        }:
-                            row = {
-                                "kind": "start"
-                                if notification.method == "subagent.started"
-                                else "end",
-                                "id": payload["childSessionId"],
-                                "parent": payload["parentSessionId"],
-                            }
-                            children.write(json.dumps(row) + "\n")
-
-                    run = harness.run(
-                        request["prompt"],
-                        session_id=request["session_id"],
-                        on_notification=record,
+                    result.update(
+                        collect_tree(
+                            harness.client,
+                            request["session_id"],
+                            request["prompt"],
+                            request["timeout_seconds"],
+                            events,
+                            children,
+                        )
                     )
-                result.update(
-                    finish_reason=run.finish_reason, answer=run.final_response
-                )
             except TimeoutError:
                 result["finish_reason"] = "timeout"
             except Exception:

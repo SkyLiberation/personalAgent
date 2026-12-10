@@ -1,6 +1,6 @@
 # 代码地图与依赖
 
-> 2026-10-16 按源码、装配与静态导入核对。本文用于定位修改范围；系统信息流见[当前核心架构](core-architecture-current-state.md)，架构约束由 [ARC](../devSpec/architecture-ownership.md)拥有。
+> 2026-10-16 建立包布局基线。2026-12-09 按工作树补核对话、受治理工具和团队任务板的装配。本文用于定位修改范围；系统信息流见[当前核心架构](core-architecture-current-state.md)，架构约束由 [ARC](../devSpec/architecture-ownership.md)拥有。
 
 ## 1. 逻辑角色与实际包
 
@@ -27,13 +27,15 @@
 
 ## 2. 从功能进入代码
 
+团队协作从[任务板、成员查询与等待](../../src/personal_agent/application/conversation/team_tools.py)和[委派工具](../../src/personal_agent/application/conversation/deferred_controls.py)进入。[团队消息](../../src/personal_agent/application/conversation/team_messaging.py)按父任务限定收件人，运行中交给[会话收件箱](../../src/personal_agent/infra/storage/sqlite_context_inbox.py)，空闲时由委派服务受理新激活。[会话日志](../../src/personal_agent/infra/storage/sqlite_conversation_journal.py)订阅提交信号，并按下一步可领取的消息、完成回执和用户补充判断是否唤醒。[任务板](../../src/personal_agent/application/team_board.py)拥有依赖、认领和修订规则，[SQLite 账本](../../src/personal_agent/infra/storage/sqlite_team_tasks.py)以事务提交任务修订。成员身份和派发许可在[本地子会话授权](../../src/personal_agent/orchestration/deferred_tool_access.py)绑定。
+
 
 | 修改目标 | 主要入口与直接协作者 | 详细契约 |
 | --- | --- | --- |
 | 对话决策、执行与交付 | [ConversationService](../../src/personal_agent/application/conversation/service.py)；同目录的 `ports.py`、`model_actions.py`、`decision_request.py` | 职责见[架构 §3.1](core-architecture-current-state.md#31-当前主循环的职责混合)及[Runtime](../topics/runtime.md) |
 | 对话历史、Turn 与 Step | [ConversationService.respond](../../src/personal_agent/application/conversation/service.py)、[InteractionTrace 与 ModelDecisionRecord](../../src/personal_agent/application/conversation/models.py)、[SqliteInteractionJournal](../../src/personal_agent/infra/storage/sqlite_conversation_journal.py)、[原生历史](../../src/personal_agent/application/conversation/model_history.py) | `AgentRuntime` 注入 Journal。`exclusive_session()` 和 `last_turn()` 接收认证主体与 `session_id`。`InteractionTrace` 保存 `turn_id`，轮次引用冻结前驱修订。原生历史按 Step 关联决策和结果。身份和恢复边界见[生命周期 Spec](../optimization/to_verify/conversation-loop-boundaries.md#320-sessionturn-与-step-生命周期) |
 | 会话输入与收件箱 | [Web 路由](../../src/personal_agent/adapters/web/routes/conversation.py)、[输入契约](../../src/personal_agent/application/conversation/session_inbox.py)、[SQLite 收件箱](../../src/personal_agent/infra/storage/sqlite_session_inbox.py)、[宿主仲裁](../../src/personal_agent/orchestration/session_drive.py) | 同轮补充绑定原步骤，后续输入逐轮接入，插件事实只在合法步骤领取。[ADR 0067](../adr/0067-web-session-input-inbox.md) |
-| 会话观察 | [读取用例](../../src/personal_agent/application/conversation/observation/session_observation.py)、[共享消息投影](../../src/personal_agent/application/conversation/observation/visible_messages.py)、[SQLite 会话索引](../../src/personal_agent/infra/storage/sqlite_session_observation.py)、[Web 路由](../../src/personal_agent/adapters/web/routes/conversation.py) | 按会话提交位置读取一致快照及增量。消息保留首次可见位置。[ADR 0070](../adr/0070-observation-read-model.md) |
+| 会话观察 | [读取用例](../../src/personal_agent/application/conversation/observation/session_observation.py)、[共享消息投影](../../src/personal_agent/application/conversation/observation/visible_messages.py)、[SQLite 会话索引](../../src/personal_agent/infra/storage/sqlite_session_observation.py)、[Web 路由](../../src/personal_agent/adapters/web/routes/conversation.py) | 按会话提交位置读取一致快照及增量。会话空闲等待在同一读事务检查输入、负责人和成员结果。消息保留首次可见位置。[会话等待](../adr/0068-web-session-observation.md#会话空闲等待) · [ADR 0070](../adr/0070-observation-read-model.md) |
 | 会话变更追加 | [SQLite 事务与批次](../../src/personal_agent/infra/storage/sqlite_session_observation.py)、[Turn Journal](../../src/personal_agent/infra/storage/sqlite_conversation_journal.py)、[Goal Store](../../src/personal_agent/infra/storage/sqlite_session_goal.py) | 业务入口追加有序引用。统一事务原子写入同一会话的批次和索引，提交后提示一次。[ADR 0074](../adr/0074-session-append-transaction.md) |
 | 运行中的会话活动 | [活动投影](../../src/personal_agent/application/conversation/observation/activity.py)、[会话变更选择](../../src/personal_agent/application/conversation/observation/turn_updates.py)、[模型调用登记](../../src/personal_agent/application/conversation/model_invocations.py) | 从既有尝试和已接手工具生成活动。SQLite 原事务发布来源修订，恢复由业务记录和专门的派发保护决定。[ADR 0071](../adr/0071-session-activity.md) |
 | 会话选择主模型 | [会话用例](../../src/personal_agent/application/conversation/session_model.py)、[路由目录](../../src/personal_agent/infra/session_model_catalog.py)、[Web 路由](../../src/personal_agent/adapters/web/routes/session_models.py) | 选择在 SQLite 提交，Step 在首次测算前锁定。每次物理派发从不可变注册版本获取设置并检查实际目的地。[ADR 0072](../adr/0072-session-model-selection.md) |

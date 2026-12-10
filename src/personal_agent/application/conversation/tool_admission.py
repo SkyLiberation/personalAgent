@@ -12,6 +12,7 @@ from personal_agent.kernel.contracts.tool_runtime import accepted_tool_request_d
 
 from .todo import TodoItemRef
 from .errors import ConversationOperationConflict
+from .context_materialization import FILE_READ_CAPABILITIES
 from .models import (
     AcceptedArtifactToolRequest, AcceptedBashToolRequest, AcceptedExperimentToolRequest, AcceptedToolRequest,
     AcceptedWorkspaceEditToolRequest, InteractionTrace, ToolCallInterval,
@@ -19,6 +20,18 @@ from .models import (
 from .ports import ConversationRevisionStore
 from .resource_projection import bash_workspace_files
 from .tool_requests import WriteArtifactArgs
+
+
+JOB_RESULT_TOOLS = FILE_READ_CAPABILITIES | {"job_output", "job_list"}
+
+
+def turn_allows_tool(trace: InteractionTrace, name: str, *, read_only: bool, planning_safe: bool) -> bool:
+    restrictions = trace.execution_restrictions
+    if trace.job_result is not None and (name not in JOB_RESULT_TOOLS or not read_only):
+        return False
+    report_goal_status = trace.goal_round is not None and name == "update_goal"
+    return ("paused" not in restrictions and ("read_only" not in restrictions or read_only or report_goal_status)
+            and ("plan_review" not in restrictions or planning_safe))
 
 
 class ConversationToolAdmission:

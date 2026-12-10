@@ -14,15 +14,16 @@ from pathlib import Path
 from typing import Literal
 
 from personal_agent.application.conversation.deferred_journal import DeferredTurnTransaction
-from personal_agent.application.conversation.deferred_results import DeferredTurnState
+from personal_agent.application.conversation.deferred_results import DeferredTurnState, result_owner
 from personal_agent.application.conversation.errors import (
-    ConversationOperationConflict, ConversationOperationNotFound, ConversationTurnBlocked,
+    ConversationDeferredPending, ConversationOperationConflict, ConversationOperationNotFound, ConversationTurnBlocked,
 )
 from personal_agent.application.conversation.journal import (
     SESSION_TITLE_LENGTH, InMemoryInteractionJournal, model_work_ready_at, session_lock_key, validate_turn_ref,
 )
 from personal_agent.application.conversation.journal_lock import exclusive_run_lock
-from personal_agent.application.conversation.injected_context import ContextDelivery, InjectedContext, eligible
+from personal_agent.application.conversation.injected_context import TEAM_PRODUCER, ContextDelivery, InjectedContext, eligible
+from personal_agent.application.conversation.team_messaging import TeamMessage
 from personal_agent.application.conversation.models import (
     ActionObservation, ConversationAnswerSegment, ConversationMessage, ConversationSessionSummary, FinalMessage, InteractionTrace,
     SessionId, StepModelBinding, TurnSteeringRequest,
@@ -388,6 +389,47 @@ class SqliteInteractionJournal(InMemoryInteractionJournal):
                 closed = False
             return sqlite_context_inbox.submit(db, scope, fact, closed=closed)
 
+    @contextmanager
+    def watch_step_input(self, scope: ExecutionScope, hint: Callable[[], None]) -> Iterator[Callable[[], bool]]:
+        """Subscribe before the initial read, using the same pending facts as model registration."""
+        turn_id, session_id = scope.turn_id, scope.session_id
+        if turn_id is None or session_id is None:
+            raise PermissionError("等待输入需要当前会话轮次")
+
+        def pending() -> bool:
+            with self._turn_transaction(turn_id, write=False) as (turn, tx):
+                trace = turn.trace
+                if (trace is None or trace.final_message is not None
+                        or (trace.principal, trace.session_id) != (scope.principal, session_id)):
+                    raise PermissionError("等待输入的会话轮次不可用")
+                return bool(sqlite_context_inbox.team_pending(tx.db, turn_id)
+                            or sqlite_session_inbox.steers(tx.db, turn_id)
+                            or turn.pending_step(result_owner(trace)))
+
+        with self.observation.subscribe(scope.principal, session_id, hint):
+            yield pending
+
+    def queue_team_message(self, message: TeamMessage) -> TurnId | None:
+        parent = message.sender.root
+        with self._turn_transaction(parent.turn_id, write=True) as (turn, tx):
+            trace = turn.require_turn(parent)
+            if trace.final_message is not None or parent in turn.state.closed_parents:
+                raise PermissionError("团队所属任务已结束")
+
+            def finished(ref: TurnId) -> bool:
+                child = self._latest(tx.db, ref)
+                return child is not None and child.final_message is not None
+
+            target = sqlite_context_inbox.prior_target(tx.db, message) or message.target(turn.state, finished)
+            if target is None:
+                return None
+            fact = InjectedContext(producer=TEAM_PRODUCER, event_id=message.event_id,
+                                   target_turn_id=target, text=message.text)
+            scope = sqlite_session_inbox.scope_key(parent.principal, message.recipient)
+            sqlite_context_inbox.submit(tx.db, scope, fact, closed=False)
+        self.observation.notify(scope)
+        return target
+
     def pending_context(self, trace: InteractionTrace) -> tuple[InjectedContext, ...]:
         with closing(self._connect()) as db:
             return sqlite_context_inbox.pending(db, trace)
@@ -688,6 +730,9 @@ class SqliteInteractionJournal(InMemoryInteractionJournal):
         now = datetime.now(UTC)
         if source is not None and source.state != source_state:
             self._save_deferred(db, source.trace.turn_id, source.state, source.ready_at(now))
+        waiting = turn.state.waiting
+        if waiting and not waiting.wake_requested and sqlite_context_inbox.team_pending(db, trace.turn_id):
+            turn.state = turn.state.model_copy(update={"waiting": waiting.model_copy(update={"wake_requested": True})})
         ready_at = turn.ready_at(now)
         if turn.state != state or (revision_changed and (saved is not None or ready_at is not None)):
             self._save_deferred(db, origin_id, turn.state, ready_at)
@@ -744,6 +789,9 @@ class SqliteInteractionJournal(InMemoryInteractionJournal):
             trace.final_message is not None or trace.steering != (previous.steering if previous else ())
         ) else ()
         self.check_steering_commit(trace, previous, queued)
+        if (trace.final_message is not None and trace.final_message.disposition == "answer"
+                and sqlite_context_inbox.team_pending(db, trace.turn_id)):
+            raise ConversationDeferredPending(unread=True)
         self._commit_job_outputs(db, turn, trace, previous, session)
         turn.close_after_workspace_rejection()
         turn.check_final(previous)

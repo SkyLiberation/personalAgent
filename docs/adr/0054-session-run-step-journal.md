@@ -20,7 +20,7 @@ SQLite 在 `conversation_journal` 下初始化。既有文件归档原样保留�
 
 ## 作用域与存量绑定
 
-Conversation 的运行作用域使用 `session_id` 和 `turn_id`。直接工具、周期研究和离线复现分别使用自己的 `run_id`。Journal 和工具网关沿原来权限边界读取该作用域。审计工具和策略查询接受 `session_id` 或 `turn_id`，`run_id` 查询独立运行。
+Conversation 的运行作用域使用 `session_id` 和 `turn_id`。直接工具和离线复现分别使用自己的 `run_id`。Journal 和工具网关沿原来权限边界读取该作用域。审计工具和策略查询接受 `session_id` 或 `turn_id`，`run_id` 查询独立运行。
 
 本次切换从空 Journal、产物目录和 PostgreSQL 审计表启用当前字段。旧记录由原运行身份归档。实施依据及验收见[会话作用域的身份命名](../optimization/to_verify/conversation-loop-boundaries.md#会话作用域的身份命名)。
 

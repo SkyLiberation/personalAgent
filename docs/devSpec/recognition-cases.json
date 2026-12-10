@@ -3,6 +3,11 @@
   "metric": "top_1_primary_spec_accuracy",
   "module_overlay_cases": [
     {
+      "id": "project_skill_overlay",
+      "path": ".agents/skills/write-quality-code/SKILL.md",
+      "expected": ".agents/skills/AGENTS.md"
+    },
+    {
       "id": "docs_topic_overlay",
       "path": "docs/topics/memory.md",
       "expected": "docs/AGENTS.md"
@@ -448,6 +453,11 @@
       "id": "evd_blocker_history_and_responsibility",
       "task": "方案落地遇到独立阻塞，如何沿真实链路说明最早偏差与下游传导，比对此前处理并定位关键责任后继续推进？",
       "expected": "EVD"
+    },
+    {
+      "id": "doc_public_dataset_integration_skill",
+      "task": "维护公开数据集接入 skill 的 Markdown 规范，说明同一 Agent 的统一接口、不同 Agent 的预算与配置要求，以及结果与总结的归档位置。",
+      "expected": "DOC"
     },
     {
       "id": "doc_open_source_reference_skill",

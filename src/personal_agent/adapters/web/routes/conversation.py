@@ -25,7 +25,7 @@ from personal_agent.application.conversation.session_inbox import (
 )
 from personal_agent.adapters.web.routes.entry_serializers import sse_event
 from personal_agent.application.conversation.observation.session_observation import (
-    ObservationCursorError, ObservationSnapshot, ObservedTurn, PlanModeView,
+    ObservationCursorError, ObservationSnapshot, ObservedTurn, PlanModeView, SessionIdle,
 )
 from personal_agent.application.conversation.plan_mode import (
     PlanModeCommand, PlanModeSelection, PlanReviewResolution, PlanReviewVote,
@@ -268,6 +268,31 @@ def register_conversation_routes(
             for item in result.items
         ]
         return payload
+
+    @app.post("/api/conversation/sessions/{session_id}/wait", response_model=SessionIdle)
+    async def wait_session(session_id: WebSessionId, request: Request,
+                           timeout_seconds: Annotated[float | None, Query(gt=0, allow_inf_nan=False)] = None):
+        principal = resolve_principal(request)
+
+        async def disconnected():
+            while (await request.receive())["type"] != "http.disconnect":
+                pass
+
+        waiter = asyncio.create_task(service.wait_session(principal, session_id))
+        disconnect = asyncio.create_task(disconnected())
+        try:
+            with input_errors():
+                done, _ = await asyncio.wait((waiter, disconnect), timeout=timeout_seconds,
+                                             return_when=asyncio.FIRST_COMPLETED)
+                if waiter in done:
+                    return waiter.result()
+                if disconnect in done:
+                    raise HTTPException(499, detail="等待连接已关闭")
+                raise HTTPException(408, detail="会话等待超过期限")
+        finally:
+            for task in (waiter, disconnect):
+                task.cancel()
+            await asyncio.gather(waiter, disconnect, return_exceptions=True)
 
     @app.get("/api/conversation/sessions/{session_id}/observe")
     async def observe_session(session_id: WebSessionId, request: Request,

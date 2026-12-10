@@ -68,7 +68,7 @@ from .session_goal import GoalRoundSource, SessionGoalService
 from .session_inbox import submitted_turn_id
 from .execution_records import begin_mcp_write_dispatch
 from .model_invocations import ConversationModelInvocations, InMemoryModelInvocationOriginals, ModelInvocationOriginals
-from .bash_authorization import require_bash_authorization
+from .bash_authorization import delegated_bash_parent, require_bash_authorization
 from .answer_results import DirectAnswerResult
 from .artifact_read_tool import offloaded_resources
 from .skill_tool import SkillToolContribution
@@ -77,7 +77,9 @@ from .durable_tools import ConversationDurableTools
 from .deferred_runtime import DeferredConversation, DeferredStep, parent_task
 from .deferred_controls import DEFERRED_CONTROLS
 from .deferred_results import AWAIT_RESULTS, DEFERRED_CLOSED_TEXT, WAITING_TEXT, can_finish_with_jobs, result_owner
-from .job_result_turns import JOB_RESULT_TOOLS, JobResultTurns
+from .job_result_turns import JobResultTurns
+from .mcp_loading import MCP_LOAD_HANDLER
+from .tool_admission import turn_allows_tool
 from personal_agent.kernel.contracts.answer_result import AnswerProtocolVersion, AnswerResultConfig
 from .control_tools import CLARIFICATION_TOOL, ControlToolCall, ControlToolContext, ControlToolResult
 from .user_questions import ClarificationReply, UserQuestion
@@ -285,12 +287,13 @@ class ConversationService:
 
     def run_delegated_turn(
         self, source: DelegatedTurnSource, *, source_platform: str, task: str,
-        input_artifact_refs: tuple[ResourceRef, ...],
+        input_artifact_refs: tuple[ResourceRef, ...], deadline: datetime,
     ) -> ConversationTurnView:
         """Start or resume the one turn belonging to a leased local activation."""
         return self._respond(
             session_id=source.child_session_id, principal=source.parent.principal, source_platform=source_platform,
             input_source=source, client_request_id=source.activation_id, create_session=None,
+            activation_deadline=deadline,
             message=ConversationMessage(role="user", content=task), input_artifact_refs=input_artifact_refs,
         )
 
@@ -446,6 +449,7 @@ class ConversationService:
         on_turn_stopping: Callable[[], None] | None = None, goal_round: GoalRoundSource | None = None,
         goal_job_origin: ParentTaskBinding | None = None,
         input_source: TurnInputSource | None = None,
+        activation_deadline: datetime | None = None,
     ) -> ConversationTurnView:
         if not session_id:
             raise ConversationInputError("session_id must not be empty")
@@ -474,7 +478,7 @@ class ConversationService:
                   self._journal.exclusive_run(run_ref)):
                 prior = self._journal.get(run_ref)
                 if prior is not None and isinstance(input_source, DelegatedTurnSource):
-                    if (prior.input_source not in (None, input_source) or prior.messages[-1] != message
+                    if (prior.input_source != input_source or prior.messages[-1] != message
                             or prior.input_artifact_refs != input_artifact_refs):
                         raise ConversationOperationConflict("激活与既有子轮次的输入不一致")
                     messages = list(prior.messages)
@@ -502,6 +506,7 @@ class ConversationService:
                         goal_round=prior.goal_round if prior is not None else goal_round,
                         goal_job_origin=prior.goal_job_origin if prior is not None else goal_job_origin,
                         input_source=input_source,
+                        activation_deadline=activation_deadline,
                         requested_session_creation=create_session if message is not None and message.role == "user" else None,
                     )
                 except ConversationOperationConflict:
@@ -645,7 +650,7 @@ class ConversationService:
             self._experiment_deployment is None or self._experiment_deployment.deployment_digest != prior.deployment_digest):
             raise PermissionError("original experiment deployment is no longer available")
         if prior.bash_authorization_digest is not None:
-            require_bash_authorization(prior, self._bash_authorization)
+            require_bash_authorization(prior, self._bash_authorization, self._journal)
         if (prior.answer_protocol_version != AnswerProtocolVersion.MARKDOWN_STATUS
                 or prior.answer_result_binding != self._answer_result.config):
             raise ConversationOperationConflict("原运行的回答模块绑定缺失或与本次装配不同，请使用新对话进行独立运行。")
@@ -753,6 +758,7 @@ class ConversationService:
         goal_job_origin: ParentTaskBinding | None = None,
         requested_session_creation: bool | None = None,
         input_source: TurnInputSource | None = None,
+        activation_deadline: datetime | None = None,
     ) -> ConversationTurnView:
         prior = self._journal.get(turn_id)
         result_turn = prior is not None and prior.job_result is not None
@@ -790,6 +796,11 @@ class ConversationService:
             authorization = self._bash_authorization
             analysis_bound = (authorization is not None and authorization.authorized_principal == principal
                               and authorization.conversation_id == session_id)
+            bash_parent = None
+            if isinstance(input_source, DelegatedTurnSource):
+                bash_parent = delegated_bash_parent(input_source, authorization, self._journal)
+                analysis_bound = bash_parent is not None
+                bound = False
             if goal_round is not None and tail is not None:
                 analysis_bound = analysis_bound and tail.bash_authorization_digest is not None
                 bound = bound and tail.deployment_digest is not None
@@ -800,6 +811,15 @@ class ConversationService:
             ):
                 raise PermissionError("同一分析对话不能更换授权身份并重置额度")
             now = datetime.now(UTC)
+            run_deadline = activation_deadline
+            if bash_parent is not None:
+                if activation_deadline is None:
+                    raise PermissionError("子轮次 Bash 缺少原激活截止时间")
+                run_deadline = min(bash_parent.run_deadline_at, activation_deadline)
+            elif analysis_bound:
+                run_deadline = now + timedelta(seconds=authorization.turn_timeout_seconds)
+            elif bound:
+                run_deadline = now + timedelta(seconds=deployment.limits.run_timeout_seconds)
             inherited_read_only = False
             direct_goal_command = None
             if goal_round is not None:
@@ -833,9 +853,7 @@ class ConversationService:
                 usage=CommittedUsage(provider_usage_complete=True, model_calls=0, input_tokens=0, output_tokens=0),
                 deployment_digest=deployment.deployment_digest if bound else None,
                 bash_authorization_digest=authorization.authorization_digest if analysis_bound else None,
-                run_deadline_at=(now + timedelta(seconds=authorization.turn_timeout_seconds)
-                                 if analysis_bound else now + timedelta(seconds=deployment.limits.run_timeout_seconds)
-                                 if bound else None),
+                run_deadline_at=run_deadline,
                 max_execution_seconds=(authorization.max_execution_seconds if analysis_bound
                                        else deployment.limits.max_execution_seconds if bound else None),
             )
@@ -1805,7 +1823,7 @@ class ConversationService:
         if trace.bash_profile_digest is None:
             return
         if trace.bash_authorization_digest is not None:
-            require_bash_authorization(trace, self._bash_authorization)
+            require_bash_authorization(trace, self._bash_authorization, self._journal)
             if execution_budget(trace, self._journal).unsettled_action_ids:
                 raise ConversationFailure(self._prompts.render('conversation.service.unsettled_execution'),
                     reason_code="dependency_unavailable", failure_stage="application_budget")
@@ -2026,7 +2044,7 @@ class ConversationService:
         if "read_only" in restrictions and self._deferred is not None:
             tools = [tool.model_copy(update={"read_only": True}) if tool.name in DEFERRED_CONTROLS else tool
                      for tool in tools]
-        tools = [tool for tool in tools if self._restriction_allows(trace, tool.name, read_only=tool.read_only,
+        tools = [tool for tool in tools if turn_allows_tool(trace, tool.name, read_only=tool.read_only,
                                                                     planning_safe=tool.planning_safe)]
         if self._tool_access is not None:
             tools = [tool for tool in tools if self._tool_access(trace, tool.name, None)]
@@ -2074,15 +2092,6 @@ class ConversationService:
             return feedback
         return feedback.model_copy(update={"action_name": cls._action_name(action)})
 
-    @staticmethod
-    def _restriction_allows(trace: InteractionTrace, name: str, *, read_only: bool, planning_safe: bool) -> bool:
-        restrictions = trace.execution_restrictions
-        if trace.job_result is not None and (name not in JOB_RESULT_TOOLS or not read_only):
-            return False
-        report_goal_status = trace.goal_round is not None and name == "update_goal"
-        return ("paused" not in restrictions and ("read_only" not in restrictions or read_only or report_goal_status)
-                and ("plan_review" not in restrictions or planning_safe))
-
     def _dispatch_boundary(self, trace: InteractionTrace, action: ToolCallProposal) -> DecisionFeedback | None:
         gate = self._goal_gate(trace)
         # A terminal update may have committed before its original tool receipt.
@@ -2090,7 +2099,7 @@ class ConversationService:
         if gate == "superseded" or (gate == "wrapup" and action.tool_name != "update_goal"):
             return DecisionFeedback(action_id=action.action_id, action_name=action.tool_name,
                 reason_code="goal_round_inactive", message=self._prompts.get("conversation.goal.round_superseded").template)
-        if not self._restriction_allows(trace, action.tool_name, read_only=action.read_only, planning_safe=action.planning_safe):
+        if not turn_allows_tool(trace, action.tool_name, read_only=action.read_only, planning_safe=action.planning_safe):
             return DecisionFeedback(action_id=action.action_id, action_name=action.tool_name,
                 reason_code="execution_restricted", message=self._prompts.render(
                     "conversation.execution_restriction.active", mode=", ".join(sorted(trace.execution_restrictions))))
@@ -2350,7 +2359,9 @@ class ConversationService:
             return self._duplicate_call_feedback(action.action_id)
         if isinstance(action, ToolCallProposal):
             trace = self._journal.get(run_ref)
-            if self._tool_access is not None and not self._tool_access(trace, action.tool_name, action.arguments):
+            # A local MCP loader validates its selection against the freshly filtered directory in handler.admit.
+            if (action.handler_key != MCP_LOAD_HANDLER and self._tool_access is not None
+                    and not self._tool_access(trace, action.tool_name, action.arguments)):
                 return DecisionFeedback(action_id=action.action_id, reason_code="capability_missing",
                     message="该工具或目标超出当前任务授权范围。", disposition="fail_closed")
             handler = self._tool_handlers.resolve(action.handler_key)

@@ -134,11 +134,9 @@ Intent 与主循环均在实际发送前使用同一容量门禁；因上下文�
 
 ### 拒稿后的完整基稿交接
 
-最新完整提交以 `SubmittedFinal` 保存在原交互日志中，后继请求展示其完整 `segments` 和带作用域的版本引用；旧提交保留供审计，不重复进入模型上下文。该提交是待核验数据，不是来源支持事实；完整稿及局部修订的消费边界见 [ADR 0031](../adr/0031-complete-final-revisions.md)。交接检查点及证据范围见[固化记录](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/complete-rejected-draft-handoff.md)，不据此声称模型修订稳定。
-
 ### 可见证据的随文引用编号
 
-Conversation 的普通 Markdown 答复可链接工具实际取得的 URL。读搜工具继续返回授权范围内的原文、文件位置和续读参数，主模型从成功回执和工作区执行事实获得证据。答复契约由 [ADR 0055](../adr/0055-unified-conversation-answer.md)维护，旧行坐标机制见 [ADR 0030](../adr/0030-document-line-citation-identity.md)。
+Conversation 的普通 Markdown 答复可链接工具实际取得的 URL。读搜工具返回授权范围内的原文、文件位置和续读参数。[答复契约](../adr/0055-unified-conversation-answer.md)
 
 ### 查询执行事实与来源证据
 

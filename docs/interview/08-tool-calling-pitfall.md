@@ -1,6 +1,6 @@
 # 开发踩坑复盘：统一结构化 Proposal 阻塞工具调用
 
-> 本文保留统一 Proposal 与工具参数错位的历史复盘。现行动作、工作清单控制与最终提交已按 [ADR 0016](../adr/0016-separate-plan-control-from-action-execution.md)、[ADR 0017](../adr/0017-separate-action-selection-from-final-delivery.md)分开；统一答复见 [ADR 0055](../adr/0055-unified-conversation-answer.md)。下文 G2、`L01` 和旧准入状态只对应当轮，候选方案与运行结果分别见[候选索引](../optimization/to_verify/README.md)和[评测盘点](../evals/02-current-case-inventory.md)。
+> 本文记录统一 Proposal 与工具参数错位的历史复盘。G2、L01 和准入状态均对应当轮。现行契约见[原生工具参数](../adr/0043-direct-code-agent-tool-parameters.md)、[规划与清单](../adr/0075-plan-mode-and-todo.md)和[答复提交](../adr/0055-unified-conversation-answer.md)。
 
 ## 1. 面试时先给结论
 

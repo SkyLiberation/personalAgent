@@ -1,5 +1,7 @@
 # DeepSeek Harness 怎样委派调查，再追问同一个子 Agent？
 
+本篇讲直接委派。若要判断何时需要共享任务板、脚本编排或每轮换一个调查者，见[多 Agent 协作方式](multi-agent.md)。
+
 父 Agent 把“查清账单为何少了一天”交给名为 `reviewer` 的子 Agent，自己继续检查导入代码。子 Agent 回报“可能与时区有关”，父 Agent 随即要求它“用 UTC 跨日样本验证”。要接着查，父 Agent 得能按名称找到原调查者，子 Agent 得能读到自己的调查历史，验证的证据还得回到父会话。
 
 本文依据 DeepSeek Harness 提交 `841f76d3c51966375ebed9b25512ebce4ac02079`。委派工具发起任务，子 Agent 服务管理身份、运行和回传，具体后端决定能否继续。生命周期中的一次执行称为 activation。同一可继续子会话可以经历多次执行。[委派工具](../../evals/agents/deepseek-harness/packages/subagent/tool-subagent/src/index.ts) · [子 Agent 管理器](../../evals/agents/deepseek-harness/packages/subagent/subagent/src/manager.ts)

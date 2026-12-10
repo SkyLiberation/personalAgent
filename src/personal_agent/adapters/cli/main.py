@@ -97,16 +97,14 @@ def _resume_conversation(
     )
 
 
-@app.command()
-def entry(
-    text: str | None = typer.Argument(None, help="对话消息。"),
-    user_id: str | None = typer.Option(None, callback=_unqualified_user_option),
-    session_id: str | None = typer.Option(None, help="续聊使用已有会话 ID。省略时创建新会话。"),
-    create_session: bool = typer.Option(False, "--create-session", help="使用指定会话 ID 创建新会话。"),
-    client_request_id: str | None = typer.Option(None, help="重试时沿用原会话 ID 和请求 ID。"),
-    resume_turn_id: str | None = typer.Option(None, help="按原轮次 ID 恢复会话。"),
-) -> None:
-    """通过 canonical interaction loop 处理一轮用户消息。"""
+def _parse_entry_input(
+    text: str | None,
+    *,
+    session_id: str | None,
+    create_session: bool,
+    client_request_id: str | None,
+    resume_turn_id: str | None,
+) -> ConversationMessage | None:
     if session_id == "":
         raise typer.BadParameter("会话 ID 不能为空。", param_hint="--session-id")
     if client_request_id == "":
@@ -123,6 +121,26 @@ def entry(
             message = ConversationMessage(role="user", content=text)
         except ValidationError as exc:
             raise typer.BadParameter("消息超过长度限制。", param_hint="text") from exc
+    return message
+
+
+@app.command()
+def entry(
+    text: str | None = typer.Argument(None, help="对话消息。"),
+    user_id: str | None = typer.Option(None, callback=_unqualified_user_option),
+    session_id: str | None = typer.Option(None, help="续聊使用已有会话 ID。省略时创建新会话。"),
+    create_session: bool = typer.Option(False, "--create-session", help="使用指定会话 ID 创建新会话。"),
+    client_request_id: str | None = typer.Option(None, help="重试时沿用原会话 ID 和请求 ID。"),
+    resume_turn_id: str | None = typer.Option(None, help="按原轮次 ID 恢复会话。"),
+) -> None:
+    """通过 canonical interaction loop 处理一轮用户消息。"""
+    message = _parse_entry_input(
+        text,
+        session_id=session_id,
+        create_session=create_session,
+        client_request_id=client_request_id,
+        resume_turn_id=resume_turn_id,
+    )
 
     registered_turn_id: str | None = None
 

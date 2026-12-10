@@ -5,15 +5,11 @@ from datetime import UTC, datetime
 from personal_agent.application.bash_execution.models import BashJobStatus
 from personal_agent.kernel.prompt_registry import PromptCatalog
 
-from .context_materialization import FILE_READ_CAPABILITIES
 from .deferred_results import JobResultSource, parent_task
 from .journal import InMemoryInteractionJournal
 from .models import CommittedUsage, ConversationMessage, InteractionTrace
 from .tool_step import ToolPresentation, ToolStepHandler
 from .turn_timing import TurnTiming
-
-
-JOB_RESULT_TOOLS = FILE_READ_CAPABILITIES | {"job_output", "job_list"}
 
 
 def _present_job_output(_call, result: dict) -> ToolPresentation:

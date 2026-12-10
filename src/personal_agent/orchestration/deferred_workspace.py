@@ -1,28 +1,21 @@
 """Bind the local child execution identity to its deployment-scoped file targets."""
 
-from collections.abc import Callable, Iterator, Mapping
-from contextlib import contextmanager
-from datetime import UTC, datetime
+from collections.abc import Mapping
 import json
 import os
 from pathlib import Path, PureWindowsPath
-from threading import Lock
 
 from pydantic import BaseModel
 
-from personal_agent.application.conversation.context_materialization import FILE_READ_CAPABILITIES
 from personal_agent.application.conversation.deferred_journal import DeferredConversationJournal
 from personal_agent.application.conversation.models import ActionObservation, InteractionTrace
 from personal_agent.application.conversation.session_inbox import submitted_turn_id
 from personal_agent.application.delegation import ChildActivation
 from personal_agent.kernel.config_models import DeferredWorkConfig
-from personal_agent.kernel.contracts.background import ParentTaskBinding
 from personal_agent.kernel.contracts.derivation import canonical_digest
 from personal_agent.kernel.contracts.tool import ToolDefinition
-from personal_agent.kernel.contracts.tool_runtime import ToolGatewayContext
 
 
-_CHILD_SESSION_PREFIX = "child_"
 _NON_WORKSPACE_WRITES = frozenset({"write_artifact", "start_agent", "send_to_agent", "close_agent", "await_results"})
 
 
@@ -37,8 +30,7 @@ def _posix_parts(value: str, *, absolute: bool) -> tuple[str, ...]:
 
 
 class DeferredWorkspace:
-    def __init__(self, config: DeferredWorkConfig, journal: DeferredConversationJournal,
-                 read_only: Callable[[ParentTaskBinding], bool]) -> None:
+    def __init__(self, config: DeferredWorkConfig, journal: DeferredConversationJournal) -> None:
         self._root = config.workspace_dir.resolve(strict=True) if config.workspace_dir is not None else None
         if self._root is not None and not self._root.is_dir():
             raise ValueError("子级工作区配置必须引用本地目录")
@@ -46,11 +38,8 @@ class DeferredWorkspace:
         self._writers = config.workspace_writers
         self._scoped_readers = config.workspace_readers
         self._handles = config.workspace_handles
-        self._readers = frozenset(config.child_read_tools)
+        self._readers = frozenset(config.child_read_tools or ())
         self._journal = journal
-        self._read_only = read_only
-        self._active: dict[str, tuple[ChildActivation, Callable[[], bool]]] = {}
-        self._lock = Lock()
 
     def _local_target(self, arguments_path: str, *, allow_relative: bool = False) -> Path:
         root = self._root
@@ -87,18 +76,6 @@ class DeferredWorkspace:
     def storage_keys(self, paths: tuple[str, ...]) -> tuple[str, ...]:
         return tuple(self._path_key(Path(path)) for path in paths)
 
-    @contextmanager
-    def activate(self, activation: ChildActivation, current_lease: Callable[[], bool]) -> Iterator[None]:
-        with self._lock:
-            if activation.child_ref in self._active:
-                raise RuntimeError("子会话正在处理另一激活")
-            self._active[activation.child_ref] = (activation, current_lease)
-        try:
-            yield
-        finally:
-            with self._lock:
-                del self._active[activation.child_ref]
-
     def _targets(self, fields: tuple[str, ...], args: object) -> tuple[Path, ...] | None:
         if not fields:
             return None
@@ -131,22 +108,17 @@ class DeferredWorkspace:
                    and self._journal.writer_for(activation.parent, self._path_key(path)) == activation.child_ref
                    for path in targets)
 
-    def allows_child(self, activation: ChildActivation, definition: ToolDefinition, args_or_none: object = None) -> bool:
-        if definition.group == "bash" or definition.governance.requires_confirmation:
-            return False
-        remote = definition.binding.remote_name is not None
+    def allows_scoped_mcp(self, activation: ChildActivation, definition: ToolDefinition, args_or_none: object, *,
+                          read_only: bool) -> bool:
         handle = self._handles.get(definition.name)
         if definition.governance.business_effect == "read" and handle is None:
-            if not remote:
-                return definition.name in FILE_READ_CAPABILITIES
             if fields := self._scoped_readers.get(definition.name):
                 if args_or_none is None:
                     return bool(activation.output_paths)
                 targets = self._targets(fields, args_or_none)
                 return targets is not None and self._permits_targets(activation, targets)
             return definition.resource_locator_arg is None and definition.name in self._readers
-        if (not remote or (definition.name not in self._writers and handle is None)
-                or not activation.output_paths or self._read_only(activation.parent)):
+        if read_only or not activation.output_paths or (definition.name not in self._writers and handle is None):
             return False
         matching = tuple(Path(path) for path in activation.output_paths
                          if handle is not None and Path(path).suffix.lower() == handle.suffix.lower())
@@ -165,22 +137,6 @@ class DeferredWorkspace:
         return (targets is not None and (not matching or tuple(map(self._path_key, targets)) == tuple(map(self._path_key, matching)))
                 and self._permits_targets(activation, targets))
 
-    def authorize(self, definition: ToolDefinition, args: object, context: ToolGatewayContext) -> bool:
-        scope = context.execution_scope
-        session_id = scope.session_id or ""
-        with self._lock:
-            active = self._active.get(session_id)
-        if active is not None:
-            activation, current_lease = active
-            return (scope.principal == activation.parent.principal
-                    and scope.turn_id == submitted_turn_id(scope.principal, activation.child_ref, activation.id)
-                    and datetime.now(UTC) < activation.deadline
-                    and current_lease()
-                    and self.allows_child(activation, definition, args))
-        if session_id.startswith(_CHILD_SESSION_PREFIX):
-            return False
-        return self.allows_parent(definition)
-
     def allows_parent(self, definition: ToolDefinition) -> bool:
         if self._root is None:
             return True
@@ -191,7 +147,7 @@ class DeferredWorkspace:
         if definition.governance.business_effect == "read":
             return True
         if definition.binding.remote_name is None:
-            return definition.name in _NON_WORKSPACE_WRITES
+            return definition.group == "agent_teams" or definition.name in _NON_WORKSPACE_WRITES
         return False
 
     def completed_files(self, activation: ChildActivation, trace: InteractionTrace) -> tuple[Path, ...]:

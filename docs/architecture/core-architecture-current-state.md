@@ -1,10 +1,10 @@
 # personalAgent 当前核心架构
 
-> 本文按现行代码说明全局责任和主链；实际包布局见[代码地图](code-map.md)，横切装配见[横切机制](cross-cutting.md)。实际结果按[评测盘点](../evals/02-current-case-inventory.md)中的归档身份解释，未闭环事项见[候选索引](../optimization/to_verify/README.md)。
+> 本文按现行代码说明全局责任和主链；实际包布局见[代码地图](code-map.md)，横切装配见[横切机制](cross-cutting.md)。实际结果按[公开数据集](../evals/README.md)各自的运行身份解释，未闭环事项见[候选索引](../optimization/to_verify/README.md)。
 
 ## 1. 核心判断
 
-personalAgent 是一个受治理的知识智能体。模型负责开放世界语义判断，确定性系统负责权限、准入、状态迁移和不变量；执行系统产生事实，Verifier 判断目标是否语义满足，Completion 门禁检查必需结果契约是否齐全。
+personalAgent 是围绕公开任务验证能力的智能体 Runtime。模型根据当前任务和可见工具决定下一步。会话服务检查权限、预算和待处理的审批，工具执行方写入回执，随后模型可以据此继续或交付答复。运行配置与实际效果见[公开数据集评测](../evals/README.md)。
 
 主模型直接交付普通回答，业务用例按其结果契约验证交付。可选 Goal 独立于该链路。[ADR 0066](../adr/0066-session-goal.md)
 
@@ -25,7 +25,7 @@ Proposal 不是权限、Command、Receipt 或完成证明。工具返回成功�
 
 架构约束的依赖方向是 `Interface -> Application Capability -> Domain/Product Aggregate`。Application 在外部依赖与信任边界消费 Port，外层实现 Port，并在 Composition Root 装配；能力内部的确定性协作可以直接调用。
 
-当前装配从 `AgentService` 创建存储与 `AgentRuntime` 开始，Web 的 `build_web_app_context()` 继续装配渠道和调度器。`AgentRuntime` 是运行依赖的集中装配点，同时仍包含部分业务协调方法；不能将其现状描述为纯装配模块。`domain/` 当前只有包声明，领域模型与不变量主要位于对应 `application` 模块及 `kernel` 的现行共享模型，具体坐标和后续修改约束见[代码地图](code-map.md)。
+当前装配从 `AgentService` 创建存储与 `AgentRuntime` 开始，Web 的 `build_web_app_context()` 启用会话宿主并装配飞书渠道。`AgentRuntime` 是运行依赖的集中装配点，同时仍包含部分业务协调方法；不能将其现状描述为纯装配模块。`domain/` 当前只有包声明，领域模型与不变量主要位于对应 `application` 模块及 `kernel` 的现行共享模型，具体坐标和后续修改约束见[代码地图](code-map.md)。
 
 | 层次 | 当前责任 | 禁止承担 |
 | --- | --- | --- |
@@ -100,11 +100,11 @@ Context 按 `Visibility -> Requirement Retrieval -> Semantic Selection -> Budget
 
 ## 6. 工具、MCP 与智能体
 
-工具执行主链是“临时能力投影 -> Proposal -> Schema/曝光校验 -> Policy/Admission -> 执行网关 -> Observation -> Verification/Completion”。模型看到的 Tool Schema 从注册定义与当前能力集合物化；资源读取按身份过滤，工具调用由 Admission/Gateway 授权，投影不代表获准执行。
+一次工具调用从本轮能力投影和模型请求开始，经参数、权限与预算检查后执行，回执交回会话。业务交付检查由对应结果契约决定。模型看到的 Tool Schema 从注册定义与当前能力集合物化；资源读取按身份过滤，工具调用由 Admission/Gateway 授权，投影不代表获准执行。
 
 MCP 发现提供远端工具名和 Schema。部署映射声明本地名称、风险、权限范围与结果契约。`AgentService` 持有 MCP 客户端，`bind_mcp_tools()` 发现并绑定工具，`AgentRuntime` 校验名称后注册。Conversation 按当前主体与渠道投影已注册能力。Policy 拥有判定，ToolGateway 只派发允许的调用。部署可将工作区写入映射交给独立 Application，通过正式确认端口执行并持有回执。宿主结束时关闭所持客户端，stdio 断线后由显式重启建立新会话。[工具派发门禁](../adr/0052-tool-policy-dispatch-gate.md) · [装配与关闭](../adr/0051-mcp-client-lifecycle.md) · [工作区授权](../adr/0053-workspace-change-approval.md)
 
-智能体委托通过 `AgentGateway` 和类型化 `DelegationGrant` 执行。子运行的 definition、submission binding、status 和 `ArtifactRef` 由智能体运行存储拥有；父级 Application 仍负责判断子结果是否满足用户目标。用户取消和预算超时分别记录为 `cancelled` 与 `timed_out`，两者不共用一个业务原因。
+外部智能体委托通过 `AgentGateway` 和类型化 `DelegationGrant` 执行。子运行的 definition、submission binding、status 和 `ArtifactRef` 由智能体运行存储拥有；父级 Application 仍负责判断子结果是否满足用户目标。用户取消和预算超时分别记录为 `cancelled` 与 `timed_out`，两者不共用一个业务原因。
 
 ## 7. 模型与服务提供方边界
 
@@ -120,7 +120,9 @@ GPT Researcher 在独立进程中运行，不会继承主工程的 `STRUCTURED_O
 
 ## 8. 持久化、恢复与观测
 
-PostgreSQL 保存工具治理、策略审计、委派运行和持久 Procedure 等运行记录。Artifact Store 保存大结果；其他状态只保存带责任主体和作用域的资源引用。
+PostgreSQL 保存工具治理、策略审计、委派运行与轨迹。Artifact Store 保存大结果；其他状态只保存带责任主体和作用域的资源引用。
+
+本地 Agent Team 以认证主体和根会话标识定位共享任务板。独立的 SQLite 任务修订账本保存成员提交的任务变化，Conversation 从中读取当前图。子会话和激活仍由现有委派系统拥有，团队不另建成员名册。[ADR 0078](../adr/0078-agent-teams.md)
 
 组合根为 Conversation 配对装配 `SqliteInteractionJournal` 和 `FileModelInvocationOriginals`。SQLite Journal 持有 Session、Turn、冻结前驱、修订事务及补充指令队列。资源组件从已提交记录投影当前任务的可见输入。工具准入冻结已接纳请求，工作区编辑、Bash 和检索实验通过各自的执行记录绑定命令、执行事实与回执。模型调用记录按轮次与调用保存原件，再向同一 Journal 提交引用与用量。[Conversation 代码入口](code-map.md#2-从功能进入代码) · [会话职责决定](../adr/0054-session-run-step-journal.md#存储启用与验收)
 
@@ -148,7 +150,7 @@ Trace、event、receipt 和评测归档记录事实，不改变生产决策。�
 
 证据结论、命令和归档坐标不在本文重复维护，统一见：
 
-- [当前端到端用例盘点](../evals/02-current-case-inventory.md)；
+- [公开数据集与配对运行](../evals/README.md)和[历史自建用例盘点](../evals/02-current-case-inventory.md)。
 - [Baseline-first 审计](../evals/03-baseline-first-audit.md)；
 - [评测执行与发布](../evals/04-running-and-release.md)；
 - [候选索引](../optimization/to_verify/README.md)。

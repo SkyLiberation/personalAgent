@@ -9,7 +9,7 @@ from pathlib import Path
 from zipfile import ZipFile
 
 from evals.longDS.run_longds_harness import write_record
-from .batch import batch_summary, case_result
+from .batch import WORKER_ONLY_ACCESS, batch_summary, case_result
 from .world import REVISION
 
 
@@ -143,6 +143,7 @@ def score(directory, raw, key, personal):
     row["report_sha256"] = checks["report.json"]
     row["session"] = identity["session" if personal else "session_id"]
     row["model"] = identity["model"]
+    row["tool_access"] = identity.get("tool_access")
     row["revision"] = identity["source_digest" if personal else "image"]
     return row
 
@@ -166,6 +167,13 @@ def compare(deepseek, personal, destination):
                 snapshots.append(snapshot_contents(directory / "snapshot.zip"))
                 prompts.append((directory / "prompt.txt").read_text(encoding="utf-8"))
         if len(snapshots) == 2:
+            if (
+                pair["deepseek"]["tool_access"] == WORKER_ONLY_ACCESS
+                and pair["personal"]["tool_access"] != WORKER_ONLY_ACCESS
+            ):
+                raise ValueError(
+                    f"Only DeepSeek requires worker-only business tools: {key}"
+                )
             if (
                 snapshots[0] != snapshots[1]
                 or prompts[0] != prompts[1]

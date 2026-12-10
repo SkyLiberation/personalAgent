@@ -2,6 +2,42 @@
 from personal_agent.kernel.prompt_registry import PromptSpec
 
 PROMPTS = {
+    "conversation.team.team_task_create": PromptSpec(
+        name="conversation.team.team_task_create", version="v1", owner="conversation",
+        template="在根会话与本地团队成员的共享板上创建待办。blocked_by 填前置任务 ID。write_scopes 用于提示相对路径重叠。用 start_agent 启动成员。",
+    ),
+    "conversation.team.team_task_get": PromptSpec(
+        name="conversation.team.team_task_get", version="v1", owner="conversation",
+        template="读取共享任务的最新修订、状态及交接说明。",
+    ),
+    "conversation.team.team_task_list": PromptSpec(
+        name="conversation.team.team_task_list", version="v1", owner="conversation",
+        template="查看自己的成员身份、团队任务、责任人、依赖和可认领状态。",
+    ),
+    "conversation.team.team_task_update": PromptSpec(
+        name="conversation.team.team_task_update", version="v1", owner="conversation",
+        template="携带最新修订更新团队任务。成员可 claim 可认领项，edit 记录交接，complete 完成工作。负责人可 reassign 改派；release 释放，reopen 重开。任务就绪后可用已有消息工具通知下一位成员。",
+    ),
+    "conversation.team.policy": PromptSpec(
+        name="conversation.team.policy", version="v2", owner="conversation",
+        template="团队协作时，先按可独立交付的结果分工。并行启动互不阻塞的任务，明确写入范围，重叠处指定一人集成。只有确实依赖前项结果时才设 blocked_by，等前项完成再派工。用最新修订认领和完成任务，留下可复核的交接。任务就绪不会自动唤醒成员，需要时主动发消息。用 list_agents 查自己、负责人和收件人，切勿发给自己。需要指定工作的结果时用 await_results；等待任意新输入时用 wait_agent，避免反复查板或用命令休眠。负责人收齐所需执行结果，核对变更和验证证据，必要时让另一成员独立复核后再交付。",
+    ),
+    "conversation.team.list_agents": PromptSpec(
+        name="conversation.team.list_agents", version="v1", owner="conversation",
+        template="查看本次任务的自己、负责人及可联系的本地成员。发送时把目标的完整成员 ID 填入 child_ref。",
+    ),
+    "conversation.team.wait_agent": PromptSpec(
+        name="conversation.team.wait_agent", version="v2", owner="conversation",
+        template="等待本轮的团队消息、完成通知或用户补充，默认 30 秒。有待接收输入时立即返回。timed_out 为 false 时，下一步会收到输入。",
+    ),
+    "conversation.team.peer_send": PromptSpec(
+        name="conversation.team.peer_send", version="v2", owner="conversation",
+        template="向同队成员或负责人发消息。运行中返回 queued，下一步收信。空闲成员接新任务返回 activation_ref。只有负责人可用 input_refs 追加授权并启动新一轮。成员只能联系负责人和无专属写入路径的其他成员。",
+    ),
+    "conversation.team.peer_message": PromptSpec(
+        name="conversation.team.peer_message", version="v1", owner="conversation",
+        template="来自团队成员 {sender} 的交接：\n{message}",
+    ),
     "conversation.deferred_wait.description": PromptSpec(
         name="conversation.deferred_wait.description", version="v1", owner="conversation",
         template="等待此任务已受理的任一工作。有阶段信息要告诉用户时，可提供 progress。",

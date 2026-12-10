@@ -10,7 +10,7 @@ description: 用于运行同一数据集的本项目 Agent 与官方 Agent 或 D
 ## 1. 选择对照方并冻结评测计划
 
 1. 按发布方正式入口或版本化说明确认官方 Agent，记录依据、版本和入口。没有可执行的官方 Agent 时，按共用部署选用 DeepSeek Harness，记录实际执行的源码提交或发布包版本、入口、依赖和配置。官方 Agent 已发布但接入失败时，记为官方对照未执行并定位接入阻塞。[外部 Agent 共用部署](../../../docs/evals/README.md#外部-agent-共用部署)
-2. 固定本 Agent 的目标代码与正式入口、数据集版本、用例 ID 和试次数、原题原件、初始事实、评分器与通过判据。尽量固定双方的模型版本、服务方、采样参数、可用 seed、轮数、token、工具调用与超时预算。事前声明比较变量和停止条件，记录官方强制条件及所有无法对齐项。Conversation 用例沿用现有正式 HTTP 流程。[运行入口](../../../docs/evals/04-running-and-release.md#conversation-评测共用入口)
+2. 固定各 Agent 的代码版本与正式入口，按[公开数据集运行适配规范](../../../docs/devSpec/evaluation.md#2-公开数据集与运行适配)统一预算和评测配置。核对实际使用的模型版本、服务方、采样参数及适用的 seed，记录各端生效值。官方宿主强制使用不同配置或无法核实生效值时，将受影响结果单列，暂不配对。Conversation 用例沿用正式 HTTP 流程。[运行入口](../../../docs/evals/04-running-and-release.md#conversation-评测共用入口)
 
 ## 2. 先通过答案隔离检查
 

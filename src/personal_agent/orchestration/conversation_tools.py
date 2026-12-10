@@ -21,6 +21,7 @@ from personal_agent.application.workspace.sandbox import WorkspacePolicies
 from personal_agent.application.delegation import ChildActivation
 from personal_agent.kernel.contracts.tool import ConversationToolProfile, ToolDefinition
 from personal_agent.kernel.prompt_registry import PromptCatalog
+from personal_agent.orchestration.deferred_tool_access import DeferredToolAccess
 from personal_agent.orchestration.deferred_workspace import DeferredWorkspace
 from personal_agent.kernel.contracts.scope import ExecutionScope
 
@@ -47,7 +48,7 @@ def bind_tool_step_handlers(
     if sandbox_policies is not None:
         def project_bash(tool, trace, _platform):
             scope = ExecutionScope(principal=trace.principal, session_id=trace.session_id, turn_id=trace.turn_id)
-            policy = sandbox_policies.resolve(scope)
+            policy = sandbox_policies.resolve_bash(scope)
             writable = ", ".join(root.logical_root for root in policy.roots if root.writable) or "—"
             readonly = ", ".join(root.logical_root for root in policy.roots if not root.writable)
             hint = prompts.render("bash_execution.sandbox_policy", mode=policy.mode, writable=writable, readonly=readonly)
@@ -94,13 +95,13 @@ def bind_parent_tool_access(
 
 def bind_child_tool_access(
     activation: ChildActivation, checkpoint: Callable[[InteractionTrace | None], None], *,
-    tools: ToolDefinitionLookup, workspace: DeferredWorkspace,
+    tools: ToolDefinitionLookup, access: DeferredToolAccess,
 ) -> Callable[[InteractionTrace, str, dict | None], bool]:
-    """A child activation reaches only tools its workspace grants, after its lease checkpoint."""
+    """A child activation reaches only tools covered by its current grant, after its lease checkpoint."""
 
     def child_tool_access(trace: InteractionTrace, name: str, arguments: dict | None) -> bool:
         checkpoint(trace)
         definition = tools.get_definition(name)
-        return workspace.allows_child(activation, definition, arguments) if definition else False
+        return access.allows_child(activation, definition, arguments) if definition else False
 
     return child_tool_access

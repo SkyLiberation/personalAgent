@@ -1,6 +1,6 @@
-# Capture 与 Conversation Grounded Answer
+# 退役前的知识保存与问答链路
 
-**当前只有一个面向用户的最终回答 owner：Conversation loop。** Capture/Knowledge 负责写入和选择个人证据，web_search 等只读资源负责外部证据；它们都返回 bounded Observation，不生成第二个产品答案。
+本页记录旧 ASK-001A/B 如何把个人知识和网页读取合入一个会话答复。下述知识入口、保存与评测操作适用于退役前版本。[退役决定](../adr/0061-remove-local-knowledge-management.md) · [现行对话流程](../topics/runtime.md)
 
 ## 主链
 
@@ -52,7 +52,7 @@ flowchart LR
 | FinalMessage | Conversation semantic loop | 不能无确认写回长期知识 |
 | save/delete Command 与 Receipt | 对应 Knowledge lifecycle Application | 不能由模型伪造执行事实 |
 
-## 可执行证据
+## 退役前的验证
 
 - `ASK-001A`：同一 Conversation 只使用 owner 个人资料，逐项引用冲突原文，不调用 web、不泄漏其他 principal、不新增 Claim。
 - `ASK-001B`：同一 Conversation 同时使用个人证据与官方 Web 证据，最终回答包含官方 URL，只有一个 `FinalMessage`，不泄漏、不写知识；`narrow_research_routing` 横切套件独立检查直接读取与零整体委托。

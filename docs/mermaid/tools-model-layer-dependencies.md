@@ -22,4 +22,4 @@ flowchart LR
     Audit --> Store["Postgres 审计存储"]
 ```
 
-工具协议及实际调用坐标由[工具专题](../topics/tools.md)拥有。知识保存、删除和恢复的 Command、确认及 Receipt 由对应 Application 单独维护；语义核验与用户交付见[核验专题](../topics/verification-and-completion.md)。
+工具协议及实际调用坐标由[工具专题](../topics/tools.md)拥有。工作区写入的确认和回执见[工作区审批](../adr/0053-workspace-change-approval.md)。核验与用户交付见[核验专题](../topics/verification-and-completion.md)。

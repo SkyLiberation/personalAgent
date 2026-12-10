@@ -28,7 +28,6 @@ HTTP / CLI / Message Adapter
 
 Web 用户消息先写会话收件箱。宿主在原轮可恢复或前驱正常释放后推进，浏览器关闭不改变已接纳输入。插件事实随合法模型步骤领取；等待计划审阅时，仅原版本决定可以解除该阻塞。[会话收件箱](../adr/0067-web-session-input-inbox.md)
 
-
 `AgentRuntime` 装配 Conversation 的预算组件。它根据已提交用量和运行截止判断能否发起新模型请求或派发动作，并分配工具及 Agent 委派额度。Journal 持有用量、执行预留和结算，恢复沿用原截止。具体关口见[运行预算](../budge/README.md)。
 
 分析任务可在会话获准的目录运行 Bash，后续轮次按相同会话的目录授权读取已有文件。模型用量和工具回执按原调用登记。[会话沙箱](../adr/0076-session-workspace-sandbox.md) · [运行指标](../optimization/completed/conversation-runtime-metrics.md)
@@ -63,14 +62,11 @@ Conversation 把本步 `EffectiveCapabilities` 转成逐动作 `ModelActionDefin
 
 主循环使用 `action_choice=auto`，有调用时先处理调用，无调用的完整合法 assistant 正文由回答模块解释为候选。内部 typed 输出工具按请求声明要求输出；服务提供方参数适配由[模型组合](../architecture/cross-cutting.md#2-模型调用的实际组合)拥有。
 
-当前原生引用候选由 `FinalMessage.segments` 唯一保存正文及引用，`message` 仅为按序拼接的只读属性；旧正文写字段已删除，外部 `ConversationMessage.content` 仍为字符串。Runtime 交付已提交的正文。最新完整提交与原子修订契约见 [ADR 0031](../adr/0031-complete-final-revisions.md)，完整交接检查点已成立，局部合并仅有 Offline 消费证据，完整 E2E 未通过。原生分段迁移与证据边界见 [ADR 0023](../adr/0023-native-answer-segments-and-visible-citations.md)。
+Plan Mode 记录直接用户任务的规划选择、送审版本及用户决定。Todo 按任务保存清单修订和模型报告的进度。Web 将用户决定送回原请求。[规划与执行清单](../adr/0075-plan-mode-and-todo.md) · [会话用户交互](../adr/0077-conversation-user-interactions.md)
 
-Plan 是否开始新一轮以同一会话和身份下 Journal 已接纳的 answer 为边界。未交付任务的修订保持 Plan 身份，跨轮恢复保留该 Plan 的成功执行资料。普通进度更新直接继续，用户要求先审阅时用工具进入等待。读写字段及可见性见[本地工具](../context/local-tools.md#5-conversation-直接声明的本地动作)，整体决定见 [ADR 0025](../adr/0025-revisable-plan-progress.md)。
+无工具调用的完整 Markdown 正文形成普通答复。模型单独调用 `control_report_turn_status` 可报告限制或失败。两种提交都进入 FinalMessage，交付前检查适用的执行边界。[答复提交](../adr/0055-unified-conversation-answer.md)
 
-无工具调用的完整 Markdown 正文形成 `answer` 候选。模型单独调用 `control_report_turn_status(message, disposition)` 时形成 `limitation` 或 `failed` 候选。两者进入同一 `FinalMessage` 出口。有工具调用时，正文用于说明当前动作。空白、reasoning、截断或非法角色不形成候选。交付前检查预算、计划及未决执行。回答被拒后，原稿及真实反馈回原循环，模型继续取证或重新提交完整回答，见 [ADR 0049](../adr/0049-answer-regeneration-in-original-loop.md)。
-
-意图判断及后台来源修订使用 `prompted_json`，以通用 Schema 指令、原始 JSON 文本和严格类型／来源校验承载，不请求工具或 API 格式功能。其他已迁移的内部 typed 能力使用原生输出声明，由 Infra 通过 LangChain 公共转换导出参数。两类承载都保留原件，按请求执行有限修复，不强转业务值。模板与版本见 [Prompt Registry](../llm-prompts.md)，验证范围见[统一设计 §15](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/conversation-loop-schema.md#L450)。
-
+内部结构化输出的承载由实际请求决定，模型调用记录保留原响应及有限修复过程。[模型输出承载](../adr/0007-structured-output-transport-capability.md) · [模型响应恢复](../adr/0045-native-intent-loop-and-recorded-model-output.md)
 
 ### 回答测试模式
 
@@ -80,9 +76,7 @@ Plan 是否开始新一轮以同一会话和身份下 Journal 已接纳的 answe
 
 LongDS 无人值守入口采用测试模式，沿用五项业务工具的清单。`exit_plan_mode`、`todo_write` 及其他本地流程控制均不进入步骤声明。请求构造和 Runtime 解码使用同一份声明。模型以普通 Markdown 交付可确认的结果，并说明局限或缺失依据。真实执行失败、预算和权限仍由 Runtime 处理。配置随答复协议绑定到运行及会话。[工具声明依据](../optimization/to_verify/conversation-control-tools.md#无人值守评测的流程控制)
 
-早期独立澄清验证覆盖中英文以及当时的目标待维护和普通答复阶段。正常交互允许独立提问和接续用户回复，无人值守声明拒绝该调用。[澄清协议和历史验收](../adr/0055-unified-conversation-answer.md#澄清由独立工具提交)
-
-整稿 verifier 注册为 `workflow_activity`，由运行系统调用并生成 `SemanticVerificationReceipt`，不进入模型可见能力。Verifier 聚合 `passed|failed`；运行系统将失败反馈交回主循环，模型可重新作答或继续取证。下一轮额度耗尽时停止。
+Web 问题的登记、回答和原轮恢复见[会话用户交互](../adr/0077-conversation-user-interactions.md)。
 
 新主决策在能力物化前检查步数、token 和截止。普通工具额度耗尽后，Runtime 在派发前拦截调用，有决策余额时提示模型基于已取得的结果作答。已有付费原件可继续解码，交付仍经过适用的业务结果检查。用量阈值按已知消费检查，在途请求可超出阈值。[预算执行](../budge/README.md#主决策与工具额度独立) · [评测盘点](../evals/02-current-case-inventory.md)
 
@@ -97,7 +91,6 @@ LongDS 无人值守入口采用测试模式，沿用五项业务工具的清单�
 3. capability/tool schema 投影；
 4. committed Observation/Feedback；
 5. 适用的计划恢复和技能目录。
-
 
 Conversation 的查询执行说明与可引用来源由[Context 专题](context-engineering.md#查询执行事实与来源证据)统一定义；原 Context 路径消费带查询说明的引用投影，不增加查询缓存或新循环。整体 Context 候选的撤回边界见 [ADR 0026](../adr/0026-separate-query-facts-from-cited-evidence.md)。
 

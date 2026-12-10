@@ -12,15 +12,6 @@ from .session_observation import Change, DeferredChange, TaskTurnPhase, TodoChan
 from .visible_messages import MessageDraft, MessageSlot, visible_message_drafts
 
 
-def _activity_facts(trace: InteractionTrace, state: DeferredTurnState | None) -> TurnActivityFacts:
-    if state is None or trace.final_message is not None:
-        return TurnActivityFacts(trace, False, False)
-    waiting = (state.waiting is not None and state.waiting.parent.turn_id == trace.turn_id
-               and not state.waiting.wake_requested)
-    closed = any(item.turn_id == trace.turn_id for item in state.closed_parents)
-    return TurnActivityFacts(trace, waiting, closed)
-
-
 def _drafts(facts: TurnActivityFacts) -> tuple[MessageDraft, ...]:
     return visible_message_drafts(facts.trace, waiting=facts.waiting, deferred_closed=facts.deferred_closed)
 
@@ -46,8 +37,8 @@ def turn_updates(
 ) -> tuple[Change, ...]:
     if trace.source_platform != "web" or trace.session_id.startswith("child_"):
         return ()
-    before = _activity_facts(previous, prior_state) if previous is not None else None
-    current = _activity_facts(trace, state)
+    before = TurnActivityFacts.from_committed(previous, prior_state) if previous is not None else None
+    current = TurnActivityFacts.from_committed(trace, state)
     activity = activity_changes(before, current)
     prior_steps = {item.step_no for item in previous.main_steps if item.consumed} if previous else set()
     steps = tuple(item.step_no for item in trace.main_steps if item.consumed and item.step_no not in prior_steps)

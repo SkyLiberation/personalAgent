@@ -4,7 +4,7 @@
 
 同一进程的两个正式 Web 应用分别连接独立数据库；真实对话交付后，第一个应用拒绝其他主体读取 run，但管理员只在第二个应用查到该拒绝。全局 sink 被第二次 Runtime 装配覆盖。正式 baseline、先行规格、需求 `PAI-1` 至 `PAI-4` 及验收由[唯一设计](../optimization/to_verify/runtime-policy-audit-isolation.md)拥有。
 
-将策略观测的绑定从进程单槽改为 Runtime 实例所有。现有 policy 契约提供 immutable `PolicyDecisionEvent`，`PolicyDecisionRecorder` 在原 observability 模块封装日志、可选持久化、指标与 trace ID 绑定。组合根构造一次 recorder 并注入 ToolExecutor/ToolGateway、MemoryFacade、ConversationService；存储写入口消费同一 typed 事件。全局 setter 和旧函数删除，不留兼容路径。
+将策略观测的绑定从进程单槽改为 Runtime 实例所有。现有 policy 契约提供 immutable `PolicyDecisionEvent`，`PolicyDecisionRecorder` 在原 observability 模块封装日志、可选持久化、指标与 trace ID 绑定。组合根构造一次 recorder 并注入 工具执行与 Conversation 的策略记录入口；存储写入口消费同一 typed 事件。全局 setter 和旧函数删除，不留兼容路径。
 
 ## 责任、契约与防护
 

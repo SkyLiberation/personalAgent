@@ -8,6 +8,8 @@
 
 ## 决定
 
+服务端拥有 MCP 业务失败的解释。连接层先检查凭据，再把 `isError` 回执的文本交给当前工具调用者；无可用文本时才返回通用错误。父子会话共用这条路径。验收依据是 SwarmBench 三题中 38 次失败只返回同一文案；用真实下载服务拒绝无效地址，检查模型可见回执保留原因和失败状态。采用 Harness 从错误内容块提取文本的做法。[参考实现](https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/mcp/mcp-client/src/tools.ts)
+
 部署保有工具的权限、业务副作用和调度声明。工具保有入参、调用和结果契约。每次模型步骤冻结已授权的调用名和目标绑定。恢复时先核对原定义和适用确认。文件动作按当步准许的分支绑定 Artifact 或任务工作区。Runtime 按批次屏障派发，Gateway 在物理尝试前检查限流、期限和权限。
 
 组合根随工具装配所需的会话处理方式。普通定义直接从注册表投影。仅有专属处理方式的动作在原步骤附带处理器版本，文件门面同时记录来源版本与路径根。声明、指引和解码共用本步的可见范围。进程内处理函数由当前装配持有，恢复时要求原版本仍可用。已登记命令优先从业务回执恢复。内部步骤结构随本次变更切换，旧轨迹使用其原代码解释。[步骤装配](../../src/personal_agent/orchestration/conversation_tools.py) · [工具扩展方案](../optimization/to_verify/conversation-tool-contributions.md)

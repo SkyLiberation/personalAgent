@@ -127,6 +127,12 @@ CLI command
 
 省略 `--session-id` 创建新会话。后续用 `--session-id <session_id>` 续聊，脚本重试沿用原 `--client-request-id`。恢复运行用 `--resume-turn-id <turn_id>`。
 
+#### CLI 参数解析
+
+`CLI-ENTRY-INPUT-01` 将参数校验和消息构造从 `entry()` 移到同文件的私有函数。调整命令参数规则时，可直接查阅解析函数。该函数在装配服务前返回可提交的 `ConversationMessage`，或在恢复参数合法时返回 `None`。`entry()` 随后选择主体并沿原会话入口提交或恢复轮次。[CLI 源码](../../src/personal_agent/adapters/cli/main.py)
+
+验收要求 `personal-agent entry` 的帮助及 9 条无效输入的退出码、标准输出和标准错误与改前一致，并要求展开私有函数后整个模块的 Python AST 与改前一致。2026-12-09 两项对照均通过。CLI 样本覆盖空 ID、缺少输入、提交与恢复冲突、恢复携带创建或请求选项、空白和超长消息。合法输入传递、服务调用顺序及待处理和恢复分支采用源码对照验证。
+
 ## 当前能力
 
 Web 宿主推进已受理输入，CLI 和飞书文本入口直接调用对话执行用例。Web SSE 读取会话提交。Artifact 和工作区变更通过各自入口处理，业务事实及恢复由对应服务维护。

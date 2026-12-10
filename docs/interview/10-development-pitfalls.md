@@ -8,7 +8,7 @@
 
 ## 1. 局部观察被写成全文缺项
 
-**历史门禁曾拦截读取不足的全文缺项声明，并推动补读；2026-09-29 起独立缺项分类与覆盖拒绝已经停用。** 历史局部收益继续成立，现行停用由 [ADR 0033](../adr/0033-claim-deletion-and-document-absence-pause.md)拥有。不能把这次取舍写成当前仍有专门覆盖门禁，也不能据停用推断原经验无效。
+**历史门禁曾拦截读取不足的全文缺项声明，并推动补读；2026-09-29 起独立缺项分类与覆盖拒绝已经停用。** 历史局部收益继续成立，当时的停用决定见 [ADR 0033](https://github.com/SkyLiberation/personalAgent/blob/eaa7639bdbc4c9fe6ea2a0dd7d4c6883597e2108/docs/adr/0033-claim-deletion-and-document-absence-pause.md)。不能把这次取舍写成当前仍有专门覆盖门禁，也不能据停用推断原经验无效。
 
 ### 1.1 错误是把观察范围扩大成了文档事实
 
@@ -30,7 +30,7 @@
 
 **历史机制让模型识别文档级缺项表述，由代码按真实返回范围拒绝，再把反馈交给 Conversation。** 执行方拥有读取事实，模型决定如何补证或修订，整稿仍需语义验收。代码没有据此判断原文究竟有无条款，也没有把完整读取视为答案正确。
 
-该机制的原契约见 [ADR 0021](../adr/0021-separate-document-absence-from-reading-coverage.md)，后续取证充分性决定见 [ADR 0027](../adr/0027-model-owned-evidence-sufficiency.md)；二者只解释历史阶段，当前按 ADR 0033 执行。
+该机制的原契约见 [ADR 0021](https://github.com/SkyLiberation/personalAgent/blob/eaa7639bdbc4c9fe6ea2a0dd7d4c6883597e2108/docs/adr/0021-separate-document-absence-from-reading-coverage.md)，后续取证充分性决定见 [ADR 0027](https://github.com/SkyLiberation/personalAgent/blob/eaa7639bdbc4c9fe6ea2a0dd7d4c6883597e2108/docs/adr/0027-model-owned-evidence-sufficiency.md)；二者只解释历史阶段，当前按 ADR 0033 执行。
 
 ### 1.4 验证证明了拦截和恢复，完整任务仍失败
 
@@ -116,7 +116,6 @@
 
 历史回放和正式观察支持这一局部收益；反馈完整不代表意见正确，更不代表修订收敛。原正式运行中断后完整临时日志未封存，也说明停止前必须先保存需要的证据，不能把尚未完成的复制当成成功。证据范围及限制见[核验绑定固化记录](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/verifier-finding-binding.md)，本文不维护第二份验收状态。
 
-
 2026-10-02 同类责任错误又出现在最终验收项：模型漏句号或同义改写，导致五份正常报告全部被字符串身份检查拒绝。当前改为本次 criterion_id、Runtime 恢复原文，固定历史绑定 5/5、真实局部 3/3，正式一次回执到达同稿 Completion；完整研究语义仍由原验收判断。机制与经验由[验收项引用恢复](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/final-criterion-transcription.md)拥有，通用约束由 [COD 文本引用规则](../devSpec/code-structure.md#21-已有文字通过引用传递)拥有。
 
 ## 8. 要求保留引用之前，先交回完整基稿
@@ -135,7 +134,6 @@
 
 经验是沿动作的实际读写边界检查契约：保留字段的操作应继承其合法绑定，输入也应交回这些绑定对应的原文。原失败回放和正式模型动作共同验证这一交接；具体结论见[引用继承固化记录](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/claim-retained-references.md)。
 
-
 ### 正文修订与证据绑定保持一个版本
 
 新事实已经读回并选中，旧协议却要求先改正文再改引用，使中间版本再次缺证。现在由模型同次明确提交新增引用，Runtime 校验并保留旧依据，整条新版继续交给语义核验。工程交接成立与语义正确分别计分；正式用户任务另有缺项时，仍能固化已经成立的责任边界。方案及证据见[原子修订完成记录](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/claim-atomic-evidence-revision.md)。
@@ -145,7 +143,6 @@
 修改集合中的其他项，不应让相同来源输入的已完成判断失效。先由 binder 恢复当前原文，再按正文、引用、来源身份和判据版本判断适用性；最新拒绝与通过同样保留，已修改项重新核验全部事实。判断事实继续由原 Journal 拥有，代码只决定适用范围。
 
 反事实应消费同一真实轨迹的实际报告，只移除复用决定；两条随机模型轨迹的用量差异不能替代这种责任证据。具体机制及重新打开条件见[来源报告复用固化记录](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/claim-source-review-reuse.md)。
-
 
 ## 12. 评分预算应覆盖实际思考模式
 
@@ -160,7 +157,6 @@
 控制也可能写错：仅删除专门条款，若总结还保留同一职责，就没有形成干净反事实；只允许某种预定拒绝理由，也会把新发现的真实错误判成评分失败。原失败保留，先审查目标和控制，再独立预声明新身份；已完成报告以校验和复用，不重复采样寻找成功。具体机制、样本与成本由[评分资格固化记录](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/research-grader-qualification.md)拥有。
 
 实际引用的页面或规范版本缺少时，先补齐独立来源并用明确正反控制校准，不能把单次缺项理由直接当成生产修复标签。2026-10-08 补齐参考后，原“协作未知必然导致未交付”的判断未获确认，相关覆盖候选保持隔离并撤回；旧产品失败和新文本重评分分别保存。评分依据修复、标签复核与生产收益各自需要证据，详见[精确引用资格](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/research-grader-qualification.md#L36)。
-
 
 ## 14. 核验优化不能代替研究能力优化
 

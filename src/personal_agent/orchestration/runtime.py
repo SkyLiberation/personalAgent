@@ -57,6 +57,7 @@ from personal_agent.application.conversation import (
 )
 from personal_agent.application.conversation.budget import ConversationBudget
 from personal_agent.application.conversation.child_budget import ChildWorkBudget
+from personal_agent.application.conversation.bash_authorization import delegated_bash_parent
 from personal_agent.application.conversation.deferred_authorization import DeferredWorkAuthorization
 from personal_agent.application.conversation.deferred_controls import deferred_control_definitions
 from personal_agent.application.conversation.deferred_runtime import DeferredConversation
@@ -69,7 +70,7 @@ from personal_agent.application.conversation.todo_tools import todo_for_turn
 from personal_agent.application.conversation.observation.session_observation import ObservedTurn, SessionObservation, project_observed_turn
 from personal_agent.application.conversation.observation.diagnostics import ConversationDiagnostics
 from personal_agent.application.conversation.observation.task_outcome import TaskOutcomePage, TaskOutcomes
-from personal_agent.application.conversation.injected_context import ContextFact, InjectedContext, ProducerId
+from personal_agent.application.conversation.injected_context import TEAM_PRODUCER, ContextFact, InjectedContext, ProducerId
 from personal_agent.application.conversation.errors import (
     ConversationInputError, ConversationOperationConflict, ConversationOperationNotFound,
 )
@@ -140,6 +141,7 @@ class AgentRuntime:
         self._workspace_sandbox = WorkspaceSandbox(settings.data_dir, settings.workspace_sandbox_config_path,
                                                   conversation_journal)
         sandbox_policies = self._workspace_sandbox.policies
+        bash_authorization = self._workspace_sandbox.bash_authorization
         self.session_models = SessionModels(conversation_journal, self._session_model_catalog,
                                             partial(self.authorize_entry, source_platform="web", preflight=True))
         self._session_goals = (
@@ -149,16 +151,21 @@ class AgentRuntime:
         )
         self._goal_host = GoalRoundHost(self._session_goals, self._advance_goal) if self._session_goals else None
         loop_policy = LoopBudgetPolicy(**self.settings.interaction_loop.model_dump())
-        deferred = DeferredConversation(conversation_journal, settings.deferred_work, loop_policy)
+        conversation_budget = ConversationBudget(loop_policy, conversation_journal, bash_authorization)
+        deferred = DeferredConversation(conversation_journal, settings.deferred_work, conversation_budget)
 
         def entry_allowed(principal: AuthenticatedPrincipal, platform: str) -> bool:
             return self._entry_policy_decision(principal, platform).allowed
 
         deferred_authorization = DeferredWorkAuthorization(conversation_journal, entry_allowed=entry_allowed)
 
+        from personal_agent.orchestration.deferred_tool_access import DeferredToolAccess
         from personal_agent.orchestration.deferred_workspace import DeferredWorkspace
 
-        workspace_grants = DeferredWorkspace(settings.deferred_work, conversation_journal, deferred.read_only)
+        workspace_grants = DeferredWorkspace(settings.deferred_work, conversation_journal)
+        deferred_tools = DeferredToolAccess(settings.deferred_work, workspace_grants, deferred.parent_trace,
+            partial(delegated_bash_parent, authorization=bash_authorization, journal=conversation_journal),
+            team_enabled=settings.deferred_work.local_agents and settings.conversation_tools.enables("agent_teams"))
         if settings.deferred_work.workspace_dir is not None and self._workspace_sandbox.approval_binding is not None:
             raise ValueError("共享子任务写入与独立工作区确认不能指向同一运行配置")
         self._tool_executor = ToolExecutor(
@@ -166,7 +173,7 @@ class AgentRuntime:
             audit_sink=self.tool_governance_store,
             policy_engine=self._policy_engine,
             policy_decisions=self._policy_decisions,
-            authorize_dispatch=workspace_grants.authorize,
+            authorize_dispatch=deferred_tools.authorize,
         )
         self.agent_run_store = PostgresAgentRunStore(settings.postgres_url)
         self._agent_gateway = AgentGateway(
@@ -184,7 +191,6 @@ class AgentRuntime:
         experiment_deployment = None
         experiment_completion = None
         bash_profile = None
-        bash_authorization = self._workspace_sandbox.deployment.bash_authorization()
         bash_execution = None
         bash_service = None
         bash_jobs = None
@@ -237,6 +243,7 @@ class AgentRuntime:
                 work_root=self.settings.data_dir / "bash_execution_jobs",
                 profile=bash_profile, policies=sandbox_policies,
                 directories=self._workspace_sandbox.directories, prompts=self._prompts,
+                foreground_cancellation=deferred_tools.bash_cancellation,
             )
             if not bash_execution.available:
                 logger.warning("Native Bash sandbox runner unavailable")
@@ -244,7 +251,8 @@ class AgentRuntime:
             if bash_profile.allow_background:
                 bash_jobs = SqliteBashBackgroundJobs(self.settings.data_dir / "bash_jobs.sqlite3")
             bash_service = BashExecutionService(
-                artifacts=self.artifact_service, journal=BashExecutionRecords(conversation_journal, jobs=bash_jobs), execution=bash_execution,
+                artifacts=self.artifact_service, journal=BashExecutionRecords(conversation_journal, jobs=bash_jobs,
+                    authorization=bash_authorization), execution=bash_execution,
                 profile=bash_profile.model_copy(update={"allow_background": False}) if not bash_execution.available else bash_profile,
                 prompts=self._prompts,
                 jobs=bash_jobs, parent_for=deferred.parent_for, enqueue=conversation_journal.enqueue,
@@ -323,6 +331,12 @@ class AgentRuntime:
             load_audit=self.tool_governance_store.load_turn_tool_audit, prompts=self._prompts,
         )
         self._continuable_agents = None
+        execution_model_capacity_valid = all(
+            model.capacity is not None
+            and model.capacity.provider_host == urlparse(model.base_url or "").hostname
+            and model.capacity.model == model.model
+            for model in (settings.openai, settings.structured)
+        )
         local_profile = None
         if settings.deferred_work.local_agents or settings.gpt_researcher_a2a.enabled:
             from personal_agent.application.delegation import ContinuableAgents
@@ -333,28 +347,32 @@ class AgentRuntime:
             child_store = PostgresContinuableAgentStore(settings.postgres_url)
             child_budget = ChildWorkBudget(deferred, conversation_journal, config, loop_policy,
                 output_keys=workspace_grants.storage_keys)
+            child_bash_authorization = bash_authorization if deferred_tools.inherits_parent_tools else None
 
             def build_child(activation, checkpoint):
                 return ConversationService(self._structured_client,
                     tool_handlers_factory=partial(bind_tool_step_handlers, tools=self._tool_executor,
                         artifacts=self.artifact_service,
                         journal=conversation_journal, skill=None, workspace=None, prompts=self._prompts,
-                        profile=settings.conversation_tools),
+                        sandbox_policies=sandbox_policies, profile=settings.conversation_tools),
                     durable_tools=ConversationDurableTools(journal=conversation_journal, artifact_port=self.artifact_service,
-                        experiment_deployment=None, bash_authorization=None, prompts=self._prompts),
+                        experiment_deployment=None, bash_authorization=child_bash_authorization, prompts=self._prompts,
+                        bash_jobs=bash_jobs, sandbox_policies=sandbox_policies),
                     prompts=self._prompts, policy_decisions=self._policy_decisions,
                     tool_port=self._tool_executor, artifact_port=self.artifact_service,
                     journal=conversation_journal, model_originals=model_originals,
-                    budget=ConversationBudget(child_budget.policy, conversation_journal, None),
+                    budget=ConversationBudget(child_budget.policy, conversation_journal, child_bash_authorization),
+                    bash_authorization=child_bash_authorization,
+                    experiment_model_capacity_valid=execution_model_capacity_valid,
                     answer_result=answer_result,
                     tool_profile=settings.conversation_tools,
                     tool_access=bind_child_tool_access(activation, checkpoint, tools=self._tool_executor,
-                        workspace=workspace_grants),
+                        access=deferred_tools),
                     runtime_checkpoint=checkpoint,
                 )
 
             local_agent = LocalChildAgent(journal=conversation_journal, workspace=workspace_grants,
-                artifacts=self.artifact_service, build_conversation=build_child, is_closed=child_store.is_closed,
+                tool_access=deferred_tools, artifacts=self.artifact_service, build_conversation=build_child, is_closed=child_store.is_closed,
                 parent_closed=deferred_authorization.parent_closed)
 
             local_description = "Run a bounded task in a separate child session and continue it with new evidence later."
@@ -377,6 +395,18 @@ class AgentRuntime:
         background_bash = bash_service if bash_service is not None and bash_service.background_enabled else None
         hosts_deferred_work = self._continuable_agents is not None or background_bash is not None
         if hosts_deferred_work:
+            team = None
+            if deferred_tools.team_enabled:
+                from personal_agent.application.conversation.team_messaging import TeamMessaging
+                from personal_agent.application.conversation.team_tools import TeamAccess, team_definitions
+                from personal_agent.infra.storage.sqlite_team_tasks import SqliteTeamTasks
+
+                team = TeamAccess(partial(deferred_tools.team_member, parent_for=deferred.parent_for),
+                                  TeamMessaging(child_store, conversation_journal))
+                team_tasks = SqliteTeamTasks(conversation_root / "team_tasks.sqlite3")
+                for definition in team_definitions(team_tasks, team, self._prompts):
+                    self._tool_executor.register(definition)
+
             def parent_for_tool(context):
                 if not isinstance(context.origin, ModelToolOrigin):
                     raise PermissionError("Deferred work requires an original Conversation action")
@@ -388,6 +418,7 @@ class AgentRuntime:
             for definition in deferred_control_definitions(parent_for=parent_for_tool,
                     known_work=conversation_journal.known_work, read_only_for=deferred.read_only, agents=self._continuable_agents,
                     profiles=profiles, output_paths_for=workspace_grants.normalize_paths,
+                    team=team,
                     requires_workspace_scope=settings.deferred_work.workspace_dir is not None,
                     deadline_for=lambda parent: (conversation_journal.budget_limits(parent) or deferred.limits(parent)).deadline_at,
                     prompts=self._prompts):
@@ -423,11 +454,7 @@ class AgentRuntime:
             tool_port=self._tool_executor,
             artifact_port=self.artifact_service,
             workspace_changes=workspace_changes,
-            budget=ConversationBudget(
-                loop_policy,
-                conversation_journal,
-                bash_authorization,
-            ),
+            budget=conversation_budget,
             journal=conversation_journal,
             model_originals=model_originals,
             experiment_deployment=experiment_deployment,
@@ -441,12 +468,7 @@ class AgentRuntime:
                 bind_history_context, journal=conversation_journal, artifacts=self.artifact_service,
                 prompts=self._prompts,
             ) if self.artifact_service is not None and self._structured_client is not None else None,
-            experiment_model_capacity_valid=all(
-                config.capacity is not None
-                and config.capacity.provider_host == urlparse(config.base_url or "").hostname
-                and config.capacity.model == config.model
-                for config in (self.settings.openai, self.settings.structured)
-            ),
+            experiment_model_capacity_valid=execution_model_capacity_valid,
             action_diagnostics_reveal_field_names=(
                 self.settings.action_diagnostics_reveal_field_names
             ),
@@ -621,6 +643,8 @@ class AgentRuntime:
 
     def bind_session_context_producer(self, producer: ProducerId):
         """Give a trusted host component a writer with a fixed source identity."""
+        if producer == TEAM_PRODUCER:
+            raise ValueError("团队消息来源由会话运行时保留")
         def inject(principal: AuthenticatedPrincipal, session_id: SessionId, fact: ContextFact):
             self.authorize_entry(principal, "web")
             if session_id.startswith("child_"):
@@ -674,6 +698,12 @@ class AgentRuntime:
     def observe_session(self, principal: AuthenticatedPrincipal, session_id: SessionId, cursor: str | None):
         self.authorize_entry(principal, "web", preflight=True)
         return self._session_observation.frame(principal, session_id, cursor)
+
+    async def wait_session(self, principal: AuthenticatedPrincipal, session_id: SessionId):
+        self.authorize_entry(principal, "web", preflight=True)
+        idle = await self._session_observation.wait(principal, session_id)
+        self.authorize_entry(principal, "web", preflight=True)
+        return idle
 
     def read_task_outcome(self, task: ParentTaskBinding, *, at: str | None, after: str | None,
                           limit: int) -> TaskOutcomePage:

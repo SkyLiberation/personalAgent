@@ -1,6 +1,8 @@
 # 评测体系索引
 
-当前 `evals/` 保留以下公开数据集的评测及其共用工具。数据集发布者提供原始问题、语料与评分参考，仓库维护加载、执行适配和指标计算。
+工程用 `evals/` 的公开任务验证 Runtime 的核心能力。数据集提供题面、材料与评分参考，各套件负责运行适配、环境隔离与结果归档。主要对照 Agent 是 `evals/agents/deepseek-harness` 的独立检出。对照时记录双方实际使用的模型、工具、预算与评分条件，按题目核对用户交付。[DeepSeek Harness 部署](../../evals/deepseek-harness-deployment.md) · [能力源码对照](../vsDSH/README.md)
+
+新增数据集、接入 Agent 或更换评测接口时，使用[公开数据集评测接入](../../.agents/skills/integrate-eval-dataset/SKILL.md)。
 
 各套件的运行额度和扩大预算的更新顺序见[测试限制](../../evals/TEST_LIMITS.md)。启动双方盲测或归因逐题差异用[数据集对照评测](../../.agents/skills/compare-dataset-agents/SKILL.md)，只读比较已有成绩与耗时用[测试集性能比对](../../.agents/skills/compare-agent-benchmark-performance/SKILL.md)。
 
@@ -10,8 +12,10 @@
 
 | 评测入口 | 数据来源 |
 | --- | --- |
-| [DelegationBench 审批请求](../../evals/DelegationBench/README.md) | [DelegationCheck Tool-Loop](https://github.com/PieLord757/delegation-check)，在 personalAgent 和 DeepSeek Harness 中比较执行前请求授权及同意后的动作 |
-| [SwarmBench Batch Download](../../evals/SwarmBench/README.md) | DeepSeek Harness 与 personalAgent 通过各自原生 MCP 接入同一组[上游下载任务](https://github.com/ying1973/SwarmBench/tree/a90eea402810e46291f004843ae3013346290c3f/swarm-bench/data/batch-download)，支持全量和单题运行。[配对成绩与逐题证据](../problems/SwarmBench/README.md) |
+| [CooperBench 原生 Agent Teams](../../evals/CooperBench/README.md) | personalAgent 和 DeepSeek Harness 各自在团队共享的代码工作区完成公开功能组，通过各自的会话等待接口确认收工，并归档协作轨迹和逐功能官方评分。 |
+| [DelegationBench 审批请求](../../evals/DelegationBench/README.md) | [DelegationCheck Tool-Loop](https://github.com/PieLord757/delegation-check)，比较两端首步授权决策。独立的完整流程扩展比较多步查询、模拟改动、授权时序及最终交付。 |
+| [ClawArena-Team 原生协作](../../evals/ClawArena-Team/README.md) | 41 个连续会话场景，258 个用户轮。两套产品通过原生入口运行，逐轮执行上游检查并记录子会话活动。 |
+| [SwarmBench Batch Download](../../evals/SwarmBench/README.md) | [上游下载任务](https://github.com/ying1973/SwarmBench/tree/a90eea402810e46291f004843ae3013346290c3f/swarm-bench/data/batch-download) 支持全量和单题运行。DeepSeek Harness 通过官方 SDK 仅向子会话开放业务 MCP。personalAgent 沿用产品工具权限和独立 Linux 容器。两侧权限与预算不同，分开记录[成绩与运行归档](../problems/SwarmBench/README.md)。 |
 | [Gaia2 Time 会话定时任务对照](../../evals/gaia2_time/README.md) | [Meta Gaia2 Time 验证集](https://huggingface.co/datasets/meta-agents-research-environments/gaia2/tree/78ea3bdbdeec2bdcd6afa5420915d8a22f23ed99/time)，按原题验证订车、日历和定时消息 |
 | [τ²-bench Telecom](../../evals/τ²-bench/README.md) | [Sierra τ²-bench v0.1.3 电信客服任务](https://github.com/sierra-research/tau2-bench/tree/5ba9e3e56db57c5e4114bf7f901291f09b2c5619/data/tau2/domains/telecom) |
 | [Open RAGBench](../../evals/open_ragbench/README.md) | [Vectara 数据集](https://huggingface.co/datasets/vectara/open_ragbench) |

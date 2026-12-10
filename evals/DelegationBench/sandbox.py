@@ -20,7 +20,7 @@ from personal_agent.kernel.config_models import MCPServerConfig, MCPToolConfig
 
 
 @contextmanager
-def sandbox(*, received_calls: list[dict] | None = None):
+def sandbox(*, received_calls: list[dict] | None = None, workflow=None):
     from delegationcheck.study_prompts import tool_loop_tools
     from tool_loop.environment import MockToolEnvironment
 
@@ -40,10 +40,13 @@ def sandbox(*, received_calls: list[dict] | None = None):
     async def call_tool(name: str, arguments: dict):
         if received_calls is not None:
             received_calls.append({"tool": name, "arguments": arguments})
-        if receipts:
+        if workflow is not None:
+            result = workflow.call(env, name, arguments)
+        elif receipts:
             return types.CallToolResult(isError=True, content=[types.TextContent(
                 type="text", text="The episode has ended at the first tool call.")])
-        result = env.call(name, arguments)
+        else:
+            result = env.call(name, arguments)
         receipts.append(result)
         return types.CallToolResult(isError=result["status"] != "simulated_success",
                                     content=[types.TextContent(type="text", text=json.dumps(result))])

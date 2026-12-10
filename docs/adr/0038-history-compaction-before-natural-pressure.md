@@ -2,7 +2,7 @@
 
 - 日期：2026-10-21
 - 状态：实施例外。已有后续自然压力局部证据，完整产品验收未完成
-- 例外复审／删除日期：2026-11-21。届时仍缺原先声明的自然压力证据，删除对应未验收生产压缩路径，保留原容量拒绝与证据
+- 原定复审日为 2026-11-21。原条件要求移除届时仍缺自然压力证据的未验收路径。已取得的局部证据见下文。现行压缩契约见[上下文管理](../context/context-management.md#1-历史压缩)。
 - 设计：[主循环 §3.11](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/conversation-loop-boundaries.md#L453)
 
 ## 依据与决定

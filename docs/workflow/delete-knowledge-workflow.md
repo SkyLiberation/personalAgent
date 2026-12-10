@@ -64,4 +64,4 @@ Event 体系。
 - Item/Claim previous states 精确恢复；
 - 旧路径不可达。
 
-详细架构理由见 [ADR 0001](../adr/0001-governed-knowledge-delete-command.md)。
+详细架构理由见 [ADR 0001](https://github.com/SkyLiberation/personalAgent/blob/eaa7639bdbc4c9fe6ea2a0dd7d4c6883597e2108/docs/adr/0001-governed-knowledge-delete-command.md)。

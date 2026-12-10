@@ -1,10 +1,10 @@
-# 评测用例分别验证什么
+# 历史自建评测用例的设计
 
-> **本文件用于在面试中解释 canonical 评测用例的设计目的与关键验收点。** 用例分类与机器选择由 [`evidence_catalog.py`](https://github.com/SkyLiberation/personalAgent/blob/b153e318c59c97e5f88a95fa93aa13f03f07775e/evals/e2e_quality/evidence_catalog.py) 定义，执行结果与归档由[当前评测用例盘点](../evals/02-current-case-inventory.md)维护。
+> **本篇保留旧自建用例的设计与当时的分类。现行运行入口见[公开数据集](../evals/README.md)。** 用例分类与机器选择由 [`evidence_catalog.py`](https://github.com/SkyLiberation/personalAgent/blob/b153e318c59c97e5f88a95fa93aa13f03f07775e/evals/e2e_quality/evidence_catalog.py) 定义，执行结果与归档由[当前评测用例盘点](../evals/02-current-case-inventory.md)维护。
 
 ## 1. 不同分类回答不同问题
 
-Product E2E、Application Integration、Runtime Conformance、Capability Profile 和 Boundary Evaluation 分别验收用户结果、业务入口、运行不变量、外部能力组合和局部判断。数量以 catalog 为准，本文覆盖 catalog 的现行用例目的，执行结果仍由评测盘点拥有。独立研究、Memory 或规模 baseline 不因在面试中引用就进入 catalog 或发布分母。
+Product E2E、Application Integration、Runtime Conformance、Capability Profile 和 Boundary Evaluation 分别验收用户结果、业务入口、运行不变量、外部能力组合和局部判断。数量以 catalog 为准，本文覆盖历史 catalog 中的用例目的，执行结果仍由评测盘点拥有。独立研究、Memory 或规模 baseline 不因在面试中引用就进入 catalog 或发布分母。
 
 | 类型 | 验证的问题 | 关键判据 |
 | --- | --- | --- |

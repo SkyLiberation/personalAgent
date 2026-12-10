@@ -20,8 +20,9 @@
 | [QLT：测试、评估、观测与安全](quality-security.md) | 验证方式、替身边界、语义修复的证据资格、E2E 阻塞、核验漏放的最小充分上下文诊断与任务设计复审、安全与审计 |
 | [REL：迁移、ADR 与完成门禁](migration-release.md) | 兼容例外、迁移、ADR 与分类完成检查 |
 | [DOC：文档模块规范](../AGENTS.md) | 文档事实治理、生命周期与检查 |
-| [EVM：评测模块规范](evaluation.md) | 公开数据集适配、选样、评分、比较归档与运行成本控制 |
+| [EVM：评测模块规范](evaluation.md) | 公开数据集统一接入、选样、评分、结果归档与总结、运行成本控制 |
 | [生产 Prompt 模块规范](../../src/personal_agent/kernel/prompt_templates/AGENTS.md) | `PromptSpec` 注册、序列化、版本与消费检查 |
+| [仓库技能规范](../../.agents/skills/AGENTS.md) | 项目技能正文、界面摘要、跨技能引用和证据链接 |
 | [REF：外部机制参考](external-reference.md) | 外部机制的检索范围、源码核对和引用方式 |
 
 文档目录由[文档索引](../README.md)拥有，中文表达及设计 Spec 结构由[写作规范](../chinese-writing-spec.md#62-spec-结构与需求追溯)拥有，优化方案、候选与过程记录的生命周期由[优化规则](../optimization/README.md)维护。项目 skill 的触发与分工统一见[根规范任务路由](../../AGENTS.md#3-任务路由按识别信号读取细则)，本索引不重复维护技能清单或输出模板。验证计划、重复次数、局部判定的首响应与恢复计分、组级验收和额度安排由[方案推进验证规则](../../.agents/skills/analyze-proposal-progress/SKILL.md#3-方案验证与重复次数)拥有。

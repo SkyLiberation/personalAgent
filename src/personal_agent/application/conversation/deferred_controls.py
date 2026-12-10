@@ -16,8 +16,9 @@ from personal_agent.kernel.contracts.tool_runtime import ToolGatewayContext
 from personal_agent.kernel.prompt_registry import PromptCatalog
 from personal_agent.kernel.prompts import DEFAULT_PROMPTS
 
-
 from .deferred_results import AWAIT_RESULTS
+from .team_messaging import TeamMessage
+from .team_tools import TeamAccess
 
 
 DEFERRED_CONTROLS = frozenset({AWAIT_RESULTS, "start_agent", "send_to_agent", "close_agent"})
@@ -38,14 +39,13 @@ class StartAgent(_Arguments):
     profile: str = Field(min_length=1, max_length=80)
     task: str = Field(min_length=1, max_length=8000)
     input_refs: tuple[str, ...] = Field(default=(), description="Exact file_path values of the visible artifacts the child may read.")
-    output_paths: tuple[str, ...] = Field(default=(), description=(
-        "Every workspace output file that this child is authorized to create or change. "
-        "Use the exact requested names and casing. Use an empty list for a read-only child."
-    ))
 
 
 class ScopedStartAgent(StartAgent):
-    output_paths: tuple[str, ...] = Field(description=StartAgent.model_fields["output_paths"].description)
+    output_paths: tuple[str, ...] = Field(description=(
+        "Every workspace output file that this child is authorized to create or change. "
+        "Use the exact requested names and casing. Use an empty list for a read-only child."
+    ))
 
 
 class SendAgent(_Arguments):
@@ -85,6 +85,7 @@ def deferred_control_definitions(*, parent_for: Callable[[ToolGatewayContext], P
                                  agents: ContinuableAgents | None, profiles: tuple[SubagentProfile, ...],
                                  output_paths_for: Callable[[tuple[str, ...]], tuple[str, ...]],
                                  requires_workspace_scope: bool = False,
+                                 team: TeamAccess | None = None,
                                  prompts: PromptCatalog = DEFAULT_PROMPTS) -> tuple[ToolDefinition, ...]:
     def wait(args: AwaitResults, context: ToolGatewayContext) -> ToolArtifact:
         parent = parent_for(context)
@@ -108,23 +109,42 @@ def deferred_control_definitions(*, parent_for: Callable[[ToolGatewayContext], P
 
     def start(args: StartAgent, context: ToolGatewayContext) -> ToolArtifact:
         parent = parent_for(context)
-        if read_only_for(parent) and (args.profile != "local" or args.output_paths):
+        paths = args.output_paths if isinstance(args, ScopedStartAgent) else ()
+        if read_only_for(parent) and (args.profile != "local" or paths):
             raise PermissionError("只读任务只能启动无文件写入授权的本地子会话。")
         try:
             return _accepted(agents.start(parent=parent, action_id=context.tool_call_id,
                 profile=args.profile, task=args.task, input_refs=authorized_inputs(args.input_refs, context),
-                output_paths=output_paths_for(args.output_paths), source_platform=context.source_platform or "web",
+                output_paths=output_paths_for(paths), source_platform=context.source_platform or "web",
                 deadline=deadline_for(parent)))
         except ChildAdmissionUnknown as error:
             raise ToolError(str(error), kind="unknown") from error
 
     def send(args: SendAgent, context: ToolGatewayContext) -> ToolArtifact:
-        parent = parent_for(context)
+        member = team.member_for(context) if team else None
+        peer = member is not None and not member.lead
+        parent = member.root if member else parent_for(context)
+        if peer and args.input_refs:
+            raise PermissionError("成员只能发送文本交接")
+        action_id = context.tool_call_id
+        message = args.message
+        if member is not None and team is not None and not args.input_refs:
+            if not message.strip():
+                raise ValueError("团队消息不能为空")
+            action_id = canonical_digest((context.execution_scope.turn_id, context.origin.invocation_id,
+                                          member.session_id, action_id))
+            envelope = prompts.render("conversation.team.peer_message", sender=member.session_id, message=message)
+            delivery = TeamMessage(member, args.child_ref, action_id, envelope)
+            if target := team.messaging.deliver(delivery):
+                return ToolArtifact(ok=True, data={"status": "queued", "recipient": args.child_ref,
+                    "target_turn_id": target, "event_id": delivery.event_id})
+            if peer:
+                message = envelope
         try:
-            return _accepted(agents.send(parent=parent, action_id=context.tool_call_id,
-                child_ref=args.child_ref, message=args.message, input_refs=authorized_inputs(args.input_refs, context),
+            return _accepted(agents.send(parent=parent, action_id=action_id,
+                child_ref=args.child_ref, message=message, input_refs=authorized_inputs(args.input_refs, context),
                 source_platform=context.source_platform or "web", deadline=deadline_for(parent),
-                read_only=read_only_for(parent)))
+                read_only=peer or read_only_for(parent)))
         except ChildAdmissionUnknown as error:
             raise ToolError(str(error), kind="unknown") from error
 
@@ -132,9 +152,11 @@ def deferred_control_definitions(*, parent_for: Callable[[ToolGatewayContext], P
         agents.close(parent=parent_for(context), child_ref=args.child_ref)
         return ToolArtifact(ok=True, data={"status": "closed", "child_ref": args.child_ref})
 
-    description = ("Start bounded work and receive a handle immediately. Put attachment file_path values in input_refs. "
-                   "To assign file writing to a child, put every exact destination in output_paths. "
-                   "Paths mentioned only in the task text do not grant access. Profiles: ") + ", ".join(
+    description = "Start bounded work and receive a handle immediately. Put attachment file_path values in input_refs. "
+    if requires_workspace_scope:
+        description += ("To assign file writing to a child, put every exact destination in output_paths. "
+                        "Paths mentioned only in the task text do not grant access. ")
+    description += "Profiles: " + ", ".join(
         f"{profile.agent_id} ({'continuable local session' if profile.protocol == 'local' else 'single external run'}): "
         f"{profile.description}"
         for profile in profiles
@@ -143,7 +165,8 @@ def deferred_control_definitions(*, parent_for: Callable[[ToolGatewayContext], P
         _definition("start_agent", ScopedStartAgent if requires_workspace_scope else StartAgent,
                     description, start, group="delegation",
                     profile_names=tuple(profile.agent_id for profile in profiles)),
-        _definition("send_to_agent", SendAgent, "Queue follow-up work for the same direct local child session.",
+        _definition("send_to_agent", SendAgent, prompts.render("conversation.team.peer_send") if team
+                    else "Queue follow-up work for the same direct local child session.",
                     send, group="delegation"),
         _definition("close_agent", CloseAgent, "Close a direct child for future work and request cancellation of active work.",
                     close, group="delegation"),

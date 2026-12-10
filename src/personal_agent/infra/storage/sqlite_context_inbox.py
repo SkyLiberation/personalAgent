@@ -3,12 +3,16 @@
 import sqlite3
 
 from personal_agent.application.conversation.errors import ConversationOperationConflict
-from personal_agent.application.conversation.injected_context import ContextDelivery, InjectedContext, eligible, new_step_facts
+from personal_agent.application.conversation.injected_context import (
+    TEAM_PRODUCER, ContextDelivery, InjectedContext, eligible, new_step_facts,
+)
 from personal_agent.application.conversation.models import InteractionTrace
+from personal_agent.application.conversation.team_messaging import TeamMessage
 from personal_agent.kernel.contracts.derivation import canonical_digest
+from personal_agent.kernel.contracts.scope import TurnId
 
 
-SCHEMA = """
+SCHEMA = f"""
 CREATE TABLE IF NOT EXISTS conversation_injection (
     sequence INTEGER PRIMARY KEY,
     tenant_id TEXT NOT NULL, user_id TEXT NOT NULL, session_id TEXT NOT NULL,
@@ -19,6 +23,8 @@ CREATE TABLE IF NOT EXISTS conversation_injection (
 );
 CREATE INDEX IF NOT EXISTS context_inbox_pending
 ON conversation_injection(tenant_id,user_id,session_id,outcome,sequence);
+CREATE INDEX IF NOT EXISTS context_inbox_target ON conversation_injection(target_turn_id,producer,outcome);
+CREATE UNIQUE INDEX IF NOT EXISTS team_event ON conversation_injection(producer,event_id) WHERE producer='{TEAM_PRODUCER}';
 """
 
 _KEY = "tenant_id=? AND user_id=? AND session_id=? AND producer=? AND event_id=?"
@@ -43,15 +49,30 @@ def submit(db: sqlite3.Connection, scope: tuple[str, str, str], fact: InjectedCo
                            turn_id=row[2], step_no=row[3], reason=row[4])
 
 
+def team_pending(db: sqlite3.Connection, turn_id: TurnId) -> bool:
+    return db.execute("""SELECT 1 FROM conversation_injection
+        WHERE target_turn_id=? AND producer=? AND outcome='queued' LIMIT 1""",
+        (turn_id, TEAM_PRODUCER)).fetchone() is not None
+
+
+def prior_target(db: sqlite3.Connection, message: TeamMessage) -> TurnId | None:
+    row = db.execute("""SELECT session_id,target_turn_id FROM conversation_injection
+                        WHERE producer=? AND event_id=?""", (TEAM_PRODUCER, message.event_id)).fetchone()
+    if row and row[0] != message.recipient:
+        raise ConversationOperationConflict("团队消息标识已绑定其他收件人")
+    return row[1] if row else None
+
+
 def pending(db: sqlite3.Connection, trace: InteractionTrace) -> tuple[InjectedContext, ...]:
-    if not eligible(trace, trace.turn_id):
+    if trace.final_message is not None:
         return ()
     include_session = eligible(trace, None)
     rows = db.execute("""SELECT producer,event_id,target_turn_id,text FROM conversation_injection
              WHERE tenant_id=? AND user_id=? AND session_id=? AND outcome='queued'
-               AND (target_turn_id=? OR (target_turn_id IS NULL AND ?))
+               AND (producer=? OR ?) AND (target_turn_id=? OR (target_turn_id IS NULL AND ?))
              ORDER BY sequence LIMIT 16""",
-        (trace.principal.tenant_id, trace.principal.user_id, trace.session_id, trace.turn_id, include_session))
+        (trace.principal.tenant_id, trace.principal.user_id, trace.session_id, TEAM_PRODUCER,
+         eligible(trace, trace.turn_id), trace.turn_id, include_session))
     return tuple(InjectedContext(producer=producer, event_id=event, target_turn_id=target, text=text)
                  for producer, event, target, text in rows)
 

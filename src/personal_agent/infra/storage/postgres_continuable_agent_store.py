@@ -151,6 +151,18 @@ class PostgresContinuableAgentStore(PostgresStoreBase):
         for (activation_id,) in rows:
             self._admit_registered(activation_id, reserve)
 
+    def local_members(self, parent: ParentTaskBinding) -> tuple[ChildSession, ...]:
+        self.ensure_schema()
+        with self._connect() as conn:
+            rows = conn.execute(
+                """SELECT child.definition FROM child_agent_sessions AS child
+                   WHERE child.closed_at IS NULL AND child.definition->'parent' = %s
+                     AND child.definition->>'protocol' = 'local'
+                     AND EXISTS (SELECT 1 FROM child_agent_activations AS work
+                                 WHERE work.child_ref = child.child_ref AND work.admitted)
+                   ORDER BY child.child_ref""", (Jsonb(parent.model_dump(mode="json")),))
+            return tuple(ChildSession.model_validate(row[0]) for row in rows)
+
     def require_child(self, parent: ParentTaskBinding, child_ref: str) -> ChildSession:
         self.ensure_schema()
         with self._connect(row_factory=dict_row) as conn:

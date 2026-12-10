@@ -317,7 +317,7 @@ class DeferredWorkConfig(_StrictBase):
     workspace_writers: dict[str, tuple[str, ...]] = Field(default_factory=dict)
     workspace_readers: dict[str, tuple[str, ...]] = Field(default_factory=dict)
     workspace_handles: dict[str, DeferredWorkspaceHandleConfig] = Field(default_factory=dict)
-    child_read_tools: tuple[str, ...] = ()
+    child_read_tools: tuple[str, ...] | None = None
 
     @model_validator(mode="after")
     def require_workspace_binding(self):
@@ -326,7 +326,7 @@ class DeferredWorkConfig(_StrictBase):
         if any(not names or len(set(names)) != len(names)
                for names in (*self.workspace_writers.values(), *self.workspace_readers.values())):
             raise ValueError("each workspace operation binding requires unique target field names")
-        if set(self.child_read_tools) & (set(self.workspace_readers) | set(self.workspace_handles)):
+        if set(self.child_read_tools or ()) & (set(self.workspace_readers) | set(self.workspace_handles)):
             raise ValueError("workspace reads use their scoped bindings")
         return self
 

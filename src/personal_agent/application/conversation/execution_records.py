@@ -4,7 +4,7 @@ from hashlib import sha256
 
 from personal_agent.application.artifacts.models import ArtifactWriteReceipt
 from personal_agent.application.bash_execution.models import (
-    BashExecutionCommand, BashExecutionFact, BashExecutionReceipt, BashJournalView,
+    BashExecutionAuthorization, BashExecutionCommand, BashExecutionFact, BashExecutionReceipt, BashJournalView,
     BashWorkspaceFile,
 )
 from personal_agent.application.bash_execution.ports import BashBackgroundJobPort
@@ -19,12 +19,13 @@ from personal_agent.kernel.contracts.scope import ExecutionScope
 
 from .analysis_tasks import TaskHistorySource, task_traces
 from .artifact_sources import trace_resource_refs
-from .budget import execution_budget
+from .bash_authorization import delegated_bash_parent, require_bash_authorization
+from .budget import deadline_elapsed, execution_budget
 from .errors import ConversationOperationConflict
 from .model_history import prior_analysis_turns
 from .models import (
     AcceptedArtifactToolRequest, AcceptedBashToolRequest, AcceptedExperimentToolRequest, ActionObservation,
-    AcceptedWorkspaceEditToolRequest, InteractionTrace, MCPWriteDispatch,
+    AcceptedWorkspaceEditToolRequest, DelegatedTurnSource, InteractionTrace, MCPWriteDispatch,
 )
 from .ports import ConversationRevisionStore
 from .tool_admission import accepted_tool_request, check_tool_binding
@@ -109,9 +110,19 @@ class WorkspaceEditExecutionRecords:
 
 
 class BashExecutionRecords:
-    def __init__(self, journal: ConversationRevisionStore, *, jobs: BashBackgroundJobPort | None = None) -> None:
+    def __init__(self, journal: ConversationRevisionStore, *, authorization: BashExecutionAuthorization | None,
+                 jobs: BashBackgroundJobPort | None = None) -> None:
         self._journal = journal
+        self._authorization = authorization
         self._jobs = jobs
+
+    def _check_new_dispatch(self, trace: InteractionTrace, accepted: AcceptedBashToolRequest) -> None:
+        check_tool_binding(trace, accepted)
+        if isinstance(source := trace.input_source, DelegatedTurnSource):
+            if (accepted.arguments.run_in_background or deadline_elapsed(trace.run_deadline_at)
+                    or delegated_bash_parent(source, self._authorization, self._journal) is None):
+                raise PermissionError("原父任务或当前激活不再授权此 Bash 操作")
+            require_bash_authorization(trace, self._authorization, self._journal)
 
     def load_bash_execution(
         self, *, execution_scope: ExecutionScope, action_id: str, request_digest: str,
@@ -127,7 +138,7 @@ class BashExecutionRecords:
                 or trace.max_execution_seconds is None):
             raise PermissionError("Bash execution is not authorized for this run")
         if accepted.execution is None and (accepted.command is None or accepted.command.background_parent is None):
-            check_tool_binding(trace, accepted)
+            self._check_new_dispatch(trace, accepted)
         workspace = accepted.command.task_workspace if accepted.command is not None else (
             task_workspace_access(trace, self._journal) if retain_task_workspace else None
         )
@@ -160,7 +171,7 @@ class BashExecutionRecords:
                     for item in trace.accepted_tool_requests
                 ),
             })
-        self._journal.update(scope, update)
+        self._journal.update_execution(scope, update)
 
     def bind_bash_command(
         self, *, execution_scope: ExecutionScope, action_id: str,
@@ -171,7 +182,7 @@ class BashExecutionRecords:
                 if accepted.command != command:
                     raise ConversationOperationConflict("Bash command already differs")
                 return accepted
-            check_tool_binding(trace, accepted)
+            self._check_new_dispatch(trace, accepted)
             if (command.execution_scope != execution_scope or command.action_id != action_id
                     or command.request_digest != accepted.request_digest
                     or command.deployment_digest != trace.bash_profile_digest
@@ -189,7 +200,7 @@ class BashExecutionRecords:
                     or command.program.size_bytes != len(code)):
                 raise PermissionError("Bash command changed accepted program")
             budget = execution_budget(trace, self._journal, bash_jobs=self._jobs)
-            if any(item != action_id for item in budget.unsettled_action_ids):
+            if budget.unsettled_action_ids:
                 raise PermissionError("reconcile the pending execution before starting another")
             if command.reserved_seconds > budget.remaining_seconds:
                 raise PermissionError("shared execution allowance exhausted")
@@ -205,6 +216,8 @@ class BashExecutionRecords:
                 raise PermissionError("Bash execution requires its frozen command")
             if accepted.command.background_parent is not None:
                 raise PermissionError("Background Bash execution facts belong to the durable job")
+            if fact.status == "dispatching" and accepted.execution is None:
+                self._check_new_dispatch(trace, accepted)
             if (accepted.execution is not None
                     and accepted.execution.status not in {"dispatching", "unknown"}):
                 if accepted.execution != fact:

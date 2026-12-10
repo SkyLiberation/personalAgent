@@ -12,6 +12,7 @@ from personal_agent.infra.mcp_transport import HTTPTransport, MCPError, StdioTra
 from personal_agent.kernel.config_models import MCPServerConfig
 
 _MAX_TOOL_LIST_PAGES = 64
+_MAX_TOOL_ERROR_CHARS = 2048
 _SUPPORTED_PROTOCOLS = frozenset({"2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25"})
 
 
@@ -27,6 +28,16 @@ class MCPToolDefinition:
 
 class MCPToolReportedError(MCPError):
     """A valid tools/call response explicitly marked as an error by the server."""
+
+    @classmethod
+    def from_content(cls, content: object) -> MCPToolReportedError:
+        if isinstance(content, list):
+            texts = (block["text"] for block in content if isinstance(block, dict)
+                     and block.get("type") == "text" and isinstance(block.get("text"), str))
+            detail = "\n".join(texts).strip()
+            if detail:
+                return cls(detail[:_MAX_TOOL_ERROR_CHARS])
+        return cls("MCP server reported a tool error.")
 
 
 class MCPJsonRpcClient:
@@ -145,7 +156,7 @@ class MCPJsonRpcClient:
         if type(is_error) is not bool:
             raise MCPError("MCP tool result has an invalid isError value.")
         if is_error:
-            raise MCPToolReportedError("MCP server reported a tool error.")
+            raise MCPToolReportedError.from_content(result.get("content"))
         return result
 
     def _contains_secret(self, payload: Any) -> bool:

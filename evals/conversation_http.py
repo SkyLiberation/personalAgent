@@ -261,7 +261,7 @@ def wait_for_product(base: str, process: ActualWebProcess, timeout: float) -> bo
         try:
             if request(base, "/api/health")["status"] == "ok":
                 return True
-        except URLError:
+        except (URLError, ConnectionError):
             sleep(0.2)
     raise RuntimeError("Product Web process did not become ready")
 
@@ -380,6 +380,8 @@ def product(
     session_event_hooks: tuple[Path, ...] = (),
     skill_home: Path | None = None,
     session_goal_enabled: bool = False,
+    environment_tools: Path | None = None,
+    shutdown_timeout_seconds: float = 15,
 ) -> Iterator[tuple[str, ActualWebProcess]]:
     log_path = output / log_name
     port_file = output / "web.port"
@@ -392,6 +394,8 @@ def product(
     ]
     if sdk_directory is not None:
         command.extend(("--sdk-directory", str(sdk_directory)))
+    if environment_tools is not None:
+        command.extend(("--environment-tools", str(environment_tools.resolve(strict=True))))
     if turn_stopping_endpoint is not None:
         command.extend(("--turn-stopping-endpoint", turn_stopping_endpoint))
     for hook in session_event_hooks:
@@ -420,7 +424,7 @@ def product(
         finally:
             try:
                 stop_signal.touch()
-                process.wait(timeout=15)
+                process.wait(timeout=shutdown_timeout_seconds)
             except subprocess.TimeoutExpired:
                 if actual is None and (output / "server-process.json").is_file():
                     actual = ActualWebProcess(process, output / "server-process.json")
@@ -446,16 +450,21 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
     parser.add_argument("--sdk-directory", type=Path)
+    parser.add_argument("--sdk-directory-mounted", action="store_true")
+    parser.add_argument("--environment-tools", type=Path)
     parser.add_argument("--turn-stopping-endpoint")
     parser.add_argument("--session-event-hook", action="append", type=Path, default=[])
     parser.add_argument("--skill-home", type=Path, required=True)
+    parser.add_argument("--listen-host", default="127.0.0.1")
+    parser.add_argument("--listen-port", type=int, default=0)
+    parser.add_argument("--public-origin")
     args = parser.parse_args()
     record_server_process(args.output / "server-process.json")
 
     with socket.socket() as listener:
-        listener.bind(("127.0.0.1", 0))
+        listener.bind((args.listen_host, args.listen_port))
         port = listener.getsockname()[1]
-        os.environ["PERSONAL_AGENT_WEB_ORIGINS"] = f"http://127.0.0.1:{port}"
+        os.environ["PERSONAL_AGENT_WEB_ORIGINS"] = args.public_origin or f"http://127.0.0.1:{port}"
         port_file = args.output / "web.port"
         pending = port_file.with_suffix(".tmp")
         pending.write_text(str(port), encoding="ascii")
@@ -463,11 +472,15 @@ def main() -> None:
         if args.sdk_directory is not None:
             from .sdk_capture import install_acceptance_observer
 
-            install_acceptance_observer(args.sdk_directory)
+            install_acceptance_observer(args.sdk_directory, mounted=args.sdk_directory_mounted)
         from personal_agent.adapters.web.api import create_app
 
         app = create_app(skill_home=args.skill_home)
         context = app.state.context
+        if args.environment_tools:
+            # Task-environment bindings receive the authenticated caller from the normal gateway.
+            install = run_path(str(args.environment_tools))["install_environment_tools"]
+            install(context.service.runtime.tool_executor)
         hooks, observers = _install_session_event_hooks(args.output, tuple(args.session_event_hook), context.service.runtime)
         if args.turn_stopping_endpoint is not None:
             def notify_turn_stopping() -> None:

@@ -22,7 +22,7 @@ from evals.mcp_harness_profile import (
     model_provider,
 )
 from .mcp_world import mcp_world
-from .batch import delivery_fields, run_batch
+from .batch import WORKER_ONLY_ACCESS, delivery_fields, run_batch
 from .world import REVISION, episode, instance_ids
 
 DSH = "da0d9842537f4ce472691d53ad9467eaa5a0b0a8"
@@ -33,16 +33,35 @@ HARNESS = HERE.parent / "agents/deepseek-harness"
 SDK_VERSION = "0.2.3-alpha.4"
 DEFAULT_IMAGE = f"personal-agent-swarmbench-sdk:{SDK_VERSION}"
 TIMEOUT = 1200
+MESSAGING = ("send_message", "list_agents", "wait_agent")
+LEAD_TOOLS = ("subagent", *MESSAGING)
+WORKER_PRESET = "swarmbench-worker"
+ROLE_DENIAL = "SwarmBench: tool outside the session role"
 
 
-def make_profile(out, model, connector):
+def make_profile(out, model, connector, root, tool_names):
     profile = out / "profile"
     profile.mkdir()
+    (profile / "roles.mjs").write_bytes((HERE / "roles.mjs").read_bytes())
     server = {
+        "serverName": connector.server_id,
         "transport": "streamable-http",
         "url": connector.endpoint.replace("127.0.0.1", "host.docker.internal"),
         "headers": {"Authorization": "Bearer ${credential:SWARMBENCH_TOKEN}"},
         "toolCallTimeoutMs": connector.timeout_seconds * 1000,
+        "expandTemplates": True,
+        "failOnStartupError": True,
+    }
+    worker = {
+        "id": WORKER_PRESET,
+        "plugins": [
+            {
+                "id": "download-mcp",
+                "name": "@deepseek-ai/dsh-mcp-client",
+                "inject": ["credentials"],
+                "config": server,
+            }
+        ],
     }
     write_record(
         profile / "cordis.json",
@@ -52,7 +71,36 @@ def make_profile(out, model, connector):
                 "config": {"providers": {"swarm-model": model_provider(model)}},
             },
             {"id": "credentials", "config": {"watch": False}},
-            {"id": "mcp-manager", "config": {"servers": {connector.server_id: server}}},
+            {"id": "agent-preset-registry", "disabled": False},
+            {"id": "tool-subagent-fork", "disabled": True},
+            {
+                "id": "tool-subagent",
+                "inject": ["agentPresets"],
+                "config": {
+                    "provider": "spawn",
+                    "toolName": "subagent",
+                    "agentPreset": WORKER_PRESET,
+                },
+            },
+            {
+                "insert": [
+                    {
+                        "id": "worker-preset",
+                        "name": "@deepseek-ai/dsh-agent-preset",
+                        "config": worker,
+                    },
+                    {
+                        "id": "swarmbench-roles",
+                        "name": "/config/roles.mjs",
+                        "config": {
+                            "denial": ROLE_DENIAL,
+                            "root": root,
+                            "lead": LEAD_TOOLS,
+                            "worker": [*MESSAGING, *sorted(tool_names)],
+                        },
+                    },
+                ]
+            },
         ],
     )
     return profile
@@ -67,20 +115,28 @@ def read_rows(path):
 
 
 def session_tool_activity(events, children, root, environment_tools):
-    ids = set()
-    for row in children:
-        if row["kind"] == "start" and (row["parent"] == root or row["parent"] in ids):
-            ids.add(row["id"])
+    starts = Counter(row["id"] for row in children if row["kind"] == "start")
+    ends = Counter(
+        row["id"] for row in children if row["kind"] == "end" and row["stop_reason"]
+    )
+    ids = set(starts)
     root_calls = Counter()
     calls = {}
     successes = {}
     inventories = {}
-    notices = set()
+    notices = Counter()
+    forbidden = {}
+    denied = Counter()
+    worker_tools = environment_tools.union(MESSAGING)
     for row in events:
         session, event = row["session"], row["event"]
         kind, data = event["type"], event["data"]
-        if session == root and kind == "tool/call":
-            root_calls[data["name"]] += 1
+        if kind == "tool/call":
+            name = data["name"]
+            if session == root:
+                root_calls[name] += 1
+            if name not in (LEAD_TOOLS if session == root else worker_tools):
+                forbidden[session, data["callId"]] = name
         if kind == "request/header":
             names = {t["name"] for t in data["header"].get("tools", [])}
             inventories.setdefault(session, set()).add(tuple(sorted(names)))
@@ -90,18 +146,44 @@ def session_tool_activity(events, children, root, environment_tools):
                 source.get("kind") == "subagent-settled"
                 and source.get("stopReason") == "completed"
             ):
-                notices.add(source.get("senderSessionId"))
+                notices[source["senderSessionId"]] += 1
         if kind == "tool/call" and data["name"] in environment_tools:
             calls[session, data["callId"]] = data["name"]
         if kind == "tool/result":
             message = data["message"]
             key = (session, message["toolCallId"])
+            if (
+                key in forbidden
+                and message.get("isError")
+                and message.get("content")
+                == [{"type": "text", "text": f"Error: {ROLE_DENIAL}"}]
+            ):
+                denied[forbidden.pop(key)] += 1
             if key in calls and not message.get("isError"):
                 successes.setdefault(session, Counter())[calls[key]] += 1
+    expected = {root: set(LEAD_TOOLS), **{child: worker_tools for child in ids}}
+    isolated = (
+        not forbidden
+        and root not in ids
+        and all(row["parent"] == root for row in children)
+        and set(inventories) == set(expected)
+        and all(
+            inventories[s] == {tuple(sorted(names))} for s, names in expected.items()
+        )
+    )
+    completed = Counter(
+        row["id"]
+        for row in children
+        if row["kind"] == "end" and row["stop_reason"] == "completed"
+    )
     return {
+        "role_isolation_verified": isolated,
+        "denied_out_of_role_calls": dict(denied),
+        "child_activations_settled": starts == ends and notices == completed,
+        "child_environment_success": bool(ids.intersection(successes, notices)),
         "root_tool_calls": dict(root_calls),
         "child_sessions": sorted(ids),
-        "completed_child_notices": sorted(ids & notices),
+        "completed_child_notices": sorted(ids.intersection(notices)),
         "environment_tool_calls": dict(Counter(calls.values())),
         "successful_environment_tool_calls_by_session": successes,
         "tool_inventories": {i: sorted(sets) for i, sets in inventories.items()},
@@ -142,6 +224,7 @@ def save_report(out: Path, tool_names: set[str], grader) -> bool:
         "reported_total_tokens": sum(t for t in tokens if t is not None),
         "missing_token_totals": tokens.count(None),
         "finish_reason": reason,
+        "tree_wait_completed": result.get("tree_wait_completed", False),
         "profile": "sdk",
         **delivery_fields(out, metrics, answer),
         "unauthenticated_bridge_status": bridge_status,
@@ -154,12 +237,23 @@ def save_report(out: Path, tool_names: set[str], grader) -> bool:
         **{k: v for k, v in metrics.items() if k != "evaluation_details"},
     }
     report["sdk_completed"] = bool(reason == "completed" and answer)
+    report["orchestration_passed"] = all(
+        (
+            report["tree_wait_completed"],
+            report["role_isolation_verified"],
+            report["child_activations_settled"],
+            report["child_environment_success"],
+            bool(report["completed_child_notices"]),
+        )
+    )
     write_record(out / "report.json", report)
     digests = {}
     for name in (
         "identity.json",
         "snapshot.zip",
         "profile/cordis.json",
+        "profile/roles.mjs",
+        "profile/request.json",
         "prompt.txt",
         "records/children.jsonl",
         "records/events.jsonl",
@@ -175,7 +269,11 @@ def save_report(out: Path, tool_names: set[str], grader) -> bool:
             with path.open("rb") as artifact:
                 digests[name] = file_digest(artifact, "sha256").hexdigest()
     write_record(out / "checksums.json", digests)
-    return bool(report["sdk_completed"] and metrics["task_score"] == 1)
+    return (
+        report["sdk_completed"]
+        and report["orchestration_passed"]
+        and metrics["task_score"] == 1
+    )
 
 
 def run(args):
@@ -222,7 +320,8 @@ def run(args):
         ),
         mcp_world(schemas, endpoint, docker_client=True) as connector,
     ):
-        profile = make_profile(out, model, connector)
+        tool_names = {f"mcp__{connector.server_id}__{s['name']}" for s in schemas}
+        profile = make_profile(out, model, connector, root, tool_names)
         (out / "prompt.txt").write_text(prompt, encoding="utf-8")
         write_record(
             profile / "request.json",
@@ -250,8 +349,21 @@ def run(args):
                 "image": image,
                 "cli_version": runtime_version,
                 "profile": "sdk",
-                "tool_access": "sdk-mcp-manager",
+                "tool_access": WORKER_ONLY_ACCESS,
                 "timeout_seconds": TIMEOUT,
+                "commit": subprocess.check_output(
+                    ["git", "-C", str(HERE), "rev-parse", "HEAD"], text=True
+                ).strip(),
+                "adapter_sha256": {
+                    name: sha256((HERE / name).read_bytes()).hexdigest()
+                    for name in (
+                        "run.py",
+                        "batch.py",
+                        "world.py",
+                        "mcp_world.py",
+                        "../mcp_harness_profile.py",
+                    )
+                },
                 "sdk_worker_sha256": sha256(
                     (HERE / "sdk_episode.py").read_bytes()
                 ).hexdigest(),
@@ -321,9 +433,6 @@ def run(args):
                 (records / path).exists()
                 for path in ("sdk-result.json", "operator-stop.json")
             ):
-                tool_names = {
-                    f"mcp__{connector.server_id}__{s['name']}" for s in schemas
-                }
                 verified = save_report(out, tool_names, grader)
         if verified is None:
             raise RuntimeError(f"No SDK or operator result in {records}")

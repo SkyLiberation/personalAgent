@@ -10,7 +10,7 @@ from personal_agent.application.bash_execution.ports import BashBackgroundJobPor
 from personal_agent.kernel.prompt_registry import PromptCatalog
 from personal_agent.kernel.prompts import DEFAULT_PROMPTS
 
-from .analysis_tasks import TaskHistorySource, analysis_traces
+from .analysis_tasks import TaskHistorySource, budget_traces
 from .models import (
     AcceptedBashToolRequest, ActionProposal, CommittedUsage, DecisionFeedback, InteractionTrace, LoopBudgetPolicy,
     RunExecutionBudget, ToolCallProposal,
@@ -19,7 +19,7 @@ from .bash_authorization import require_bash_authorization
 
 
 def conversation_usage(trace: InteractionTrace, history_source: TaskHistorySource) -> CommittedUsage:
-    usages = tuple(item.usage for item in analysis_traces(trace, history_source))
+    usages = tuple(item.usage for item in budget_traces(trace, history_source))
     complete = all(item.provider_usage_complete for item in usages)
     return CommittedUsage(
         provider_usage_complete=complete,
@@ -38,7 +38,7 @@ def execution_budget(
     """Both execution consumers derive allowance from the same committed facts."""
     consumed = 0.0
     unsettled: list[str] = []
-    records = ((source, record) for source in analysis_traces(trace, history_source)
+    records = ((source, record) for source in budget_traces(trace, history_source)
                for record in (*source.experiment_records, *(item for item in source.accepted_tool_requests
                                if isinstance(item, AcceptedBashToolRequest))))
     for source, record in records:
@@ -57,8 +57,11 @@ def execution_budget(
         fact = record.execution
         if fact is None or fact.status in {"dispatching", "unknown"}:
             consumed += record.command.reserved_seconds
-            unsettled.append(f"{source.turn_id}:{record.action_id}"
-                             if trace.bash_authorization_digest is not None else record.action_id)
+            # Another worker owns reconciliation in its own session. Its full reservation
+            # still counts until a definitive process outcome releases the unused time.
+            if source.session_id == trace.session_id:
+                unsettled.append(f"{source.turn_id}:{record.action_id}"
+                                 if trace.bash_authorization_digest is not None else record.action_id)
         else:
             consumed += (
                 fact.elapsed_seconds if fact.elapsed_seconds is not None
@@ -86,7 +89,7 @@ class ConversationBudget:
             token_limit = min(token_limit, trace.job_result.remaining_tokens)
         remaining = token_limit - usage.total_tokens
         if trace.bash_authorization_digest is not None:
-            authorization = require_bash_authorization(trace, self.bash_authorization)
+            authorization = require_bash_authorization(trace, self.bash_authorization, self.journal)
             consumed = conversation_usage(trace, self.journal).total_tokens
             consumed += max(0, usage.total_tokens - trace.usage.total_tokens)
             remaining = min(remaining, authorization.max_total_tokens - consumed)

@@ -68,14 +68,20 @@ class _Candidate:
         temporary.replace(path)
 
 
-def install_acceptance_observer(directory: Path) -> None:
+def install_acceptance_observer(directory: Path, *, mounted: bool = False) -> None:
     """Archive candidate kwargs, actual HTTP sends and the worker's final SDK response."""
     import httpx
 
     from personal_agent.infra.structured_model import ModelCallDeadlineExceeded, OpenAIModelClient
     from personal_agent.infra.model_transport import model_transport_snapshot, provider_exception_chain
 
-    directory.mkdir(parents=True, exist_ok=False)
+    if mounted:
+        if any(directory.iterdir()):
+            raise FileExistsError(f"SDK capture mount already contains evidence: {directory}")
+        # A bind mount already exists. Claim it atomically before installing process-wide observers.
+        (directory / ".capture-owner").touch(exist_ok=False)
+    else:
+        directory.mkdir(parents=True, exist_ok=False)
     original_receive = OpenAIModelClient._receive_response
     original_capacity = OpenAIModelClient._check_send_capacity
     original_completion = OpenAIModelClient._sdk_completion

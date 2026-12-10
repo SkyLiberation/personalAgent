@@ -9,6 +9,7 @@ from personal_agent.kernel.contracts.scope import TurnId
 from personal_agent.kernel.llm_schemas import model_tool_wire_name
 
 from ..models import ConversationTurnDisposition, InteractionTrace, ModelDecisionRecord
+from ..deferred_results import DeferredTurnState
 from ..interaction_views import PendingInteraction, pending_interaction
 
 
@@ -64,6 +65,15 @@ class TurnActivityFacts:
     trace: InteractionTrace
     waiting: bool
     deferred_closed: bool
+
+    @classmethod
+    def from_committed(cls, trace: InteractionTrace, state: DeferredTurnState | None) -> "TurnActivityFacts":
+        if state is None or trace.final_message is not None:
+            return cls(trace, False, False)
+        waiting = (state.waiting is not None and state.waiting.parent.turn_id == trace.turn_id
+                   and not state.waiting.wake_requested)
+        closed = any(item.turn_id == trace.turn_id for item in state.closed_parents)
+        return cls(trace, waiting, closed)
 
     @property
     def pending_interaction(self) -> PendingInteraction | None:

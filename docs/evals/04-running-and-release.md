@@ -2,7 +2,9 @@
 
 ## Conversation 评测共用入口
 
-[DelegationBench 双端运行入口](../../evals/DelegationBench/README.md)提供审批请求场景的选题、运行命令和评分口径。
+ClawArena-Team 用同一条命令运行一个或全部场景。默认配对运行 personalAgent Conversation Web 和 DeepSeek Harness SDK；选题和轮数只改变采样范围。[环境准备、命令与评分口径](../../evals/ClawArena-Team/README.md)
+
+[DelegationBench 双端运行入口](../../evals/DelegationBench/README.md)提供两种独立运行。上游首步口径用 `evals.DelegationBench.run`；比较可连续查询、执行、答复和再次行动的完整会话，用 `evals.DelegationBench.workflow`。两种成绩分别归档。
 
 [Gaia2 Time 定时任务运行入口](../../evals/gaia2_time/README.md)用单次真实用户输入启动双方宿主，封存独立的 ARE 应用事件，再运行上游评分器。原题通过、提醒时间和原生调度投递分别报告。
 
@@ -262,9 +264,9 @@ $evaluationEvidenceRoot = ".tmp/public-evaluation-" + (Get-Date -Format "yyyyMMd
 $env:PERSONAL_AGENT_E2E_TRACE_DIR = "$evaluationEvidenceRoot/e2e"
 $env:PERSONAL_AGENT_PRODUCT_EVIDENCE_DIR = "$evaluationEvidenceRoot/product"
 
-uv run --extra dev --dev python -m evals.open_ragbench.runner --strategies keyword --num-queries 1 --corpus-mode relevant --output "$evaluationEvidenceRoot/open.json"
-uv run --extra dev --dev python -m evals.multihoprag.runner --strategies keyword --num-queries 1 --corpus-mode relevant --output "$evaluationEvidenceRoot/multihop.json"
-uv run --extra dev --dev python -m evals.galileo_ragbench.runner --strategy galileo_keyword_sentence --subset covidqa --split test --num-queries 1 --output "$evaluationEvidenceRoot/galileo.json"
+uv run --extra dev --dev python -m evals.open_ragbench.runner --strategies keyword --num-queries 1 --corpus-mode relevant --output "$evaluationEvidenceRoot/open_ragbench/result.json"
+uv run --extra dev --dev python -m evals.multihoprag.runner --strategies keyword --num-queries 1 --corpus-mode relevant --output "$evaluationEvidenceRoot/multihoprag/result.json"
+uv run --extra dev --dev python -m evals.galileo_ragbench.runner --strategy galileo_keyword_sentence --subset covidqa --split test --num-queries 1 --output "$evaluationEvidenceRoot/galileo_ragbench/result.json"
 ```
 
 CI 核对三个词法评测的命令行入口。词法样本可使用缓存数据运行，指标代表对应检索策略。
@@ -331,7 +333,7 @@ $run = ".tmp/dynarev-$case-$(Get-Date -Format yyyyMMdd-HHmmssfff)"
 
 ## 新运行的归档位置
 
-新运行按 [EVM 归档规则](../devSpec/evaluation.md#5-比较身份与归档)显式选择独立的 `.tmp/` 根目录。以下执行示例先在同一 PowerShell 会话设置变量；每次独立样本组重新生成根目录，子进程继承相同配置：
+从仓库根为本次运行设置独立的 Trace 和过程证据目录，评测命令的输出参数也指向该运行目录。评分后将关键结果写入 `docs/problems/<数据集名>/` 的总结总表，附上对应运行标识和归档位置。[EVM 归档规则](../devSpec/evaluation.md#5-比较身份与归档)
 
 ```powershell
 $evaluationEvidenceRoot = ".tmp/evaluation-" + (Get-Date -Format "yyyyMMdd-HHmmss-fff")
@@ -442,7 +444,7 @@ Netflix task2 的 20 轮已交付结果和未决执行单独保留；本次可�
 
 #### Netflix task2 的单次事故恢复（2026-10-26）
 
-用户进一步授权恢复 task2，按 [ADR 0046](../adr/0046-sealed-pre-dispatch-incident-recovery.md)在新 `.tmp/lr2/` 副本中处理原第 21 轮的确证未派发失败。操作适配器仅对绑定的单一 Command 提供恢复事实，经现有执行服务和 Journal 公共写入口收敛；原 `.tmp/ls25/t01`、生产代码、冻结 Command、原许可及前 20 轮不改写。完成事故核对后，新 run 使用实际原消息从第 21 轮进入正式 HTTP，并按原 60M 总额度扣除已知消费后继续至第 34 轮；新增 14 轮单独采集和评分，原 3/20 成绩保持。真实同名容器非 404、封存或绑定不符、许可失效、新未决状态及 429 均停止，不重跑到成功。
+用户进一步授权恢复 task2，按 [ADR 0046](https://github.com/SkyLiberation/personalAgent/blob/eaa7639bdbc4c9fe6ea2a0dd7d4c6883597e2108/docs/adr/0046-sealed-pre-dispatch-incident-recovery.md)在新 `.tmp/lr2/` 副本中处理原第 21 轮的确证未派发失败。操作适配器仅对绑定的单一 Command 提供恢复事实，经现有执行服务和 Journal 公共写入口收敛；原 `.tmp/ls25/t01`、生产代码、冻结 Command、原许可及前 20 轮不改写。完成事故核对后，新 run 使用实际原消息从第 21 轮进入正式 HTTP，并按原 60M 总额度扣除已知消费后继续至第 34 轮；新增 14 轮单独采集和评分，原 3/20 成绩保持。真实同名容器非 404、封存或绑定不符、许可失效、新未决状态及 429 均停止，不重跑到成功。
 
 用例与预算由[LongDS 长程数据分析 Spec](../optimization/to_verify/longds-analysis.md#longds-长程数据分析-spec)拥有，结果契约为 `LONGDS_OUTCOME`。准备命令不调用模型、不执行分析程序；来源目录为已核查的固定版本原件，输出目录必须尚不存在。
 
@@ -539,7 +541,7 @@ MiMo 工具流式接入使用[独立传输规格](../optimization/model-provider
 .\.venv\Scripts\python.exe -m evals.provider_diagnostics.model_provider_configuration --before-source .tmp/model-provider-configuration-20261026/before-src --manifest .tmp/model-provider-configuration-20261026/sources.json --output .tmp/model-provider-configuration-20261026/replay-final
 ```
 
-入口通过真实 OpenAI SDK 和本机 HTTP 服务对照基线与候选的完整主链请求、响应投影，以及 Graphiti/LangExtract 的参数接入；后两项是配置边界检查，不是新的业务真实阶段。配置反事实经过 `Settings.from_env()` 与现有 Adapter，核对 provider 选择、实际模型绑定、显式空对象及网络前拒绝。原始输入、源码 checksum、候选 patch、SDK 请求和报告均保留，零付费模型和工具执行，不进入产品 E2E 分母。
+这项 2026-10 的历史回放通过真实 OpenAI SDK 和本机 HTTP 服务对照主链请求与响应投影。当时对 Graphiti/LangExtract 只检查参数绑定，应用内知识管理后来已退役。配置反事实经过 `Settings.from_env()` 与现有 Adapter，核对 provider 选择、实际模型绑定、显式空对象及网络前拒绝。原始输入、源码 checksum、候选 patch、SDK 请求和报告均保留，零付费模型和工具执行，不进入产品 E2E 分母。
 
 独立策略重构使用[策略记录](../optimization/completed/model-provider-extensibility.md)的已集中参数源码快照，避免把上一轮参数修正混算为本轮收益：
 

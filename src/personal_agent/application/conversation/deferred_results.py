@@ -45,7 +45,7 @@ class DeferredUsage(_DeferredRecord):
 
 
 class DeferredBudgetLimits(_DeferredRecord):
-    max_total_tokens: int = Field(ge=1)
+    max_total_tokens: int = Field(ge=0)
     max_steps: int = Field(ge=1)
     max_activations: int = Field(ge=0)
     max_total_activations: int = Field(ge=0)
@@ -132,6 +132,11 @@ class DeferredTurnState(_DeferredRecord):
                      if item.parent not in self.closed_parents
                      and (parent is None or item.parent == parent)
                      and (item.parent, item.work) not in delivered)
+
+    def awaiting_child_delivery(self) -> bool:
+        """Closing a parent stops new work; already admitted children still have to settle."""
+        delivered = {item.notice.work for item in self.deliveries}
+        return any(item.work.kind == "activation" and item.work not in delivered for item in self.reservations)
 
     def budget_charge(self) -> DeferredUsage:
         charges = tuple(item.actual if item.actual is not None else item.allowance for item in self.reservations)

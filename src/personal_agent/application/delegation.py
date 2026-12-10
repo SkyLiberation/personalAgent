@@ -288,7 +288,7 @@ class ContinuableAgents:
             raise ValueError("子 Agent 运行时限超过已批准范围。")
         time_limit = self._clock() + timedelta(seconds=limit)
         activation = ChildActivation(
-            id=f"arun_{_action_key(child.parent, action_id)[:32]}",
+            id=activation_id(child.parent, action_id),
             action_id=action_id, session=child, message=message, input_refs=input_refs,
             source_platform=source_platform,
             deadline=min(time_limit, deadline) if deadline is not None else time_limit,
@@ -431,6 +431,10 @@ class ContinuableAgents:
             else:
                 delivered += 1
         return delivered
+
+
+def activation_id(parent: ParentTaskBinding, action_id: str) -> str:
+    return f"arun_{_action_key(parent, action_id)[:32]}"
 
 
 def _action_key(parent: ParentTaskBinding, action_id: str) -> str:

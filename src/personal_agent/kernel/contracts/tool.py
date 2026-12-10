@@ -32,7 +32,7 @@ ToolExposure = Literal[
 ConversationToolGroup = Literal[
     "bash", "files_and_artifacts", "conversation_control",
     "network", "workspace_changes", "retrieval_experiment",
-    "skills", "extensions", "delegation",
+    "skills", "extensions", "delegation", "agent_teams",
 ]
 
 
@@ -50,6 +50,8 @@ class ConversationToolProfile(BaseModel):
         if groups is not None:
             if "conversation_control" not in groups:
                 raise ValueError("an explicit tool profile must enable conversation_control")
+            if "agent_teams" in groups and "delegation" not in groups:
+                raise ValueError("agent_teams requires local delegation tools")
             if len(set(groups)) != len(groups):
                 raise ValueError("conversation tool groups must be unique")
         return groups

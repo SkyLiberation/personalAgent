@@ -12,6 +12,8 @@
 
 **会话接续。** SQLite Journal 固定本轮有权读取的前驱、任务文件和执行授权。历史保留真实用户原话、系统续轮指令、已交付答复及成对的工具调用和结果。子任务结果进入原父轮，后台作业结果可由原轮、同源 Goal 或独立结果轮领取。[历史投影](../../src/personal_agent/application/conversation/model_history.py) · [后台结果](../adr/0064-continuable-agents-and-background-results.md)
 
+**团队来信。** 本步可见 `list_agents` 时，负责人和成员都能看到协作提示。运行中的收件人通过下一次模型请求接收来源为 `agent_team` 的执行材料，发送人由当前授权绑定。登记请求时同步领取消息，后续步骤沿历史读取。消息不改变用户指令、资源授权或完成事实。等待下一步输入时，团队来信、可领取的完成通知和用户同轮补充都能唤醒 `wait_agent`。各类输入仍按自身的领取规则进入模型请求。[团队消息契约](../adr/0078-agent-teams.md#运行中的协作消息)
+
 **同轮补充。** Web 用户在运行中追加的消息按原文进入下一步，位置在此前已完成的助手和工具交换之后。用户可以补充或纠正当前工作。更改会话 Goal 须经过该 Goal 的写入口。[同轮补充指令](../adr/0054-session-run-step-journal.md#同轮补充指令)
 
 **具名问题答复。** [ADR 0077](../adr/0077-conversation-user-interactions.md) 定义的目标顺序是原助手提问调用、与该调用配对的工具结果、认证用户的答复原文。原轮下一次请求消费这段历史一次，沿用原任务与预算。计划审阅和工具审批各自绑定原版本或命令，决定由对应能力消费。实现与实发核对见[交互方案](../optimization/completed/conversation-user-interactions.md)。

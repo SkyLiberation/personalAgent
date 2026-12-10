@@ -77,6 +77,7 @@ def write_profile(
 def native_runtime(
     output: Path, profile: Path, sdk_source: Path, *, image: str, workspace: str, mounts: tuple[str, ...],
     provider: str, model: str, provider_key: str, output_limit: int, timeout: int, memory_mb: int,
+    profile_name: str = "sdk-minimal", expected_version: str = VERSION,
 ) -> Iterator[tuple[object, str]]:
     from evals.Toolathlon.runner import docker
 
@@ -120,7 +121,7 @@ def native_runtime(
                 "--mount", f"type=bind,source={config},target=/dsh-config,readonly",
                 "--mount", f"type=bind,source={records},target=/dsh-records", *bindings,
                 "--entrypoint", "/usr/local/bin/node", image_id,
-                "--env-file=/dsh-config/provider.env", ENTRY, "--profile", "sdk-minimal",
+                "--env-file=/dsh-config/provider.env", ENTRY, "--profile", profile_name,
                 "--patch", f"/dsh-config/{profile.name}",
             ),
         ) as runtime:
@@ -131,8 +132,8 @@ def native_runtime(
                 raise ValueError("Unexpected DeepSeek Harness container entrypoint")
             version = docker("exec", name, executable, "-p",
                              "require('/opt/dsh/node_modules/@deepseek-ai/dsh/package.json').version")
-            if version != VERSION:
-                raise ValueError(f"Expected DeepSeek Harness {VERSION}, found {version}")
+            if version != expected_version:
+                raise ValueError(f"Expected DeepSeek Harness {expected_version}, found {version}")
             (output / "harness-runtime.json").write_text(json.dumps({
                 "version": version, "image": image_id, "container_id": info["Id"],
                 "entrypoint": info["Path"], "profile_sha256": sha256(profile),

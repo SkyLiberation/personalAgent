@@ -156,6 +156,10 @@ class DecisionRequestBuilder:
             guidance = self._prompts.get("conversation.deferred_work")
             system_content += "\n\n" + guidance.template
             prompt_version += "+" + guidance.version
+        if any(action.target_name == "list_agents" for action in guidance_actions):
+            team = self._prompts.get("conversation.team.policy")
+            system_content += "\n\n" + team.template
+            prompt_version += "+" + team.version
         if test_mode:
             note = self._prompts.get("conversation.test_mode")
             system_content += "\n\n" + note.template

@@ -49,7 +49,7 @@ Conversation 根据任务使用已读取的附件、网页和获准工具结果�
 当前门禁分布在 [ConversationService](../../src/personal_agent/application/conversation/service.py) 和[检索实验交付](../../src/personal_agent/application/conversation/research_delivery.py)等责任入口。下列关系分别证明各自边界：
 
 - 外置结果是否补读由模型依据任务决定。实际返回的窗口提供可定位证据，逐份检查是否已读的交付条件已退役。[会话文件契约](../context/tool.md#会话文件替换决定)
-- 目标的确定性准入校验作用域、版本和结构，启用时由语义核验判断候选定义与用户要求是否一致。[目标维护决定](../adr/0048-conversation-goal-maintenance.md)
+- 会话 Goal 服务校验作用域、版本和阶段迁移，主模型报告完成或阻塞。[会话 Goal 决定](../adr/0066-session-goal.md)
 
 核验消费适用的用户原话、生效目标、完整候选及其实际引用证据。提取出的条件列表和 Plan 完成状态都不能单独作为交付依据。
 

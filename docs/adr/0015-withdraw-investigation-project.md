@@ -6,9 +6,9 @@
 
 ## 1. 决策
 
-删除 `InvestigationProject` Application Capability、Product Aggregate 和第二套研究循环。普通研究只从 `Conversation -> Tool/Agent Gateway -> Observation/Artifact -> Verification -> Completion` 进入；明确要求响应结束后继续运行、稍后查询或 steering 时，返回 typed `capability_missing`，不创建后台事实，也不伪造同步成功。
+撤回 `InvestigationProject` 聚合、专用工作循环及其 API。2026-08-26 的版本对响应结束后继续调查的请求返回 `capability_missing`。后续的后台结果由[可继续的子会话](0064-continuable-agents-and-background-results.md)处理，Web 新输入的归属见[会话收件箱](0067-web-session-input-inbox.md)。
 
-GPT Researcher 继续作为 Conversation 可委托的 A2A 执行资源。`AgentGateway` 拥有 submit、poll、cancel、timeout 和 `AgentArtifact` 执行事实；父 Conversation 继续拥有用户 Goal、工作清单、Verification 与 Completion。
+GPT Researcher 的提交、轮询、取消、超时和产物由 AgentGateway 记录，父 Conversation 负责向用户交付结果。
 
 ## 2. 为什么删除
 
@@ -41,16 +41,3 @@ GPT Researcher 继续作为 Conversation 可委托的 A2A 执行资源。`AgentG
 诊断归档分别为 `data/e2e_traces/20260826T113135.980866Z-19016-9b5c82ba` 和 `data/e2e_traces/withdrawal-e17-mechanism-on/20260826T113656.397743Z-3096-331f683e`。它们不是产品结果配对，只用于检查删除前后是否经过相同 AgentGateway 失败阶段。
 
 同期显式委托历史组为 `10/20 delivered`。A2A 预算、服务方结果和父级来源验收各自保留原归因。
-
-## 5. 实施与验证
-
-- 删除 Project 的 Application、Domain、Adapter、Store、路由、facade、worker handler、Conversation intent/引用/投影，以及只服务该机制的测试、conformance 和 ablation；
-- `src/`、`tests/`、`evals/` 对旧生产名称的删除审计为 0；
-- 当时本地 `personal_agent_test` 的两张残留表均为 0 行，已按精确表名删除。`postgres` 数据库没有同名表；
-- 历史 ADR、评测盘点和 checksum 归档保留，并明确标注为历史证据。
-
-## 6. 重新准入条件
-
-只有真实用户在无 Project 的正式入口稳定遭遇请求断开导致结果丢失、必须稍后查询或取消、完成后必须主动通知，或 Provider Task 过期导致结果无法保存时，后台能力才能重新进入 A0。
-
-重新设计时优先保存有身份作用域的 Provider/A2A Task 引用与最终 Artifact。只有该最小方案无法满足已执行 baseline，才评估新的 Product Aggregate；不得恢复第二套研究 Plan 作为默认起点。
