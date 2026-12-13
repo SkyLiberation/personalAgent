@@ -79,7 +79,7 @@
 
 权限过滤必须发生在召回之前。向量和图排名只决定候选顺序，不能修改 `Claim` 状态、删除事实或获得新的权限。非空检索结果也不能直接代表答案正确；证据引擎的召回率、重排分数和延迟属于中间指标，最终仍要检查用户答案、引用和关键反事实。
 
-`ASK-001A/B` 证明个人证据和外部证据能够进入同一个正式回答，并保持用户级隔离和零隐式写入。离线 RAGBench 资产可以比较候选检索策略，但不能替代正式入口的用户结果。`MEMORY-RETRIEVAL-SCALE-001` 已保留千条规模的固定窗口失败及查询级检索 target，结论限定为该组输入；更完整的身份、样本和限制由[评测盘点](../evals/02-current-case-inventory.md)维护。
+离线 RAGBench 资产可以比较候选检索策略，但不能替代正式入口的用户结果。
 
 ## 5. 写入首要目标是防污染
 
@@ -142,7 +142,7 @@
 
 旧动态调查路径维护独立定义、Plan、journal、worker、预算、Verification 和 Completion，但正式 20 样本为 `0/20 delivered`；把 worker 槽位从 1 增到 4 仍为 `0/20`。更关键的是，现有测试先要求“后台、稍后查询或 steering”，再证明系统会创建 Project，没有先证明最简单 Conversation 无法交付真实用户结果。
 
-因此当前按 baseline-first 撤回整个能力。GPT Researcher 仍是 Conversation 可委托的 A2A 执行资源。应用内周期研究已退役。撤回时的普通 Conversation 对照同样为 `0/20 delivered`，只说明当轮最简单路径也未交付。后续研究链已改变，当前用户结果由[评测盘点](../evals/02-current-case-inventory.md)拥有；取证、选证和修订缺口见[研究能力复盘](10-development-pitfalls.md#14-核验优化不能代替研究能力优化)。
+因此当前按 baseline-first 撤回整个能力。GPT Researcher 仍是 Conversation 可委托的 A2A 执行资源。应用内周期研究已退役。撤回时的普通 Conversation 对照同样为 `0/20 delivered`，只说明当轮最简单路径也未交付。后续研究链已改变；取证、选证和修订缺口见[研究能力复盘](10-development-pitfalls.md#14-核验优化不能代替研究能力优化)。
 
 ## 9. 外部协议只拥有执行事实
 

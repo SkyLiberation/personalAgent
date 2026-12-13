@@ -6,15 +6,12 @@ from datetime import UTC, datetime
 from typing import Literal
 
 from personal_agent.application.bash_execution.models import BashExecutionAuthorization
-from personal_agent.application.bash_execution.ports import BashBackgroundJobPort
+from .records.base import DeferredCharge
 from personal_agent.kernel.prompt_registry import PromptCatalog
 from personal_agent.kernel.prompts import DEFAULT_PROMPTS
 
 from .analysis_tasks import TaskHistorySource, budget_traces
-from .models import (
-    AcceptedBashToolRequest, ActionProposal, CommittedUsage, DecisionFeedback, InteractionTrace, LoopBudgetPolicy,
-    RunExecutionBudget, ToolCallProposal,
-)
+from .models import ActionProposal, CommittedUsage, DecisionFeedback, InteractionTrace, LoopBudgetPolicy, RunExecutionBudget, ToolCallProposal
 from .bash_authorization import require_bash_authorization
 
 
@@ -33,40 +30,21 @@ def conversation_usage(trace: InteractionTrace, history_source: TaskHistorySourc
     )
 
 def execution_budget(
-    trace: InteractionTrace, history_source: TaskHistorySource, *, bash_jobs: BashBackgroundJobPort | None = None,
+    trace: InteractionTrace, history_source: TaskHistorySource, *, deferred: DeferredCharge | None = None,
 ) -> RunExecutionBudget:
     """Both execution consumers derive allowance from the same committed facts."""
     consumed = 0.0
     unsettled: list[str] = []
-    records = ((source, record) for source in budget_traces(trace, history_source)
-               for record in (*source.experiment_records, *(item for item in source.accepted_tool_requests
-                               if isinstance(item, AcceptedBashToolRequest))))
-    for source, record in records:
-        if record.command is None:
-            continue
-        if record.execution is None and source.dispatch_cancelled(record.action_id, record.request_digest):
-            continue
-        if isinstance(record, AcceptedBashToolRequest) and record.command.background_parent is not None:
-            job = bash_jobs.get(record.command.command_digest) if bash_jobs is not None else None
-            if job is not None and job.admission == "rejected":
+    for source in budget_traces(trace, history_source):
+        for item in source.accepted_tool_requests:
+            charge = item.charge(source.dispatch_cancelled, deferred)
+            if charge is None:
                 continue
-            receipt = job.receipt if job is not None else None
-            consumed += (receipt.elapsed_seconds if receipt is not None and receipt.elapsed_seconds is not None
-                         else record.command.reserved_seconds)
-            continue
-        fact = record.execution
-        if fact is None or fact.status in {"dispatching", "unknown"}:
-            consumed += record.command.reserved_seconds
-            # Another worker owns reconciliation in its own session. Its full reservation
-            # still counts until a definitive process outcome releases the unused time.
-            if source.session_id == trace.session_id:
-                unsettled.append(f"{source.turn_id}:{record.action_id}"
-                                 if trace.bash_authorization_digest is not None else record.action_id)
-        else:
-            consumed += (
-                fact.elapsed_seconds if fact.elapsed_seconds is not None
-                else record.command.reserved_seconds
-            )
+            consumed += charge.seconds
+            # Reservations count across sessions. Only the owning session reconciles.
+            if charge.pending and source.session_id == trace.session_id:
+                unsettled.append(f"{source.turn_id}:{item.action_id}"
+                                 if trace.bash_authorization_digest is not None else item.action_id)
     return RunExecutionBudget(
         consumed_seconds=consumed,
         remaining_seconds=max(0.0, (trace.max_execution_seconds or 0.0) - consumed),

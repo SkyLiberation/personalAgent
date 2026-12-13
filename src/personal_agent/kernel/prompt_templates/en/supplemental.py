@@ -1,6 +1,34 @@
 from personal_agent.kernel.prompt_registry import PromptTranslation
 
 TRANSLATIONS = {
+    "conversation.deferred.pending": PromptTranslation(
+        "v1", "v1-en.1",
+        template="Background work or results are still pending. Review the required results before submitting your final answer.",
+    ),
+    "conversation.deferred.pending_wait": PromptTranslation(
+        "v1", "v1-en.1",
+        template="Background work or results are still pending. Review available results and use {tool} if you need to wait.",
+    ),
+    "conversation.deferred.wait": PromptTranslation(
+        "v1", "v1-en.1",
+        template="Acceptance only confirms that work was queued. Use await_results for specific pending work and check the results before delivery.",
+    ),
+    "conversation.deferred.duplicate_wait": PromptTranslation(
+        "v1", "v1-en.1",
+        template="Use await_results once per step. You may include multiple work references in one call.",
+    ),
+    "conversation.tool.out_of_scope": PromptTranslation(
+        "v1", "v1-en.1",
+        template="This tool or target is outside the current task authorization.",
+    ),
+    "conversation.deferred.preset": PromptTranslation(
+        "v1", "v1-en.1",
+        template="Local children use the fixed preset {preset_id}. Their tool allow-list is {tools}. Specify the work you need the child to perform in its task.",
+    ),
+    "conversation.team.communication": PromptTranslation(
+        "v1", "v1-en.1",
+        template="Use the member list to identify yourself, the lead and recipients. Use only available actions. Specify the result needed when handing work to another member. Collect actual results before reporting. Do not message yourself.",
+    ),
     "conversation.team.team_task_create": PromptTranslation(
         "v1", "v1-en.1",
         template="Create a pending task on the shared board of this root session and its local members. Set blocked_by to prerequisite task IDs. write_scopes report overlapping relative paths. Use start_agent to start a member.",

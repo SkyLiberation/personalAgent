@@ -1,25 +1,39 @@
 """Run accepted Bash jobs in a bounded pool and forward committed result versions."""
 
+import logging
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import datetime
-import logging
 from pathlib import Path
 from threading import Event, Thread
 from time import monotonic
 from typing import Literal
 
-from personal_agent.kernel.contracts.background import CompletionNotice, DeferredWorkRef, ParentTaskBinding
+from personal_agent.kernel.contracts.background import (
+    CompletionNotice,
+    DeferredWorkRef,
+    ParentTaskBinding,
+)
 from personal_agent.kernel.contracts.scope import ExecutionScope
 from personal_agent.kernel.prompt_registry import PromptCatalog
 
 from .models import (
-    BASH_JOB_LIST_MAX_LIMIT, BashBackendOutcome, BashExecutionCommand, BashExecutionFact, BashExecutionReceipt,
-    BashInputIdentity, BashJobAccepted, BashJobOperation, BashJobPage, BashJobRecord, BashJobSource, BashJobStatus,
+    BASH_JOB_LIST_MAX_LIMIT,
+    BashBackendOutcome,
+    BashExecutionCommand,
+    BashExecutionFact,
+    BashExecutionProfile,
+    BashExecutionReceipt,
+    BashInputIdentity,
+    BashJobAccepted,
+    BashJobOperation,
+    BashJobPage,
+    BashJobRecord,
+    BashJobSource,
+    BashJobStatus,
     BashJobSummary,
 )
-from .ports import BashBackgroundExecutionPort, BashBackgroundJobPort
-
+from .ports import BashArtifactPort, BashBackgroundExecutionPort, BashBackgroundJobPort
 
 logger = logging.getLogger(__name__)
 _SCAN_INTERVAL_SECONDS = 0.5
@@ -30,6 +44,9 @@ _RECONCILE_INTERVAL_SECONDS = 5
 class BashBackgroundJobs:
     def __init__(
         self, *, jobs: BashBackgroundJobPort, execution: BashBackgroundExecutionPort,
+        profile: BashExecutionProfile, artifacts: BashArtifactPort,
+        parent_for: Callable[[ExecutionScope], ParentTaskBinding],
+        deadline_for: Callable[[ParentTaskBinding], datetime],
         load: Callable[[BashJobSource], BashExecutionCommand],
         publish: Callable[[BashExecutionCommand, BashBackendOutcome], BashExecutionReceipt],
         locate_input: Callable[[BashInputIdentity, ExecutionScope], Path],
@@ -39,6 +56,14 @@ class BashBackgroundJobs:
         authorize: Callable[[ExecutionScope, ParentTaskBinding, DeferredWorkRef, BashJobOperation], bool] | None,
         max_workers: int,
     ) -> None:
+        if (not profile.allow_background or profile.persistent_bash or profile.workspace is not None
+                or profile.task_workspace or not isinstance(execution, BashBackgroundExecutionPort)
+                or max_workers < 1):
+            raise ValueError("Background Bash requires a controllable executor and durable delivery")
+        self._principal = profile.authorized_principal
+        self._artifacts = artifacts
+        self._parent_for = parent_for
+        self.deadline_for = deadline_for
         self._jobs = jobs
         self._execution = execution
         self._load = load
@@ -81,6 +106,11 @@ class BashBackgroundJobs:
         self._transmitter.join()
         self._scanner = self._transmitter = None
 
+    def parent_for(self, scope: ExecutionScope) -> ParentTaskBinding:
+        if scope.principal != self._principal:
+            raise PermissionError(self._prompts.render("bash_execution.background.forbidden"))
+        return self._parent_for(scope)
+
     def register(self, command: BashExecutionCommand) -> BashJobAccepted:
         source = BashJobSource.from_command(command)
         self._jobs.register(source)
@@ -112,6 +142,7 @@ class BashBackgroundJobs:
         return parent.turn_id == scope.turn_id
 
     def _lookup(self, work: DeferredWorkRef, scope: ExecutionScope, operation: BashJobOperation) -> BashJobRecord:
+        self.parent_for(scope)
         record = self._jobs.get(work.id) if work.kind == "job" else None
         if record is None or not self._authorized(record, scope, operation):
             raise PermissionError(self._prompts.render("bash_execution.background.forbidden"))
@@ -119,8 +150,25 @@ class BashBackgroundJobs:
 
     def output(self, work: DeferredWorkRef, scope: ExecutionScope) -> BashJobStatus:
         record = self._lookup(work, scope, "output")
-        return BashJobStatus(**self._summary(record).model_dump(), receipt=record.receipt,
+        result = BashJobStatus(**self._summary(record).model_dump(), receipt=record.receipt,
                              notice=record.latest.notice if record.latest is not None else None)
+
+        receipt = result.receipt
+        if receipt is None:
+            return result
+        unavailable: list[Literal["stdout", "stderr"]] = []
+        principal = scope.principal
+        for stream, ref in (("stdout", receipt.stdout_ref), ("stderr", receipt.stderr_ref)):
+            if ref is None:
+                continue
+            try:
+                self._artifacts.describe_upload(ref, principal=principal, owner=principal)
+            except (OSError, RuntimeError, PermissionError, ValueError):
+                unavailable.append(stream)
+        if not unavailable:
+            return result
+        visible_receipt = receipt.model_copy(update={f"{stream}_ref": None for stream in unavailable})
+        return result.model_copy(update={"receipt": visible_receipt, "unavailable_outputs": tuple(unavailable)})
 
     def kill(self, work: DeferredWorkRef, scope: ExecutionScope) -> BashJobStatus:
         record = self._lookup(work, scope, "kill")
@@ -129,6 +177,7 @@ class BashBackgroundJobs:
         return BashJobStatus(**self._summary(updated).model_dump())
 
     def list(self, scope: ExecutionScope, *, limit: int, cursor: int | None) -> BashJobPage:
+        self.parent_for(scope)
         if scope.session_id is None or not 1 <= limit <= BASH_JOB_LIST_MAX_LIMIT or (cursor is not None and cursor < 1):
             raise ValueError("Bash job pagination requires a session and valid bounds")
         visible: list[BashJobRecord] = []
@@ -179,7 +228,7 @@ class BashBackgroundJobs:
             if self._scanner_stop.is_set():
                 return
             command = self._load(source)
-            with self._execution.background_claim(command) as claimed:
+            with self._execution.background_claim(command.execution_spec()) as claimed:
                 if claimed:
                     self._execute_claimed(source, command)
         except Exception:
@@ -200,14 +249,15 @@ class BashBackgroundJobs:
 
     def _outcome(self, command: BashExecutionCommand, record: BashJobRecord) -> BashBackendOutcome | None:
         if record.dispatched:
-            return self._execution.reconcile(command)
+            return self._execution.reconcile(command.execution_spec())
         source = record.source
         parent = source.parent
         if record.cancel_requested or (self._is_parent_closed is not None and self._is_parent_closed(parent)):
             return self._before_dispatch("cancelled")
         if self._clock() >= source.deadline_at:
             return self._before_dispatch("timed_out")
-        if self._scanner_stop.is_set():
+        # A recovered dispatch can still be reconciled without a runnable provider.
+        if self._scanner_stop.is_set() or not self._execution.available:
             return None
         claimed = self._jobs.claim_dispatch(source.command_digest, capacity=self._max_workers)
         if not claimed.dispatched:
@@ -225,7 +275,7 @@ class BashBackgroundJobs:
             return False
 
         return self._execution.execute_background(
-            command, lambda item: self._locate_input(item, source.execution_scope),
+            command.execution_spec(), lambda item: self._locate_input(item, source.execution_scope),
             run_deadline_at=source.deadline_at, cancellation_requested=cancellation_requested,
             on_started=lambda: self._jobs.mark_started(source.command_digest),
         )

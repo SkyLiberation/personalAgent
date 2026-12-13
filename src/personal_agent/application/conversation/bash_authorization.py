@@ -10,6 +10,15 @@ from .models import DelegatedTurnSource, InteractionTrace
 from .session_inbox import submitted_turn_id
 
 
+def delegated_bash_allowed(
+    source: DelegatedTurnSource, name: str, args: object, *,
+    authorization: BashExecutionAuthorization, journal: TaskHistorySource,
+) -> bool:
+    # Projection has no arguments. Dispatch rejects even false-like non-booleans before coercion.
+    return (name == "bash" and (args is None or isinstance(args, dict) and args.get("run_in_background", False) is False)
+            and delegated_bash_parent(source, authorization, journal) is not None)
+
+
 def delegated_bash_parent(
     source: DelegatedTurnSource, authorization: BashExecutionAuthorization | None, journal: TaskHistorySource,
 ) -> InteractionTrace | None:
@@ -19,7 +28,7 @@ def delegated_bash_parent(
         return None
     parent = journal.get(source.parent.turn_id)
     if (parent is None or parent_task(parent) != source.parent or parent.final_message is not None
-            or isinstance(parent.input_source, DelegatedTurnSource) or not parent.tool_profile_binding.enables("bash")
+            or isinstance(parent.input_source, DelegatedTurnSource) or not parent.tool_profile_binding.allows_bash
             or parent.execution_restrictions or parent.run_deadline_at is None
             or parent.run_deadline_at <= datetime.now(UTC) or parent.bash_authorization_digest is None):
         return None

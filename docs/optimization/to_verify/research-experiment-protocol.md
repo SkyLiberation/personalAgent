@@ -178,7 +178,7 @@ E2 仍只承诺已提交成果边界恢复，F2 检查真实停止或如实 unkn
 | Gateway context | `ToolGatewayContext.allowed_resource_refs=()`、`accepted_request_digest=None`；ToolPort／Executor 透传，Gateway 以先前固定 RunnableConfig key 注入实际 typed 对象。`require_gateway_context` 拒绝 dict 冒充。普通工具默认字段保持，写／实验必须同步 `timeout=None,max_retries=0` |
 | 写／inspect | `WriteArtifactArgs(request:ArtifactWriteRequest)`，只提交 create／patch；先校验已接受摘要再调 T1a write_draft，成功解析具名 ArtifactWriteReceipt。inspect 只有 resource_ref／question，删除 user_id，按实际 context principal 和当前集合检查，提取文本不冒充原文坐标 |
 | 工具副作用 | 在唯一 `SideEffectType` 中增加 `write_local`，用于草稿写入及实验本地产物提交。它仍受实际 scope、许可引用及工具 allowlist 约束，风险为 low、不新增确认；Registry 将其判为非只读、非 planning_safe、不可通用重试。它不代表长期知识写入或对外发送，跨持久边界仍使用上述接受／Command 协议 |
-| 接受记录 | Trace 的 `accepted_tool_requests` 是 `AcceptedArtifactToolRequest`／`AcceptedExperimentToolRequest` 按 tool_name 区分的 union；公共字段 action_id、execution_scope、request_digest、plan_step_id，分别保存完整 WriteArtifactArgs／ExperimentToolArgs。Artifact 保存实际 receipt／失败 observation，实验结果仅在 experiment_records，一份事实不双写 |
+| 接受记录 | [受理记录](../../../src/personal_agent/application/conversation/records/)按 `tool_name` 区分操作，共用动作、来源、作用域、绑定、摘要及 Todo 引用。实验受理持有原始参数、命令、执行事实和回执。实验服务读取按需派生的 `ExperimentRecord`，所有写入由[实验记录端口](../../../src/personal_agent/application/conversation/experiment_records.py)提交。 |
 | 唯一请求摘要 | `kernel.contracts.tool_runtime.accepted_tool_request_digest(*, execution_scope,action_id,tool_name,arguments:BaseModel)`；envelope 键为 execution_scope／action_id／tool_name／arguments，arguments 用 mode=json，ensure_ascii=False、sort_keys=True、紧凑 separators、allow_nan=False 后 UTF-8 SHA256。普通工具原 execution_request_digest 职责保持，不混用 |
 | Journal 一致性 | `exclusive_run(run_ref)` 共享进程内／OS锁、同线程重入；整个 respond、知识确认及实验窄写入口同锁。get 刷新磁盘最高 revision；put 校验 expected revision、同版同内容可幂等、异内容冲突，先落盘再缓存。outer commit 只更新职责字段并保留 latest 的新接受／实验／交付事实 |
 | 原样恢复 | 模型采样前恢复未物化的 accepted request；有回执只补原 action_id 的 observation／source／usage 一次，没有回执按原命令对账／重放。已有 observation 不重复 tool_calls，不能因丢失局部变量重新采样替换动作 |
@@ -209,6 +209,10 @@ E2 仍只承诺已提交成果边界恢复，F2 检查真实停止或如实 unkn
 ExperimentJournalPort 只提供显式 scope／action_id 的 `load(...,request_digest)->ExperimentJournalView`、`bind_command(...,command)`、`record_execution(...,fact)`、`record_result(...,receipt)`。原 Conversation 已先接受顶层请求，Service 不再 accept 第二份。load 核对 scope／action／digest／部署一致性；同命令幂等，异命令拒绝。已回执恢复重建同一摘要和原耗时，零模型／execute；outer commit 保留这些字段。
 
 ExperimentExecutionPort 为 `execute(command,inputs:tuple[BoundArtifact,...])->BackendOutcome`、`reconcile(command)->BackendOutcome`、`cleanup(command)`；BoundArtifact 是进程内 Ref／digest／bytes，不写入 Journal，Outcome 返回真实 execution、ResultBundle 原字节及有界诊断。首次 bind 和 dispatching 持久成功才 execute；恢复 dispatching／unknown 仅 reconcile。container/job 名由 command_digest＋实际子角色＋recipe／输入确定性派生，完整标签核对；先记录 create／start 意图再调用，丢响应先查询同名同绑定对象，未知不重建。候选完整 stdout 不可恢复时不能从有限日志造排名。receipt 落盘后才清理已核验终态与工作根内暂存，未知永不清理。
+
+固定 worker 原先在正常派发与异常对账中各写了一遍镜像和标签判定，修改时须同步维护两处。[作业控制端](../../../src/personal_agent/infra/retrieval_experiment/controller.py)在 `_worker` 内集中判定，供原有两处调用。生产 `ExperimentExecutionPort` 和独立 CLI 继续通过原入口调用控制端。
+
+源码对照确认判定表达式从两处减到一处。将判定内联回两处后，整模块 AST 与改前一致，原判断顺序、拒绝、停止与状态落盘代码相同。分层、Ruff、文档检查均通过，CLI 帮助输出一致。本次验证限于静态对照和入口加载。[历史后端验证](verify_results/research-experiment.md#实验工具验收结果)
 
 原公开 corpus／queries 为 Parquet，不能把二进制附件的存在计为模型已读。backend 的 ResultBundle 另交回本次受信 prepare 实际生成的 corpus_bytes／queries_bytes；Application 核对原 DatasetManifest.artifact_sha256 后，以原公开 Parquet Ref 为来源发布确切 UTF-8 JSON 只读投影，digest 由 owner 计算。开发 qrels 已是可读原 TSV；不创建或授权任何 test 标签投影。上述具名引用经原 ArtifactSourceInput 加入读搜集合，模型自行定位查询与文献原文；投影只恢复原字面材料，不预选错例或解释结果。它属于有原件摘要和重建规则的只读派生，不形成独立可写事实。
 

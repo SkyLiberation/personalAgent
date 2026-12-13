@@ -169,12 +169,12 @@ def install_acceptance_observer(directory: Path, *, mounted: bool = False) -> No
         return original_capacity(self, operation, kwargs)
 
     @wraps(original_completion)
-    def observed_completion(self, client, operation, kwargs, attempt):
+    def observed_completion(self, client, operation, kwargs, attempt, *args, **options):
         with lock:
             candidate = pending.pop(id(kwargs))
         token = http_scope.set((client._client, candidate.candidate_id))
         try:
-            completion = original_completion(self, client, operation, kwargs, attempt)
+            completion = original_completion(self, client, operation, kwargs, attempt, *args, **options)
         except BaseException as error:
             candidate.finish(attempt_id=attempt.attempt_id, error=error)
             raise

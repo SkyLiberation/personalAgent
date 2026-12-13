@@ -1,6 +1,5 @@
 from personal_agent.application.conversation.models import (
     ActionObservation,
-    ConversationEvent,
     ConversationMessage,
     ConversationTurnView,
     DecisionFeedback,
@@ -8,9 +7,6 @@ from personal_agent.application.conversation.models import (
     FinalMessage,
     InteractionTrace,
     LoopBudgetPolicy,
-    StepEndEvent,
-    TurnStartEvent,
-    UserMessageEvent,
     ToolCallProposal,
 )
 from personal_agent.application.conversation.journal import (
@@ -22,12 +18,10 @@ from personal_agent.application.conversation.errors import (
     ConversationOperationNotFound,
     ConversationFailure,
 )
-from personal_agent.application.conversation.service import ConversationService, DecisionPreparer
+from personal_agent.application.conversation.service import ConversationService
 
 __all__ = [
     "ActionObservation",
-    "ConversationEvent",
-    "DecisionPreparer",
     "ConversationInputError",
     "ConversationMessage",
     "ConversationOperationConflict",
@@ -42,7 +36,4 @@ __all__ = [
     "InteractionTrace",
     "LoopBudgetPolicy",
     "ToolCallProposal",
-    "StepEndEvent",
-    "TurnStartEvent",
-    "UserMessageEvent",
 ]

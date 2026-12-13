@@ -2,6 +2,34 @@
 from personal_agent.kernel.prompt_registry import PromptSpec
 
 PROMPTS = {
+    "conversation.deferred.pending": PromptSpec(
+        name="conversation.deferred.pending", version="v1", owner="conversation",
+        template="仍有后台工作或结果待领取。请先核对所需结果，再提交最终答复。",
+    ),
+    "conversation.deferred.pending_wait": PromptSpec(
+        name="conversation.deferred.pending_wait", version="v1", owner="conversation",
+        template="仍有后台工作或结果待领取。请先核对已有结果，需要等待时使用 {tool}。",
+    ),
+    "conversation.deferred.wait": PromptSpec(
+        name="conversation.deferred.wait", version="v1", owner="conversation",
+        template="委派回执只证明工作已受理。需要结果时，用 await_results 等待指定工作，核对回传内容后再交付。",
+    ),
+    "conversation.deferred.duplicate_wait": PromptSpec(
+        name="conversation.deferred.duplicate_wait", version="v1", owner="conversation",
+        template="每一步只能用一次 await_results，可以一次传入多个工作引用。",
+    ),
+    "conversation.tool.out_of_scope": PromptSpec(
+        name="conversation.tool.out_of_scope", version="v1", owner="conversation",
+        template="该工具或目标超出当前任务授权范围。",
+    ),
+    "conversation.deferred.preset": PromptSpec(
+        name="conversation.deferred.preset", version="v1", owner="conversation",
+        template="本地子会话固定使用预设 {preset_id}。允许的工具上限为 {tools}。需要子会话执行的操作请在任务中交代清楚。",
+    ),
+    "conversation.team.communication": PromptSpec(
+        name="conversation.team.communication", version="v1", owner="conversation",
+        template="用成员列表确认自己、负责人和收件人。只使用当前开放的操作。向其他成员交接任务时说明所需结果，等到收到实际回执后再汇总。不要给自己发消息。",
+    ),
     "conversation.team.team_task_create": PromptSpec(
         name="conversation.team.team_task_create", version="v1", owner="conversation",
         template="在根会话与本地团队成员的共享板上创建待办。blocked_by 填前置任务 ID。write_scopes 用于提示相对路径重叠。用 start_agent 启动成员。",

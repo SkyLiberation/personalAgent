@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import ExitStack
 from dataclasses import asdict, dataclass
 from hashlib import sha256
 import json
@@ -21,9 +22,10 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from evals.conversation_http import (
     EvalTurnRequest,
-    ROOT, UNVERIFIED_FLOW, WebSettingsSnapshot, local_attachments, product, submit_turn, turn_path,
+    ROOT, UNVERIFIED_FLOW, WebSettingsSnapshot, extension_sources, local_attachments, product, submit_turn, turn_path,
     upload_attachments, wait_for_product,
 )
+from evals.Toolathlon.runner import container, postgres_url
 from evals.sdk_capture import redact_payload
 from personal_agent.adapters.web.auth import WEB_OWNER_PRINCIPAL
 from personal_agent.adapters.web.routes.conversation import (
@@ -211,8 +213,11 @@ def _source_paths() -> list[Path]:
     return [*ROOT.joinpath("src").rglob("*.py"),
             *(path for path in BUNDLED_SKILL_ROOT.rglob("*") if path.is_file() and "__pycache__" not in path.parts),
             *Path(__file__).resolve().parent.glob("*.py"),
-            *(ROOT / "evals" / name for name in ("conversation_http.py", "sdk_capture.py", "web_process.py")),
-            Path(__file__).with_name("longds_zh.json"), ROOT / "pyproject.toml"]
+            *extension_sources(),
+            *(ROOT / "evals" / name for name in (
+                "conversation_http.py", "sdk_capture.py", "web_process.py", "Toolathlon/runner.py",
+            )),
+            Path(__file__).with_name("longds_zh.json"), ROOT / "pyproject.toml", ROOT / "uv.lock"]
 
 
 def _source_identity(directory: Path) -> None:
@@ -234,18 +239,20 @@ def _source_identity(directory: Path) -> None:
         target.write_bytes(p.read_bytes())
 
 
-def _environment(
-    settings: Settings, directory: Path, *, api_key: str, workspace_deployment: Path | None,
-) -> dict[str, str]:
+def _checkpoint_database(settings: Settings) -> str:
     parsed = urlsplit(settings.postgres_url or "")
     if not parsed.username or not parsed.password:
         raise ValueError("缺少既有本机评测数据库凭据")
     auth = parsed.netloc.rsplit("@", 1)[0]
     address = os.getenv("LONGDS_POSTGRES_ADDRESS", "127.0.0.1:16432")
-    database = urlunsplit((parsed.scheme, f"{auth}@{address}", "/personal_agent_test", parsed.query, ""))
+    return urlunsplit((parsed.scheme, f"{auth}@{address}", "/personal_agent_test", parsed.query, ""))
+
+
+def _environment(
+    settings: Settings, directory: Path, *, api_key: str, workspace_deployment: Path | None,
+) -> dict[str, str]:
     env = os.environ.copy()
     env.update({
-        "PERSONAL_AGENT_POSTGRES_URL": database,
         "PERSONAL_AGENT_DATA_DIR": str(directory / "server-data"),
         "PERSONAL_AGENT_WEB_OWNER_KEY": api_key,
         "PERSONAL_AGENT_LANGSMITH_ENABLED": "false", "PERSONAL_AGENT_FEISHU_ENABLED": "false",
@@ -254,6 +261,7 @@ def _environment(
         "PERSONAL_AGENT_GPT_RESEARCHER_A2A_ENABLED": "false",
         "PERSONAL_AGENT_E2E_TRACE_DIR": str(directory / "e2e"),
         "PERSONAL_AGENT_PRODUCT_EVIDENCE_DIR": str(directory / "product"),
+        "PERSONAL_AGENT_INTERACTION_MAX_MODEL_TURNS": str(settings.interaction_loop.max_model_turns),
         "PERSONAL_AGENT_INTERACTION_MAX_TOTAL_TOKENS": str(settings.interaction_loop.max_total_tokens),
         "PERSONAL_AGENT_ANSWER_RESULT": settings.answer_result.model_dump_json(),
         "PERSONAL_AGENT_CONVERSATION_TOOLS": settings.conversation_tools.model_dump_json(),
@@ -276,15 +284,16 @@ def baseline(materials: Path, directory: Path, *, purpose: Literal["baseline", "
              task_token_limit: int | None = None, stop_after_checkpoint: bool = False,
              retain_task_workspace: bool = False,
              persistent_bash: bool = False,
-             session_event_hooks: tuple[Path, ...] = (),
+             observers: tuple[str, ...] = (),
+             analysis_feedback: bool = False,
              no_network: bool = False,
-             model_turn_limit: int = 40, turn_timeout_seconds: int = 3600,
+             turn_timeout_seconds: int = 3600,
              bash_timeout_seconds: int = 60) -> LongDSCapture:
     prepared = verify_preparation(materials)
     total_turns = len(prepared.turns)
     if not 2 <= user_turns <= total_turns or (purpose == "baseline" and user_turns != 2):
         raise ValueError("baseline固定两轮；target须显式选择2至原题总轮数的连续前缀")
-    if min(model_turn_limit, turn_timeout_seconds, bash_timeout_seconds) <= 0:
+    if min(turn_timeout_seconds, bash_timeout_seconds) <= 0:
         raise ValueError("LongDS 轮次和执行时限须为正数")
     if retain_task_workspace and (not enable_bash or stop_after_checkpoint):
         raise ValueError("任务工作区须启用 Linux 原生 Bash 并连续执行")
@@ -349,8 +358,6 @@ def baseline(materials: Path, directory: Path, *, purpose: Literal["baseline", "
             raise ValueError("基线需要显式真实模型及容量配置")
         if model.model != model.capacity.model or urlsplit(model.base_url or "").hostname != model.capacity.provider_host:
             raise ValueError("模型身份与容量配置不符")
-    if settings.interaction_loop.max_model_turns != model_turn_limit:
-        raise ValueError("LongDS 实际单轮主决策上限与运行计划不符")
     directory = directory.resolve()
     directory.mkdir(parents=True, exist_ok=False)
     _source_identity(directory)
@@ -415,8 +422,18 @@ def baseline(materials: Path, directory: Path, *, purpose: Literal["baseline", "
     process = None
     started = monotonic()
     try:
-        with product(directory, env, sdk_directory=directory / "sdk", log_name="server.log",
-                     session_event_hooks=session_event_hooks) as (base, process):
+        with ExitStack() as stack:
+            if recovery is not None or (user_turns >= 17 and not persistent_bash):
+                env["PERSONAL_AGENT_POSTGRES_URL"] = _checkpoint_database(settings)
+            else:
+                db = stack.enter_context(container(
+                    "pgvector/pgvector:pg17", "-p", "127.0.0.1::5432", "-e", "POSTGRES_PASSWORD=toolathlon",
+                ))
+                env["PERSONAL_AGENT_POSTGRES_URL"] = postgres_url(db)
+            base, process = stack.enter_context(product(
+                directory, env, sdk_directory=directory / "sdk", log_name="server.log",
+                observers=observers, plugins=("analysis-feedback",) if analysis_feedback else (),
+            ))
             if not wait_for_product(base, process, 45):
                 raise RuntimeError("正式 Web 进程启动失败")
             web_settings = WebSettingsSnapshot.model_validate_json((directory / "web-settings.json").read_bytes())
@@ -523,9 +540,12 @@ def main() -> None:
     run.add_argument("--stop-after-checkpoint", action="store_true")
     run.add_argument("--task-workspace", action="store_true")
     run.add_argument("--persistent-bash", action="store_true")
-    run.add_argument("--session-event-hook", type=Path, action="append", default=[])
+    run.add_argument("--observer", choices=("analysis", "timeline"), action="append", default=[])
+    run.add_argument("--analysis-feedback", action="store_true")
     run.add_argument("--no-network", action="store_true", help="禁止任务访问网络")
     args = parser.parse_args()
+    if args.command == "baseline" and args.analysis_feedback and "analysis" in args.observer:
+        parser.error("闭环反馈已经采集分析步骤，不可重复启用 analysis 观察者")
     if args.command == "prepare":
         result = prepare(args.output, source_directory=args.source_directory)
         print(json.dumps({"turns": len(result.turns), "files": len(result.inputs),
@@ -536,7 +556,7 @@ def main() -> None:
                           recovery_checkpoint=args.recovery_checkpoint,
                           task_token_limit=args.task_token_limit, stop_after_checkpoint=args.stop_after_checkpoint,
                           retain_task_workspace=args.task_workspace, persistent_bash=args.persistent_bash,
-                          session_event_hooks=tuple(args.session_event_hook),
+                          observers=tuple(args.observer), analysis_feedback=args.analysis_feedback,
                           no_network=args.no_network)
         print(result.model_dump_json())
 

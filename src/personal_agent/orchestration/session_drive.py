@@ -30,10 +30,6 @@ class SessionDrive:
         self._artifacts = artifacts
         self._goals = goals
         self._entry_allowed = entry_allowed
-        self._on_turn_stopping: Callable[[], None] | None = None
-
-    def set_turn_stopping(self, callback: Callable[[], None] | None) -> None:
-        self._on_turn_stopping = callback
 
     def has_goal(self, principal: AuthenticatedPrincipal, session_id: SessionId) -> bool:
         return self._goals is not None and self._goals.get(principal, session_id).goal is not None
@@ -92,7 +88,7 @@ class SessionDrive:
 
     def _recover_web_turn(self, tail: InteractionTrace) -> bool:
         try:
-            return self._conversation.recover_web_turn(tail, on_turn_stopping=self._on_turn_stopping) is not None
+            return self._conversation.recover_web_turn(tail) is not None
         except ConversationFailure as exc:
             current = self._journal.get(tail.turn_id)
             if current is not None and current.final_message is not None:
@@ -144,7 +140,7 @@ class SessionDrive:
                 journal.reject_session_input(principal, session_id, head.client_request_id, "attachment_unavailable")
                 return True
             try:
-                conversation.respond(**head.response_args(), on_turn_stopping=self._on_turn_stopping)
+                conversation.respond(**head.response_args())
             except WebInputUnavailable:
                 return True
             except ConversationOperationNotFound:

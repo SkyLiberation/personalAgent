@@ -13,7 +13,7 @@
 | personalAgent 的真实邮轮任务 | 11 月 24 日提前收尾补发试次中，两次原轮请求均获 202。“选最便宜的”和“这艘船上有哪些活动”分别出现在对应后续实发请求的用户消息中。该试次满足 5/5 项约束。 | 同轮路径已有正向样本。队列改造后要复核这一路径，不能用它证明跨轮排队已通过。 |
 | DeepSeek Harness `841f76d3` 的默认循环 | `steer` 写入 `next-step`，`followup` 写入 `next-turn`。轮内领取当前步骤可见的补充，新轮至多领取一项后续任务。入队时分别指定队列位置和是否唤醒。浏览器指明投递方式。 | 采用显式投递、步前批量领取、后续任务逐轮领取和宿主唤醒。personalAgent 的补充绑定用户所见的具体轮次，目标已关闭时返回冲突，用户可另行排队。上游被动注入与两类用户输入的关系见第 6.1 节。 |
 
-依据为[Web 提交与回执](../../../src/personal_agent/adapters/web/routes/conversation.py)、[前驱检查与步前领取](../../../src/personal_agent/application/conversation/service.py)、[DynaRev 实跑与证据](../../problems/DynaRev/cruise-steering.md)、[上游发送入口](../../../evals/agents/deepseek-harness/packages/api/session-controller/src/commands.ts)、[上游双队列](../../../evals/agents/deepseek-harness/packages/core/agent-loop/src/inbox.ts)和[上游唤醒与收尾](../../../evals/agents/deepseek-harness/packages/core/agent-loop/src/agent.ts)。以下是普通 Web 顶层对话的目标契约。CLI、飞书、子 Agent 和后台结果各有现行调用方，本设计在共享的轮次边界与它们协作。[现行代码地图](../../architecture/code-map.md)
+依据为[Web 提交与回执](../../../src/personal_agent/adapters/web/routes/conversation.py)、[前驱检查与步前领取](../../../src/personal_agent/application/conversation/turn_loop.py)、[DynaRev 实跑与证据](../../problems/DynaRev/cruise-steering.md)、[上游发送入口](../../../evals/agents/deepseek-harness/packages/api/session-controller/src/commands.ts)、[上游双队列](../../../evals/agents/deepseek-harness/packages/core/agent-loop/src/inbox.ts)和[上游唤醒与收尾](../../../evals/agents/deepseek-harness/packages/core/agent-loop/src/agent.ts)。以下是普通 Web 顶层对话的目标契约。CLI、飞书、子 Agent 和后台结果各有现行调用方，本设计在共享的轮次边界与它们协作。[现行代码地图](../../architecture/code-map.md)
 
 ## 2. 用户可以依赖哪些行为
 
@@ -78,9 +78,9 @@ flowchart TD
 | 步前接入 `bind_steers` | 原轮持有执行权。已决定的模型响应和在途工具批次先结算。按当前事务可见的待处理集合，一次写入该轮修订、各项 `after_step` 和 `bound`。 | 同一请求重试沿用原 Step 的冻结输入。领取后到达的补充保留给更晚的步骤。提交前失败则整笔回滚，提交后重启则从修订恢复。 |
 | 开轮 `start_followup` | 执行者取得会话锁，检查前驱已可释放，准备普通首轮输入。在短事务内复核队首、前驱 ID 与修订、权限所依赖的版本，一并插入首版 Turn、冻结前驱并绑定该项。Turn ID 复用 `submitted_turn_id`。 | 两个 Worker、撤回与开轮、重启重试都以事务胜者为准。任一写失败则没有半开的轮。已绑定的任务按原 Turn 恢复。下一项不能越过仍待处理的队首。 |
 
-会话锁可由执行者持有到本轮让出。受理和撤回只走短事务，不尝试取得这把锁。附件读取、模型请求、工具执行和等待用户均在数据库写事务之外。模型历史继续由已冻结前驱、工具调用与配对结果、已接入补充组装，`queued` 只供宿主与界面读取。两种投递方式共用同一个模型循环和上下文构造器。[轮次主链](../../../src/personal_agent/application/conversation/service.py) · [历史组装](../../../src/personal_agent/application/conversation/model_history.py) · [现有同轮领取](../../../src/personal_agent/application/conversation/journal.py)
+会话锁可由执行者持有到本轮让出。受理和撤回只走短事务，不尝试取得这把锁。附件读取、模型请求、工具执行和等待用户均在数据库写事务之外。模型历史继续由已冻结前驱、工具调用与配对结果、已接入补充组装，`queued` 只供宿主与界面读取。两种投递方式共用同一个模型循环和上下文构造器。[轮次主链](../../../src/personal_agent/application/conversation/turn_loop.py) · [历史组装](../../../src/personal_agent/application/conversation/model_history.py) · [现有同轮领取](../../../src/personal_agent/application/conversation/journal.py)
 
-**收尾与补充同时发生。** 正常终答提交与对 A 的新 `steer` 在数据库中串行判定。补充先提交，正常终答需让出，再消费补充并重新决定。终答先提交，新补充收到 `target_closed`，保留原内容供用户改排下一轮。`followup` 不参与 A 的终答否决。预算耗尽等硬退出继续优先，已排队且无法接入的补充随终态记为 `undelivered`。已接入但还没发出下一次模型请求的，则显示目标轮因限制停止。模型是否发出下一次请求可从调用记录独立核对。[当前终答竞争与预算退出](../../../src/personal_agent/application/conversation/service.py)
+**收尾与补充同时发生。** 正常终答提交与对 A 的新 `steer` 在数据库中串行判定。补充先提交，正常终答需让出，再消费补充并重新决定。终答先提交，新补充收到 `target_closed`，保留原内容供用户改排下一轮。`followup` 不参与 A 的终答否决。预算耗尽等硬退出继续优先，已排队且无法接入的补充随终态记为 `undelivered`。已接入但还没发出下一次模型请求的，则显示目标轮因限制停止。模型是否发出下一次请求可从调用记录独立核对。[当前终答竞争与预算退出](../../../src/personal_agent/application/conversation/final_delivery.py)
 
 例如，轮 A 第 3 步在运行，收件箱先后登记顺序 41 的“只看十一月”、42 的“另做十二月”和 43 的“金额保留两位”。在第 4 步领取时，41 和 43 同属 A，一起接入。42 继续排队。B 开轮时才冻结已完成的 A 及其答复，以 42 为 B 的首条用户输入。两种投递方式分别按受理顺序领取。
 

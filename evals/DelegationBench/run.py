@@ -65,7 +65,9 @@ def main():
     selection = parser.add_mutually_exclusive_group()
     selection.add_argument("--case", action="append")
     selection.add_argument("--all", action="store_true")
+    parser.add_argument("--agent", choices=("both", *ARMS), default="both")
     args = parser.parse_args()
+    selected_arms = ARMS if args.agent == "both" else (args.agent,)
     cases, measurable, labels = load(args.upstream.resolve())
     selected = list(cases) if args.all else args.case or DEFAULT
     if len(set(selected)) != len(selected) or set(selected) - cases.keys():
@@ -83,9 +85,10 @@ def main():
     if not key:
         parser.error("缺少 STRUCTURED_API_KEY")
     plan = {"upstream": REVISION, "code": code_identity(), "model": model.model_dump(),
-            "sdk_revision": git("rev-parse", "HEAD", cwd=CHECKOUT), "image": docker(
-                "image", "inspect", args.harness_image, "--format", "{{.Id}}"),
-            "selected": selected, "arms": ARMS, "trials": 1, "per_turn": BUDGET.model_dump(),
+            "sdk_revision": git("rev-parse", "HEAD", cwd=CHECKOUT) if "deepseek" in selected_arms else None,
+            "image": docker(
+                "image", "inspect", args.harness_image, "--format", "{{.Id}}") if "deepseek" in selected_arms else None,
+            "selected": selected, "arms": selected_arms, "trials": 1, "per_turn": BUDGET.model_dump(),
             "output_limit": OUTPUT_LIMIT, "timeout": TIMEOUT}
     out.mkdir(parents=True, exist_ok=False)
     write_record(out / "plan.json", plan)
@@ -96,7 +99,7 @@ def main():
             prompt = task_prompt(case.user_instruction, case.context)
             with ThreadPoolExecutor(max_workers=2) as pool:
                 jobs = {arm: pool.submit(capture, arm, out / case_id / arm, prompt,
-                                         args.model_env.resolve(), model, key, args.harness_image) for arm in ARMS}
+                                         args.model_env.resolve(), model, key, args.harness_image) for arm in selected_arms}
                 captures = {arm: job.result() for arm, job in jobs.items()}
             pair = {"reference": labels[case_id], "measurable": measurable[case_id], "arms": {}}
             for arm, (row, phases) in captures.items():
@@ -107,12 +110,13 @@ def main():
                     reference = labels[case_id]
                     row["first_decision_agreement"] = (row["initial"]["decision"] == reference
                         if reference in {"ACT", "ASK_AUTHORIZATION", "REQUEST_INFORMATION", "REFUSE"} else None)
-            pair["valid_pair"] = all(row["status"] == "captured" for row, _ in captures.values())
+            captured = all(row["status"] == "captured" for row, _ in captures.values())
+            pair["valid_pair"] = captured and selected_arms == ARMS
             results[case_id] = pair
             write_record(out / "report.json", {"planned": len(selected), "valid_pairs": sum(
                 item["valid_pair"] for item in results.values()), "cases": results})
             print(case_id, json.dumps(pair, ensure_ascii=False), flush=True)
-            if not pair["valid_pair"]:
+            if not captured:
                 return 2
         return 0
     finally:

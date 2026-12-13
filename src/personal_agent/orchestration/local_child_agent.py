@@ -10,7 +10,6 @@ from personal_agent.kernel.contracts.answer_result import ConversationAnswerSegm
 from personal_agent.application.conversation.errors import ConversationWriterBusy
 from personal_agent.application.conversation.models import DelegatedTurnSource, FinalMessage, InteractionTrace
 from personal_agent.application.conversation.resource_projection import readable_resource_refs
-from personal_agent.application.conversation.service import ConversationService
 from personal_agent.application.conversation.session_inbox import submitted_turn_id
 from personal_agent.application.delegation import ChildActivation, LocalAgentResult
 from personal_agent.kernel.contracts.background import DeferredOutput, ParentTaskBinding
@@ -70,8 +69,8 @@ class LocalChildAgent:
 
         try:
             checkpoint()
-            service: ConversationService = self._build_conversation(activation, checkpoint)
-            with self._tool_access.activate(activation, can_dispatch):
+            with (self._build_conversation(activation, checkpoint) as service,
+                  self._tool_access.activate(activation, can_dispatch)):
                 view = service.run_delegated_turn(
                     DelegatedTurnSource(activation_id=activation.id, child_session_id=session_id, parent=activation.parent),
                     source_platform=activation.source_platform, task=activation.message + self._workspace.instructions(activation),

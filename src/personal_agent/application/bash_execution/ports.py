@@ -9,18 +9,31 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 from personal_agent.application.artifacts.models import ArtifactResourceItem
-from personal_agent.kernel.contracts.background import CompletionNotice
+from personal_agent.kernel.contracts.background import (
+    CompletionNotice,
+    DeferredWorkRef,
+    ParentTaskBinding,
+)
 from personal_agent.kernel.contracts.resource import ResourceRef
-from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal, ExecutionScope, SessionId
+from personal_agent.kernel.contracts.scope import (
+    AuthenticatedPrincipal,
+    ExecutionScope,
+    SessionId,
+)
+
 from .models import (
     BashBackendOutcome,
+    BashExecSpec,
     BashExecutionCommand,
     BashExecutionFact,
     BashExecutionReceipt,
     BashInputIdentity,
-    BashJournalView,
+    BashJobAccepted,
+    BashJobPage,
     BashJobRecord,
     BashJobSource,
+    BashJobStatus,
+    BashJournalView,
     Digest,
 )
 
@@ -28,6 +41,12 @@ if TYPE_CHECKING:
     from personal_agent.application.artifacts.service import StoredArtifact
 
 BashInputLocator = Callable[[BashInputIdentity], Path]
+
+
+class BashSessionPort(Protocol):
+    def has_unsettled_execution(self, principal: AuthenticatedPrincipal, session_id: SessionId) -> bool: ...
+    def close_session(self, principal: AuthenticatedPrincipal, session_id: SessionId) -> None: ...
+    def close_persistent(self) -> None: ...
 
 
 class BashArtifactPort(Protocol):
@@ -97,20 +116,35 @@ class BashJournalPort(Protocol):
 
 
 class BashExecutionPort(Protocol):
+    @property
+    def available(self) -> bool: ...
+
     def execute(
-        self, command: BashExecutionCommand, locate_input: BashInputLocator, *, run_deadline_at: datetime,
+        self, command: BashExecSpec, locate_input: BashInputLocator, *, run_deadline_at: datetime,
     ) -> BashBackendOutcome: ...
-    def reconcile(self, command: BashExecutionCommand) -> BashBackendOutcome: ...
+    def reconcile(self, command: BashExecSpec) -> BashBackendOutcome: ...
 
 
 @runtime_checkable
 class BashBackgroundExecutionPort(BashExecutionPort, Protocol):
-    def background_claim(self, command: BashExecutionCommand) -> AbstractContextManager[bool]: ...
+    def background_claim(self, command: BashExecSpec) -> AbstractContextManager[bool]: ...
 
     def execute_background(
-        self, command: BashExecutionCommand, locate_input: BashInputLocator, *,
+        self, command: BashExecSpec, locate_input: BashInputLocator, *,
         run_deadline_at: datetime, cancellation_requested: Callable[[], bool], on_started: Callable[[], None],
     ) -> BashBackendOutcome: ...
+
+
+class BashJobSubmission(Protocol):
+    def parent_for(self, scope: ExecutionScope) -> ParentTaskBinding: ...
+    def deadline_for(self, parent: ParentTaskBinding) -> datetime: ...
+    def register(self, command: BashExecutionCommand) -> BashJobAccepted: ...
+
+
+class JobControls(Protocol):
+    def output(self, work: DeferredWorkRef, scope: ExecutionScope) -> BashJobStatus: ...
+    def kill(self, work: DeferredWorkRef, scope: ExecutionScope) -> BashJobStatus: ...
+    def list(self, scope: ExecutionScope, *, limit: int, cursor: int | None) -> BashJobPage: ...
 
 
 class BashBackgroundJobPort(Protocol):

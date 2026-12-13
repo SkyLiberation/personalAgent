@@ -12,7 +12,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import Literal, overload
 
-import httpx
+import pyarrow.parquet as pq
 from huggingface_hub import HfApi, hf_hub_download, snapshot_download
 from pydantic import BaseModel
 
@@ -41,10 +41,6 @@ class Reference(Question):
     answer: str
 
 
-class ViewerRow(BaseModel):
-    row: Reference
-
-
 @overload
 def select(upstream: Path, *, include_answers: Literal[True]) -> Iterator[Reference]: ...
 
@@ -64,14 +60,11 @@ def select(upstream: Path, *, include_answers: bool = False) -> Iterator[Questio
     if cache.is_file():
         selected = [Reference.model_validate(row) for row in json.loads(cache.read_bytes())]
     else:
-        if HfApi().dataset_info(QUESTIONS).sha != QUESTION_REV:
-            raise ValueError("Hugging Face viewer is no longer on the pinned questions revision")
-        response = httpx.get(
-            "https://datasets-server.huggingface.co/rows",
-            params={"dataset": QUESTIONS, "config": "default", "split": "test", "offset": 0, "length": len(IDS)},
-            timeout=45,
-        ).raise_for_status()
-        selected = [ViewerRow.model_validate(row).row for row in response.json()["rows"]]
+        shard = hf_hub_download(
+            QUESTIONS, "data/test-00000-of-00006.parquet", repo_type="dataset", revision=QUESTION_REV,
+        )
+        rows = next(pq.ParquetFile(shard).iter_batches(batch_size=len(IDS), columns=list(Reference.model_fields)))
+        selected = [Reference.model_validate(row) for row in rows.to_pylist()]
     encoded = json.dumps(
         [item.model_dump() for item in selected], sort_keys=True, ensure_ascii=False, separators=(",", ":"),
     ).encode("utf-8")

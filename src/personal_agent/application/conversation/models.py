@@ -15,8 +15,7 @@ from personal_agent.capabilities.contracts.model_failure import ModelRetryPlan, 
 from personal_agent.kernel.contracts.answer_result import ConversationAnswerSegment
 
 from personal_agent.kernel.contracts.resource import ResourceRef
-from personal_agent.kernel.contracts.background import CompletionNotice, ParentTaskBinding
-from .injected_context import InjectedContext
+from personal_agent.kernel.contracts.background import ParentTaskBinding
 from personal_agent.kernel.contracts.answer_result import AnswerProtocolVersion, AnswerResultConfig
 from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal, ExecutionScope, SessionId, TurnId
 from personal_agent.kernel.contracts.tool import ConversationToolProfile, ToolBindingIdentity
@@ -25,41 +24,23 @@ from personal_agent.kernel.timing import ProcessInstant
 from .turn_timing import TurnTiming
 from .session_goal import GoalRoundSource
 from .plan_mode import PlanModeState, PlanReview
-from .todo import TodoItemRef, TodoSnapshot, TodoVersionRef
+from .todo import TodoSnapshot, TodoVersionRef
 from .deferred_results import JobResultSource
-from personal_agent.kernel.contracts.tool_result import ToolResultView
 from .mcp_approvals import MCPApprovalOperation
 from personal_agent.application.conversation.workspace_changes import WorkspaceChangeOperation
 from .interaction_views import PendingInteraction
 from personal_agent.application.artifacts.models import (
     ArtifactResourceItem,
-    ArtifactWriteReceipt,
     ContentDigest,
 )
-from personal_agent.application.retrieval_experiment.models import (
-    ExperimentToolArgs,
-    ExperimentRecord,
-)
-from personal_agent.application.bash_execution.models import (
-    BashArgs,
-    BashExecutionCommand,
-    BashExecutionFact,
-    BashExecutionReceipt,
-    BashWorkspaceFile,
-)
-from personal_agent.application.text_edit import LiteralTextEdit
-from personal_agent.application.workspace.files import WorkspaceEditCommand, WorkspaceEditReceipt
-from personal_agent.application.workspace.sandbox import EffectiveSandboxPolicy
-from .tool_requests import WriteArtifactArgs
-from .skills import LOAD_SKILL_CAPABILITY, LoadedSkillIdentity, PublishedSkillScripts
-from .mcp_loading import MCPLoadReceipt, MCPToolDirectory
+from .mcp_loading import MCPToolDirectory
 from .history_models import (
     HistoryActivation, HistoryCompactionCheckpoint, HistoryItemKey, InvocationHistoryBinding,
 )
 from .errors import ConversationFailureDetail, ConversationOperationConflict
 from .user_questions import UserQuestion
-
-
+from .tool_observation import ActionObservation, ToolRejection
+from .records import AcceptedToolRequest
 
 
 class _StrictModel(BaseModel):
@@ -102,40 +83,6 @@ class TurnSteering(TurnSteeringRequest):
     after_step: int = Field(ge=0)
 
 
-class TurnStartEvent(_StrictModel):
-    """Live notification that a Conversation Turn has been registered."""
-
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    type: Literal["turn/start"] = "turn/start"
-    scope: ExecutionScope
-
-
-class UserMessageEvent(_StrictModel):
-    """Live notification of original user text committed to a Conversation Turn."""
-
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    type: Literal["user/message"] = "user/message"
-    scope: ExecutionScope
-    content: str = Field(min_length=1)
-    source: Literal["user", "steering"]
-
-
-class StepEndEvent(_StrictModel):
-    """Live notification that a journaled Conversation Step has closed."""
-
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    type: Literal["step/end"] = "step/end"
-    scope: ExecutionScope
-    step: int = Field(ge=1)
-    revision: int | None = None
-
-
-ConversationEvent = TurnStartEvent | UserMessageEvent | StepEndEvent
-
-
 class ToolCallProposal(_StrictModel):
     kind: Literal["tool_call"] = "tool_call"
     action_id: str = Field(
@@ -154,11 +101,14 @@ class ToolCallProposal(_StrictModel):
 ActionProposal = ToolCallProposal
 
 
+TerminalDisposition = Literal["answer", "limitation", "failed"]
+
+
 class FinalMessage(_StrictModel):
     """The writer owns ordered answer text and its evidence references."""
 
     kind: Literal["final_message"] = "final_message"
-    disposition: Literal["answer", "limitation", "failed"]
+    disposition: TerminalDisposition
     segments: tuple[ConversationAnswerSegment, ...] = Field(min_length=1)
 
     @property
@@ -241,23 +191,6 @@ class ActionProtocolDiagnostic(_StrictModel):
 OFFLOADED_OUTPUT_REFETCH = "offloaded_output_refetch"
 
 
-class ToolRejection(_StrictModel):
-    """A recorded execution boundary, with the exact calls affected there."""
-
-    model_config = ConfigDict(extra="forbid", frozen=True)
-    phase: Literal["before_dispatch", "after_result"]
-    scope: Literal["call", "batch"]
-    call_ids: tuple[str, ...] = Field(min_length=1)
-
-    @model_validator(mode="after")
-    def validate_call_scope(self) -> "ToolRejection":
-        if len(set(self.call_ids)) != len(self.call_ids) or (self.scope == "call" and len(self.call_ids) != 1):
-            raise ValueError("rejection has conflicting call scope")
-        if self.phase == "after_result" and self.scope != "call":
-            raise ValueError("a rejected result belongs to one call")
-        return self
-
-
 class DecisionFeedback(_StrictModel):
     kind: Literal["decision_feedback"] = "decision_feedback"
     action_id: str
@@ -307,165 +240,12 @@ class DecisionFeedback(_StrictModel):
         return self
 
 
-class ActionObservation(_StrictModel):
-    evidence_eligible: bool = True
-    # Review timing uses the sealed branch used for execution, even if its grant later changes.
-    planning_safe_at_dispatch: bool = False
-
-    @model_serializer(mode="wrap")
-    def serialize_evidence_boundary(self, handler):
-        serialized = handler(self)
-        if self.evidence_eligible:
-            serialized.pop("evidence_eligible", None)
-        if not self.planning_safe_at_dispatch:
-            serialized.pop("planning_safe_at_dispatch", None)
-        if self.skill_scripts is None:
-            serialized.pop("skill_scripts", None)
-        if self.mcp_load_receipt is None:
-            serialized.pop("mcp_load_receipt", None)
-        if self.result_view is None:
-            serialized.pop("result_view", None)
-        if self.job_output_notice is None:
-            serialized.pop("job_output_notice", None)
-        if self.deferred_notice is None:
-            serialized.pop("deferred_notice", None)
-        if self.injected_context is None:
-            serialized.pop("injected_context", None)
-        if self.tool_rejection is None:
-            serialized.pop("tool_rejection", None)
-        return serialized
-    kind: Literal[
-        "context_evidence",
-        "tool_result",
-        "agent_status",
-        "agent_artifact",
-    ]
-    action_id: str
-    capability_id: str
-    status: Literal["succeeded", "failed", "running", "cancelled", "unknown"]
-    payload: dict[str, Any] = Field(default_factory=dict)
-    result_view: ToolResultView | None = None
-    tool_rejection: ToolRejection | None = None
-    deferred_notice: CompletionNotice | None = None
-    injected_context: InjectedContext | None = None
-    job_output_notice: CompletionNotice | None = None
-    skill_scripts: PublishedSkillScripts | None = None
-    mcp_load_receipt: MCPLoadReceipt | None = None
-    todo_item: TodoItemRef | None = None
-    execution_request_digest: str | None = Field(
-        default=None,
-        min_length=64,
-        max_length=64,
-        description=(
-            "Digest of the tool arguments, or of the exact accepted request for a pre-dispatch cancellation."
-        ),
-    )
-
-
-    @property
-    def loaded_skill(self) -> LoadedSkillIdentity | None:
-        if self.capability_id != LOAD_SKILL_CAPABILITY or self.status != "succeeded":
-            return None
-        if self.kind != "tool_result" or self.payload.get("ok") is not True:
-            raise ValueError("A successful skill load requires a successful tool receipt")
-        data = self.payload.get("data")
-        retrieval = self.payload.get("retrieval")
-        if retrieval is None:
-            return LoadedSkillIdentity.model_validate(data)
-        if not isinstance(retrieval, dict):
-            raise ValueError("An offloaded skill load requires retrieval metadata")
-
-        reference = retrieval.get("resource_ref")
-        unavailable = retrieval.get("unavailable_reason")
-        if reference is not None and unavailable is None:
-            ResourceRef.model_validate(reference)
-        elif reference is not None or not isinstance(unavailable, str) or not unavailable:
-            raise ValueError("An offloaded skill load requires an original reference or an unavailable reason")
-        return LoadedSkillIdentity.model_validate(data)
-
-    @model_validator(mode="after")
-    def validate_skill_receipt(self) -> "ActionObservation":
-        identity = self.loaded_skill
-        if self.skill_scripts is not None and identity is None:
-            raise ValueError("Skill scripts require a successful skill load")
-        return self
-
-    @model_validator(mode="after")
-    def validate_mcp_load_receipt(self) -> "ActionObservation":
-        receipt = self.mcp_load_receipt
-        if receipt is not None and (
-            self.kind != "tool_result" or self.status != "succeeded" or receipt.loader_name != self.capability_id
-        ):
-            raise ValueError("An MCP selection belongs to the successful loader result")
-        return self
-
-
 class ArtifactSourceInput(_StrictModel):
     """Readable metadata only; no source line has been returned by this input."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
     kind: Literal["artifact_source"] = "artifact_source"
     resource: ArtifactResourceItem
-
-
-class _AcceptedToolRequest(_StrictModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
-    action_id: str = Field(min_length=1)
-    origin: ModelToolOrigin
-    execution_scope: ExecutionScope
-    request_digest: ContentDigest
-    binding: ToolBindingIdentity
-    todo_item: TodoItemRef | None = None
-
-
-class AcceptedArtifactToolRequest(_AcceptedToolRequest):
-    tool_name: Literal["write_artifact"] = "write_artifact"
-    arguments: WriteArtifactArgs
-    receipt: ArtifactWriteReceipt | None = None
-    failure: ActionObservation | None = None
-
-
-class AcceptedExperimentToolRequest(_AcceptedToolRequest):
-    tool_name: Literal["retrieval_experiment"] = "retrieval_experiment"
-    arguments: ExperimentToolArgs
-
-
-class AcceptedBashToolRequest(_AcceptedToolRequest):
-    tool_name: Literal["bash"] = "bash"
-    arguments: BashArgs
-    sandbox_policy: EffectiveSandboxPolicy
-    workspace_files: tuple[BashWorkspaceFile, ...] = ()
-    command: BashExecutionCommand | None = None
-    execution: BashExecutionFact | None = None
-    receipt: BashExecutionReceipt | None = None
-
-
-class AcceptedWorkspaceEditToolRequest(_AcceptedToolRequest):
-    tool_name: Literal["workspace_edit"] = "workspace_edit"
-    arguments: LiteralTextEdit
-    sandbox_policy: EffectiveSandboxPolicy
-    command: WorkspaceEditCommand | None = None
-    receipt: WorkspaceEditReceipt | None = None
-    failure: ActionObservation | None = None
-
-    @model_validator(mode="after")
-    def validate_workspace_edit(self) -> "AcceptedWorkspaceEditToolRequest":
-        command = self.command
-        if command is not None and (
-            self.failure is not None or command.scope != self.execution_scope
-            or command.request_digest != self.request_digest or command.policy != self.sandbox_policy
-            or command.edit != self.arguments
-        ):
-            raise ValueError("workspace edit command does not match the admitted request")
-        if self.receipt is not None and (command is None or self.receipt.command_digest != command.digest):
-            raise ValueError("workspace edit receipt does not match its command")
-        return self
-
-
-AcceptedToolRequest = Annotated[
-    AcceptedArtifactToolRequest | AcceptedExperimentToolRequest | AcceptedBashToolRequest | AcceptedWorkspaceEditToolRequest,
-    Field(discriminator="tool_name"),
-]
 
 
 class MCPWriteDispatch(_StrictModel):
@@ -768,6 +548,10 @@ class ModelDecisionRecord(_StrictModel):
     diagnostics: str | None = None
     consumed: bool = False
 
+    @property
+    def effective_step_no(self) -> int | None:
+        return self.step_no if self.replaced_by_invocation_id is None else None
+
     def with_tool_intervals(self, observations: Iterable[ToolCallInterval]) -> "ModelDecisionRecord":
         if not observations:
             return self
@@ -864,7 +648,7 @@ class InteractionTrace(_StrictModel):
     deferred_deadline_at: AwareDatetime | None = None
     answer_protocol_version: AnswerProtocolVersion | None = None
     answer_result_binding: AnswerResultConfig | None = None
-    tool_profile_binding: ConversationToolProfile = Field(default_factory=ConversationToolProfile)
+    tool_profile_binding: ConversationToolProfile
     skill_scope_digest: ContentDigest | None = None
     history_activations: tuple[HistoryActivation, ...] = ()
     revision: int = Field(default=1, ge=1)
@@ -876,7 +660,6 @@ class InteractionTrace(_StrictModel):
     input_artifact_refs: tuple[ResourceRef, ...] = ()
     accepted_tool_requests: tuple[AcceptedToolRequest, ...] = ()
     mcp_write_dispatches: tuple[MCPWriteDispatch, ...] = ()
-    experiment_records: tuple[ExperimentRecord, ...] = ()
     research_experiment_delivery: ResearchExperimentDelivery | None = None
     deployment_digest: ContentDigest | None = None
     bash_authorization_digest: ContentDigest | None = None
@@ -921,8 +704,38 @@ class InteractionTrace(_StrictModel):
 
     @property
     def main_steps(self) -> tuple[ModelDecisionRecord, ...]:
-        return tuple(record for record in self.model_decisions
-                     if record.step_no is not None and record.replaced_by_invocation_id is None)
+        return tuple(record for record in self.model_decisions if record.effective_step_no is not None)
+
+    @property
+    def settled_steps(self) -> tuple[ModelDecisionRecord, ...]:
+        return self.settled_after(0)
+
+    @property
+    def last_settled_step(self) -> int:
+        return next((number for record in reversed(self.model_decisions)
+                     if record.consumed and (number := record.effective_step_no) is not None), 0)
+
+    def settled_after(self, step: int) -> tuple[ModelDecisionRecord, ...]:
+        # Effective main steps are ordered and unique, and only the tail can be pending.
+        added = []
+        for record in reversed(self.model_decisions):
+            if (number := record.effective_step_no) is None:
+                continue
+            if number <= step:
+                break
+            if record.consumed:
+                added.append(record)
+        return tuple(reversed(added))
+
+    @property
+    def initial_user_text(self) -> str | None:
+        if self.goal_round is not None or self.job_result is not None or self.messages[-1].role != "user":
+            return None
+        return self.messages[-1].content
+
+    @property
+    def turn_scope(self) -> ExecutionScope:
+        return ExecutionScope(principal=self.principal, session_id=self.session_id, turn_id=self.turn_id)
 
     def with_failure(self, failure: ConversationFailureDetail) -> "InteractionTrace":
         pending = self.pending_main_decision
@@ -1003,6 +816,24 @@ class InteractionTrace(_StrictModel):
         return any(isinstance(item, ActionObservation) and item.action_id == action_id
                    and item.status == "cancelled" and item.execution_request_digest == request_digest
                    for item in self.inputs)
+
+    def accepted_request(self, action_id: str) -> AcceptedToolRequest | None:
+        return next((item for item in self.accepted_tool_requests if item.action_id == action_id), None)
+
+    def with_execution(self, request: AcceptedToolRequest) -> InteractionTrace:
+        previous = self.accepted_request(request.action_id)
+        if previous is None:
+            raise ConversationOperationConflict("未受理的操作不能写入执行事实")
+        if previous == request:
+            return self
+        return self.model_copy(update={
+            "revision": self.revision + 1,
+            "accepted_tool_requests": tuple(request if item is previous else item for item in self.accepted_tool_requests),
+        })
+
+    @property
+    def has_unsettled_commands(self) -> bool:
+        return any(item.unsettled(self.dispatch_cancelled) for item in self.accepted_tool_requests)
 
     @property
     def has_unsettled_mcp_writes(self) -> bool:

@@ -44,7 +44,9 @@ def capture(args: argparse.Namespace, samples: tuple[Sample, ...]) -> None:
     model = agents.ModelSettings.from_env(values)
     output = args.output
     output.mkdir(parents=True)
+    sides = SIDES if args.agent == "both" else (args.agent,)
     plan = {
+        "sides": sides,
         "code": shared.code_identity(),
         "dataset_revision": DATA_REVISION,
         "dataset_sha256": DATA_SHA256,
@@ -67,7 +69,7 @@ def capture(args: argparse.Namespace, samples: tuple[Sample, ...]) -> None:
         write_record(case / "input.json", question.model_dump(mode="json"))
         (case / "history.json").write_bytes(TypeAdapter(tuple[HistorySession, ...]).dump_json(history))
         results = {}
-        for side in SIDES:
+        for side in sides:
             state = case / f"{side}-history"
             log = case / f"{side}-mcp.jsonl"
             began = monotonic()
@@ -92,7 +94,7 @@ def capture(args: argparse.Namespace, samples: tuple[Sample, ...]) -> None:
         probe = pair(PROBE, PROBE_HISTORY)
         if not all(shared.probe_succeeded(result, output / PROBE.query_id / side)
                    for side, result in probe.items()):
-            raise RuntimeError("Both solvers must reach the same history tools before the real questions run")
+            raise RuntimeError("Selected solvers must reach the same history tools before the real questions run")
         if not args.preflight_only:
             for sample in samples:
                 pair(question_model(query_id=sample.question_id, query=sample.dated_question), sample.history)
@@ -110,6 +112,8 @@ def main() -> None:
             command.add_argument("--output", type=Path, required=True)
             command.add_argument("--model-env", type=Path, default=Path(".env"))
         if name == "run":
+            command.add_argument("--agent", choices=("both", *SIDES), default="both")
+            command.add_argument("--query-id")
             command.add_argument("--harness-image", default=shared.IMAGE)
             command.add_argument("--preflight-only", action="store_true")
         if name == "grade":
@@ -126,16 +130,21 @@ def main() -> None:
             for item in samples
         ]))
     elif args.command == "run":
-        capture(args, samples)
+        selected = tuple(item for item in samples if args.query_id is None or item.question_id == args.query_id)
+        if not selected:
+            parser.error("题号不在固定样本中")
+        capture(args, selected)
     else:
         shared.require_seal(args.capture)
         plan = json.loads((args.capture / "plan.json").read_bytes())
-        if (plan["dataset_sha256"], plan["query_ids"]) != (DATA_SHA256, [item.question_id for item in samples]):
-            raise ValueError("Capture plan does not match the published five-question sample")
+        selected = tuple(item for item in samples if item.question_id in plan["query_ids"])
+        if (not selected or plan["dataset_sha256"] != DATA_SHA256
+                or plan["query_ids"] != [item.question_id for item in selected]):
+            raise ValueError("采集计划和固定样本不匹配")
         args.output.mkdir(parents=True)
         try:
             write_record(args.output / "capture.json", {"sha256": sha256(args.capture / "checksums.sha256")})
-            summary = score(args.source, dotenv_values(args.model_env), samples, args.capture, args.output)
+            summary = score(args.source, dotenv_values(args.model_env), samples, args.capture, args.output, plan["query_ids"], tuple(plan["sides"]))
             print(json.dumps({key: summary[key] for key in ("scored_pairs", "scored", "passed")}))
         finally:
             shared.seal(args.output)

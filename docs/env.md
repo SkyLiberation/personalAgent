@@ -33,6 +33,45 @@ PERSONAL_AGENT_POSTGRES_URL=postgresql://postgres:postgres@127.0.0.1:15432/perso
 
 `PERSONAL_AGENT_ACTION_DIAGNOSTICS_REVEAL_FIELD_NAMES` 控制动作协议失败日志是否显示未知字段名。默认值 `false` 把未知字段写为 `<unexpected>`；显式设置为 `true` 后，只显示符合标识符格式的字段名。字段值、完整 `arguments`、用户文本和服务提供方原始响应始终不写入该日志。该开关只应用于有界的本地诊断，修改后需要重启进程；生产环境应保持 `false`。
 
+## 运行时插件
+
+`PERSONAL_AGENT_PLUGINS` 接收 JSON 对象。省略字段时使用 [PluginProfile](../src/personal_agent/kernel/config_models.py) 的默认值。
+
+```dotenv
+PERSONAL_AGENT_PLUGINS={"enabled":["web","knowledge","skills"],"extensions":[]}
+```
+
+- `enabled` 选择内置可选模块。三个名称分别控制网页读取及搜索、企业知识及 Wiki、技能发现及加载。空数组撤下这三组。工具仍须满足各自的部署条件、会话工具配置和执行授权。
+- `extensions` 按顺序指定已安装发行包在 `personal_agent.plugins` 组中的入口名。只加载列出的入口。重名、未找到唯一入口、缺少依赖或工具冲突都会阻止启动。变更后重启实例。
+- 入口执行受信任的进程内 Python 代码，具有宿主权限。部署方负责审核安装包。禁止从会话输入生成插件配置。插件选择与 [MCP 服务配置](#mcp-工具接入) 分开。
+
+例如，为主会话记录驱动开始和结束，可在插件包的 `pyproject.toml` 登记工厂，安装后设置 `PERSONAL_AGENT_PLUGINS={"extensions":["audit"]}`。
+
+```toml
+[project.entry-points."personal_agent.plugins"]
+audit = "audit_plugin:contribute"
+```
+
+```python
+import logging
+
+from personal_agent.application.conversation.agent_events import Activation, AgentCreated
+from personal_agent.orchestration.conversation_tools import PluginContribution
+
+log = logging.getLogger(__name__)
+
+
+def enter(event: AgentCreated):
+    log.info("驱动开始 %s", event.activation_id)
+    return lambda: log.info("驱动结束 %s", event.activation_id)
+
+
+def contribute() -> PluginContribution:
+    return PluginContribution(extensions=(Activation(enter),))
+```
+
+工厂可用带类型标注的参数请求已注册的服务。需要长期资源时返回同步生成器，产出一次 `PluginContribution`，在 `finally` 中清理。[装配和退出](architecture/code-map.md#受信任模块装配) · [扩展时机](architecture/hooks.md#决策准备与终答前检查)
+
 ## 对话运行预算
 
 仓库的 `.env.example` 使用以下单轮预算：
@@ -99,11 +138,13 @@ token 边界按已提交用量检查，最后一次模型请求可能使实际�
 
 `PERSONAL_AGENT_DEFERRED_WORK` 接受 JSON。`local_agents: true` 开放本地子会话。`deadline_seconds` 默认 1200，`max_active_agents` 和 `max_active_jobs` 默认各 2。`child_tokens` 和 `child_steps` 默认 8000 与 3，每次激活从原轮的共享额度中预留。启用具名工具组时加入 `delegation` 才开放子会话工具。
 
+通过 `agent_presets` 注册本地子会话工具预设，`agent_preset` 固定选择其中一个 ID。每个预设必须给出 `tools.allow`。省略两项时，子会话沿用主会话的工具配置上限。主会话的 `PERSONAL_AGENT_CONVERSATION_TOOLS` 可用 `allow` 按精确名称进一步收窄工具范围。[配置示例和恢复规则](context/local-tools.md#本地子会话工具预设)
+
 子会话共享工作区使用 `workspace_dir` 和 `tool_workspace_root` 绑定同一目录。`workspace_writers` 和 `workspace_readers` 登记工具完整名称及需要检查的所有目标参数。`workspace_handles` 登记内存文档工具的句柄参数 `argument` 和目标后缀 `suffix`。其他可供子级读取的已隔离原件服务由 `child_read_tools` 选择。子会话只能用其授权路径操作生成中的工作区文件。委派共享工作区与审批文件系统的装配互斥。
 
-普通本地子会话在未绑定共享工作区、也未设置 `child_read_tools` 时，共用父任务的 MCP 服务和执行限制。显式设置 `child_read_tools` 将普通子会话的 MCP 范围收紧到列出的只读工具，空列表关闭其 MCP 访问。委托不转交个人材料的资源授权或用户审批。
+未绑定共享工作区、也未设置 `child_read_tools` 时，本地子会话从部署的 MCP 服务目录中按预设选择工具。未选择预设时沿用主会话工具范围。显式设置 `child_read_tools` 将普通子会话的 MCP 范围收紧到列出的只读工具，空列表关闭其 MCP 访问。委托不转交个人材料的资源授权或用户审批。
 
-要让普通本地子会话使用前台 Bash，给父会话配置具名沙箱目录和 Bash 执行授权，并启用 `bash` 工具组。子级命令使用同一目录、沙箱策略和执行额度；每次调用的回执保存在子轮。供父子共用的目录须独立于 MCP 服务、逐文件审批与唯一写者授权。部署采用专属输出路径或显式 `child_read_tools` 时，子级沿用该限制。保留进程的 Bash、任务私有临时区和后台作业不随委托转交。[子会话授权决定](adr/0064-continuable-agents-and-background-results.md)
+要让普通本地子会话使用前台 Bash，给父会话配置具名沙箱目录和 Bash 执行授权，父子双方的工具组与名称清单都须允许 `bash`。子级命令使用同一目录、沙箱策略和执行额度，每次调用的回执保存在子轮。供父子共用的目录须独立于 MCP 服务、逐文件审批与唯一写者授权。部署采用专属输出路径或显式 `child_read_tools` 时，子级沿用该限制。保留进程的 Bash、任务私有临时区和后台作业不随委托转交。[子会话授权决定](adr/0064-continuable-agents-and-background-results.md)
 
 Bash 许可中的 `allow_background: true` 开放 `run_in_background` 和 `job_list`、`job_output`、`job_kill`。后台命令使用独立临时沙箱，与共享或持久 Bash 工作区互斥。`max_job_workers` 默认 2，限制同时占用的执行位。Web 进程从持久记录恢复可继续的工作。
 
@@ -262,7 +303,7 @@ PERSONAL_AGENT_MCP_SERVERS={"enabled":true,"servers":[{"server_id":"github","tra
 
 ## GPT Researcher A2A 配置
 
-本工程可把已部署的 `gpt-researcher` A2A JSON-RPC 后端注册为外部 Agent `gpt_researcher`，由 AgentGateway 治理 AgentRun / AgentEvent / AgentArtifact。后端必须同时加载基础 Compose 与 Provider 覆盖，避免回落到 `gpt-researcher/.env` 中的另一套模型配置：
+本工程可把已部署的 `gpt-researcher` A2A JSON-RPC 后端注册为外部 Agent `gpt_researcher`，由 AgentGateway 治理 `ChildAgentRunRecord` / `ChildAgentRunEvent` / `ChildAgentArtifactIndex`。后端必须同时加载基础 Compose 与 Provider 覆盖，避免回落到 `gpt-researcher/.env` 中的另一套模型配置：
 
 ```powershell
 docker compose --env-file ..\personalAgent\.env `

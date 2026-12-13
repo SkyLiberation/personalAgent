@@ -3,20 +3,19 @@
 from __future__ import annotations
 
 import argparse
-from collections.abc import Callable, Iterable, Iterator
-from contextlib import closing, contextmanager
-from hashlib import file_digest, sha256
 import json
 import mimetypes
 import os
-from pathlib import Path, PurePath
-from runpy import run_path
 import socket
 import subprocess
 import sys
+from collections.abc import Callable, Iterable, Iterator
+from contextlib import ExitStack, closing, contextmanager
+from hashlib import file_digest, sha256
+from pathlib import Path, PurePath
 from threading import Thread
 from time import monotonic, sleep
-from typing import Any, BinaryIO, Literal, TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, BinaryIO, Literal
 from urllib.error import URLError
 from urllib.parse import quote, urlsplit
 from urllib.request import Request, urlopen
@@ -27,27 +26,32 @@ from pydantic import BaseModel
 from personal_agent.adapters.web.auth import WEB_OWNER_PRINCIPAL
 from personal_agent.adapters.web.routes.artifacts import ArtifactResourceView
 from personal_agent.adapters.web.routes.conversation import (
-    ConversationModelRetryResponse, ConversationTurnResponse, ObservedTurnResponse,
+    ConversationModelRetryResponse,
+    ConversationTurnResponse,
+    ObservedTurnResponse,
 )
-from personal_agent.adapters.web.routes.conversation_errors import conversation_failure_status_code
-from personal_agent.application.conversation.models import ConversationMessage
+from personal_agent.adapters.web.routes.conversation_errors import (
+    conversation_failure_status_code,
+)
 from personal_agent.application.conversation.interaction_views import PlanReviewRequest
-from personal_agent.application.conversation.session_inbox import FollowupInput, SessionInputReceipt, SteerInput
-from personal_agent.kernel.contracts.scope import TurnId
-from personal_agent.kernel.config_models import InteractionLoopConfig
+from personal_agent.application.conversation.models import ConversationMessage
+from personal_agent.application.conversation.session_inbox import (
+    FollowupInput,
+    SessionInputReceipt,
+    SteerInput,
+)
+from personal_agent.kernel.config_models import InteractionLoopConfig, PluginProfile
+from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal, TurnId
 from personal_agent.kernel.contracts.tool import ConversationToolProfile
-from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal
 
-from .web_process import ActualWebProcess, record_server_process
 from .session_observers import SessionObservers
+from .web_process import ActualWebProcess, record_server_process
 
 if TYPE_CHECKING:
-    from personal_agent.application.conversation import InteractionTrace
-    from personal_agent.kernel.contracts.scope import ExecutionScope
-    from personal_agent.orchestration.runtime import AgentRuntime
     from personal_agent.kernel.config import Settings
     from personal_agent.kernel.config_models import OpenAIConfig, StructuredConfig
     from personal_agent.kernel.contracts.resource import ResourceRef
+    from personal_agent.orchestration.runtime import AgentRuntime
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -80,12 +84,14 @@ def upload_attachments(
     headers = {"Authorization": f"Bearer {api_key}"}
     records = []
     refs = []
+    # Keep dataset media types independent of OS file associations (e.g. Excel on Windows).
+    media_types = mimetypes.MimeTypes()
     with httpx.Client(base_url=base, headers=headers, timeout=3600) as client:
         for path, content in files:
             digest = file_digest(content, "sha256").hexdigest()
             size = content.seek(0, 2)
             content.seek(0)
-            media_type = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+            media_type = media_types.guess_type(path.name)[0] or "application/octet-stream"
             response = client.post("/api/artifacts/upload", files={"file": (path.name, content, media_type)})
             response.raise_for_status()
             resource = ArtifactResourceView.model_validate_json(response.content).resource
@@ -246,9 +252,15 @@ def resume_turn(
     pending = ConversationModelRetryResponse.model_validate_json(response.content)
     if pending.turn_id != turn_id:
         raise RuntimeError("恢复端返回了不一致的轮次身份")
-    with closing(observation_frames(base, pending.session_id, deadline=deadline, api_key=api_key)) as frames:
+    return await_turn(base, pending.session_id, turn_id, deadline=deadline, api_key=api_key, request=response.request)
+
+
+def await_turn(base: str, session_id: str, turn_id: TurnId, *, deadline: float,
+               api_key: str, request: httpx.Request) -> httpx.Response:
+    """Join an already accepted turn, including a turn resumed by the host on startup."""
+    with closing(observation_frames(base, session_id, deadline=deadline, api_key=api_key)) as frames:
         for frame in frames:
-            if (result := _observed_response(frame, turn_id, request=response.request)) is not None:
+            if (result := _observed_response(frame, turn_id, request=request)) is not None:
                 return result
     raise RuntimeError("会话观察结束前恢复轮次没有交付")
 
@@ -284,11 +296,7 @@ class WebModelSettings(BaseModel):
         )
 
 
-class WebSessionEventHook(BaseModel):
-    source: str
-    archived_file: str
-    sha256: str
-    role: Literal["decision_preparation", "committed_observer"]
+ObserverName = Literal["timeline", "analysis"]
 
 
 class WebSettingsSnapshot(BaseModel):
@@ -297,56 +305,38 @@ class WebSettingsSnapshot(BaseModel):
     budget: InteractionLoopConfig
     session_goal_enabled: bool
     conversation_tools: ConversationToolProfile = ConversationToolProfile()
-    session_event_hooks: tuple[WebSessionEventHook, ...] = ()
+    plugins: PluginProfile
+    observers: tuple[ObserverName, ...] = ()
     owner: AuthenticatedPrincipal | None = None
     skill_home: Path | None = None
     bundled_skill_root: Path | None = None
 
 
-def _install_session_event_hooks(
-    output: Path,
-    paths: tuple[Path, ...],
-    runtime: AgentRuntime,
-) -> tuple[tuple[WebSessionEventHook, ...], SessionObservers | None]:
-    if not paths:
-        return (), None
-    archive = output / "session-event-hooks"
-    archive.mkdir()
+def observe_sessions(output: Path, names: tuple[ObserverName, ...], runtime: AgentRuntime, stack: ExitStack) -> None:
+    """Read-only collectors consume authenticated projections, outside synchronous agent hooks."""
+    if len(names) != len(set(names)):
+        raise ValueError("不能重复选择同一观察者")
+    consumers = []
+    for name in names:
+        if name == "timeline":
+            from .event_timeline import build_event_observer
 
-    def read_trace(scope: ExecutionScope, revision: int | None) -> InteractionTrace | None:
-        if revision is not None:
-            return runtime.observed_turn_revision(scope, revision)
-        return runtime.conversation_trace(scope.turn_id, principal=scope.principal)
+            consume = build_event_observer(output)
+            stack.enter_context(runtime.observe_live(WEB_OWNER_PRINCIPAL, consume))
+        elif name == "analysis":
+            from .data_analysis_verifier import build_observer
 
-    installed, observers = [], []
-    for index, path in enumerate(paths, start=1):
-        source = path.resolve(strict=True)
-        if source.suffix.lower() != ".py" or not source.is_file():
-            raise ValueError(f"Session event hook must be a Python file: {source}")
-        content = source.read_bytes()
-        snapshot = archive / f"{index:02d}-{source.name}"
-        snapshot.write_bytes(content)
-        exports = run_path(str(snapshot))
-        if callable(ext := exports.get("build_decision_extension")):
-            extension = ext(output, read_trace)
-            runtime.add_decision_preparer(extension.prepare)
-            runtime.add_loop_feedback_provider(extension.loop_feedback)
-            role = "decision_preparation"
-        elif callable(factory := exports.get("build_observer")):
-            observers.append(factory(output, read_trace))
-            role = "committed_observer"
+            consume = build_observer(output)
         else:
-            raise TypeError(f"Session hook must export build_observer or build_decision_extension: {source}")
-        installed.append(WebSessionEventHook(
-            source=str(source), archived_file=snapshot.relative_to(output).as_posix(), role=role,
-            sha256=sha256(content).hexdigest(),
-        ))
-    return tuple(installed), SessionObservers(runtime, tuple(observers)) if observers else None
+            raise ValueError(f"未知评测观察者 {name}")
+        consumers.append(consume)
+    if consumers:
+        stack.callback(SessionObservers(runtime, tuple(consumers)).close)
 
 
 def _record_web_settings(
     directory: Path, settings: Settings, *, skill_home: Path, session_goal_enabled: bool,
-    session_event_hooks: tuple[WebSessionEventHook, ...] = (),
+    observers: tuple[ObserverName, ...],
 ) -> None:
     snapshot = WebSettingsSnapshot(
         structured=WebModelSettings.from_config(settings.structured),
@@ -354,19 +344,28 @@ def _record_web_settings(
         budget=settings.interaction_loop,
         session_goal_enabled=session_goal_enabled,
         conversation_tools=settings.conversation_tools,
-        session_event_hooks=session_event_hooks,
+        plugins=settings.plugins, observers=observers,
         owner=WEB_OWNER_PRINCIPAL,
         skill_home=skill_home,
         bundled_skill_root=settings.skill_root,
     )
-    exclude = None if session_event_hooks else {"session_event_hooks"}
     (directory / "web-settings.json").write_text(
-        snapshot.model_dump_json(indent=2, exclude=exclude) + "\n", encoding="utf-8",
+        snapshot.model_dump_json(indent=2) + "\n", encoding="utf-8",
     )
 
 
 def effective_structured_model(directory: Path) -> str:
     return WebSettingsSnapshot.model_validate_json((directory / "web-settings.json").read_bytes()).structured.model
+
+
+def extension_sources() -> tuple[Path, ...]:
+    """Sources for reproducing the installed evaluation package and read-only observers."""
+    directory = ROOT / "evals"
+    return (
+        directory / "plugins/pyproject.toml", *sorted(directory.glob("plugins/pa_eval_plugins/*.py")),
+        *sorted(directory.glob("data_analysis_*.py")), directory / "event_timeline.py",
+        directory / "session_observers.py",
+    )
 
 
 @contextmanager
@@ -376,11 +375,10 @@ def product(
     *,
     sdk_directory: Path | None = None,
     log_name: str = "web.log",
-    turn_stopping_endpoint: str | None = None,
-    session_event_hooks: tuple[Path, ...] = (),
+    plugins: tuple[str, ...] = (),
+    observers: tuple[ObserverName, ...] = (),
     skill_home: Path | None = None,
     session_goal_enabled: bool = False,
-    environment_tools: Path | None = None,
     shutdown_timeout_seconds: float = 15,
 ) -> Iterator[tuple[str, ActualWebProcess]]:
     log_path = output / log_name
@@ -394,14 +392,17 @@ def product(
     ]
     if sdk_directory is not None:
         command.extend(("--sdk-directory", str(sdk_directory)))
-    if environment_tools is not None:
-        command.extend(("--environment-tools", str(environment_tools.resolve(strict=True))))
-    if turn_stopping_endpoint is not None:
-        command.extend(("--turn-stopping-endpoint", turn_stopping_endpoint))
-    for hook in session_event_hooks:
-        command.extend(("--session-event-hook", str(hook.resolve())))
+    for name in observers:
+        command.extend(("--observer", name))
+    profile = PluginProfile(extensions=plugins)
+    if plugins or observers:
+        hashes = {path.relative_to(ROOT).as_posix(): sha256(path.read_bytes()).hexdigest()
+                  for path in extension_sources()}
+        (output / "extension-sources.json").write_text(json.dumps(hashes, indent=2) + "\n", encoding="utf-8")
     environment = {
         **env,
+        "PERSONAL_AGENT_PLUGINS": profile.model_dump_json(),
+        "PERSONAL_AGENT_EVAL_OUTPUT": str(output.resolve()),
         "PERSONAL_AGENT_WEB_SESSION_GOAL": "enabled" if session_goal_enabled else "disabled",
         "PYTHONUTF8": "1",
         "PYTHON_DOTENV_DISABLED": "1",
@@ -451,9 +452,7 @@ def main() -> None:
     parser.add_argument("output", type=Path)
     parser.add_argument("--sdk-directory", type=Path)
     parser.add_argument("--sdk-directory-mounted", action="store_true")
-    parser.add_argument("--environment-tools", type=Path)
-    parser.add_argument("--turn-stopping-endpoint")
-    parser.add_argument("--session-event-hook", action="append", type=Path, default=[])
+    parser.add_argument("--observer", action="append", choices=("timeline", "analysis"), default=[])
     parser.add_argument("--skill-home", type=Path, required=True)
     parser.add_argument("--listen-host", default="127.0.0.1")
     parser.add_argument("--listen-port", type=int, default=0)
@@ -461,7 +460,7 @@ def main() -> None:
     args = parser.parse_args()
     record_server_process(args.output / "server-process.json")
 
-    with socket.socket() as listener:
+    with socket.socket() as listener, ExitStack() as stack:
         listener.bind((args.listen_host, args.listen_port))
         port = listener.getsockname()[1]
         os.environ["PERSONAL_AGENT_WEB_ORIGINS"] = args.public_origin or f"http://127.0.0.1:{port}"
@@ -477,19 +476,12 @@ def main() -> None:
 
         app = create_app(skill_home=args.skill_home)
         context = app.state.context
-        if args.environment_tools:
-            # Task-environment bindings receive the authenticated caller from the normal gateway.
-            install = run_path(str(args.environment_tools))["install_environment_tools"]
-            install(context.service.runtime.tool_executor)
-        hooks, observers = _install_session_event_hooks(args.output, tuple(args.session_event_hook), context.service.runtime)
-        if args.turn_stopping_endpoint is not None:
-            def notify_turn_stopping() -> None:
-                httpx.post(args.turn_stopping_endpoint, timeout=15).raise_for_status()
-
-            context.on_turn_stopping = notify_turn_stopping
+        stack.callback(context.service.close)
+        observers = tuple(args.observer)
+        observe_sessions(args.output, observers, context.service.runtime, stack)
         _record_web_settings(
             args.output, context.settings, skill_home=args.skill_home,
-            session_goal_enabled=context.service.session_goal_enabled, session_event_hooks=hooks,
+            session_goal_enabled=context.service.session_goal_enabled, observers=observers,
         )
         server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port))
 
@@ -499,11 +491,7 @@ def main() -> None:
             server.should_exit = True
 
         Thread(target=shutdown, daemon=True).start()
-        try:
-            server.run(sockets=[listener])
-        finally:
-            if observers is not None:
-                observers.close()
+        server.run(sockets=[listener])
 
 
 if __name__ == "__main__":

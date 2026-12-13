@@ -1,19 +1,29 @@
 """Drive armed Web sessions after the submitting or resumed Turn releases its writer."""
 
+import logging
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
-import logging
+from contextlib import ExitStack
+from dataclasses import dataclass
 from threading import Condition
 
 from personal_agent.application.conversation.errors import ConversationWriterBusy
+from personal_agent.application.conversation.models import InteractionTrace
 from personal_agent.application.conversation.session_goal import GoalScope, SessionGoalService
+from personal_agent.application.conversation.session_goal_tools import SESSION_GOAL_TOOLS, SessionGoalTools
+from personal_agent.infra.storage.sqlite_conversation_journal import SqliteInteractionJournal
 from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal, SessionId
+from personal_agent.kernel.prompt_registry import PromptCatalog
+
+from .conversation_tools import PluginContribution
 
 logger = logging.getLogger(__name__)
 
 
 class GoalRoundHost:
-    def __init__(self, goals: SessionGoalService, advance: Callable[[AuthenticatedPrincipal, SessionId], bool]):
+    def __init__(
+        self, goals: SessionGoalService, advance: Callable[[AuthenticatedPrincipal, SessionId], bool]
+    ):
         self._goals = goals
         self._advance = advance
         self._changed = Condition()
@@ -62,3 +72,31 @@ class GoalRoundHost:
                     self._wakeups.discard(scope)
                     self.wake(*scope)
                 self._changed.notify_all()
+
+
+@dataclass(frozen=True, slots=True)
+class InstalledGoal:
+    service: SessionGoalService | None
+
+    def allows_parent(self, trace: InteractionTrace, name: str) -> bool | None:
+        """Only decide Goal operations, including a denial when the feature is disabled."""
+        if name not in SESSION_GOAL_TOOLS:
+            return None
+        return self.service is not None and trace.source_platform == "web"
+
+    def bind_host(
+        self, resources: ExitStack, advance: Callable[[AuthenticatedPrincipal, SessionId], bool]
+    ) -> GoalRoundHost | None:
+        if self.service is None:
+            return None
+        host = GoalRoundHost(self.service, advance)
+        resources.callback(host.close)
+        return host
+
+
+def goal_tools(goal: InstalledGoal, journal: SqliteInteractionJournal, prompts: PromptCatalog) -> PluginContribution:
+    if goal.service is None:
+        return PluginContribution()
+    goals = SessionGoalTools(goal.service, journal, prompts)
+    capabilities = tuple(("conversation_control", op) for op in goals.capabilities)
+    return PluginContribution(local=((goals.handler, capabilities),))

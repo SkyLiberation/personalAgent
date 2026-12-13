@@ -12,6 +12,7 @@ from uuid import uuid4
 import httpx
 from pydantic import BaseModel
 
+from evals.mcp_conversations import CONTROLS
 from evals.conversation_http import EvalTurnRequest, WebSettingsSnapshot, product, submit_turn, turn_path, wait_for_product
 from evals.deepseek_runtime import native_runtime
 from evals.run_deepseek_harness import CHECKOUT, SDK_SOURCE
@@ -82,12 +83,11 @@ def personal(prompt: str, out: Path, config: MCPServerConfig, model_env: Path, m
                               timeout=30).raise_for_status()
             (out / "turn-trace.json").write_bytes(trace.content)
     expected = {mcp_tool_name(SERVER_ID, tool.remote_name) for tool in config.tools}
-    controls = {"todo_write", "control_request_clarification", "control_report_turn_status"}
     requests = [json.loads(path.read_bytes()) for path in sorted((out / "sdk").glob("*.http.request.json"))]
     inventory = [{tool["function"]["name"] for tool in row.get("tools", ())} for row in requests]
     return Delivery(reason=turn.disposition, session_id=turn.session_id, answer=turn.message.content,
                     model_steps=len(requests), aligned_tools=bool(inventory) and all(
-                        tools - controls == expected for tools in inventory
+                        tools - CONTROLS == expected for tools in inventory
                     ))
 
 

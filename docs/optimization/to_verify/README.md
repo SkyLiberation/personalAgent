@@ -1,6 +1,6 @@
 # 待验证优化方案
 
-候选正文记录问题、依据、已接入部分和剩余判据。[完成记录](../completed/README.md)按已解决的问题索引，正式成绩由[评测盘点](../../evals/02-current-case-inventory.md)维护。
+候选正文记录问题、依据、已接入部分和剩余判据。[完成记录](../completed/README.md)按已解决的问题索引。
 
 ## 近期候选入口
 
@@ -16,8 +16,8 @@
 
 | 工程问题 | 正文 |
 | --- | --- |
-| 拆分会话 Journal 后，哪些真实执行检查点仍需回放 | [主循环与 Journal](conversation-loop-boundaries.md#拆分-conversation-journal-的职责) |
-| 工具专属规则怎样从主循环迁回工具，哪些批次与恢复场景尚缺原件 | [工具扩展与主循环解耦](conversation-tool-contributions.md) |
+| Journal 拆分后的检索实验回放 | [主循环与 Journal](conversation-loop-boundaries.md#拆分-conversation-journal-的职责) |
+| 如何共同装配工具、会话行为与持久策略，哪些批次与恢复场景尚缺原件 | [工具扩展与主循环解耦](conversation-tool-contributions.md) |
 | 会话控制如何逐项派发，无人值守时怎样限定流程动作 | [会话控制工具](conversation-control-tools.md) |
 | 是否需要每步发送相同的 Skill 目录 | [Skill 目录复用](skill-catalog-history-reuse.md) |
 | Web 实例如何识别 owner 和调用者 | [Web 身份](web-owner-identity.md) |

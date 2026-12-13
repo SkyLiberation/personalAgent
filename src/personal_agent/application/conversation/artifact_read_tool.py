@@ -1,6 +1,7 @@
 """Resource admission and evidence for Artifact file reads."""
 
-from collections.abc import Callable, Iterable
+from collections.abc import Iterable
+from functools import partial
 from typing import Any
 
 from personal_agent.application.artifacts.models import resolve_artifact_file
@@ -10,10 +11,10 @@ from personal_agent.kernel.prompt_registry import PromptCatalog
 from .analysis_tasks import task_traces
 from .context_materialization import FILE_READ_CAPABILITIES
 from .model_history import recorded_history_artifact_refs
-from .models import ActionObservation, DecisionFeedback, InteractionInput, InteractionTrace
+from .models import ActionObservation, DecisionFeedback, InteractionInput
 from .ports import ConversationRevisionStore, InteractionToolPort
 from .resource_projection import readable_resource_refs
-from .tool_step import ToolStepCall, ToolStepHandler
+from .tool_step import HistoryResourceCheck, ToolStepCall, ToolStepHandler
 from .todo_tools import readable_todo_artifact_refs
 
 
@@ -36,17 +37,16 @@ def offloaded_resources(inputs: Iterable[InteractionInput]) -> dict[str, tuple[s
 
 class ArtifactReadContribution:
     def __init__(self, tools: InteractionToolPort, journal: ConversationRevisionStore, *,
-                 validate_history: Callable[[InteractionTrace, ResourceRef], None] | None, prompts: PromptCatalog) -> None:
+                 prompts: PromptCatalog) -> None:
         self._tools = tools
         self._journal = journal
-        self._validate_history = validate_history
         self._prompts = prompts
 
-    @property
-    def handler(self) -> ToolStepHandler:
-        return ToolStepHandler(ARTIFACT_READ_HANDLER, tool_names=FILE_READ_CAPABILITIES, admit=self.admit, execute=self.execute)
+    def handler(self, validate_history: HistoryResourceCheck | None) -> ToolStepHandler:
+        return ToolStepHandler(ARTIFACT_READ_HANDLER, tool_names=FILE_READ_CAPABILITIES,
+                               admit=partial(self.admit, validate_history), execute=self.execute)
 
-    def admit(self, call: ToolStepCall) -> DecisionFeedback | None:
+    def admit(self, validate_history: HistoryResourceCheck | None, call: ToolStepCall) -> DecisionFeedback | None:
         trace = self._journal.get(call.scope.turn_id)
         try:
             resource_ref = resolve_artifact_file(
@@ -60,8 +60,8 @@ class ArtifactReadContribution:
                 repairable_fields=("arguments",), immutable_fields=("action_id", "tool_name"),
                 required_repair=self._prompts.render("conversation.service.resource_reference_repair"),
             )
-        if self._validate_history is not None:
-            self._validate_history(trace, resource_ref)
+        if validate_history is not None:
+            validate_history(trace, resource_ref)
         return None
 
     def execute(self, call: ToolStepCall) -> ActionObservation:

@@ -73,7 +73,7 @@ def budget_matched(case: Path) -> bool:
 
 
 def score(upstream: Path, values: Mapping[str, str | None], capture: Path, output: Path,
-          query_ids: tuple[str, ...]) -> dict:
+          query_ids: tuple[str, ...], sides: tuple[str, ...]) -> dict:
     references = {item.query_id: item for item in select(upstream, include_answers=True)}
     rules = upstream_rules(upstream)
     endpoint, headers = siliconflow(values)
@@ -86,8 +86,8 @@ def score(upstream: Path, values: Mapping[str, str | None], capture: Path, outpu
         if positive.parse_error or positive.correct is not True or negative.parse_error or negative.correct is not False:
             raise RuntimeError("The hosted upstream judge failed its scoring controls")
         for query_id in query_ids:
-            record = {"query_id": query_id, "budget_matched": budget_matched(capture / query_id)}
-            for side in ("personal", "deepseek"):
+            record = {"query_id": query_id, "budget_matched": len(sides) == 2 and budget_matched(capture / query_id)}
+            for side in sides:
                 path = capture / query_id / side / "delivery.json"
                 if not path.is_file():
                     record[side] = {"status": "not_executed"}
@@ -124,10 +124,10 @@ def score(upstream: Path, values: Mapping[str, str | None], capture: Path, outpu
             write_record(output / f"{query_id}.json", record)
     summary = {
         "grader_model": MODEL, "sampling": SAMPLING, "questions": rows,
-        "pass": {side: sum(row[side]["status"] == "pass" for row in rows) for side in ("personal", "deepseek")},
-        "scored": {side: sum(row[side]["status"] in {"pass", "fail"} for row in rows) for side in ("personal", "deepseek")},
+        "pass": {side: sum(row[side]["status"] == "pass" for row in rows) for side in sides},
+        "scored": {side: sum(row[side]["status"] in {"pass", "fail"} for row in rows) for side in sides},
         "scored_pairs": sum(
-            row["budget_matched"] and all(row[side]["status"] in {"pass", "fail"} for side in ("personal", "deepseek"))
+            row["budget_matched"] and all(row[side]["status"] in {"pass", "fail"} for side in sides)
             for row in rows
         ),
     }

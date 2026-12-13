@@ -93,6 +93,7 @@ def probe_succeeded(result: Delivery, side: Path) -> bool:
 
 
 def capture(args: argparse.Namespace) -> None:
+    sides = SIDES if args.agent == "both" else (args.agent,)
     budget = RunBudget(max_model_steps=args.max_model_steps, max_total_tokens=args.max_total_tokens)
     questions = tuple(
         question for question in select(args.upstream) if args.query_id is None or question.query_id == args.query_id
@@ -105,7 +106,7 @@ def capture(args: argparse.Namespace) -> None:
     output.mkdir(parents=True)
     log = output / "mcp-requests.jsonl"
     write_record(output / "plan.json", {
-        "code": code_identity(),
+        "code": code_identity(), "sides": sides,
         "dataset": {"upstream": UPSTREAM, "questions": QUESTION_REV, "index": INDEX_REV, "corpus": CORPUS_REV},
         "query_ids": [question.query_id for question in questions], "trials_per_side": 1, "materials_sha256": material,
         "chat_model": model.model, "chat_host": urlsplit(model.base_url).hostname,
@@ -117,21 +118,15 @@ def capture(args: argparse.Namespace) -> None:
     try:
         with serve(args.cache, values, log) as port:
             def pair(question: Question) -> dict[str, Delivery]:
-                result = {
-                    "personal": run_side(
-                        lambda directory: personal(question, directory, port, args.model_env, model, budget),
-                        output / question.query_id / "personal", log,
-                    ),
-                    "deepseek": run_side(
-                        lambda directory: harness(question, directory, port, values, model, args.harness_image, budget),
-                        output / question.query_id / "deepseek", log,
-                    ),
+                actions = {
+                    "personal": lambda directory: personal(question, directory, port, args.model_env, model, budget),
+                    "deepseek": lambda directory: harness(question, directory, port, values, model, args.harness_image, budget),
                 }
-                return result
+                return {side: run_side(actions[side], output / question.query_id / side, log) for side in sides}
 
             probe = pair(PROBE)
             if not all(probe_succeeded(item, output / PROBE.query_id / side) for side, item in probe.items()):
-                raise RuntimeError("Both solvers must reach the same two tools before real questions run")
+                raise RuntimeError("Selected solvers must reach the same two tools before real questions run")
             if not args.preflight_only:
                 for question in questions:
                     pair(question)
@@ -152,6 +147,7 @@ def main() -> None:
             command.add_argument("--output", type=Path, required=True)
             command.add_argument("--model-env", type=Path, default=Path(".env"))
         if mode == "run":
+            command.add_argument("--agent", choices=("both", *SIDES), default="both")
             defaults = RunBudget()
             command.add_argument("--harness-image", default=IMAGE)
             command.add_argument("--query-id", choices=IDS)
@@ -182,10 +178,11 @@ def main() -> None:
                     },
                     "upstream_scoring_sha256": sha256(args.upstream / "scripts_evaluation/evaluate_run.py"),
                 })
-                query_ids = tuple(json.loads((args.capture / "plan.json").read_bytes())["query_ids"])
+                plan = json.loads((args.capture / "plan.json").read_bytes())
+                query_ids = tuple(plan["query_ids"])
                 if not query_ids or len(set(query_ids)) != len(query_ids) or any(query not in IDS for query in query_ids):
                     raise ValueError("Capture plan contains invalid BrowseComp-Plus question IDs")
-                summary = score(args.upstream, dotenv_values(args.model_env), args.capture, args.output, query_ids)
+                summary = score(args.upstream, dotenv_values(args.model_env), args.capture, args.output, query_ids, tuple(plan["sides"]))
             finally:
                 seal(args.output)
             print(json.dumps({key: summary[key] for key in ("scored", "scored_pairs", "pass")}))

@@ -20,7 +20,7 @@ def task_binding(trace: InteractionTrace) -> ParentTaskBinding | None:
     if origin is not None and any(
         isinstance(item, ActionObservation)
         and any(notice is not None and notice.parent == origin and notice.work.kind == "job"
-                for notice in (item.deferred_notice, item.job_output_notice))
+                for notice in (item.deferred_notice, item.consumed_notice))
         for item in trace.inputs
     ):
         return origin

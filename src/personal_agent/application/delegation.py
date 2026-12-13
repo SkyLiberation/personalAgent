@@ -26,6 +26,7 @@ from personal_agent.kernel.contracts.background import CompletionNotice, Deferre
 from personal_agent.kernel.contracts.derivation import canonical_digest
 from personal_agent.kernel.contracts.resource import OperationScope, ResourceRef, ResourceSelector
 from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal, ExecutionScope
+from personal_agent.kernel.contracts.tool import AgentPreset
 
 
 _LOGGER = logging.getLogger(__name__)
@@ -48,7 +49,12 @@ class ChildSession(_Record):
     parent: ParentTaskBinding
     profile: str
     protocol: AgentProtocol
+    agent_preset: AgentPreset | None
     output_paths: tuple[str, ...] = ()
+
+    def require_current_preset(self, selected: AgentPreset | None) -> None:
+        if self.protocol == "local" and self.agent_preset != selected:
+            raise PermissionError("子会话的工具预设已改变，请重新派工。")
 
 
 class ChildActivation(_Record):
@@ -183,6 +189,7 @@ class ContinuableAgents:
         gateway: DeferredAgentGateway,
         store: ContinuableAgentStore,
         local_profile: SubagentProfile | None,
+        local_preset: AgentPreset | None,
         run_local: Callable[[ChildActivation, Callable[[], bool]], LocalAgentResult | None],
         enqueue: Callable[[CompletionNotice], object],
         reserve: Callable[[ChildActivation], None] | None = None,
@@ -201,6 +208,7 @@ class ContinuableAgents:
         self._gateway = gateway
         self._store = store
         self._local_profile = local_profile
+        self._local_preset = local_preset
         self._run_local = run_local
         self._cancel_local = cancel_local
         self._is_parent_closed = is_parent_closed
@@ -245,6 +253,7 @@ class ContinuableAgents:
         child = ChildSession(
             child_ref=f"child_{action_key[:32]}", parent=parent, profile=profile,
             protocol=selected.protocol, output_paths=output_paths,
+            agent_preset=self._local_preset if selected.protocol == "local" else None,
         )
         return self._admit(
             child, selected, action_id, task, input_refs, source_platform,
@@ -259,6 +268,7 @@ class ContinuableAgents:
         child = self._store.require_child(parent, child_ref)
         if child.protocol != "local":
             raise PermissionError("该 Agent 的执行协议只支持单次任务。")
+        child.require_current_preset(self._local_preset)
         if read_only and child.output_paths:
             raise PermissionError("只读任务不能续发给拥有文件写入授权的子会话。")
         selected = self._require_profile(child.profile)
@@ -347,6 +357,7 @@ class ContinuableAgents:
         )
         expired = self._clock() >= activation.deadline
         try:
+            activation.session.require_current_preset(self._local_preset)
             profile = self._require_profile(activation.profile)
             self._gateway.authorize_profile(profile, _gateway_context(activation))
             if profile.protocol != activation.session.protocol:

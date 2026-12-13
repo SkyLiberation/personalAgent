@@ -22,7 +22,7 @@ from evals.longDS.longds_materials import seal, verify_seal
 from evals.longDS.run_longds import _source_identity
 from evals.deepseek_runtime import VERSION as DSH_VERSION
 from evals.longDS.run_longds_harness import write_record
-from evals.marathon.agents import extract_host_workspace, harness, personal
+from evals.marathon.agents import harness, personal
 from evals.run_deepseek_harness import CHECKOUT
 from evals.Toolathlon.runner import container, docker
 
@@ -74,18 +74,7 @@ def prepare(upstream: Path, output: Path) -> str:
 
 
 @contextmanager
-def workspace(image: str, seed: Path, output: Path, *, personal_side: bool):
-    if personal_side:
-        work = extract_host_workspace(seed, output / "native-workspace")
-        docs = work / "docs"
-        for item in docs.iterdir():
-            item.chmod(0o444)
-        docs.chmod(0o555)
-        try:
-            yield work
-        finally:
-            docs.chmod(0o755)
-        return
+def workspace(image: str, seed: Path):
     volume = docker("volume", "create", "skill-use-" + uuid4().hex)
     try:
         with container(
@@ -120,28 +109,11 @@ def capture_pdfs(sandbox: str, output: Path) -> list[str]:
     return sorted(pdfs)
 
 
-def host_input_hashes(work: Path) -> list[str]:
-    return [f"{sha256(path.read_bytes()).hexdigest()}  docs/{path.name}"
-            for path in sorted((work / "docs").iterdir()) if path.is_file() and not path.is_symlink()]
-
-
-def capture_host_pdfs(work: Path, output: Path) -> list[str]:
-    files = sorted(path for path in work.iterdir()
-                   if path.suffix.casefold() == ".pdf" and path.is_file() and not path.is_symlink())
-    artifacts = output / "artifacts"
-    artifacts.mkdir()
-    for path in files:
-        shutil.copyfile(path, artifacts / path.name)
-    return [path.name for path in files]
-
-
-
 def run_side(side: str, args: argparse.Namespace, output: Path, prompt: str) -> dict:
     path = output / side
     path.mkdir()
     try:
-        personal_side = side == "personal-agent"
-        with workspace(args.image, output / "seed.tar", path, personal_side=personal_side) as bound:
+        with workspace(args.image, output / "seed.tar") as bound:
             image = docker("image", "inspect", args.image, "--format", "{{.Id}}")
             if side == "personal-agent":
                 scope = args.personal_skill_scope if args.personal_skill else None
@@ -154,28 +126,20 @@ def run_side(side: str, args: argparse.Namespace, output: Path, prompt: str) -> 
                     shutil.copytree(output / "skills", project / ".dsh/skills")
                 driver = personal(
                     path, bound, args.model_env, args.postgres_image,
-                    workspace=WORKSPACE, skill_root=bundled, user_skill_home=home, project_skill_root=project,
+                    image=args.image, workspace=WORKSPACE, skill_root=bundled, user_skill_home=home, project_skill_root=project,
                 )
             else:
                 driver = harness(
                     path, args.harness_image, args.harness_sdk, args.model_env, bound,
                     workspace=WORKSPACE, skill_root=output / "skills",
                 )
-            with driver as active:
-                if personal_side:
-                    subprocess.run(("pdftk", "--version"), check=True, capture_output=True, timeout=15)
-                    initial = host_input_hashes(bound)
-                    delivery = active(1, prompt)
-                    final = host_input_hashes(bound)
-                    pdfs = capture_host_pdfs(bound, path)
-                else:
-                    submit, sandbox = active
-                    docker("exec", sandbox, "sh", "-ec",
-                           "test -w .; test ! -w docs; test ! -e /seed.tar; pdftk --version")
-                    initial = docker("exec", sandbox, "sh", "-ec", "sha256sum docs/*").splitlines()
-                    delivery = submit(1, prompt)
-                    final = docker("exec", sandbox, "sh", "-ec", "sha256sum docs/* || true").splitlines()
-                    pdfs = capture_pdfs(sandbox, path)
+            with driver as (submit, sandbox):
+                docker("exec", sandbox, "sh", "-ec",
+                       "test -w .; test ! -w docs; test ! -e /seed.tar; pdftk --version")
+                initial = docker("exec", sandbox, "sh", "-ec", "sha256sum docs/*").splitlines()
+                delivery = submit(1, prompt)
+                final = docker("exec", sandbox, "sh", "-ec", "sha256sum docs/* || true").splitlines()
+                pdfs = capture_pdfs(sandbox, path)
                 write_record(path / "sandbox.json", {
                     "image": image, "input_hashes": initial, "final_input_hashes": final,
                 })
@@ -206,7 +170,8 @@ def main() -> int:
     args.output.mkdir(parents=True)
     prompt = prepare(args.upstream, args.output)
     _source_identity(args.output)
-    for path in (*Path(__file__).parent.glob("*.*"), ROOT / "evals/marathon/agents.py", ROOT / "evals/Toolathlon/runner.py",
+    for path in (*Path(__file__).parent.glob("*.*"), ROOT / "evals/marathon/agents.py",
+                 ROOT / "evals/linux_product.py", ROOT / "evals/linux-tools.Dockerfile",
                  *ROOT.joinpath("evals/longDS").glob("harness_*")):
         backup = args.output / "source-snapshot" / path.relative_to(ROOT)
         backup.parent.mkdir(parents=True, exist_ok=True)

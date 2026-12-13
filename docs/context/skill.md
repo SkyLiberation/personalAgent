@@ -10,20 +10,20 @@ Runtime 在启动时读取部署配置的技能目录。主模型先在 Step Con
 | 用户级 `user` | 使用 Web 后端进程运行账号的主目录，供固定 owner 跨会话使用。 |
 | 部署打包 `bundled` | `PERSONAL_AGENT_SKILL_ROOT` 指定实例级只读目录。仓库随包目录为 `src/personal_agent/bundled_skills`，启用时显式配置。 |
 
-Web 组合根将工程级与用户级目录绑定到固定 owner。已认证的 Web 会话依次查工程级、用户级、部署打包。其他入口只查部署打包。工程根和用户主目录内部依次查 `.dsh/skills`、`.agents/skills`。同名项以优先级最高的定义为准，再检查 `disable-model-invocation: true`。若胜出项禁止模型调用，该名称从目录移除，下级同名项不会递补。[部署配置](../env.md) · [作用域 ADR](../adr/0057-conversation-skill-scope.md) · [目录合并实现](../../src/personal_agent/application/conversation/skills.py#L135-L164)
+部署须启用 [`skills` 插件](../env.md#运行时插件)才会读取技能目录。Web 组合根将工程级与用户级目录绑定到固定 owner。已认证的 Web 会话依次查工程级、用户级、部署打包。其他入口只查部署打包。工程根和用户主目录内部依次查 `.dsh/skills`、`.agents/skills`。同名项以优先级最高的定义为准，再检查 `disable-model-invocation: true`。若胜出项禁止模型调用，该名称从目录移除，下级同名项不会递补。[部署配置](../env.md) · [作用域 ADR](../adr/0057-conversation-skill-scope.md) · [目录合并实现](../../src/personal_agent/application/conversation/skills.py#L135-L164)
 
-每个技能安装为 `<name>/SKILL.md`。扫描读取根目录的直接子目录中的 `SKILL.md`，文件采用 UTF-8，最大 64 KiB。YAML frontmatter 的 `name` 必须与目录名相同，`description` 及其后的 Markdown 正文均需非空。加载器校验目录和技能文件的链接限制。Runtime 启动时为每个安装包固定来源、宿主目录和正文。清单及正文变更在重启后生效。存在工程级或用户级绑定时，Journal 保存作用域目录摘要。恢复或继续已有会话时若摘要变化，Runtime 要求新建会话。该摘要记录目录作用域，正文更新仍遵循启动快照。[文件加载](../../src/personal_agent/infra/skill_files.py) · [会话作用域校验](../../src/personal_agent/application/conversation/service.py#L571-L580)
+每个技能安装为 `<name>/SKILL.md`。扫描读取根目录的直接子目录中的 `SKILL.md`，文件采用 UTF-8，最大 64 KiB。YAML frontmatter 的 `name` 必须与目录名相同，`description` 及其后的 Markdown 正文均需非空。加载器校验目录和技能文件的链接限制。Runtime 启动时为每个安装包固定来源、宿主目录和正文。清单及正文变更在重启后生效。存在工程级或用户级绑定时，Journal 保存作用域目录摘要。恢复或继续已有会话时若摘要变化，Runtime 要求新建会话。该摘要记录目录作用域，正文更新仍遵循启动快照。[文件加载](../../src/personal_agent/infra/skill_files.py) · [会话作用域校验](../../src/personal_agent/application/conversation/service.py)
 
 ## 2. 模型请求与工具回执
 
-1. **注册和筛选。** 配置中存在可由模型调用的技能时，组合根注册只读工具 `load_skill`，主模型看到的调用名是 `tool_load_skill`。是否声明由 `skills` 工具组、`skills:read` 权限、当前会话可见目录、目标阶段和执行控制共同决定。普通工具次数耗尽时保留声明，派发前拦截加载。[组合根](../../src/personal_agent/orchestration/runtime.py#L430-L437) · [工具准入](../../src/personal_agent/tools/load_skill.py) · [Conversation 工具列表](tool.md#当前本地工具列表)
+1. **注册和筛选。** 配置中存在可由模型调用的技能时，组合根注册只读工具 `load_skill`，主模型看到的调用名是 `tool_load_skill`。是否声明由 `skills` 工具组、`skills:read` 权限、当前会话可见目录、目标阶段和执行控制共同决定。普通工具次数耗尽时保留声明，派发前拦截加载。[技能装配](../../src/personal_agent/orchestration/skills.py) · [工具准入](../../src/personal_agent/tools/load_skill.py) · [Conversation 工具列表](tool.md#当前本地工具列表)
 2. **披露目录。** 本步能够执行加载时，主请求末尾的 Step Context 以 `user` 消息携带 `<available_skills>`，每项只有 `name` 和 `description`。固定工具描述要求用户点名或任务明确匹配时先按名加载。参数 Schema 只声明 `name` 的形状，随会话变化的目录留在 Step Context。同一次请求的能力筛选和目录渲染共享一次可见目录合并。准备钩子刷新运行输入时，同时刷新有效能力和目录。普通工具次数耗尽时省略目录，末尾改为提供额度收尾指引。[额度收尾反馈](agent-loop.md#11-普通工具额度耗尽后的收尾反馈) · [工具说明](../../src/personal_agent/kernel/prompt_templates/skills.py)
 3. **按名执行。** 模型以 `{"name":"<技能名>"}` 调用。工具按网关传入的认证主体、会话和入口选择一次同名包。成功的内部结果必含 `name`、`source` 和 `instructions`。包的宿主目录留在进程内。名称不可用时返回“该技能不可用。请核对当前会话技能目录中的准确名称。”[加载实现](../../src/personal_agent/tools/load_skill.py#L12-L38)
-4. **回送正文。** 下一次请求以 `tool` 消息和原 `tool_call_id` 配对。回执在体积上限内时，主循环把完整 Markdown 放入 `<skill_instructions>`。序列化回执超过 50 KiB 时，保留技能名称和来源，将正文原样写入会话文件，并提供有界预览及原件定位。模型可通过获准的读搜工具续读。外置失败时回执说明原件不可补读。技能提供执行说明，配套文件和命令仍经获准工具处理。Runtime 按既有规则决定工具权限、执行和交付。[正文渲染](../../src/personal_agent/application/conversation/interaction_projection.py#L101-L115) · [回执外置](../../src/personal_agent/application/conversation/service.py#L3490-L3557) · [模型消息配对](../../src/personal_agent/infra/structured_model.py#L309-L327)
+4. **回送正文。** 下一次请求以 `tool` 消息和原 `tool_call_id` 配对。回执在体积上限内时，主循环把完整 Markdown 放入 `<skill_instructions>`。序列化回执超过 50 KiB 时，保留技能名称和来源，将正文原样写入会话文件，并提供有界预览及原件定位。模型可通过获准的读搜工具续读。外置失败时回执说明原件不可补读。技能提供执行说明，配套文件和命令仍经获准工具处理。Runtime 按既有规则决定工具权限、执行和交付。[正文渲染](../../src/personal_agent/application/conversation/interaction_projection.py#L101-L115) · [回执外置](../../src/personal_agent/application/conversation/tool_execution.py) · [模型消息配对](../../src/personal_agent/infra/structured_model.py#L309-L327)
 
 ### 2.1 随包脚本
 
-已有 Bash 执行许可且工具组启用时，脚本准备按载入结果的来源定位同一个包，核对作用域和正文，再读取该包 `scripts/` 下的普通文件，包括同目录依赖。Runtime 保存确切字节。原工具回执在正文前通过 `<skill_resources>` 提供容器内的只读资源根。普通模式与任务工作区使用 `/workspace/skills/<name>/<摘要>`，共享工作区使用 `/workspace/inputs/skills/<name>/<摘要>`。相同名称和文件内容得到相同目录。在同一任务中重读相同版本时，新回执引用此前已授权的不可变脚本。目录按 Bash 相对路径规则校验，单个脚本包文件总量上限为 64 MiB。[资源读取](../../src/personal_agent/infra/skill_files.py#L87-L117) · [脚本复用契约](../adr/0058-skill-script-resources.md#同任务重读复用脚本引用)
+[技能工厂](../../src/personal_agent/orchestration/skills.py)仅在 Bash 已装配且会话工具组与精确名称都允许 Bash 时提供脚本发布能力。加载时还要核对本轮的 Bash 绑定。脚本准备按载入结果的来源定位同一个包，核对作用域和正文，再读取该包 `scripts/` 下的普通文件，包括同目录依赖。Runtime 保存确切字节。原工具回执在正文前通过 `<skill_resources>` 提供容器内的只读资源根。普通模式与任务工作区使用 `/workspace/skills/<name>/<摘要>`，共享工作区使用 `/workspace/inputs/skills/<name>/<摘要>`。相同名称和文件内容得到相同目录。在同一任务中重读相同版本时，新回执引用此前已授权的不可变脚本。目录按 Bash 相对路径规则校验，单个脚本包文件总量上限为 64 MiB。[资源读取](../../src/personal_agent/infra/skill_files.py#L87-L117) · [脚本复用契约](../adr/0058-skill-script-resources.md#同任务重读复用脚本引用)
 
 模型用该资源根解析相对路径，随后单独提交 `tool_bash` 命令，例如用容器内的 Python 运行 `<资源根>/scripts/report.py`。Bash 从当前任务已提交的加载回执冻结输入。一次批次中同时提交的新加载与 Bash 调用仍以该批开始前已提交的资源为准。命令执行、授权、超时和恢复继续走 Bash 的原契约。资源准备失败时提交失败回执，脚本引用在成功回执提交后才纳入 Bash 可见范围。[Bash 输入选择](../../src/personal_agent/application/conversation/resource_projection.py#L24-L81) · [设计与验证](../adr/0058-skill-script-resources.md)
 
@@ -36,7 +36,7 @@ Web 组合根将工程级与用户级目录绑定到固定 owner。已认证的 
 | 当前运行内再次使用已提交的调用 ID | 准入返回 `duplicate_action_id`，本次调用未执行。 |
 | 当前用户轮次的可见历史中，连续第 3、5、8 次成功加载同名技能 | 回执照常返回。Runtime 在触发批次的工具结果之后附加独立的 `system` 提醒，供模型查看最近回执并判断下一步。 |
 
-提醒按可见原生回执的调用顺序推导，计数以本次用户轮次为界。不同技能、其他动作、工具调用失败或拒绝以及用户补充输入都会断开这段连续计数。每次成功加载仍经过正常权限和工具预算。[同批准入](../../src/personal_agent/application/conversation/service.py#L3077-L3118) · [同批调用 ID 校验](../../src/personal_agent/application/conversation/model_actions.py#L576-L582) · [已提交 ID 校验](../../src/personal_agent/application/conversation/service.py#L3218-L3244) · [提醒投影](../../src/personal_agent/application/conversation/model_history.py#L208-L322)
+提醒按可见原生回执的调用顺序推导，计数以本次用户轮次为界。不同技能、其他动作、工具调用失败或拒绝以及用户补充输入都会断开这段连续计数。每次成功加载仍经过正常权限和工具预算。[同批准入](../../src/personal_agent/application/conversation/tool_execution.py) · [同批调用 ID 校验](../../src/personal_agent/application/conversation/model_actions.py#L576-L582) · [已提交 ID 校验](../../src/personal_agent/application/conversation/tool_execution.py) · [提醒投影](../../src/personal_agent/application/conversation/model_history.py#L208-L322)
 
 ## 4. 历史裁剪、摘要与重读
 

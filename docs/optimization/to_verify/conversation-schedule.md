@@ -6,7 +6,7 @@
 
 [DeepSeek Harness 的 Schedule](../../business/schedule.md) 描述了这一路径。personalAgent 已经有会话收件箱、会话独占执行和后台驱动。当前 [SessionDrive.ready](../../../src/personal_agent/orchestration/session_drive.py) 读取待处理输入、模型重试、计划和后台结果；[会话工具装配](../../../src/personal_agent/orchestration/conversation_tools.py) 提供 Goal、待办等操作。两处均缺少用户日历规则及到期指令。旧 Research 订阅已经退役，见 [ADR 0062](../../adr/0062-remove-research-tools.md)。不需要迁移旧表、重建原订阅或提供兼容 API。
 
-既有 E13 直接调用订阅的 `run-now`，检查摘要和发送记录，未读取收件人实际收到的内容。已登记的公开套件也缺少“原始请求结束、宿主到点唤起、收件人按时收到”的联合断言。本方案新增 Gaia2 的真实应用事件与两侧会话投递记录。[既有用例盘点](../../evals/02-current-case-inventory.md)
+已登记的公开套件也缺少“原始请求结束、宿主到点唤起、收件人按时收到”的联合断言。本方案新增 Gaia2 的真实应用事件与两侧会话投递记录。
 
 ## 候选架构
 

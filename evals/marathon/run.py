@@ -10,7 +10,6 @@ import json
 from pathlib import Path
 import shutil
 import subprocess
-import tarfile
 from time import monotonic
 from uuid import uuid4
 
@@ -28,7 +27,6 @@ from .agents import (
     TURN_TIMEOUT,
     WINDOW,
     Delivery,
-    extract_host_workspace,
     harness,
     harness_usage,
     personal,
@@ -172,11 +170,7 @@ def prepare(args) -> int:
 
 
 @contextmanager
-def workspace(image: str, prepared: Path, output: Path, *, personal_side: bool):
-    if personal_side:
-        work = extract_host_workspace(prepared / "workspace.tar", output / "native-workspace")
-        yield work.parent, None
-        return
+def workspace(image: str, prepared: Path):
     volume = docker("volume", "create", "marathon-" + uuid4().hex)
     try:
         with container(
@@ -210,7 +204,7 @@ def workspace(image: str, prepared: Path, output: Path, *, personal_side: bool):
             command=("chown", "-hR", "65534:65534", "work"),
         ) as owner:
             docker("start", "-a", owner)
-        yield volume, None
+        yield volume
     finally:
         docker("volume", "rm", volume)
 
@@ -256,20 +250,6 @@ def stage_status(sandbox: str, previous: list[str], turn: Turn) -> None:
         previous.append(turn.status_file)
 
 
-def stage_host_status(work: Path, previous: list[str], turn: Turn) -> None:
-    jobs = work / "jobs"
-    if jobs.is_symlink():
-        raise ValueError("The Marathon status directory cannot be a symlink")
-    for name in previous:
-        (jobs / name).unlink(missing_ok=True)
-    if turn.status_file is not None:
-        jobs.mkdir(exist_ok=True)
-        with (jobs / turn.status_file).open("x", encoding="utf-8") as stream:
-            stream.write(turn.status_contents)
-        previous.append(turn.status_file)
-
-
-
 def run_side(side: str, args, turns: tuple[Turn, ...], image: str) -> dict:
     output = args.output / side
     output.mkdir()
@@ -279,14 +259,15 @@ def run_side(side: str, args, turns: tuple[Turn, ...], image: str) -> dict:
     stop = "completed"
     error = None
     started = monotonic()
-    with workspace(image, args.prepared, output, personal_side=side == "personal") as (volume, sandbox):
+    with workspace(image, args.prepared) as volume:
         try:
             driver = (
                 personal(
                     output,
-                    volume / "work",
+                    volume,
                     args.model_env,
                     args.postgres_image,
+                    image=args.image,
                 )
                 if side == "personal"
                 else harness(
@@ -297,10 +278,8 @@ def run_side(side: str, args, turns: tuple[Turn, ...], image: str) -> dict:
                     volume,
                 )
             )
-            with driver as active:
-                submit, active_sandbox = (active, sandbox) if side == "personal" else active
-                if side == "deepseek":
-                    write_record(output / "sandbox.json", {"tools": probe_workspace(active_sandbox)})
+            with driver as (submit, active_sandbox):
+                write_record(output / "sandbox.json", {"tools": probe_workspace(active_sandbox)})
                 staged: list[str] = []
                 for turn in turns:
                     if tokens >= TASK_TOKENS or (output / "stop-after-turn").exists():
@@ -310,10 +289,7 @@ def run_side(side: str, args, turns: tuple[Turn, ...], image: str) -> dict:
                             else "operator_stop_after_turn"
                         )
                         break
-                    if side == "personal":
-                        stage_host_status(volume / "work", staged, turn)
-                    else:
-                        stage_status(active_sandbox, staged, turn)
+                    stage_status(active_sandbox, staged, turn)
                     requested += 1
                     write_record(
                         output / "progress.json",
@@ -355,7 +331,7 @@ def run_side(side: str, args, turns: tuple[Turn, ...], image: str) -> dict:
                     image,
                     args.upstream,
                     "--mount",
-                    f"type={'bind' if side == 'personal' else 'volume'},source={volume},target=/submission,readonly",
+                    f"type=volume,source={volume},target=/submission,readonly",
                     "--mount",
                     bind(output / "answers.json", "/answers.json"),
                     action="grade",
@@ -364,28 +340,21 @@ def run_side(side: str, args, turns: tuple[Turn, ...], image: str) -> dict:
                 write_record(output / "scores.json", json.loads(result))
             except (subprocess.SubprocessError, ValueError) as exc:
                 error = f"{error or ''}\nOfficial grading: {exc}"
-        if side == "personal":
-            def keep(entry: tarfile.TarInfo) -> tarfile.TarInfo | None:
-                return None if entry.name == "./.scratch" else entry
-
-            with tarfile.open(output / "workspace.tar", "w") as archive:
-                archive.add(volume / "work", arcname=".", filter=keep)
-        else:
-            with (output / "workspace.tar").open("wb") as archive:
-                subprocess.run(
-                    [
-                        "docker",
-                        "run", "--rm", "--network", "none", "--read-only", "--user", "65534:65534",
-                        "--mount", f"type=volume,source={volume},target={WORK_VOLUME},readonly",
-                        "--workdir", f"{WORK_VOLUME}/work", image, "tar", "--exclude=./.scratch",
-                        "-cf",
-                        "-",
-                        ".",
-                    ],
-                    stdout=archive,
-                    check=True,
-                    timeout=120,
-                )
+        with (output / "workspace.tar").open("wb") as archive:
+            subprocess.run(
+                [
+                    "docker",
+                    "run", "--rm", "--network", "none", "--read-only", "--user", "65534:65534",
+                    "--mount", f"type=volume,source={volume},target={WORK_VOLUME},readonly",
+                    "--workdir", f"{WORK_VOLUME}/work", image, "tar", "--exclude=./.scratch",
+                    "-cf",
+                    "-",
+                    ".",
+                ],
+                stdout=archive,
+                check=True,
+                timeout=120,
+            )
     result = summarize(answers, output, requested, stop, error, generation_seconds)
     write_record(output / "report.json", result)
     seal(output)
@@ -470,7 +439,11 @@ def run(args) -> int:
         )
     ):
         raise ValueError("The execution source revisions do not match the frozen plan")
-    harness_image = docker("image", "inspect", args.harness_image, "--format", "{{.Id}}")
+    sides = ("personal", "deepseek") if args.agent == "both" else (args.agent,)
+    if "personal" in sides and docker("image", "inspect", args.image, "--format", "{{.Id}}") != case["image"]:
+        raise ValueError("Execution image differs from preparation")
+    harness_image = (docker("image", "inspect", args.harness_image, "--format", "{{.Id}}")
+                     if "deepseek" in sides else None)
     args.output.mkdir(parents=True, exist_ok=False)
     model_env = dotenv_values(args.model_env)
     capacity = json.loads(model_env["STRUCTURED_MODEL_CAPACITY"])
@@ -485,12 +458,15 @@ def run(args) -> int:
     )
     if tuple(turn.number for turn in turns) != tuple(range(1, 213)):
         raise ValueError("Expected the complete official Marathon session")
+    turns = turns[:args.user_turns]
     _source_identity(args.output)
     shutil.copytree(
         HERE,
         args.output / "source-snapshot/evals/marathon",
         ignore=shutil.ignore_patterns("__pycache__"),
     )
+    for name in ("linux_product.py", "linux-tools.Dockerfile"):
+        shutil.copyfile(HERE.parent / name, args.output / "source-snapshot/evals" / name)
     write_record(
         args.output / "plan.json",
         {
@@ -499,7 +475,7 @@ def run(args) -> int:
             "model_window": WINDOW,
             "task_token_limit": TASK_TOKENS,
             "turn_timeout": TURN_TIMEOUT,
-            "turns": len(turns),
+            "turns": len(turns), "sides": sides, "full_session": len(turns) == 212,
             "harness_version": DSH_VERSION,
             "harness_image": harness_image,
             "prepared_checksums": sha256(args.prepared / "checksums.json"),
@@ -513,7 +489,7 @@ def run(args) -> int:
     with ThreadPoolExecutor(max_workers=2) as pool:
         jobs = {
             side: pool.submit(run_side, side, args, turns, case["image"])
-            for side in ("personal", "deepseek")
+            for side in sides
         }
         results = {}
         for side, job in jobs.items():
@@ -568,7 +544,7 @@ def regrade(args) -> int:
     args.output.mkdir(parents=True, exist_ok=False)
     image = case["image"]
     reports = {}
-    for side in ("personal", "deepseek"):
+    for side in plan["sides"]:
         capture = args.capture / side
         answers = capture / "answers.json"
         if not answers.is_file():
@@ -664,6 +640,9 @@ def main() -> int:
         launch.add_argument(
             f"--{name}", type=lambda x: Path(x).resolve(), required=True
         )
+    launch.add_argument("--agent", choices=("both", "personal", "deepseek"), default="both")
+    launch.add_argument("--image", default=DEFAULT_IMAGE)
+    launch.add_argument("--user-turns", type=int, choices=range(1, 213), default=212, metavar="1..212")
     launch.add_argument("--harness-source", type=lambda x: Path(x).resolve(), default=CHECKOUT)
     launch.add_argument("--harness-image", default="personal-agent-dsh-marathon:local")
     launch.add_argument("--postgres-image", default="postgres:16-alpine")

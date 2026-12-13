@@ -28,9 +28,10 @@ from personal_agent.kernel.contracts.tool_result import model_result_contract
 from personal_agent.kernel.contracts.tool_runtime import ToolGatewayContext
 from personal_agent.kernel.prompt_registry import PromptCatalog
 
-from .execution_records import WorkspaceEditExecutionRecords
+from .workspace_records import WorkspaceEditExecutionRecords
 from .file_reading import ReadFileArguments
-from .models import AcceptedWorkspaceEditToolRequest, EffectiveToolCapability, InteractionTrace
+from .records import AcceptedWorkspaceEditToolRequest
+from .models import EffectiveToolCapability, InteractionTrace
 from .ports import ConversationRevisionStore
 from .tool_step import ToolStepHandler
 
@@ -104,7 +105,8 @@ class WorkspaceFileContribution:
             target = WorkspaceFileTarget.resolve(arguments.file_path, policy, write=False)
             with self.policies.dispatch(scope, policy):
                 directory = self._directory(self._trace(scope), policy, target)
-                result = self._files.read(directory, target, **arguments.model_dump())
+                result = self._files.read(directory, target, scope=scope, call_id=context.tool_call_id,
+                                          **arguments.model_dump())
         except PermissionError:
             return ToolArtifact(ok=False, error=self._prompts.render("workspace.file.permission"), error_kind="permission")
         except BlockingIOError:
@@ -160,7 +162,7 @@ class WorkspaceFileContribution:
             if settled := self.recover(current):
                 return _tool_receipt(settled)
             raise PermissionError("工作区编辑已被拒绝。")
-        receipt = self._execute_edit(directory, command)
+        receipt = self._execute_edit(directory, command, accepted.action_id)
         try:
             self.records.settle(scope, receipt)
         except Exception:
@@ -179,9 +181,10 @@ class WorkspaceFileContribution:
                 logger.exception("Could not publish the observed workspace version for %s", command.digest)
         return _tool_receipt(receipt)
 
-    def _execute_edit(self, directory: WorkspaceDirectory, command: WorkspaceEditCommand) -> WorkspaceEditReceipt:
+    def _execute_edit(self, directory: WorkspaceDirectory, command: WorkspaceEditCommand,
+                      call_id: str) -> WorkspaceEditReceipt:
         try:
-            result = self._files.edit(directory, command)
+            result = self._files.edit(directory, command, call_id=call_id)
         except WorkspaceFileError as error:
             return WorkspaceEditReceipt(
                 command_digest=command.digest, status="failed", error=self._message(error), error_kind=error.kind,

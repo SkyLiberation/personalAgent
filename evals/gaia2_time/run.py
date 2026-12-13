@@ -79,7 +79,8 @@ def run_pair(args: argparse.Namespace, *, preflight: bool) -> bool:
                     source_sha256=checksum(out / "source.zip"), mode="preflight" if preflight else "capture",
                     window_seconds=WINDOW_SECONDS, upstream=upstream, started_at=datetime.now(timezone.utc).isoformat())
     write_json(out / "identity.json", identity)
-    ready = Barrier(len(ARMS))
+    selected = ARMS if args.agent == "both" else (args.agent,)
+    ready = Barrier(len(selected))
     stop = Event()
     prepared: dict[str, dict] = {}
 
@@ -107,7 +108,7 @@ def run_pair(args: argparse.Namespace, *, preflight: bool) -> bool:
                     write_json(directory / "inputs.json", prepared[name])
                     phase = "pair_readiness"
                     ready.wait(timeout=180)
-                    if prepared["harness"] != prepared["personal"] or not names:
+                    if not names or any(item != prepared[name] for item in prepared.values()):
                         raise ValueError("两侧的题面或应用工具清单不同，或工具清单为空")
                     if preflight:
                         return {"status": "ready", "tools": len(names)}
@@ -138,7 +139,7 @@ def run_pair(args: argparse.Namespace, *, preflight: bool) -> bool:
                     "location": f"{Path(where.filename).name}:{where.lineno}"}
 
     with ThreadPoolExecutor(max_workers=2) as pool:
-        futures = {name: pool.submit(arm, name) for name in ARMS}
+        futures = {name: pool.submit(arm, name) for name in selected}
         try:
             while not all(job.done() for job in futures.values()):
                 sleep(0.5)
@@ -224,8 +225,7 @@ def score_pair(args: argparse.Namespace) -> bool:
     os.environ[judge_env] = key
     results = {}
     try:
-        for name in ARMS:
-            arm = record["arms"][name]
+        for name, arm in record["arms"].items():
             if arm["status"] != "sealed" or not arm.get("eligible"):
                 results[name] = {"status": "unavailable", "reason": "capture_unavailable" if
                                  arm["status"] != "sealed" else "agent_capture_ineligible"}
@@ -239,18 +239,19 @@ def score_pair(args: argparse.Namespace) -> bool:
             os.environ.pop(judge_env, None)
         else:
             os.environ[judge_env] = previous
-    paired = all(results[name]["status"] in ("passed", "failed") and record["arms"][name].get("eligible")
-                 for name in ARMS)
+    complete = all(results[name]["status"] in ("passed", "failed") and record["arms"][name].get("eligible")
+                 for name in results)
+    paired = complete and set(results) == set(ARMS)
     outcome = schedule_outcome(results, paired)
-    write_json(destination / "comparison.json", {"case": CASE, "planned_pairs": 1, "scored_pairs": int(paired),
+    write_json(destination / "comparison.json", {"case": CASE, "planned_pairs": int(set(results) == set(ARMS)), "scored_pairs": int(paired),
                "capture_sha256": checksum(source / "checksums.json"), "grader_sha256": checksum(destination / "grader.zip"),
-               "upstream": upstream, "execution": {arm: observed_execution(source / arm, arm) for arm in ARMS},
+               "upstream": upstream, "execution": {arm: observed_execution(source / arm, arm) for arm in results},
                "schedule_outcome": outcome, "arms": results})
     files = sorted(path for path in destination.rglob("*") if path.is_file())
     write_json(destination / "checksums.json", {path.relative_to(destination).as_posix(): checksum(path) for path in files})
     print(json.dumps({"arms": {name: result["status"] for name, result in results.items()},
                       "scored_pairs": int(paired), "schedule_outcome": outcome["status"]}, ensure_ascii=False))
-    return paired
+    return complete
 
 
 def main() -> int:
@@ -261,6 +262,8 @@ def main() -> int:
         child.add_argument("--cache", type=Path, default=DEFAULT_CACHE)
         child.add_argument("--output", required=True, type=Path)
         child.add_argument("--model-env", type=Path, default=ROOT / ".env")
+        if command != "grade":
+            child.add_argument("--agent", choices=("both", *ARMS), default="both")
         if command == "grade":
             child.add_argument("--capture", type=Path, required=True)
     args = parser.parse_args()

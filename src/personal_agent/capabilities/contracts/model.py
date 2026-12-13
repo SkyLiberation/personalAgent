@@ -855,6 +855,7 @@ class ModelInvocationRecorder:
     receive: Callable[[ModelResponseRecord], None]
     observe: Callable[[ModelAttemptRecord], None]
     archive_wire: Callable[[str, str], None] | None = None
+    first_delta: Callable[[str, int], None] | None = None
 
     def __call__(self, record: ModelResponseRecord) -> None:
         self.receive(record)

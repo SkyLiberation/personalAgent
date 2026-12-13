@@ -27,7 +27,7 @@ class SessionWaitResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
-def run_until_idle(client, root, prompt, out, deadline):
+def run_until_idle(client, root, prompt, out, deadline, team: bool):
     from deepseek_harness.api import final_response, finish_reason
 
     root_events = []
@@ -39,10 +39,12 @@ def run_until_idle(client, root, prompt, out, deadline):
                 return
             event = note.payload["event"]
             if event["type"] == "request/header":
-                tools = event["data"]["header"]["tools"]
-                expected = {"team_task_create", "team_task_update", "team_task_get", "team_task_list"}
-                if not expected.issubset(tool["name"] for tool in tools):
+                names = {tool["name"] for tool in event["data"]["header"]["tools"]}
+                board = {"team_task_create", "team_task_update", "team_task_get", "team_task_list"}
+                if team and not board.issubset(names):
                     raise RuntimeError("模型实发请求缺少原生任务板工具")
+                if not team and board & names:
+                    raise RuntimeError("普通 subagent 臂的模型请求出现了任务板工具")
             if note.payload["sessionId"] == root and event["type"] in {"turn/end", "assistant/message"}:
                 root_events.append(event)
 
@@ -80,7 +82,7 @@ def team_trace(stream: Path, root: str):
             "task_history": updates, "final_tasks": list(latest.values())}
 
 
-def run_team(out: Path, prompt: str, image: str, env_file: Path, url: str, token: str, seal):
+def run_team(out: Path, prompt: str, image: str, env_file: Path, url: str, token: str, seal, team: bool = True):
     revision = subprocess.check_output(["git", "-C", HARNESS, "rev-parse", "HEAD"], text=True).strip()
     if revision != DSH:
         raise ValueError(f"SDK 源码版本不匹配 {revision}")
@@ -94,14 +96,14 @@ def run_team(out: Path, prompt: str, image: str, env_file: Path, url: str, token
     write_record(config, [
         {"id": "llm-pi-ai", "config": {"providers": {"cooper": model_provider(model)}}},
         {"insert": [
-            {"id": "cooper-work", "name": "/dsh-config/environment.mjs", "config": {"url": url}},
+            {"id": "cooper-work", "name": "/dsh-config/environment.mjs", "config": {"url": url, "team": team}},
             {"id": "cooper-budget", "name": "/dsh-config/team-budget.mjs", "config": {
                 **limits(),
                 "receipt": "/dsh-records/budget.json"}},
         ]},
     ])
     root = "cooper-" + uuid4().hex
-    write_record(out / "identity.json", {"root": root, "model": model.model, "revision": revision})
+    write_record(out / "identity.json", {"root": root, "model": model.model, "revision": revision, "team": team})
     secret = profile / "bridge.secret"
     secret.write_text(token, encoding="ascii")
     try:
@@ -116,7 +118,7 @@ def run_team(out: Path, prompt: str, image: str, env_file: Path, url: str, token
                           kwargs={"capture_output": True, "timeout": 20})
             guard.start()
             try:
-                delivery = run_until_idle(runtime.client, root, prompt, out, deadline)
+                delivery = run_until_idle(runtime.client, root, prompt, out, deadline, team)
             except Exception:
                 if monotonic() < deadline:
                     raise

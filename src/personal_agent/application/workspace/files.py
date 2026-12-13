@@ -9,6 +9,7 @@ from typing import Annotated, Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from personal_agent.capabilities.events import CapabilityEvents, FileAccess
 from personal_agent.application.text_edit import LiteralTextEdit
 from personal_agent.kernel.contracts.derivation import canonical_digest
 from personal_agent.kernel.contracts.scope import ExecutionScope
@@ -146,14 +147,15 @@ class WorkspaceFilePort(Protocol):
 
 
 class WorkspaceFiles:
-    def __init__(self, port: WorkspaceFilePort) -> None:
+    def __init__(self, port: WorkspaceFilePort, events: CapabilityEvents) -> None:
+        self._events = events
         self._port = port
 
     def read(
         self, directory: WorkspaceDirectory, target: WorkspaceFileTarget, *,
-        file_path: str, start_line: int, limit: int, start_column: int,
+        scope: ExecutionScope, call_id: str, file_path: str, start_line: int, limit: int, start_column: int,
     ) -> WorkspaceReadResult:
-        content = self._port.read(directory, target)
+        content = self._events.invoke(FileAccess(scope, call_id, "read"), lambda: self._port.read(directory, target))
         digest = sha256(content).hexdigest()
         page = _read_page(content, WorkspaceReadCursor(
             file_path=file_path, start_line=start_line, limit=limit, start_column=start_column,
@@ -167,8 +169,9 @@ class WorkspaceFiles:
             raise WorkspaceFileError("unobserved")
         return version
 
-    def edit(self, directory: WorkspaceDirectory, command: WorkspaceEditCommand) -> WorkspaceEditResult:
-        return self._port.edit(directory, command)
+    def edit(self, directory: WorkspaceDirectory, command: WorkspaceEditCommand, *, call_id: str) -> WorkspaceEditResult:
+        return self._events.invoke(FileAccess(command.scope, call_id, "edit"),
+                                   lambda: self._port.edit(directory, command))
 
     def observe(self, target: WorkspaceFileTarget, digest: str) -> None:
         self._port.observe(target, digest)

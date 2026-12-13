@@ -25,7 +25,7 @@ Provider 产生执行用量。非流式 Adapter 收集初次生成和有界修�
 | 修复传输失败后恢复 | 两份已完成响应 21,213 tokens 保留，输入输出完整性保持未知。 |
 | 外层传输最终耗尽 | 先前已完成两份响应 24,180 tokens 保留，未知消耗不补零。 |
 
-同入口真实 target 的已完成响应、Journal 与实际用户结果由[评测登记](../../evals/02-current-case-inventory.md#2026-10-01-重试计量与研究设计接入)及[正式归档](../../../.tmp/research-convergence-integration-20261001/target/identity.json)拥有。
+同入口真实 target 的已完成响应、Journal 与实际用户结果由[正式归档](../../../.tmp/research-convergence-integration-20261001/target/identity.json)拥有。
 
 后续引用继承正式 target 自然触发该恢复分支：[实际计量审计](../../../.tmp/research-retained-reference-repair-20261001/actual-retry-usage-audit.json)保存第 6 版 c1 的六份 Provider 完成，前五份长度截止，第六份返回有效报告。全部 56,167 tokens 与前后 Journal 增量逐分项相等；Journal 的 typed 操作计数增加 1，物理响应数为 6。修复与重试聚合后的用量已由正式 Conversation 消费。
 

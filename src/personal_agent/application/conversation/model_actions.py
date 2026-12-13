@@ -101,14 +101,13 @@ def build_model_action_definitions(
 def model_visible_capability_policy(
     capabilities: EffectiveCapabilities,
     *,
-    definitions: tuple[ModelActionDefinition, ...] | None = None,
+    definitions: tuple[ModelActionDefinition, ...],
     prompts: PromptCatalog = DEFAULT_PROMPTS,
 ) -> str:
     """Describe the constraints that affect selection of the declared actions."""
-    current = definitions if definitions is not None else build_model_action_definitions(capabilities, prompts=prompts)
     tools = {item.name: item for item in capabilities.tools}
     rules = []
-    for action in current:
+    for action in definitions:
         if action.kind == "tool" and action.control is None:
             tool = tools[action.target_name]
             notes = [

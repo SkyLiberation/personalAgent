@@ -1,6 +1,6 @@
 # DeepSeek 思考模式的工具选择编码
 
-2026-10-21，既有工具协议的确定性兼容缺陷已在真实研究轨迹中验证关闭。修正只改变 Provider 的工具选择编码；完整研究报告仍有独立的错例分析错误，结果由[研究 Spec](../to_verify/knowledge-decision-delivery.md)及[评测盘点](../../evals/02-current-case-inventory.md#2026-10-20-检索实验研究能力准入)拥有。
+2026-10-21，既有工具协议的确定性兼容缺陷已在真实研究轨迹中验证关闭。修正只改变 Provider 的工具选择编码；完整研究报告仍有独立的错例分析错误，结果由[研究 Spec](../to_verify/knowledge-decision-delivery.md)拥有。
 
 ## 问题与采用方案
 

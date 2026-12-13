@@ -20,6 +20,7 @@ from personal_agent.kernel.config_models import (
     MCPConfig,
     OpenAIConfig,
     PolicyConfig,
+    PluginProfile,
     SessionModelRouteConfig,
     SkillScopesConfig,
     StructuredConfig,
@@ -41,6 +42,7 @@ class Settings(_StrictBase):
     skill_root: Path | None = None
     skill_scopes: SkillScopesConfig = Field(default_factory=SkillScopesConfig)
     answer_result: AnswerResultConfig = Field(default_factory=AnswerResultConfig)
+    plugins: PluginProfile = Field(default_factory=PluginProfile)
     conversation_tools: ConversationToolProfile = Field(default_factory=ConversationToolProfile)
 
     openai: OpenAIConfig = Field(default_factory=OpenAIConfig)

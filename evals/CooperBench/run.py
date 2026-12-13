@@ -22,7 +22,8 @@ def episode(case: Case, args):
     out = args.out / case.key.replace(",", "-")
     out.mkdir(parents=True)
     write_record(out / "case.json", asdict(case))
-    prompt = case.prompt(args.source)
+    team = args.agent != "deepseek-subagent"
+    prompt = case.prompt(args.source, team=team)
     (out / "prompt.txt").write_text(prompt, encoding="utf-8")
     started = monotonic()
     phase = "workspace"
@@ -40,11 +41,11 @@ def episode(case: Case, args):
 
             with shell_endpoint(work) as (url, token):
                 try:
-                    if args.agent == "deepseek":
-                        run_team(out, prompt, args.sdk_image, args.model_env, url, token, seal)
-                    else:
+                    if args.agent == "personal":
                         from .personal import run_personal
                         run_personal(out, prompt, args.model_env, url, token, seal)
+                    else:
+                        run_team(out, prompt, args.sdk_image, args.model_env, url, token, seal, team=team)
                 except Exception as exc:
                     if "finish_reason" not in result:
                         raise
@@ -72,7 +73,7 @@ def episode(case: Case, args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--agent", choices=("personal", "deepseek"), default="deepseek")
+    parser.add_argument("--agent", choices=("personal", "deepseek", "deepseek-subagent"), default="deepseek")
     parser.add_argument("--source", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--case", action="append", help="repo/task/feature,feature，可重复")
@@ -93,7 +94,7 @@ def main():
     args.out.mkdir(parents=True, exist_ok=False)
     write_record(args.out / "plan.json", {
         "revision": REVISION, "subset": args.subset, "cases": [case.key for case in cases],
-        "agent": args.agent, "limits": limits(),
+        "agent": args.agent, "team": args.agent != "deepseek-subagent", "limits": limits(),
         "adapter_sha256": {p.name: sha256(p.read_bytes()).hexdigest() for p in HERE.iterdir()
                            if p.suffix in {".py", ".mjs"}},
     })

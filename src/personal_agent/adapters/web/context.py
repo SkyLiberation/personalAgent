@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from collections.abc import Callable
 from contextlib import ExitStack
 from dataclasses import dataclass
 from pathlib import Path
@@ -20,14 +19,12 @@ class WebAppContext:
     settings: Settings
     service: AgentService
     feishu_service: FeishuService
-    on_turn_stopping: Callable[[], None] | None = None
 
     def attach_to(self, app: FastAPI) -> None:
         app.state.context = self
         app.state.service = self.service
 
     def startup(self) -> None:
-        self.service.runtime.set_web_turn_stopping(self.on_turn_stopping)
         self.service.startup()
         self.feishu_service.start_event_listener()
 
@@ -41,7 +38,8 @@ class WebAppContext:
 def build_web_app_context(
     settings: Settings, *, owner: AuthenticatedPrincipal, skill_home: Path,
 ) -> WebAppContext:
-    catalog = load_skill_catalog(settings.skill_root, owner=owner, user_home=skill_home, scopes=settings.skill_scopes)
+    catalog = (load_skill_catalog(settings.skill_root, owner=owner, user_home=skill_home, scopes=settings.skill_scopes)
+               if "skills" in settings.plugins.enabled else None)
     service = AgentService(settings, skill_catalog=catalog, host_web_sessions=True)
     try:
         return WebAppContext(

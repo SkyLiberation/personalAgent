@@ -28,13 +28,15 @@ LongDS 和 Toolathlon 共用普通 Markdown 答复及来源链接契约。旧归
 .\.venv\Scripts\python.exe -m evals.task_outcome_evidence .tmp/bg_evidence/target-owner-fence-qualified/v2 --legacy-history --grader .tmp/bg_evidence/grade.py
 ```
 
+### Linux 工作区
+
+SwarmBench、Skill-Use-Bench 和 Marathon 共用[Linux Web 宿主](../../evals/linux_product.py)。在依赖或锁文件变动后，先从仓库根执行 `docker build -f evals/linux-product.Dockerfile -t personal-agent-conversation-linux:local .`。后两者还需要数据集各自的工具镜像。[工具镜像组合](../../evals/linux-tools.Dockerfile)只加入正式解释器和 Bubblewrap。运行时以无特权用户挂载独立工作卷，业务进程只能从受治理的 Bash 访问题目工作区，评分材料不挂载。Marathon 默认执行 212 轮，`--user-turns 1` 只用于首轮检查。
+
 ### 评测 Hook 装配
 
-**EVAL-HOOK-1。** DeepSeek Harness 的评测启动器在本次配置中装入本地插件。插件在 Harness 进程内注册观察者。personalAgent 的共用 `product(..., session_event_hooks=...)` 运行在父进程，而事件监听器随 Web 子进程内的 Runtime 实例装配。改动前的启动器只提供具名的终答前通知，评测无法从共用入口装配 `turn/start`、`user/message` 和 `step/end` 的观察者。[LongDS 对照装配](../../evals/deepseek_runtime.py#L19-L73) · [共用入口](../../evals/conversation_http.py)
+**EVAL-HOOK-1。** 先从根目录执行 `uv sync --extra dev` 安装评测插件。[启动器](../../evals/conversation_http.py)接收受信任插件名和只读观察者名称。[装配契约](../architecture/hooks.md#评测-hook-接入)规定工厂、消费时机与生命周期。时间线里的 `seq` 是 Session 轮内顺序，`source_seq` 可追溯调用来源。工具尝试和流式首个增量只说明过程，执行状态以审计与业务回执为准。
 
-评测入口参数、监听器工厂、Trace 读取与归档方式见[评测 Hook 接入](../architecture/hooks.md#评测-hook-接入)。
-
-LongDS `baseline` 支持重复传入 `--session-event-hook`。闭环核验使用 `--session-event-hook evals/data_analysis_loop_hook.py`。独立观察使用 `evals/data_analysis_verifier.py` 采集证据，采集结束后用独立命令生成核验报告。[数据分析核验命令](../context/data-analysis-verifier.md#1-hook-接入)
+LongDS `baseline` 可传 `--observer timeline` 采集三域时间线。独立核验加 `--observer analysis`，闭环核验加 `--analysis-feedback`，两者只选其一。[核验命令](../context/data-analysis-verifier.md#1-hook-接入)
 
 12 月 1 日的 LongDS Lite 全量闭环评测计划覆盖 personalAgent 的 24 题英文原稿，共 777 轮。全量常规预算为每题 60M token、每轮 40 次主决策和 3,600 秒。这次全量复用大原件复跑的 120M token、80 次主决策和工具调用、7,200 秒及单次 Bash 120 秒。已完成的 Big Data Derby 基线使用约 104M token，闭环还会增加步骤核验和历史压缩请求。整题额度计入同一采集的主模型和评测 Hook 请求。运行使用 MiniMax M3.1 Flash medium、2 GiB 容器和最多 3 题并发。Goal、目标核验和回答核验关闭。每题从新会话开始，封存答复后以原独立评分器评分。遇供应商额度拒绝时停止派发，保留已交付答复和缺分位置。[既有基线](../problems/longds/lite-24-summary.md)
 
@@ -426,8 +428,8 @@ BobFlow 对照使用上游 Agent 和 Texera 数据流执行服务。英文原题
 开始前核实 Docker、固定镜像及本地评测数据库；不运行已停用单元测试。批次已于 2026-10-25 北京时间 13:46 启动，后续题面语言和实际成绩由[用例盘点](02-current-case-inventory.md#2026-10-25-longds-v11-lite-剩余-23-项原稿执行原批次结束续跑已启动)及独立归档记录。
 
 ```powershell
-.\.venv\Scripts\python.exe -B -X utf8 -m evals.product_baselines.longds_suite --root .tmp/longds-remaining-20261025 --collect-only
-.\.venv\Scripts\python.exe -B -X utf8 -m evals.product_baselines.longds_suite --root .tmp/longds-remaining-20261025 --output .tmp/ls25
+.\.venv\Scripts\python.exe -B -X utf8 -m evals.longDS.longds_suite --root .tmp/longds-remaining-20261025 --collect-only
+.\.venv\Scripts\python.exe -B -X utf8 -m evals.longDS.longds_suite --root .tmp/longds-remaining-20261025 --output .tmp/ls25
 ```
 
 执行目录必须尚不存在；`progress.json` 提供当前任务、逐项结果及停止原因，`t01` 至 `t23` 的材料、采集和评分独立封存。进程异常或成本停止后保留剩余未执行量，不用同目录覆盖重跑。
@@ -449,16 +451,16 @@ Netflix task2 的 20 轮已交付结果和未决执行单独保留；本次可�
 用例与预算由[LongDS 长程数据分析 Spec](../optimization/to_verify/longds-analysis.md#longds-长程数据分析-spec)拥有，结果契约为 `LONGDS_OUTCOME`。准备命令不调用模型、不执行分析程序；来源目录为已核查的固定版本原件，输出目录必须尚不存在。
 
 ```powershell
-.\.venv\Scripts\python.exe -B -X utf8 -m evals.product_baselines.run_longds prepare --source-directory .tmp/longds-design-20261023 --output .tmp/longds-implementation-20261023/materials
-.\.venv\Scripts\python.exe -B -X utf8 -m evals.product_baselines.run_longds baseline --materials .tmp/longds-implementation-20261023/materials --output .tmp/longds-implementation-20261023/l1-baseline
+.\.venv\Scripts\python.exe -B -X utf8 -m evals.longDS.run_longds prepare --source-directory .tmp/longds-design-20261023 --output .tmp/longds-implementation-20261023/materials
+.\.venv\Scripts\python.exe -B -X utf8 -m evals.longDS.run_longds baseline --materials .tmp/longds-implementation-20261023/materials --output .tmp/longds-implementation-20261023/l1-baseline
 ```
 
-基线须先配置真实模型、两条匹配的容量配置和既有本机评测数据库凭据；本次每 run 10M tokens、40 次主决策，其他参数按 Spec 固定。调用正式 `/api/artifacts/upload` 后，按顺序发送最多两轮完整中文请求至 `/api/conversation/turns`；只在实际 `answer` 后继续，不代答澄清或确认。参考答案不挂载。采集器复用现有只读 SDK／HTTP 观察及实际进程身份，保存源快照、原始请求、回答、Journal、用量和校验和；不提供解题代码。`report.json` 的 `not_scored` 仅记录流程，不能计作正确性或完整 36 轮通过。
+基线须配置真实模型和匹配的容量。默认每题 20M token，主决策上限从实际部署配置读取。短程运行使用临时 PostgreSQL，生成第 17 轮检查点和恢复运行须配置同一专用库。采集器上传原件并按顺序发送中文请求。只有得到 `answer` 才继续，原题和评分材料分开。采集成功不能计作回答正确。
 
-独立 Python 能力 target 使用相同入口和新的输出目录；本次固定镜像如下。该目录若已经存在，保留原运行，不覆盖或以同名重跑。
+在具备 Linux 原生 Bash 的环境中执行两轮目标验证，输出目录必须是新目录。
 
 ```powershell
-.\.venv\Scripts\python.exe -B -X utf8 -m evals.product_baselines.run_longds baseline --purpose target --user-turns 2 --materials .tmp/longds-implementation-20261023/materials --python-image-id sha256:510b3b843826cf0bb0684f73e33171ef96735856d2f6569c7a235a2426678755 --docker-endpoint npipe:////./pipe/dockerDesktopLinuxEngine --output .tmp/longds-implementation-20261023/l1-python-target
+.\.venv\Scripts\python.exe -B -X utf8 -m evals.longDS.run_longds baseline --purpose target --user-turns 2 --materials .tmp/longds-implementation-20261023/materials --bash --observer timeline --output .tmp/longds-implementation-20261023/l1-python-target
 ```
 
 生成进程已停止且 seal 有效后，独立评分才读取实际 Final。Judge 资格与 2M 独立额度由 Spec 固定；下面复用已通过的同配置资格，不重复计资格样本或把评分回灌生成侧。
@@ -466,7 +468,7 @@ Netflix task2 的 20 轮已交付结果和未决执行单独保留；本次可�
 当时的无 claim、无核验流程使用旧 writer 配置；其封存原件和成绩保持原身份。当前已统一答复入口，两类核验的取值与适用范围由[实验组 1](feature-flag-experiments.md)拥有。关闭任一核验记为 `unverified_flow_capture`，不计完整 Product E2E。历史 `.tmp/answer-result-modules-20261023/l1-direct-flow` 的原预算与判据由[可替换回答模块与无核验流程验证](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/verify_results/longds-analysis.md#2-可替换回答模块与无核验流程验证)拥有。
 
 ```powershell
-.\.venv\Scripts\python.exe -B -X utf8 -m evals.product_baselines.longds_judge score --judge-root .tmp/longds-implementation-20261023/judge --source-directory .tmp/longds-design-20261023 --materials .tmp/longds-implementation-20261023/materials --capture .tmp/longds-implementation-20261023/l1-python-target --name l1-python-target
+.\.venv\Scripts\python.exe -B -X utf8 -m evals.longDS.longds_judge score --judge-root .tmp/longds-implementation-20261023/judge --source-directory .tmp/longds-design-20261023 --materials .tmp/longds-implementation-20261023/materials --capture .tmp/longds-implementation-20261023/l1-python-target --name l1-python-target
 ```
 
 本次额度、未知消费和真实 Python 执行阶段的局部诊断源码随 `.tmp/longds-implementation-20261023/` 独立结果封存；不以标准任务成功率报告它们，也不覆盖独占目录。权限／原件／执行恢复回放的模型和新增执行均为 0；声明的 Provider 响应交付丢失只作用于独立控制分支，正式生成轨迹保持原输入。
@@ -951,8 +953,8 @@ Prompt语言与生成／评分模型分别选择，配置入口由[环境说明]
 LongDS CLI从独立`LONGDS_JUDGE_*`配置构建评分器，首次替换模型／端点必须用新账本重新资格；`--token-limit`在资格和评分命令中相同，`--qualification`只接受配置摘要一致的有效封存。完整同组评分预算累计所有子目录，不按答案组重置。
 
 ```powershell
-.\.venv\Scripts\python.exe -B -X utf8 -m evals.product_baselines.longds_judge qualify --judge-root .tmp/<新Pro账本> --source-directory .tmp/longds-design-20261023 --materials .tmp/longds-implementation-20261023/materials --capture .tmp/longds-implementation-20261023/l1-baseline --token-limit 1000000
-.\.venv\Scripts\python.exe -B -X utf8 -m evals.product_baselines.longds_judge score --judge-root .tmp/<同一Pro账本> --source-directory .tmp/longds-design-20261023 --materials .tmp/ls25/t01/materials --capture .tmp/<已停止封存的完整task2> --name <全新评分组> --token-limit 1000000
+.\.venv\Scripts\python.exe -B -X utf8 -m evals.longDS.longds_judge qualify --judge-root .tmp/<新Pro账本> --source-directory .tmp/longds-design-20261023 --materials .tmp/longds-implementation-20261023/materials --capture .tmp/longds-implementation-20261023/l1-baseline --token-limit 1000000
+.\.venv\Scripts\python.exe -B -X utf8 -m evals.longDS.longds_judge score --judge-root .tmp/<同一Pro账本> --source-directory .tmp/longds-design-20261023 --materials .tmp/ls25/t01/materials --capture .tmp/<已停止封存的完整task2> --name <全新评分组> --token-limit 1000000
 ```
 
 当前输入诊断入口为`evals.provider_diagnostics.prompt_language_actual_inputs`：显式传入`--capture`、`--inventory`、`--current-capture`及新输出目录，消费完整真实SDK与当前Schema／动作工厂，零模型调用。它不验证新模型语义；双语、完整task2及同评分器比较结果见[验证记录](../optimization/to_verify/verify_results/prompt-language-mimo.md)。

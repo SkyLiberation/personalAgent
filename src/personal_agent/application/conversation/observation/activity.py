@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from personal_agent.kernel.contracts.scope import TurnId
 from personal_agent.kernel.llm_schemas import model_tool_wire_name
 
-from ..models import ConversationTurnDisposition, InteractionTrace, ModelDecisionRecord
+from ..models import ConversationTurnDisposition, InteractionTrace, ModelDecisionRecord, TerminalDisposition
 from ..deferred_results import DeferredTurnState
 from ..interaction_views import PendingInteraction, pending_interaction
 
@@ -91,6 +91,11 @@ class TurnActivityFacts:
         if self.deferred_closed:
             return "limitation"
         return "waiting_results" if self.waiting else "pending"
+
+    @property
+    def terminal(self) -> TerminalDisposition | None:
+        disposition = self.disposition
+        return disposition if disposition in ("answer", "limitation", "failed") else None
 
     @property
     def state(self) -> ActivityState:

@@ -6,7 +6,7 @@ from collections.abc import Iterator
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass
 from threading import RLock
-from typing import Annotated, Literal, Protocol
+from typing import TYPE_CHECKING, Annotated, Literal, Protocol
 from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
@@ -16,6 +16,11 @@ from personal_agent.kernel.prompt_registry import PromptCatalog
 from personal_agent.kernel.prompts import DEFAULT_PROMPTS
 
 
+if TYPE_CHECKING:
+    from .models import InteractionTrace
+
+
+GOAL_UPDATE = "update_goal"
 DEFAULT_GOAL_ROUNDS = 256
 MIN_BLOCKED_ROUNDS = 3
 Positive = Annotated[int, Field(strict=True, ge=1, le=2**53 - 1)]
@@ -311,3 +316,32 @@ class SessionGoalService:
         view = SessionGoalView(goal=goal.model_copy(update={"revision": goal.revision + 1, **changes}), activation=activation)
         tx.record(view, action, call)
         return view
+
+
+@dataclass(frozen=True, slots=True)
+class GoalRoundPolicy:
+    """Recheck the same round ownership at step, request, tool and delivery boundaries."""
+
+    goals: SessionGoalService | None
+
+    @staticmethod
+    def reports_status(trace: InteractionTrace, name: str) -> bool:
+        # Only the Goal service may commit a terminal status or replay its original receipt.
+        return trace.goal_round is not None and name == GOAL_UPDATE
+
+    @classmethod
+    def allows_dispatch(cls, trace: InteractionTrace, name: str,
+                        gate: Literal["active", "wrapup", "superseded"]) -> bool:
+        return gate == "active" or (gate == "wrapup" and cls.reports_status(trace, name))
+
+    def __call__(self, trace: InteractionTrace) -> Literal["active", "wrapup", "superseded"]:
+        source = trace.goal_round
+        if source is None:
+            return "active"
+        if self.goals is None or trace.source_platform != "web":
+            return "superseded"
+        if self.goals.round_is_current(trace.principal, trace.session_id, source):
+            return "active"
+        if self.goals.wrapup_allowed(trace.principal, trace.session_id, source, trace.turn_id):
+            return "wrapup"
+        return "superseded"

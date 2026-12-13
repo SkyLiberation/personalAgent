@@ -1,6 +1,6 @@
 # 运行预算总结
 
-对话运行按单次用户请求累计主模型决策、工具调用、子智能体委派和 token 用量。单次模型请求另受上下文窗口和输出额度约束。启用 Python 分析或检索实验时，还会叠加对应的任务预算。本文根据当前运行实现与配置整理，运行结果见[评测盘点](../evals/02-current-case-inventory.md)。
+对话运行按单次用户请求累计主模型决策、工具调用、子智能体委派和 token 用量。单次模型请求另受上下文窗口和输出额度约束。启用 Python 分析或检索实验时，还会叠加对应的任务预算。本文根据当前运行实现与配置整理。
 
 ## 对话主循环
 
@@ -17,7 +17,7 @@
 本地 `.env` 的累计 token、模型轮次和工具次数与示例值一致。已启动进程在重启后重新读取配置。[环境变量读取](../../src/personal_agent/kernel/config_env.py) · [示例配置](../../.env.example) · [对话运行预算](../env.md#对话运行预算)
 
 - **累计 token 按已知消费准入。** 每次新增模型实发前检查余额和适用的截止时间。响应原件提交时优先采用服务提供方报告的总量，否则累加已知输入和输出。用量缺失时，累计值只表示已知下界。在途请求可以把累计用量推过阈值。已付费原件按原调用身份恢复解码并去重记账。[运行日志](../../src/personal_agent/application/conversation/journal.py) · [模型重试与记账](../topics/runtime.md#model-retry)
-- **工具和委派先准入再分配。** 配置整数工具上限时，批次按动作顺序分配余额，超额动作收到 `budget_exhausted`。普通工具保留声明，次数额度在派发前检查。设为 `0` 时，从首步起拒绝执行普通工具。选择 `unlimited` 时，工具执行仍逐项记账，独立工具次数不限。主决策、累计 token、截止时间、委派、核验与权限按各自契约判定。[主循环实现](../../src/personal_agent/application/conversation/service.py) · [预算实现](../../src/personal_agent/application/conversation/budget.py)
+- **工具和委派先准入再分配。** 配置整数工具上限时，批次按动作顺序分配余额，超额动作收到 `budget_exhausted`。普通工具保留声明，次数额度在派发前检查。设为 `0` 时，从首步起拒绝执行普通工具。选择 `unlimited` 时，工具执行仍逐项记账，独立工具次数不限。主决策、累计 token、截止时间、委派、核验与权限按各自契约判定。[主循环实现](../../src/personal_agent/application/conversation/turn_loop.py) · [预算实现](../../src/personal_agent/application/conversation/budget.py)
 - **预算耗尽时保留已有结果。** 新主决策在步数、累计 token 或截止时间达到上限时停止。运行可恢复已付费的响应，也可在满足交付条件时交付已有稿件。受阻且无法完成交付时返回 `limitation`。[运行系统](../topics/runtime.md#conversation-loop) · [主请求构造](../context/agent-loop.md)
 
 ### 主决策与工具额度独立
@@ -57,7 +57,7 @@ DeepSeek Harness 核心在 `agent/pre-step` 返回拒绝时停止开下一步。
 | 约束 | 当前口径 | 依据 |
 | --- | --- | --- |
 | 模型上下文窗口 | 对声明了容量的服务提供方与模型，发送前估算完整文本请求。估算输入、输出预留与协议预留之和超过窗口时拒绝。输入估算使用规范化后的 ASCII JSON 字节数 | [容量检查](../../src/personal_agent/infra/model_capacity.py) |
-| 单次模型输出 | 普通主决策声明 32,768 token。结构化研究主决策声明 131,072 token，历史摘要声明 8,192 token。最终请求还要通过该模型的输出容量检查。省略输出参数的请求按配置的模型最大输出量预留容量 | [主决策](../../src/personal_agent/application/conversation/service.py) · [历史摘要](../../src/personal_agent/application/conversation/history_compaction.py) |
+| 单次模型输出 | 普通主决策声明 32,768 token。结构化研究主决策声明 131,072 token，历史摘要声明 8,192 token。最终请求还要通过该模型的输出容量检查。省略输出参数的请求按配置的模型最大输出量预留容量 | [主决策](../../src/personal_agent/application/conversation/model_decision.py) · [历史摘要](../../src/personal_agent/application/conversation/history_compaction.py) |
 | 历史压缩 | 主请求的估算输入与两项预留合计达到窗口的 80%，且存在可安全压缩的历史前缀时，尝试生成摘要。主请求构造最多尝试两次压缩，候选须使请求估算输入变小。目标核验另有从结构化模型窗口扣除输出、协议与包装预留后派生的输入额度 | [上下文窗口与历史增长](../topics/context-engineering.md#整体窗口与历史增长的当前边界) · [核验输入额度装配](../../src/personal_agent/orchestration/runtime.py) |
 | 工具回执与读搜 | 普通工具回执按序列化后的 UTF-8 体积限为 50 KiB。超限时外置原件并返回有界预览和可用定位。原件续读和搜索窗口另受 20,000 字符限制。网页抓取响应与提取正文分别限 4 MiB 和 16 MiB | [工具回执](../context/tool.md) · [网页正文限额](../../src/personal_agent/application/capture/web_source.py) |
 
@@ -67,7 +67,7 @@ DeepSeek Harness 核心在 `agent/pre-step` 返回拒绝时停止开下一步。
 | --- | --- | --- |
 | 运行截止与执行秒数 | 绑定 Python 授权或检索实验时，运行记录绝对截止时间。执行命令还要预留执行秒数，已结算命令按实际耗时扣减，未结算命令占用原预留。恢复沿用原截止时间和既有消费 | [对话运行创建](../../src/personal_agent/application/conversation/service.py) · [执行预留与结算](../../src/personal_agent/application/conversation/journal.py) |
 | 单次模型请求超时与重试 | 通用 OpenAI 兼容配置默认 30 秒，结构化模型默认 60 秒，示例配置将结构化超时设为 480 秒。两者默认最多 2 次传输重试。主决策的适配器内输出修复额度为 0，非法动作回到主循环修复。内部结构化请求按各自声明使用有限的输出修复 | [环境变量读取](../../src/personal_agent/kernel/config_env.py) · [模型重试](../topics/runtime.md#model-retry) |
-| 重复动作修复 | 无成功工具结果或新研究稿件推进时，同一动作、拒绝原因和计划修订下跨两轮出现同类拒绝，运行停止继续修复 | [主循环实现](../../src/personal_agent/application/conversation/service.py) |
+| 重复动作修复 | 无成功工具结果或新研究稿件推进时，同一动作、拒绝原因和计划修订下跨两轮出现同类拒绝，运行停止继续修复 | [主循环实现](../../src/personal_agent/application/conversation/turn_loop.py) |
 | 工具网关 | 工具可独立配置超时、重试及每分钟限流。重试由网关按失败类型和工具策略执行，主循环按进入执行的动作计数 | [工具配置](../../src/personal_agent/kernel/config_models.py) · [执行网关](../../src/personal_agent/governance/gateway.py) |
 | Web 请求限流 | 登录按客户端地址计数。其他受限请求按 owner 或 admin 身份计数。各桶默认每 60 秒 60 次，超限返回 HTTP `429` | [Web 鉴权与限流配置](../env.md#web-鉴权与来源) · [限流实现](../../src/personal_agent/adapters/web/auth.py) |
 

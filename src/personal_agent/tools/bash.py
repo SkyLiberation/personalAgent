@@ -1,20 +1,26 @@
 """Model-facing Bash execution through the governed Tool Port."""
 
+from dataclasses import dataclass
+
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import BaseTool, tool
-from pydantic import Field, TypeAdapter
+from pydantic import TypeAdapter
 
-from personal_agent.application.artifacts.models import artifact_file_path
 from personal_agent.application.bash_execution.models import (
-    BASH_JOB_LIST_DEFAULT_LIMIT, BASH_JOB_LIST_MAX_LIMIT, BASH_SHARED_INPUTS_DIR, BASH_TEMP_DIR, BashArgs,
-    BashJobAccepted, BashJobPage, BashJobStatus, BashJobSummary, BashModel, BashShellArgs, BashToolResult, Digest,
+    BASH_SHARED_INPUTS_DIR,
+    BASH_TEMP_DIR,
+    BashArgs,
+    BashBackgroundShellArgs,
+    BashJobAccepted,
+    BashShellArgs,
+    BashToolResult,
 )
+from personal_agent.application.bash_execution.ports import BashJobSubmission
 from personal_agent.application.bash_execution.service import BashExecutionService
-from personal_agent.kernel.contracts.background import DeferredWorkRef
-from personal_agent.kernel.contracts.scope import ExecutionScope
-from personal_agent.kernel.contracts.tool_origin import ModelToolOrigin
 from personal_agent.kernel.contracts.tool_result import (
-    ToolResultContract, ToolResultRendering, ToolResultView, model_result_contract,
+    ToolResultContract,
+    ToolResultRendering,
+    ToolResultView,
 )
 from personal_agent.kernel.prompt_registry import PromptCatalog
 from personal_agent.kernel.prompts import DEFAULT_PROMPTS
@@ -41,25 +47,6 @@ BASH_RESULT = ToolResultContract(
 _BASH_RESULT_ADAPTER = TypeAdapter(BashToolResult | BashJobAccepted)
 
 
-class _BashJobArgs(BashModel):
-    job_id: Digest = Field(description=DEFAULT_PROMPTS.get("bash_execution.background.job_id").template)
-
-
-class _BashJobListArgs(BashModel):
-    limit: int = Field(default=BASH_JOB_LIST_DEFAULT_LIMIT, ge=1, le=BASH_JOB_LIST_MAX_LIMIT)
-    cursor: int | None = Field(default=None, ge=1, description=DEFAULT_PROMPTS.get(
-        "bash_execution.background.cursor").template)
-
-
-def _render_job_output(result: BashJobStatus) -> ToolResultRendering:
-    data = result.model_dump(mode="json", exclude={"notice": True, "receipt": {"program_ref", "input_manifest_ref"}})
-    if result.receipt is not None:
-        for stream, ref in (("stdout", result.receipt.stdout_ref), ("stderr", result.receipt.stderr_ref)):
-            if ref is not None:
-                data["receipt"][f"{stream}_file_path"] = artifact_file_path(ref)
-    return ToolResultRendering(inline_data=data)
-
-
 def _background_result_contract(prompts: PromptCatalog) -> ToolResultContract:
     def render(result: BashToolResult | BashJobAccepted) -> ToolResultRendering:
         if isinstance(result, BashJobAccepted):
@@ -71,9 +58,15 @@ def _background_result_contract(prompts: PromptCatalog) -> ToolResultContract:
                               definition_ref="bash-result.v2-background")
 
 
+@dataclass(frozen=True, slots=True)
+class BashTool:
+    tool: BaseTool
+    model_arguments: type[BashShellArgs]
+
+
 def build_bash_tool(
-    service: BashExecutionService, *, prompts: PromptCatalog = DEFAULT_PROMPTS,
-) -> BaseTool:
+    service: BashExecutionService, *, jobs: BashJobSubmission | None, prompts: PromptCatalog = DEFAULT_PROMPTS,
+) -> BashTool:
     workspace = service.profile.workspace
     if workspace is not None:
         tool_description = prompts.render(
@@ -85,16 +78,16 @@ def build_bash_tool(
         tool_description = prompts.render("bash_execution.task_workspace", temp_dir=BASH_TEMP_DIR)
     else:
         tool_description = prompts.get("bash_execution.description").template
-    if service.background_enabled:
+    if jobs is not None:
         tool_description += "\n\n" + prompts.render("bash_execution.background.description")
 
     @tool(
         "bash",
         description=tool_description,
-        args_schema=BashArgs if service.background_enabled else BashShellArgs,
+        args_schema=BashArgs if jobs is not None else BashShellArgs,
         response_format="content_and_artifact",
         extras={"strict": False, "result_contract": (
-            _background_result_contract(prompts) if service.background_enabled else BASH_RESULT
+            _background_result_contract(prompts) if jobs is not None else BASH_RESULT
         ), **governance_extras(
             business_effect="may_write", concurrency="exclusive", retry_safe=False, group="bash",
             side_effects=("write_local", "external_network") if service.profile.allow_network else ("write_local",),
@@ -119,7 +112,7 @@ def build_bash_tool(
                     {"command": command, "description": description, "workdir": workdir,
                      "run_in_background": run_in_background}, context=prompts,
                 ),
-                execution_scope=context.execution_scope,
+                execution_scope=context.execution_scope, jobs=jobs,
                 action_id=context.tool_call_id,
                 request_digest=context.accepted_request_digest,
             )
@@ -135,53 +128,4 @@ def build_bash_tool(
             error_kind=None if succeeded else "unrecoverable",
         )
 
-    return bash
-
-
-def build_bash_job_tools(
-    service: BashExecutionService, *, prompts: PromptCatalog = DEFAULT_PROMPTS,
-) -> tuple[BaseTool, ...]:
-    if not service.background_enabled:
-        return ()
-
-    def execution_scope(config: RunnableConfig) -> ExecutionScope:
-        context = require_gateway_context(config, prompts=prompts)
-        if not isinstance(context.origin, ModelToolOrigin):
-            raise PermissionError(prompts.render("bash_execution.background.forbidden"))
-        return context.execution_scope
-
-    read_governance = governance_extras(
-        business_effect="read", concurrency="parallel", retry_safe=True, group="bash", permission_scope="bash:execute",
-    )
-
-    @tool(
-        "job_list", description=prompts.render("bash_execution.background.list"), args_schema=_BashJobListArgs,
-        response_format="content_and_artifact", extras={"conversation_only": True, "strict": False, **read_governance,
-            "result_contract": model_result_contract(BashJobPage.model_validate, definition_ref="bash-job-page.v1")},
-    )
-    def job_list(config: RunnableConfig, limit: int = BASH_JOB_LIST_DEFAULT_LIMIT, cursor: int | None = None):
-        result = service.job_list(execution_scope=execution_scope(config), limit=limit, cursor=cursor)
-        return "", tool_success(result.model_dump(mode="json"))
-
-    @tool(
-        "job_output", description=prompts.render("bash_execution.background.output"), args_schema=_BashJobArgs,
-        response_format="content_and_artifact", extras={"conversation_only": True, **read_governance,
-            "result_contract": ToolResultContract(BashJobStatus.model_validate, _render_job_output,
-                                                  definition_ref="bash-job-output.v1")},
-    )
-    def job_output(job_id: str, config: RunnableConfig):
-        result = service.job_output(DeferredWorkRef(kind="job", id=job_id), execution_scope=execution_scope(config))
-        return "", tool_success(result.model_dump(mode="json"))
-
-    @tool(
-        "job_kill", description=prompts.render("bash_execution.background.kill"), args_schema=_BashJobArgs,
-        response_format="content_and_artifact", extras={"conversation_only": True,
-            "result_contract": model_result_contract(BashJobSummary.model_validate, definition_ref="bash-job-kill.v1"),
-            **governance_extras(business_effect="may_write", concurrency="exclusive", retry_safe=True, group="bash",
-                                side_effects=("write_local",), permission_scope="bash:execute")},
-    )
-    def job_kill(job_id: str, config: RunnableConfig):
-        result = service.job_kill(DeferredWorkRef(kind="job", id=job_id), execution_scope=execution_scope(config))
-        return "", tool_success(result.model_dump(mode="json", exclude={"receipt", "notice", "unavailable_outputs"}))
-
-    return job_list, job_output, job_kill
+    return BashTool(bash, BashBackgroundShellArgs if jobs is not None else BashShellArgs)

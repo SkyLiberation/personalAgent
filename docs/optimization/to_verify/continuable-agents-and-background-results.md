@@ -4,7 +4,7 @@
 
 ## 1. 从用户结果确定范围
 
-**现有缺口可以从正式入口定位。** MS-Eval 的原题要求指定子 Agent 分别写入工作簿和演示文稿，同一个子 Agent 也可以承担两份文件。已有对照双方的文件均得 37/37。personalAgent 开启委派后的 Web 预检只发现可生成研究报告的 `gpt_researcher`，没有能在该工作区写文件的子执行者。预检未调用模型。此前真实 A2A 轨迹已经取得子报告，也出现过父级未交付；这是另一种失败。代码还显示，Conversation 等待本批所有动作返回，单个委派内部一直轮询到终态或超时。提前到达的结果尚不能推动下一次父模型决策。[原题与评分](../../../evals/MS-Eval/README.md) · [Web 能力预检](../../../.tmp/ms-delegation-20261201/personal-01/report.json) · [历史委派证据](../../vsDSH/2026-11-27-subagent-result-delivery.md) · [当前动作执行](../../../src/personal_agent/application/conversation/service.py)
+**现有缺口可以从正式入口定位。** MS-Eval 的原题要求指定子 Agent 分别写入工作簿和演示文稿，同一个子 Agent 也可以承担两份文件。已有对照双方的文件均得 37/37。personalAgent 开启委派后的 Web 预检只发现可生成研究报告的 `gpt_researcher`，没有能在该工作区写文件的子执行者。预检未调用模型。此前真实 A2A 轨迹已经取得子报告，也出现过父级未交付；这是另一种失败。代码还显示，Conversation 等待本批所有动作返回，单个委派内部一直轮询到终态或超时。提前到达的结果尚不能推动下一次父模型决策。[原题与评分](../../../evals/MS-Eval/README.md) · [Web 能力预检](../../../.tmp/ms-delegation-20261201/personal-01/report.json) · [历史委派证据](../../vsDSH/2026-11-27-subagent-result-delivery.md) · [当前动作执行](../../../src/personal_agent/application/conversation/tool_execution.py)
 
 **一个例子贯穿两项能力。** 用户要求两名助手分别核对两个供应商的退款条款，同时在后台汇总退款流水。甲先报告跨月退款的例外。父 Agent 可以一边等流水，一边把这条例外发回甲，要求补充原文。乙的结果可以先进入父会话。最后一项结果返回时，父 Agent 综合条款和金额，用户无需再发“继续”。每个来源分别标明已取得、未取得或无法判定的结果。
 
@@ -34,7 +34,7 @@
 | 子级归属、可用能力、每次激活的不可变提交绑定和执行结果 | 沿用 [AgentGateway](../../../src/personal_agent/agents/gateway.py)、[Agent 契约](../../../src/personal_agent/kernel/contracts/agent.py)和[子运行存储](../../../src/personal_agent/infra/storage/postgres_agent_run_store.py)。增加直接父子绑定和每次激活对同一子会话的引用。本地执行者组合现行 Conversation 决策能力 | Gateway 经能力端口提交到本地子会话或 A2A。运行存储拥有激活事实；子会话的消息、模型步骤与交付正文仍归 Journal |
 | 后台命令、执行状态和输出回执 | 在 [Bash Application](../../../src/personal_agent/application/bash_execution/service.py) 拆出接纳与执行；扩展既有 [Bash 执行端口](../../../src/personal_agent/application/bash_execution/ports.py)。Bash 作业句柄引用一条冻结的 Command，输出字节沿用 Artifact | 后台执行器取得已登记命令，写原执行记录。前台调用等待同一执行路径，仅返回时点不同 |
 | 结果应送给谁、是否已进入一次父决策、是否需要唤醒 | 在 `application/conversation` 增加窄的会话投递端口，具体操作为 `enqueue`、`claim_for_step`。扩展 [SQLite Journal](../../../src/personal_agent/infra/storage/sqlite_conversation_journal.py) 持有收件记录和消费位置；用户补充指令保持自身来源和权限 | 生产方投递结果引用。会话驱动器在步间领取，空闲时按持久记录唤醒。模型请求物化只读取已领取的输入 |
-| 用户目标、整体验收和对外答复 | 原父任务继续由 [Conversation](../../../src/personal_agent/application/conversation/service.py) 的适用核验与交付出口拥有。工作计划仍只表达业务进展 | 父模型决定是否补查、继续、报告缺口或交付；受理回执、子级报告和作业退出码各自只证明该阶段 |
+| 用户目标、整体验收和对外答复 | 原父任务继续由 [Conversation](../../../src/personal_agent/application/conversation/final_delivery.py) 的适用核验与交付出口拥有。工作计划仍只表达业务进展 | 父模型决定是否补查、继续、报告缺口或交付；受理回执、子级报告和作业退出码各自只证明该阶段 |
 
 [组合根](../../../src/personal_agent/orchestration/runtime.py) 装配本地子执行者、现有可选 A2A 适配器、Bash 后台执行器及会话驱动器。实现中按 Gateway、Bash、Journal 的端口组合工作，各自的领域模块无需导入另一个执行器。Web 生命周期负责启动、停止和恢复扫描；同一宿主可先承载这些工作，无需增加消息中间件、独立调度服务或全局事件总线。运维诊断沿用现有步骤与工具观测，额外关联父会话、源命令、子激活或作业、投递及消费步骤。
 

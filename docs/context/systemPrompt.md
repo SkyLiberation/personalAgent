@@ -4,15 +4,15 @@ Conversation 主模型的首条 `system` 消息由主决策模板、当前任务
 
 ## 首条系统消息的组成
 
-`DecisionRequestBuilder.build_decision_request()` 先生成本步的工具声明，再构造首条系统消息。运行时按下表顺序将区块拼成一条 `system` 消息。[请求构造](../../src/personal_agent/application/conversation/decision_request.py) · [主模板渲染](../../src/personal_agent/application/conversation/interaction_prompt.py)
+`DecisionRequestBuilder.build_decision_request()` 从[会话工具](../../src/personal_agent/application/conversation/session_tools.py)取得本步声明和对应指引，再按下表顺序将区块拼成一条 `system` 消息。[请求构造](../../src/personal_agent/application/conversation/decision_request.py) · [主模板渲染](../../src/personal_agent/application/conversation/interaction_prompt.py)
 
 | 顺序 | 区块 | 内容与出现条件 |
 | --- | --- | --- |
 | 1 | 主决策模板 `conversation.action` | 始终使用。说明交付、原生工具调用、输入边界、工具执行、证据和当前能力。展开顺序见下一节。 |
 | 2 | 当前任务的工作规则 | `conversation.analysis.direct_task` 说明如何从用户原话、历史和可见材料判断交付及约束。 |
 | 3 | 会话 Goal 的使用条件 | 本步可调用至少一个会话 Goal 工具时，追加 `conversation.goal.tool_guidance`，说明何时创建、继续工作或报告终态。 |
-| 4 | 后台工作说明 | 装配后台执行时追加 `conversation.deferred_work`，说明工作引用、结果和等待交接。 |
-| 5 | 本地团队协作 | 本步开放 `list_agents` 时，`conversation.team.policy` 说明并行分工、认领、通知、等待与负责人复核。 |
+| 4 | 后台工作说明 | 本步可用 `await_results` 时提供等待与交接指引。只有同时开放 Bash 时才提示后台命令。 |
+| 5 | 本地团队协作 | 本步开放 `list_agents` 时提供通信指引。任务板和两种等待操作都可用时采用完整协作指引。 |
 | 6 | 无人值守提示 | 测试模式追加 `conversation.test_mode`，说明何时继续取证，以及如何在普通答复正文交付结果和局限。 |
 
 中英文共享区块名称和构造顺序。Runtime 按部署语言从 Prompt Catalog 选取正文，各模板独立版本化。[中文 Conversation 模板](../../src/personal_agent/kernel/prompt_templates/conversation.py) · [英文 Conversation 模板](../../src/personal_agent/kernel/prompt_templates/en/conversation.py) · [测试模式模板](../../src/personal_agent/kernel/prompt_templates/result_feedback.py)

@@ -28,6 +28,7 @@ from personal_agent.kernel.config_models import (
     MCPToolConfig,
     ModelCapacityConfig,
     OpenAIConfig,
+    PluginProfile,
     PolicyConfig,
     SessionModelRouteConfig,
     SkillScopesConfig,
@@ -101,6 +102,7 @@ def settings_from_env(settings_cls: type):
         answer_result=AnswerResultConfig.model_validate_json(
             os.getenv("PERSONAL_AGENT_ANSWER_RESULT", '{}')
         ),
+        plugins=PluginProfile.model_validate_json(os.getenv("PERSONAL_AGENT_PLUGINS", "{}")),
         conversation_tools=ConversationToolProfile.model_validate_json(
             os.getenv("PERSONAL_AGENT_CONVERSATION_TOOLS", '{}')
         ),

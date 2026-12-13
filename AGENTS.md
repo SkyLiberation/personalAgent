@@ -35,7 +35,7 @@ personalAgent 是 Python 3.11+ 智能体 Runtime。工程围绕公开数据集�
 ### 2.3 按业务职责设计架构并完整落实
 
 - 按业务场景划分职责。同一规则和状态归同一模块，独立变化的职责通过契约协作。方案选择和新增复杂度须有[必要性依据](docs/devSpec/change-evidence.md#5-复杂度说明complexity-justification)。
-- 同一职责只保留一套现行设计与契约，迁移全部生产者、消费者和文档，删除旧路径；合法操作与适配器差异按 [ARC](docs/devSpec/architecture-ownership.md#11-同一职责采用唯一契约)界定。
+- 同一职责只保留一套现行设计与契约，迁移全部生产者、消费者和文档，删除旧路径；实现可按该契约替换并声明资源与存活边界，被替代说明只进历史落点；合法操作与适配器差异按 [ARC](docs/devSpec/architecture-ownership.md#11-同一职责采用唯一契约)界定。
 - 新结构有明确职责、正式入口、装配点、真实消费者和必要性依据，持久化事实有真实读写者。按 [ARC 可达性](docs/devSpec/architecture-ownership.md#7-生产可达性)检查，禁止为未来可能性预建结构。
 - 依赖方向为 `Interface -> Application Capability -> Domain/Product Aggregate`。Application 依赖 Port；外层实现 Port，在 Composition Root 装配。
 - 确定代码落点前，对照[现行架构](docs/architecture/README.md)说明职责、归属、依赖、复用和装配。开发、重构和评审沿用该分析。框架调整时先更新唯一设计，同轮同步实现、架构、检查和引用。[架构分析](docs/devSpec/architecture-ownership.md#81-设计阶段的架构分析)

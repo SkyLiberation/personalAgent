@@ -92,8 +92,8 @@ def _turn_notice(trace: InteractionTrace, *, waiting: bool, deferred_closed: boo
 
 def visible_message_drafts(trace: InteractionTrace, *, waiting: bool, deferred_closed: bool) -> tuple[MessageDraft, ...]:
     progress = _progress(trace)
-    originals = ((MessageDraft("request", "request", trace.messages[-1].content),)
-                 if trace.goal_round is None and trace.job_result is None and trace.messages[-1].role == "user" else ())
+    originals = ((MessageDraft("request", "request", original),)
+                 if (original := trace.initial_user_text) is not None else ())
     supplements = tuple(MessageDraft("supplement", f"supplement:{item.client_request_id}", item.text)
                         for item in trace.steering)
     replies = tuple(MessageDraft("question_reply", f"reply:{question.request_id}", question.answer)

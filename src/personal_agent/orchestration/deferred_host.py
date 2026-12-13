@@ -16,11 +16,12 @@ SessionScope = tuple[AuthenticatedPrincipal, SessionId]
 
 class DeferredHost:
     def __init__(self, *, ready: Callable[[], tuple[SessionScope, ...]],
-                 advance: Callable[[AuthenticatedPrincipal, SessionId], object], agents=None, bash=None) -> None:
+                 advance: Callable[[AuthenticatedPrincipal, SessionId], object], agents=None,
+                 start_jobs: Callable[[], None] | None = None) -> None:
         self._ready = ready
         self._advance = advance
         self._agents = agents
-        self._bash = bash
+        self._start_jobs = start_jobs
         self._stop = Event()
         self._wake = Event()
         self._worker: Thread | None = None
@@ -29,10 +30,11 @@ class DeferredHost:
     def start(self) -> None:
         if self._worker is not None:
             return
-        if self._bash is not None:
-            self._bash.start_background()
-        self._worker = Thread(target=self._run, name="deferred-work-driver", daemon=True)
-        self._worker.start()
+        if self._start_jobs is not None:
+            self._start_jobs()
+        worker = Thread(target=self._run, name="deferred-work-driver", daemon=True)
+        worker.start()
+        self._worker = worker
 
     def close(self) -> None:
         self._stop.set()
@@ -40,10 +42,6 @@ class DeferredHost:
         if self._worker is not None:
             self._worker.join()
         self._sessions.shutdown(wait=True, cancel_futures=True)
-        if self._agents is not None:
-            self._agents.shutdown()
-        if self._bash is not None:
-            self._bash.stop_background()
 
     def wake(self) -> None:
         self._wake.set()

@@ -2,7 +2,7 @@
 
 personalAgent 围绕公开任务开发智能体 Runtime。查某项能力怎样执行，从产品源码和架构进入。查为什么接入、在什么条件下有效，从公开数据集、双方运行轨迹和评分进入。主要能力参照是 DeepSeek Harness。[源码地图](architecture/code-map.md) · [公开数据集](evals/README.md) · [DeepSeek Harness 源码对照](vsDSH/README.md)
 
-工程约束见[开发规范](../AGENTS.md)，待验证方案见[候选索引](optimization/to_verify/README.md)。早期自建用例的结果按原版本查阅。[历史评测盘点](evals/02-current-case-inventory.md)
+工程约束见[开发规范](../AGENTS.md)，待验证方案见[候选索引](optimization/to_verify/README.md)。
 
 ## 目录分工
 

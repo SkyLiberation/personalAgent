@@ -20,25 +20,16 @@ from evals.longDS.run_longds_harness import write_record
 from evals.linux_product import IMAGE, linux_product
 from evals.mcp_harness_profile import ModelSettings, OUTPUT_LIMIT
 from evals.Toolathlon.runner import container, postgres_url, product_environment
-from personal_agent.application.conversation.session_inbox import submitted_turn_id
-from personal_agent.application.conversation.models import DelegatedTurnSource
 from personal_agent.adapters.web.auth import WEB_OWNER_PRINCIPAL
 from personal_agent.adapters.web.routes.conversation import ObservedTurnResponse
-from personal_agent.infra.storage.model_invocation_originals import (
-    FileModelInvocationOriginals,
-)
-from personal_agent.infra.storage.sqlite_conversation_journal import (
-    SqliteInteractionJournal,
-)
 from personal_agent.kernel.config_models import DeferredWorkConfig, ModelCapacityConfig
 from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal
+from .batch import CONVERSATION_WORKER_ACCESS, delivery_fields
 from .mcp_world import local_name, mcp_world
-from .batch import delivery_fields
+from .personal_roles import LEAD, role_evidence, worker_preset
 from .world import REVISION, episode
 
 TIMEOUT = 1200
-GROUPS = ("conversation_control", "delegation", "extensions", "bash")
-BASH_WIRE_NAME = "tool_bash"
 
 
 def environment(out, database, connector, model_env):
@@ -46,7 +37,10 @@ def environment(out, database, connector, model_env):
         out, postgres_url(database).replace("@127.0.0.1:", "@host.docker.internal:"),
         [connector.model_dump(mode="json")], model_env,
     )
+    preset = worker_preset({local_name(tool.remote_name) for tool in connector.tools})
     config = DeferredWorkConfig(
+        agent_presets=(preset,),
+        agent_preset=preset.id,
         local_agents=True,
         child_tokens=400_000,
         child_steps=16,
@@ -61,7 +55,8 @@ def environment(out, database, connector, model_env):
             update={"max_output_tokens": OUTPUT_LIMIT}
         ).model_dump_json(),
         PERSONAL_AGENT_DEFERRED_WORK=config.model_dump_json(),
-        PERSONAL_AGENT_CONVERSATION_TOOLS=json.dumps({"enabled_groups": GROUPS}),
+        PERSONAL_AGENT_CONVERSATION_TOOLS=LEAD.model_dump_json(),
+        PERSONAL_AGENT_ANSWER_RESULT="{}",
         PERSONAL_AGENT_PROMPT_LANGUAGE="en",
         PERSONAL_AGENT_INTERACTION_MAX_MODEL_TURNS="64",
         PERSONAL_AGENT_INTERACTION_MAX_TOTAL_TOKENS="1600000",
@@ -72,19 +67,8 @@ def environment(out, database, connector, model_env):
         PERSONAL_AGENT_SESSION_MODEL_ROUTES="[]",
     )
     write_record(out / "deferred-config.json", config.model_dump(mode="json"))
+    write_record(out / "lead-tools.json", LEAD.model_dump(mode="json"))
     return env
-
-
-def child_activations(trace):
-    for item in trace["inputs"]:
-        if (
-            item.get("capability_id") not in {"start_agent", "send_to_agent"}
-            or item.get("status") != "succeeded"
-        ):
-            continue
-        data = item["payload"].get("data")
-        if isinstance(data, dict) and data.get("status") == "accepted":
-            yield data["activation_ref"]["id"], data["child_ref"]
 
 
 def outcome_work(base, owner, session, origin):
@@ -102,68 +86,6 @@ def outcome_work(base, owner, session, origin):
     return items
 
 
-def child_evidence(out, principal, session, activations):
-    """Read the run's local evidence because the public Web view hides child sessions."""
-    root = out / "product-data" / "conversation_journal"
-    journal = SqliteInteractionJournal(root)
-    originals = FileModelInvocationOriginals(root)
-    helpers, wire_tools, bash_inventories = {}, {}, {}
-    for activation, child in activations.items():
-        trace = journal.get(submitted_turn_id(principal, child, activation))
-        if trace is None:
-            continue
-        source = trace.input_source
-        if (
-            not isinstance(source, DelegatedTurnSource)
-            or source.activation_id != activation
-            or source.child_session_id != child
-            or source.parent.session_id != session
-            or source.parent.principal != principal
-        ):
-            raise ValueError("Child turn does not match the accepted delegation")
-        write_record(out / f"{trace.turn_id}.trace.json", trace.model_dump(mode="json"))
-        helpers[activation] = [
-            item.capability_id
-            for item in trace.inputs
-            if getattr(item, "status", None) == "succeeded"
-            and getattr(item, "capability_id", "").startswith("mcp__swarmbench__")
-        ]
-        inventories, bash = set(), set()
-        for decision in trace.model_decisions:
-            for attempt in decision.attempts:
-                if not attempt.dispatched:
-                    continue
-                raw = originals.read_wire_request(
-                    trace.turn_id, decision.invocation_id, attempt.attempt_id
-                )
-                if (
-                    raw is None
-                    or sha256(raw.encode()).hexdigest() != attempt.wire_request_sha256
-                ):
-                    raise ValueError("Missing or inconsistent child wire request")
-                names = {
-                    tool["function"]["name"]
-                    for tool in json.loads(raw).get("tools", [])
-                }
-                bash.add(BASH_WIRE_NAME in names)
-                inventories.add(
-                    tuple(
-                        sorted(
-                            name
-                            for name in names
-                            if name.startswith("mcp__swarmbench__")
-                        )
-                    )
-                )
-        wire_tools[activation] = sorted(inventories)
-        bash_inventories[activation] = sorted(bash)
-    return {
-        "successful_child_tools": helpers,
-        "child_wire_environment_tools": wire_tools,
-        "child_wire_bash_visible": bash_inventories,
-    }
-
-
 def run_conversation(base, owner, prompt, out, session, *, timeout=TIMEOUT, on_delivery=None):
     body = EvalTurnRequest(
         session_id=session,
@@ -176,9 +98,6 @@ def run_conversation(base, owner, prompt, out, session, *, timeout=TIMEOUT, on_d
     receipt = response.raise_for_status().json()
     write_record(out / "input-receipt.json", receipt)
     origin = receipt["bound_turn_id"]
-    activations = {}
-    settled = set()
-    archived = set()
     deadline = monotonic() + timeout
     while monotonic() < deadline:
         try:
@@ -197,14 +116,6 @@ def run_conversation(base, owner, prompt, out, session, *, timeout=TIMEOUT, on_d
             sleep(2)
             continue
         origin = origin or turns[0]["turn_id"]
-        for turn in turns:
-            key = (turn["turn_id"], turn["revision"])
-            if turn["disposition"] == "pending" or key in archived:
-                continue
-            trace = request(base, turn_path(turn["turn_id"]), api_key=owner, timeout=30)
-            write_record(out / f"{turn['turn_id']}.trace.json", trace)
-            archived.add(key)
-            activations.update(child_activations(trace))
         latest = turns[-1]
         if latest["disposition"] not in {"pending", "waiting_results"}:
             # The product's answer gate already waits for unfinished child activations.
@@ -220,9 +131,9 @@ def run_conversation(base, owner, prompt, out, session, *, timeout=TIMEOUT, on_d
     if origin:
         items = outcome_work(base, owner, session, origin)
         settled = {
-            i["work"]["id"]
+            i["work"]["id"]: i["status"]
             for i in items
-            if i["kind"] == "work" and i["state"] == "claimed"
+            if i["kind"] == "work" and i["work"]["kind"] == "activation" and i["state"] == "claimed"
         }
         write_record(out / "task-outcome.json", items)
     else:
@@ -230,10 +141,8 @@ def run_conversation(base, owner, prompt, out, session, *, timeout=TIMEOUT, on_d
             "disposition": "input_not_bound",
             "answer": "",
             "failure": None,
-            "child_activations": {},
             "claimed_results": [],
-            "successful_child_tools": {},
-            "child_wire_environment_tools": {},
+            "successful_results": [],
         }
     # Collect all root turns, including a still-running turn at the deadline.
     for turn in request(
@@ -241,15 +150,14 @@ def run_conversation(base, owner, prompt, out, session, *, timeout=TIMEOUT, on_d
     ):
         trace = request(base, turn_path(turn["turn_id"]), api_key=owner, timeout=30)
         write_record(out / f"{turn['turn_id']}.trace.json", trace)
-        activations.update(child_activations(trace))
         if AuthenticatedPrincipal.model_validate(trace["principal"]) != WEB_OWNER_PRINCIPAL:
             raise ValueError("Root observation does not belong to the Web owner")
     return {
         "disposition": latest["disposition"],
         "answer": answer,
         "failure": latest.get("failure"),
-        "child_activations": activations,
         "claimed_results": sorted(settled),
+        "successful_results": sorted(key for key, status in settled.items() if status == "succeeded"),
     }
 
 
@@ -291,6 +199,13 @@ def run(args):
                     "session": session,
                     "model": model.model,
                     "entry": "Conversation Web",
+                    "tool_access": CONVERSATION_WORKER_ACCESS,
+                    "timeout_seconds": TIMEOUT,
+                    "limits": {name: value for name, value in env.items()
+                               if name.startswith("PERSONAL_AGENT_INTERACTION_MAX_")},
+                    "output_tokens": OUTPUT_LIMIT,
+                    "adapter_sha256": {name: sha256(Path(__file__).with_name(name).read_bytes()).hexdigest()
+                                       for name in ("personal.py", "personal_roles.py", "world.py", "mcp_world.py", "batch.py")},
                     "image": subprocess.check_output(
                         ["docker", "image", "inspect", IMAGE, "--format", "{{.Id}}"], text=True,
                     ).strip(),
@@ -302,7 +217,7 @@ def run(args):
             )
             elapsed = None
             try:
-                with linux_product(out, env, session, timeout=TIMEOUT) as (base, process):
+                with linux_product(out, env, session, timeout=TIMEOUT) as (base, process, _):
                     if not wait_for_product(base, process, 60):
                         raise RuntimeError("Conversation Web failed to start")
                     owner = env["PERSONAL_AGENT_WEB_OWNER_KEY"]
@@ -337,28 +252,17 @@ def run(args):
                     out / "cleanup-failure.json",
                     {"exception": type(exc).__name__, "detail": str(exc)},
                 )
-        result.update(child_evidence(out, WEB_OWNER_PRINCIPAL, session, result["child_activations"]))
+        result.update(role_evidence(out, WEB_OWNER_PRINCIPAL, session, result, expected))
         return save_report(
-            out, args.instance, model.model, result, elapsed, grader, expected
+            out, args.instance, model.model, result, elapsed, grader
         )
 
 
-def save_report(out, instance, model, result, elapsed, grader, expected):
+def save_report(out, instance, model, result, elapsed, grader):
     answer = result.pop("answer")
     (out / "answer.txt").write_text(answer, encoding="utf-8")
     grade = grader.evaluate(instance, answer)
     write_record(out / "grade.json", grade)
-    inventories = set()
-    initial = None
-    for path in sorted(
-        (out / "sdk").glob("*.http.request.json"),
-        key=lambda f: f.stat().st_mtime_ns,
-    ):
-        body = json.loads(path.read_bytes())
-        names = tuple(sorted(t["function"]["name"] for t in body.get("tools", [])))
-        inventories.add(names)
-        if initial is None:
-            initial = names
     responses = [
         json.loads(path.read_bytes()).get("response") or {}
         for path in (out / "sdk").glob("*.candidate.response.json")
@@ -369,9 +273,6 @@ def save_report(out, instance, model, result, elapsed, grader, expected):
         "model": model,
         "wall_seconds": round(elapsed, 3),
         **result,
-        "wire_inventories": sorted(inventories),
-        "root_environment_tools": sorted(expected.intersection(initial or ())),
-        "root_wire_bash_visible": BASH_WIRE_NAME in (initial or ()),
         "finish_reason": result["disposition"],
         "completed": result["disposition"] == "answer" and bool(answer),
         "model_usage_events": len(usages),
@@ -379,6 +280,10 @@ def save_report(out, instance, model, result, elapsed, grader, expected):
         **delivery_fields(out, grade, answer),
         **{k: v for k, v in grade.items() if k != "evaluation_details"},
     }
+    report["orchestration_passed"] = (
+        report["completed"] and report["role_isolation_verified"]
+        and report["child_activations_settled"] and report["child_environment_success"]
+    )
     write_record(out / "report.json", report)
     checksums = {}
     for path in [
@@ -392,7 +297,7 @@ def save_report(out, instance, model, result, elapsed, grader, expected):
             checksums[path.name] = file_digest(f, "sha256").hexdigest()
     write_record(out / "checksums.json", checksums)
     print(out / "report.json")
-    return report["completed"] and grade["task_score"] == 1
+    return report["orchestration_passed"] and grade["task_score"] == 1
 
 
 def source_digest() -> str:

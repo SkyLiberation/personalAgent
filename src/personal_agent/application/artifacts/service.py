@@ -11,7 +11,7 @@ from typing import Any, BinaryIO
 
 from pydantic import TypeAdapter
 
-from personal_agent.application.capture.utils import (
+from personal_agent.application.artifacts.upload import (
     normalize_upload_filename,
     source_type_from_upload,
 )

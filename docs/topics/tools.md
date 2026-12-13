@@ -18,7 +18,15 @@ Application Service
 
 工具定义拥有参数、执行绑定、治理属性以及结果校验和渲染。Application 服务拥有业务写入、确认及领域不变量。组合根在 [orchestration/runtime.py](../../src/personal_agent/orchestration/runtime.py)装配真实服务、注册表、Policy 和持久化适配器。
 
-普通工具注册已有执行定义即可进入会话投影。组合根为 Skill、文件读取、MCP 加载器和工作区确认注册各自的会话处理方式。步骤声明保存其版本与物理绑定，目录指引从当步动作筛选。缺原版本时按原调用 ID 拒绝。Bash、Artifact 写入和检索实验的请求登记、期限和恢复由各自策略处理。[组合根装配](../../src/personal_agent/orchestration/conversation_tools.py) · [步骤契约](../../src/personal_agent/application/conversation/tool_step.py) · [持久执行](../../src/personal_agent/application/conversation/durable_tools.py)
+[模块装配](../architecture/code-map.md#受信任模块装配)期间，普通工具工厂返回 [PluginContribution](../../src/personal_agent/orchestration/conversation_tools.py)，只需在 `ToolGroup.definitions` 中声明工具。需要步骤处理、模型指引或持久执行时，在同一处登记相应行为。父子会话分开绑定，装配本身不授予权限。子会话访问本地工具还要满足该定义的委派规则。例如 [Bash 授权](../../src/personal_agent/application/conversation/bash_authorization.py)只允许获授权的前台操作。结果轮只接受显式登记的只读工具，包括文件读取、作业列表和输出。会话在生成步骤声明和派发前核对当前授权。步骤保存处理器版本与物理绑定，缺原版本时按原调用 ID 拒绝。MCP 加载器按会话当前目录装配，工作区确认和控制操作使用各自的本地入口。[步骤契约](../../src/personal_agent/application/conversation/tool_step.py) · [装配决定](../adr/0087-plugin-runtime.md)
+
+[持久策略](../../src/personal_agent/application/conversation/tools/)构造 Bash、Artifact 写入、工作区编辑和检索实验的类型化请求，按各自规则处理期限和恢复。[通用受理](../../src/personal_agent/application/conversation/tool_admission.py)在同一次日志更新中核对原决定、作用域、操作绑定和接手区间。首次受理时调用策略冻结输入，重复受理核对已存请求。[受理记录](../../src/personal_agent/application/conversation/records/)保留受理身份和该操作的执行事实。会话读取各记录提供的未结清、预占、资源和压缩保留范围。已有执行是否未决独立于当前工具是否可见。恢复时找不到原策略会拒绝继续。
+
+[Bash 工厂](../../src/personal_agent/tools/bash.py)按作业提交端口生成参数。[会话投影](../../src/personal_agent/application/conversation/tools/bash.py)核对执行器可用性、权限与预算，再附上当前读写范围。沙箱不可用时不向模型声明 Bash，也不发布 Skill 脚本输入目录。仍按原定义和命令核对已派发操作。作业控制独立于新进程启动，配置了作业服务时仍可查询和取消已有作业。
+
+[作业工具](../../src/personal_agent/tools/jobs.py)使用查询、取回和取消端口。显式取回的版本保存在 `consumed_notice`，推送给会话的版本保存在 `deferred_notice`。两者均沿原投递标识结清，内部通知不进入模型结果。[执行边界决定](../adr/0086-capability-records.md)
+
+[Web 装配](../../src/personal_agent/orchestration/web.py)分别选择一个正文读取实现和一个可选的搜索实现。关闭搜索后仍可按授权读取指定网址。
 
 模型原生动作由 `model_actions.py` 投影和解码。Plan Mode 用 `exit_plan_mode` 提交完整方案给用户审阅，Todo 用 `todo_write` 更新任务进度。派发时可记录当前活动项的固定版本引用。组合根分别装配每项本地控制。声明和处理方式绑定本步，控制结果由 Conversation 提交。主循环也接受合法的 assistant 正文，回答模块统一生成 `FinalMessage`。[动作源码](../../src/personal_agent/application/conversation/model_actions.py) · [Plan 与 Todo 契约](../adr/0075-plan-mode-and-todo.md) · [原生交互协议](../adr/0045-native-intent-loop-and-recorded-model-output.md)
 
@@ -111,4 +119,4 @@ Gateway 通过 `PolicyEvaluator` 获取并审计决定。只有 `allow` 才进�
 
 ## 证据入口
 
-工具选择、参数、曝光、授权和错误恢复分别按 [QLT](../devSpec/quality-security.md#1-测试职责与覆盖)选择真实 E2E 检查点或 Offline Eval；历史单元测试只读保留。当前用例与结果由[评测盘点](../evals/02-current-case-inventory.md)拥有，待验证方案见[候选索引](../optimization/to_verify/README.md)。
+工具选择、参数、曝光、授权和错误恢复分别按 [QLT](../devSpec/quality-security.md#1-测试职责与覆盖)选择真实 E2E 检查点或 Offline Eval；历史单元测试只读保留。待验证方案见[候选索引](../optimization/to_verify/README.md)。

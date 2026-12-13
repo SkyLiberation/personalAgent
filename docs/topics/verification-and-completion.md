@@ -46,7 +46,7 @@ Conversation 根据任务使用已读取的附件、网页和获准工具结果�
 
 **Verification 通过表示判断主体对当前候选给出了允许交付的判断，不能当作语义必然正确的证明。** Completion 检查任务契约所需的执行事实、适用判断及产物是否成立，并绑定当前交付；它不独立解释任意自然语言目标。普通直接回答使用 Conversation 的结果契约。
 
-当前门禁分布在 [ConversationService](../../src/personal_agent/application/conversation/service.py) 和[检索实验交付](../../src/personal_agent/application/conversation/research_delivery.py)等责任入口。下列关系分别证明各自边界：
+当前门禁分布在 [最终交付](../../src/personal_agent/application/conversation/final_delivery.py) 和[检索实验交付](../../src/personal_agent/application/conversation/research_delivery.py)等责任入口。下列关系分别证明各自边界：
 
 - 外置结果是否补读由模型依据任务决定。实际返回的窗口提供可定位证据，逐份检查是否已读的交付条件已退役。[会话文件契约](../context/tool.md#会话文件替换决定)
 - 会话 Goal 服务校验作用域、版本和阶段迁移，主模型报告完成或阻塞。[会话 Goal 决定](../adr/0066-session-goal.md)

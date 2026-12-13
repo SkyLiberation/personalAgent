@@ -65,7 +65,7 @@ def personal(out: Path, config: MCPServerConfig, model_env: Path, model: ModelSe
             budget = settings.budget
             if ((budget.max_model_turns, budget.max_total_tokens, budget.max_concurrency, budget.max_tool_calls)
                     != (BUDGET.max_model_steps, BUDGET.max_total_tokens, 1, None)
-                    or settings.session_goal_enabled or settings.session_event_hooks or settings.structured.model != model.model
+                    or settings.session_goal_enabled or settings.observers or settings.plugins.extensions or settings.structured.model != model.model
                     or settings.structured.provider_host != urlsplit(model.base_url).hostname):
                 raise ValueError("Unexpected Web model, budget, session Goal or verification hooks")
             expected = {mcp_tool_name(config.server_id, tool.remote_name) for tool in config.tools}

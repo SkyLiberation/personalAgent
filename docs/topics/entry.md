@@ -161,4 +161,4 @@ SSE 先提供一致快照，再按会话提交位置发送增量。已认证客�
 
 ## 证据与后续准入
 
-当前已执行的用户结果与限制见[评测盘点](../evals/02-current-case-inventory.md)。待验证方案见[候选索引](../optimization/to_verify/README.md)。入口能力列表描述现有调用路径。
+待验证方案见[候选索引](../optimization/to_verify/README.md)。入口能力列表描述现有调用路径。

@@ -22,7 +22,7 @@ from evals.conversation_http import (
 from evals.deepseek_runtime import native_runtime
 from evals.longDS.run_longds_harness import write_record
 from evals.mcp_harness_profile import ModelSettings, OUTPUT_LIMIT, model_provider
-from evals.SwarmBench.personal import GROUPS, child_activations, source_digest
+from evals.SwarmBench.personal import source_digest
 from evals.SwarmBench.run import DSH, HARNESS, SDK_VERSION
 from evals.Toolathlon.runner import container, postgres_url, product_environment
 from personal_agent.kernel.config_models import DeferredWorkConfig, ModelCapacityConfig
@@ -32,6 +32,7 @@ from personal_agent.infra.storage.sqlite_conversation_journal import (
     SqliteInteractionJournal,
 )
 from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal
+from .evidence import child_activations
 from .workspace import schemas
 
 HERE = Path(__file__).resolve().parent
@@ -69,7 +70,9 @@ def personal(out, root, port, token, args):
                 child_tokens=400000,
                 deadline_seconds=TIMEOUT,
             ).model_dump_json(),
-            PERSONAL_AGENT_CONVERSATION_TOOLS=json.dumps({"enabled_groups": GROUPS}),
+            PERSONAL_AGENT_CONVERSATION_TOOLS=json.dumps({
+                "enabled_groups": ["conversation_control", "delegation", "extensions", "bash"],
+            }),
             PERSONAL_AGENT_PROMPT_LANGUAGE="en",
             PERSONAL_AGENT_INTERACTION_MAX_MODEL_TURNS="64",
             PERSONAL_AGENT_INTERACTION_MAX_TOTAL_TOKENS="1600000",
@@ -91,7 +94,7 @@ def personal(out, root, port, token, args):
         with product(
             out,
             env,
-            environment_tools=HERE / "product_tools.py",
+            plugins=("clawarena",),
             shutdown_timeout_seconds=60,
         ) as (
             base,

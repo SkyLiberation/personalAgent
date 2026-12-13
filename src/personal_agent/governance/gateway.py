@@ -3,18 +3,17 @@ from __future__ import annotations
 import logging
 import time
 from collections.abc import Callable
-from concurrent.futures import Future, ThreadPoolExecutor
-from dataclasses import dataclass, field, replace
-from datetime import UTC, datetime
+from dataclasses import dataclass, field
 from itertools import count
 from time import perf_counter
 from typing import Any
 
+from personal_agent.capabilities.events import CapabilityEvents, ToolExecution
 from personal_agent.capabilities.contracts.grants import AtomicCapabilityGrant, ProcedureNodeGrant
 from personal_agent.governance.policy import PolicyEngine
 from personal_agent.capabilities.contracts.interaction import InteractionToolCallValidation
 from personal_agent.kernel.contracts.derivation import canonical_digest
-from personal_agent.governance.tool_attempt import ToolAttempt
+from personal_agent.governance.tool_pipeline import Attempt, Dispatch, ToolPipeline, ToolPolicies
 from personal_agent.kernel.contracts.policy import (
     PolicyDecision,
     PolicyDecisionEvent,
@@ -39,15 +38,10 @@ from personal_agent.kernel.observability import (
 )
 from personal_agent.kernel.prompt_registry import PromptCatalog
 from personal_agent.kernel.prompts import DEFAULT_PROMPTS
-from personal_agent.kernel.rate_limit import InMemoryRateLimiter
 from personal_agent.tools.base import tool_failure, tool_invocation_event, url_allowed
 
 logger = logging.getLogger(__name__)
 
-
-def _report_late_failure(future: Future) -> None:
-    if not future.cancelled() and (error := future.exception()) is not None:
-        logger.error("late tool attempt failed to settle (%s)", type(error).__name__)
 
 _EXTERNAL_NETWORK_EFFECTS = frozenset({"external_network", "send_external"})
 
@@ -79,14 +73,6 @@ class _PolicyViolation:
     kind: ToolErrorKind = "permission"
 
 
-@dataclass(slots=True)
-class _Dispatch:
-    output: ToolArtifact
-    timed_out: bool = False
-    rate_limited: bool = False
-    caller_timeout: ToolCallerTimeout | None = None
-
-
 class ToolGateway:
     """Authorize and execute one already selected tool definition."""
 
@@ -96,21 +82,21 @@ class ToolGateway:
         *,
         policy_engine: PolicyEvaluator | None = None,
         policy_decisions: PolicyDecisionRecorder | None = None,
+        capability_events: CapabilityEvents | None = None,
+        policies: ToolPolicies = ToolPolicies(),
         prompts: PromptCatalog = DEFAULT_PROMPTS,
         authorize_dispatch: Callable[[ToolDefinition, dict[str, Any], ToolGatewayContext], bool] | None = None,
     ) -> None:
+        self._events = capability_events or CapabilityEvents()
         self._prompts = prompts
         self._authorize_dispatch = authorize_dispatch
         self.audit_sink = audit_sink
         self._policy = policy_engine or PolicyEngine(prompts=prompts)
         self._policy_decisions = policy_decisions or PolicyDecisionRecorder()
-        self._rate_limiter = InMemoryRateLimiter()
-        self._executor = ThreadPoolExecutor(max_workers=8, thread_name_prefix="tool-gateway")
-        self._entry_writer = ThreadPoolExecutor(max_workers=1, thread_name_prefix="tool-audit-entry")
+        self._pipeline = ToolPipeline(prompts, self._events, policies)
 
     def close(self) -> None:
-        self._executor.shutdown(wait=False, cancel_futures=True)
-        self._entry_writer.shutdown(wait=False)
+        self._pipeline.close()
 
     def invoke(
         self,
@@ -121,6 +107,17 @@ class ToolGateway:
         grant: AtomicCapabilityGrant | ProcedureNodeGrant | None = None,
         approval: ApprovedToolDispatch | None = None,
     ) -> dict[str, Any]:
+        output = self._events.invoke(
+            ToolExecution(context.execution_scope, context.tool_call_id, definition.name),
+            lambda: self._invoke(definition, args, context, grant, approval),
+            succeeded=lambda result: result.ok,
+        )
+        return output.model_dump(mode="json")
+
+    def _invoke(
+        self, definition: ToolDefinition, args: dict[str, Any], context: ToolGatewayContext,
+        grant: AtomicCapabilityGrant | ProcedureNodeGrant | None, approval: ApprovedToolDispatch | None,
+    ) -> ToolArtifact:
         confirmed = False
         approval_error = None
         if approval is not None:
@@ -131,12 +128,7 @@ class ToolGateway:
             if not confirmed:
                 approval_error = _PolicyViolation("原批准的工具、参数、策略或执行范围已变化。")
         started = perf_counter()
-        timeout = definition.governance.timeout_seconds
-        if timeout is not None:
-            deadline = started + timeout
-            if context.deadline is not None:
-                deadline = min(deadline, context.deadline)
-            context = replace(context, deadline=deadline)
+        context = self._pipeline.with_deadline(definition, context, started)
         scope = context.execution_scope
         call = ToolAuditCall(
             tool_name=definition.name, binding=definition.binding, tool_call_id=context.tool_call_id,
@@ -151,23 +143,21 @@ class ToolGateway:
             )
         )
         if violation is not None:
-            dispatch = _Dispatch(tool_failure(violation.message, error_kind=violation.kind))
+            dispatch = Dispatch(tool_failure(violation.message, error_kind=violation.kind))
         else:
             try:
                 arguments = definition.validate_arguments(args)
             except Exception as exc:
-                dispatch = _Dispatch(tool_failure(str(exc)[:500], error_kind="invalid_param"))
+                dispatch = Dispatch(tool_failure(str(exc)[:500], error_kind="invalid_param"))
             else:
                 dispatch = self._dispatch(definition, arguments, context, audit_id=audit_id, confirmed=confirmed)
 
         output = dispatch.output
-        validation_error = None
-        if output.ok or (definition.result_contract.renders_failure_data and output.data is not None):
-            try:
-                definition.result_contract.validate(output.data)
-            except Exception:
-                validation_error = f"工具 {definition.name} 的返回结果不符合声明的契约。"
-                output = tool_failure(validation_error, error_kind="invalid_result")
+        validation_error = self._pipeline.check(
+            ToolExecution(scope, context.tool_call_id, definition.name), definition, dispatch)
+        if validation_error is not None:
+            output = tool_failure(validation_error, error_kind="invalid_result").model_copy(
+                update={"dispatch_settled": output.dispatch_settled})
 
         self._record_invocation(
             definition, args, dispatch.output, call, audit_id, (perf_counter() - started) * 1000,
@@ -175,87 +165,36 @@ class ToolGateway:
             rate_limited=dispatch.rate_limited, confirmed=confirmed,
             result_validation_error=validation_error,
         )
-        return output.model_dump(mode="json")
+        return output
 
     def _dispatch(
         self, definition: ToolDefinition, arguments: Any, context: ToolGatewayContext, *,
         audit_id: int | None, confirmed: bool,
-    ) -> _Dispatch:
+    ) -> Dispatch:
         governance = definition.governance
         attempts = 0
         provider_timed_out = False
         while True:
-            remaining = None if context.deadline is None else context.deadline - perf_counter()
-            if remaining is not None and remaining <= 0:
-                return self._timeout(definition, attempts, ToolCallerTimeout(attempt_id=None, stopped_at=datetime.now(UTC)))
-            if self._is_rate_limited(definition, context):
-                output = tool_failure(
-                    self._prompts.render("tool_gateway.rate_limited", tool_name=definition.name),
-                    error_kind="transient",
-                )
-                return _Dispatch(output, timed_out=provider_timed_out, rate_limited=True)
-
-            attempt = ToolAttempt(self.audit_sink, audit_id, self._entry_writer)
-            if remaining is None:
-                output = attempt.run(definition, arguments, context)
-            else:
-                try:
-                    future = self._executor.submit(attempt.run, definition, arguments, context)
-                except RuntimeError:
-                    return _Dispatch(tool_failure("工具派发已关闭。", error_kind="not_executed"))
-                if not attempt.completed_by(future, context.deadline):
-                    timeout = attempt.stop_waiting()
-                    if not future.cancel():
-                        future.add_done_callback(_report_late_failure)
-                    return self._timeout(definition, attempts + int(timeout.attempt_id is not None), timeout)
-                if future.cancelled():
-                    return _Dispatch(tool_failure("工具派发已取消。", error_kind="not_executed"))
-                output = future.result()
-            if output is None:
-                return self._timeout(definition, attempts, attempt.stop_waiting())
+            dispatch = self._pipeline.execute(
+                Attempt(definition, context, attempts, provider_timed_out), arguments, self.audit_sink, audit_id)
+            if dispatch.rate_limited or dispatch.caller_timeout is not None or dispatch.policy_error is not None:
+                return dispatch
+            output = dispatch.output
             attempts += 1
-            provider_timed_out |= attempt.provider_timed_out
+            provider_timed_out = dispatch.timed_out
             if (
                 output.ok or output.error_kind != "transient"
                 or confirmed or not governance.retry_safe or attempts > governance.max_retries
             ):
-                return _Dispatch(output, timed_out=provider_timed_out)
+                return dispatch
             backoff = governance.retry_backoff_seconds * attempts
             if context.deadline is not None and perf_counter() + backoff >= context.deadline:
-                return _Dispatch(output, timed_out=provider_timed_out)
+                return dispatch
             if backoff > 0:
                 time.sleep(backoff)
             violation = self._validate_policy(definition, context, confirmed=confirmed)
             if violation is not None:
-                return _Dispatch(tool_failure(violation.message, error_kind=violation.kind), timed_out=provider_timed_out)
-
-    def _timeout(
-        self, definition: ToolDefinition, attempts: int, timeout: ToolCallerTimeout,
-    ) -> _Dispatch:
-        in_progress = timeout.attempt_id is not None
-        kind: ToolErrorKind = "transient"
-        if attempts == 0:
-            kind = "not_executed"
-        elif in_progress and definition.governance.business_effect != "read":
-            kind = "unknown"
-        output = tool_failure(
-            self._prompts.render(
-                "tool_gateway.timed_out", tool_name=definition.name,
-                seconds=definition.governance.timeout_seconds,
-            ),
-            error_kind=kind,
-        )
-        if in_progress:
-            output = output.model_copy(update={"dispatch_settled": False})
-        return _Dispatch(output, timed_out=True, caller_timeout=timeout)
-
-    def _is_rate_limited(self, definition: ToolDefinition, context: ToolGatewayContext) -> bool:
-        limit = definition.governance.rate_limit_per_minute
-        if limit is None or limit <= 0:
-            return False
-        subject = context.execution_scope.principal.principal_id
-        key = f"{definition.binding.operation_id}:{subject}"
-        return not self._rate_limiter.allow(key, limit=limit)
+                return Dispatch(tool_failure(violation.message, error_kind=violation.kind), timed_out=provider_timed_out)
 
     def interaction_preflight(
         self, definition: ToolDefinition, args: dict[str, Any], context: ToolGatewayContext,

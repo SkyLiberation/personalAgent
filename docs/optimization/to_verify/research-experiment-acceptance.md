@@ -1,6 +1,6 @@
 # 研究实验请求与验收 Spec
 
-问题编号：`KNOWLEDGE-DECISION-DELIVERY-001`。本文拥有 SciFact 实验的自然请求、R 需求、E1／P1／E2／E3 与反事实、评分及收益判据。执行协议见[受限检索实验](research-experiment-protocol.md)，正式命令与成绩分别由运行入口和评测盘点拥有；资格准备与历史结果见[评分及交付记录](verify_results/research-evaluation-and-delivery.md)。
+问题编号：`KNOWLEDGE-DECISION-DELIVERY-001`。本文拥有 SciFact 实验的自然请求、R 需求、E1／P1／E2／E3 与反事实、评分及收益判据。执行协议见[受限检索实验](research-experiment-protocol.md)，正式命令与成绩由运行入口拥有；资格准备与历史结果见[评分及交付记录](verify_results/research-evaluation-and-delivery.md)。
 
 ## 1. 用户请求、材料与需求
 

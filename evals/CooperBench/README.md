@@ -1,5 +1,7 @@
 # CooperBench 上的原生 Agent Team 对照
 
+运行 personalAgent 前，在仓库根执行 `uv sync --extra dev` 安装[评测插件](../plugins/pyproject.toml)。入口按名启用 `cooperbench`，由正式宿主向获准的会话提供 `repo_shell`。
+
 配对入口复用题面、断网工作区、命令执行桥和上游评分器。使用 `--agent personal` 通过 Conversation Web 装配本地 Agent Team，使用 `--agent deepseek` 通过 SDK 装配 Agent Teams。两个入口均不接收仓库名、题号或 feature 编号作为配置条件。
 
 本轮预定 Go task 26 和 Python task 43 的功能 1、2，每方每组一次。使用同一模型、上下文及最大输出 32768，每组 1200 秒，整个团队共享 64 步和 160 万 token。每次成员激活预留 16 步和 40 万 token，成员结束时按实际用量结算，最多四个活动成员、累计 64 次激活。给新成员预留后须给负责人剩至少一步和一个 token。两端都在模型步骤边界检查额度，单次已发出的模型响应可以越过停止线。
@@ -69,3 +71,28 @@ Python 的 personalAgent 曾在首个模型请求发出前遇到 Windows 长路�
 | Python dirty-equals，task 43，功能 1、2 | 两名子 Agent 分别认领 IsIP 与 IsMac，Lead 认领导出整合任务。三项均完成，共启动三个子会话。 | 2/2 | 触发累计 token 上限，`blocked`，无最终答复。总用时 719.73 秒 |
 
 两组封存的补丁均通过官方功能检查，根会话完成交付 1/2。可从 [运行总表](../../.tmp/cooperbench-team-20261209/report.json)、[Go 任务板](../../.tmp/cooperbench-team-20261209/go_chi_task/26/1-2/team.json)、[Python 任务板](../../.tmp/cooperbench-team-20261209/samuelcolvin_dirty_equals_task/43/1-2/team.json)核对。其余 650 个功能对仅核对题单。上游 `team3_all` 的 1,409 组三功能用例也可用相同入口收集，本轮未运行三功能样本。
+
+## 普通 subagent 对照臂（DeepSeek Harness）
+
+`--agent deepseek-subagent` 关闭同一 SDK 的 Team 模式，只保留普通 subagent 控制，用于在同一题、同一镜像、同一预算、同一评分器下隔离共享任务板与团队策略的贡献。该臂只改 `evals/CooperBench/` 内的适配，不修改 `evals/agents/deepseek-harness/` 源码。
+
+- **关闭方式**：同一个 `environment.mjs` 按 `config.team` 决定工具白名单与 `ctx.agentTeams.setEnabled`。该臂显式保存关闭选择，避免镜像 profile 的默认值影响结果；四个任务板工具同时从白名单移除。
+- **实发请求断言**：`harness.py` 在该臂反转为“实发请求不得出现四个任务板工具”，用来证明机制确实关闭。
+- **题头**：团队臂保持原题头不变；该臂去掉“通过共享任务板创建任务，由成员认领、更新和交接”，改为机制中立的分工说明。实际题面随每题 `prompt.txt` 归档。
+- **预算**：`team-budget.mjs` 只按会话来源预留与结算，与模式无关，两臂的步数、累计 token、激活与时限完全相同，本轮未扩大任何额度。
+- **比较边界**：两臂差异是“任务板工具 + 团队策略提示 + 题头中的任务板要求”整体，不能拆出其中单一环节；本入口没有单 agent（solo）对照，因此不能回答委派本身的价值。
+
+### 2026-12-11 定向样本
+
+两个定向用例各跑一次，使用 `--agent deepseek-subagent`、倍率 1、模型 `MiniMax-M3.1-Flash`、SDK `0.2.3-alpha.4` 与上游 `63b9d44`。两臂预算逐项相同；团队臂对照取自[共享预算对照归档](../../.tmp/cooperbench-shared-20261209/comparison.json)，其适配器代码身份与本次不同。
+
+| 用例 | 普通 subagent 臂 | 团队臂（同题归档） |
+| --- | --- | --- |
+| Go chi 26（1、2） | 2/2（3/3、1/1）；根会话 `blocked`；818.31 秒；计费 1,665,948 token / 55 步 | 2/2；根会话正常交付；271.48 秒；837,095 token / 46 步 |
+| dirty-equals 43（1、2） | 1/2（功能 1 为 60/61，功能 2 为 78/78）；根会话 `blocked`；361.88 秒；1,187,601 token / 64 步 | 2/2；根会话 `blocked`；719.73 秒；1,619,620 token / 62 步 |
+
+两次运行的实发请求均未出现任务板工具，`board_tasks` 为 0。Go chi 的根会话撞团队 token 上限，一个子会话撞成员 token 上限，另一个撞成员步数上限。dirty-equals 的根会话首轮撞团队 token 上限，随后三次续轮因额度或步数被拒，一个子会话撞成员步数上限。
+
+dirty-equals 功能 1 的失败是 `IsIP(6, netmask='fff0::')` 对 `::ffff:d273:1cc1` 判等，按评分输出属于实现层语义错误；本次未做逐轨迹的协调失败归因。两个用例各一次，只能作为机制级观察，不能据此推断任务板的总体收益。
+
+原始归档：[Go chi](../../.tmp/cooper-subagent-20261211-go/) · [dirty-equals](../../.tmp/cooper-subagent-20261211-py/)。`docs/problems/CooperBench/` 的 50 题总表未纳入该臂，因其尚无同范围覆盖。

@@ -1,107 +1,167 @@
-"""Composition of the Conversation behaviors that accompany tool declarations."""
+"""Build one deployment's definitions and bind scoped behavior per conversation."""
 
 from collections.abc import Callable
-from typing import Protocol
+from dataclasses import dataclass
+from functools import partial
 
-from personal_agent.application.conversation.artifact_read_tool import ArtifactReadContribution
-from personal_agent.application.conversation.control_tools import clarification_tool, restriction_tool
-from personal_agent.application.conversation.job_result_turns import BASH_JOB_OUTPUT_HANDLER
-from personal_agent.application.conversation.plan_mode_tools import exit_plan_mode_tool
-from personal_agent.application.conversation.mcp_loading import MCPToolLoading
-from personal_agent.application.conversation.models import InteractionTrace
-from personal_agent.application.conversation.ports import ConversationRevisionStore, InteractionArtifactPort, InteractionToolPort
-from personal_agent.application.conversation.session_goal import SessionGoalService
-from personal_agent.application.conversation.session_goal_tools import SESSION_GOAL_TOOLS, SessionGoalTools
-from personal_agent.application.conversation.skill_tool import SkillToolContribution
-from personal_agent.application.conversation.tool_step import CurrentToolCapabilities, HistoryResourceCheck, ToolStepHandler, ToolStepHandlers
-from personal_agent.application.conversation.todo_tools import todo_write_tool
-from personal_agent.application.conversation.workspace_changes import WorkspaceChangeService
-from personal_agent.application.conversation.workspace_file_tools import WorkspaceFileContribution
-from personal_agent.application.workspace.sandbox import WorkspacePolicies
-from personal_agent.application.delegation import ChildActivation
+from langchain_core.tools import BaseTool
+
+from personal_agent.application.conversation.agent_events import AgentExtension
+from personal_agent.application.conversation.control_tools import ControlTool
+from personal_agent.application.conversation.durable_tools import DurableToolPolicy, DurableTools
+from personal_agent.application.conversation.models import DelegatedTurnSource, InteractionTrace
+from personal_agent.application.conversation.ports import ConversationRevisionStore, InteractionToolPort
+from personal_agent.application.conversation.session_tools import SessionTools, SessionToolsFactory, ToolAccess
+from personal_agent.application.conversation.tool_step import (
+    ActionGuide,
+    CurrentToolCapabilities,
+    HistoryResourceCheck,
+    LocalCapability,
+    ToolGuidance,
+    ToolLoader,
+    ToolStepHandler,
+    ToolStepHandlers,
+)
+from personal_agent.governance import ToolExecutor
+from personal_agent.governance.registry import ToolDefinitionSource
 from personal_agent.kernel.contracts.tool import ConversationToolProfile, ToolDefinition
 from personal_agent.kernel.prompt_registry import PromptCatalog
-from personal_agent.orchestration.deferred_tool_access import DeferredToolAccess
-from personal_agent.orchestration.deferred_workspace import DeferredWorkspace
-from personal_agent.kernel.contracts.scope import ExecutionScope
+
+ChildGrant = Callable[[DelegatedTurnSource, str, object], bool]
+StepFactory = Callable[[HistoryResourceCheck | None], ToolStepHandler]
+CanAsk = Callable[[InteractionTrace], bool]
+ControlFactory = Callable[[CanAsk], ControlTool]
 
 
-class ToolDefinitionLookup(Protocol):
-    """Read-only access to the registered definition of one tool name."""
+@dataclass(frozen=True, slots=True)
+class ToolGroup:
+    definitions: tuple[BaseTool | ToolDefinition, ...]
+    step: ToolStepHandler | StepFactory | None = None
+    durable: DurableToolPolicy | None = None
+    guidance: ToolGuidance | None = None
+    child_grant: ChildGrant | None = None
+    result_reader: bool = False
+    inherits_read_only: bool = False
 
-    def get_definition(self, name: str) -> ToolDefinition | None: ...
+    @property
+    def names(self) -> frozenset[str]:
+        return frozenset(tool.name for tool in self.definitions)
 
+    def register(self, executor: ToolExecutor) -> None:
+        if self.durable is not None and self.durable.name not in self.names:
+            raise ValueError("持久策略缺少对应的工具定义")
+        for definition in self.definitions:
+            executor.register(definition)
+            if self.result_reader:
+                registered = executor.get_definition(definition.name)
+                if registered is None or registered.governance.business_effect != "read":
+                    raise ValueError("结果轮只允许登记只读操作")
 
-def bind_tool_step_handlers(
-    current: CurrentToolCapabilities, validate_history: HistoryResourceCheck | None, *,
-    tools: InteractionToolPort, journal: ConversationRevisionStore, prompts: PromptCatalog,
-    skill: SkillToolContribution | None, workspace: WorkspaceChangeService | None, profile: ConversationToolProfile,
-    session_goals: SessionGoalService | None = None, artifacts: InteractionArtifactPort | None = None,
-    workspace_files: WorkspaceFileContribution | None = None,
-    sandbox_policies: WorkspacePolicies | None = None,
-) -> ToolStepHandlers:
-    artifact_reads = ArtifactReadContribution(tools, journal, validate_history=validate_history, prompts=prompts)
-    mcp = MCPToolLoading(prompts)
-    handlers = [artifact_reads.handler, BASH_JOB_OUTPUT_HANDLER, mcp.handler(current)]
-    if workspace_files is not None:
-        handlers.append(workspace_files.handler)
-    if sandbox_policies is not None:
-        def project_bash(tool, trace, _platform):
-            scope = ExecutionScope(principal=trace.principal, session_id=trace.session_id, turn_id=trace.turn_id)
-            policy = sandbox_policies.resolve_bash(scope)
-            writable = ", ".join(root.logical_root for root in policy.roots if root.writable) or "—"
-            readonly = ", ".join(root.logical_root for root in policy.roots if not root.writable)
-            hint = prompts.render("bash_execution.sandbox_policy", mode=policy.mode, writable=writable, readonly=readonly)
-            return tool.model_copy(update={"description": f"{tool.description}\n\n{hint}"})
-
-        handlers.append(ToolStepHandler("bash_sandbox.v1", tool_names=frozenset({"bash"}), project=project_bash))
-    guides = []
-    if skill is not None:
-        handlers.append(skill.handler)
-        guides.append(skill.guidance)
-    local_capabilities = []
-    if session_goals is not None:
-        goals = SessionGoalTools(session_goals, journal, prompts)
-        handlers.append(goals.handler)
-        local_capabilities.extend(goals.capabilities)
-    if workspace is not None and profile.enables("workspace_changes"):
-        handlers.append(workspace.tool_handler(prompts))
-        local_capabilities.append(workspace.tool_capability)
-    guides.append(mcp.guidance)
-    controls = (
-        todo_write_tool(prompts, artifacts),
-        exit_plan_mode_tool(prompts),
-        clarification_tool(prompts),
-        restriction_tool(prompts),
-    )
-    handlers.extend(ToolStepHandler(control.key, control=control) for control in controls)
-    return ToolStepHandlers(tuple(handlers), guides=tuple(guides), project_loaders=mcp.project,
-                            local_capabilities=tuple(local_capabilities))
+    def bind_step(self, validate_history: HistoryResourceCheck | None) -> ToolStepHandler | None:
+        handler = self.step(validate_history) if callable(self.step) else self.step
+        if handler is not None and not handler.tool_names <= self.names:
+            raise ValueError("工具步骤只能处理本次装配的定义")
+        return handler
 
 
-def bind_parent_tool_access(
-    *, tools: ToolDefinitionLookup, workspace: DeferredWorkspace, session_goals: SessionGoalService | None,
-) -> Callable[[InteractionTrace, str, dict | None], bool]:
-    """A shared workspace limits the parent turn to granted tools and web session-goal tools."""
-
-    def parent_tool_access(trace: InteractionTrace, name: str, _arguments: dict | None) -> bool:
-        if name in SESSION_GOAL_TOOLS:
-            return session_goals is not None and trace.source_platform == "web"
-        definition = tools.get_definition(name)
-        return definition is not None and workspace.allows_parent(definition)
-
-    return parent_tool_access
+LocalOperations = tuple[ToolStepHandler, tuple[LocalCapability, ...]]
 
 
-def bind_child_tool_access(
-    activation: ChildActivation, checkpoint: Callable[[InteractionTrace | None], None], *,
-    tools: ToolDefinitionLookup, access: DeferredToolAccess,
-) -> Callable[[InteractionTrace, str, dict | None], bool]:
-    """A child activation reaches only tools covered by its current grant, after its lease checkpoint."""
+@dataclass(frozen=True, slots=True)
+class PluginContribution:
+    """One trusted provider's ordered declarations. Nothing is installed during construction."""
 
-    def child_tool_access(trace: InteractionTrace, name: str, arguments: dict | None) -> bool:
-        checkpoint(trace)
-        definition = tools.get_definition(name)
-        return access.allows_child(activation, definition, arguments) if definition else False
+    tools: tuple[ToolGroup, ...] = ()
+    local: tuple[LocalOperations, ...] = ()
+    controls: tuple[ControlTool | ControlFactory, ...] = ()
+    action_guides: tuple[ActionGuide, ...] = ()
+    extensions: tuple[AgentExtension, ...] = ()
+    sources: tuple[ToolDefinitionSource, ...] = ()
 
-    return child_tool_access
+
+@dataclass(frozen=True, slots=True)
+class SessionContributions:
+    """Immutable bindings. Dynamic catalogs and caller grants are read again on each step."""
+
+    tools: InteractionToolPort
+    journal: ConversationRevisionStore
+    prompts: PromptCatalog
+    behaviors: tuple[ToolGroup, ...]
+    local: tuple[LocalOperations, ...]
+    controls: tuple[ControlTool | ControlFactory, ...]
+    loader: ToolLoader
+    action_guides: tuple[ActionGuide, ...]
+
+    @classmethod
+    def assemble(cls, plugins: list[PluginContribution], executor: ToolExecutor,
+                 journal: ConversationRevisionStore, prompts: PromptCatalog, loader: ToolLoader) -> "SessionContributions":
+        if any(not isinstance(plugin, PluginContribution) for plugin in plugins):
+            raise TypeError("插件工厂必须返回 PluginContribution")
+        groups = tuple(group for plugin in plugins for group in plugin.tools)
+        local = tuple(item for plugin in plugins for item in plugin.local)
+        if any(not handler.local or not capabilities for handler, capabilities in local):
+            raise ValueError("会话本地操作需要本地处理器和能力声明")
+        for group in groups:
+            group.register(executor)
+        for plugin in plugins:
+            for source in plugin.sources:
+                executor.register_source(source)
+        executor.seal(frozenset(name for handler, _ in local for name in handler.tool_names))
+        return cls(executor, journal, prompts, groups, local,
+                   tuple(control for plugin in plugins for control in plugin.controls), loader,
+                   tuple(guide for plugin in plugins for guide in plugin.action_guides))
+
+    def allows_child(self, source: DelegatedTurnSource, name: str, args: object) -> bool:
+        return any(item.child_grant is not None and name in item.names and item.child_grant(source, name, args)
+                   for item in self.behaviors)
+
+    def for_session(
+        self, profile: ConversationToolProfile, access: ToolAccess | None, *, child: bool
+    ) -> SessionToolsFactory:
+        behaviors = tuple(item for item in self.behaviors if not child or item.child_grant is not None)
+        return partial(
+            self._bind, profile=profile, access=access, behaviors=behaviors, local=() if child else self.local
+        )
+
+    def _bind(
+        self,
+        current: CurrentToolCapabilities,
+        validate_history: HistoryResourceCheck | None,
+        can_ask: CanAsk,
+        *,
+        profile: ConversationToolProfile,
+        access: ToolAccess | None,
+        behaviors: tuple[ToolGroup, ...],
+        local: tuple[LocalOperations, ...],
+    ) -> SessionTools:
+        handlers: list[ToolStepHandler] = []
+        for item in behaviors:
+            if (handler := item.bind_step(validate_history)) is not None:
+                handlers.append(handler)
+        handlers.extend(handler for handler, _ in local)
+        for factory in self.controls:
+            control = factory(can_ask) if callable(factory) else factory
+            handlers.append(ToolStepHandler(control.key, control=control))
+        guides = tuple(item.guidance for item in behaviors if item.guidance is not None)
+        registry = ToolStepHandlers(
+            tuple(handlers),
+            guides=guides,
+            action_guides=self.action_guides,
+            loader=self.loader,
+            current=current,
+            local_capabilities=tuple(capability for _, group in local for capability in group),
+        )
+        durable = DurableTools(
+            tuple(item.durable for item in behaviors if item.durable is not None), self.journal, self.prompts
+        )
+        inherited = frozenset(name for item in behaviors if item.inherits_read_only for name in item.names)
+        return SessionTools(
+            binding=profile,
+            handlers=registry,
+            port=self.tools,
+            durable=durable,
+            prompts=self.prompts,
+            access=access,
+            inherits_read_only=inherited,
+            result_readers=frozenset(name for item in behaviors if item.result_reader for name in item.names),
+        )

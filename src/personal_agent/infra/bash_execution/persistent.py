@@ -10,7 +10,7 @@ from time import monotonic
 from uuid import uuid4
 
 from personal_agent.application.bash_execution.models import (
-    BASH_DEFAULT_INPUTS_DIR, BashBackendOutcome, BashExecutionCommand, BashExecutionFact,
+    BASH_DEFAULT_INPUTS_DIR, BashBackendOutcome, BashExecSpec, BashExecutionFact,
     ErrorCode, ProcessStatus,
 )
 
@@ -87,7 +87,7 @@ class _CommandStream:
         return bytes(self.output)
 
 
-def _submission(command: BashExecutionCommand, marker: str) -> bytes:
+def _submission(command: BashExecSpec, marker: str) -> bytes:
     start = f"builtin printf '\\036%s:' {marker}"
     end = f"builtin printf '\\036%s=%d\\n' {marker} \"$__pa_bash_status\""
     source = f"builtin source {BASH_DEFAULT_INPUTS_DIR}/command.sh </dev/null"
@@ -131,7 +131,7 @@ class PersistentBash:
             self._process = None
 
     def run(
-        self, argv: list[str], env: dict[str, str], command: BashExecutionCommand,
+        self, argv: list[str], env: dict[str, str], command: BashExecSpec,
         *, started: float, deadline: float,
     ) -> BashBackendOutcome:
         if self._process is None or self._process.poll() is not None:

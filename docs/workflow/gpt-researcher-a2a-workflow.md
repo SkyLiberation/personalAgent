@@ -37,4 +37,4 @@ GPT Researcher 是 Conversation 可选择的外部 Agent 执行资源。父 Conv
 
 A2A 响应可解析只证明协议形状；子任务终止与有 Artifact 只证明远端执行结果。父级按原用户要求核对来源、覆盖、时效和冲突，必要时继续读取或核验，再提交唯一最终答复。具体验收由[核验专题](../topics/verification-and-completion.md)拥有。
 
-当前正式用户结果、失败分布和配置身份由[评测盘点](../evals/02-current-case-inventory.md)维护；历史委派成功不能外推到当前模型和配置。现行验证分工见 [QLT](../devSpec/quality-security.md#1-测试职责与覆盖)，历史单元测试只读保留。
+历史委派成功不能外推到当前模型和配置。现行验证分工见 [QLT](../devSpec/quality-security.md#1-测试职责与覆盖)，历史单元测试只读保留。

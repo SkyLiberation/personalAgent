@@ -5,7 +5,8 @@ from personal_agent.application.bash_execution.models import BashInputScope, Bas
 from personal_agent.kernel.contracts.resource import ResourceRef
 
 from .analysis_tasks import TaskHistorySource, task_traces
-from .artifact_sources import bash_audit_artifact_refs, trace_resource_refs
+from .artifact_sources import trace_resource_refs
+from .records.bash import AcceptedBashToolRequest
 from .model_history import prior_analysis_turns
 from .models import ActionObservation, InteractionTrace
 from .skills import LOAD_SKILL_CAPABILITY
@@ -26,7 +27,12 @@ def bash_workspace_files(
     sources = _resource_source_traces(trace, history)
     attachment_refs = dict.fromkeys(ref for source in sources for ref in source.input_artifact_refs)
     refs = tuple(attachment_refs) if input_scope == "attachments" else _readable_branch_refs(sources)
-    audit_only = bash_audit_artifact_refs(sources).difference(attachment_refs) if input_scope == "task" else set()
+    audit_only: set[ResourceRef] = set()
+    if input_scope == "task":
+        audit_only = {
+            ref for source in sources for item in source.accepted_tool_requests
+            if isinstance(item, AcceptedBashToolRequest) for ref in item.resources
+        }.difference(attachment_refs)
     names = {item.resource.resource_ref: item.resource.filename for source in sources
              for item in source.inputs if item.kind == "artifact_source"
              and item.resource.resource_ref in attachment_refs}

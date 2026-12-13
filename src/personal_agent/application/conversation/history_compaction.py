@@ -36,8 +36,8 @@ from .model_history import (
     history_summary_context, prior_analysis_turns, read_loop_history,
 )
 from .request_hooks import (
-    ConversationContextHooks, DecisionCapacityMeter, GenerateContextModel, LoopDecisionBuilder,
-    LoopDecisionProjection, RecordContextUsage,
+    hookimpl, ConversationContextHooks, DecisionCapacityMeter, GenerateContextModel,
+    LoopDecisionProjection, RecordContextUsage, RequestPreparation, OverflowRecovery,
 )
 from .history_compaction_source import (
     history_digest, main_decisions, render_history_run, run_source, select_coverage,
@@ -127,10 +127,9 @@ def bind_history_context(
     plugin = HistoryCompactor(journal=journal, artifacts=artifacts, generate=generate,
         record_usage=record_usage, prompts=prompts)
     return ConversationContextHooks(
-        before_decision=plugin.prepare_decision,
+        plugins=(plugin,),
         read_history=plugin.read_decision_history,
         validate_history_resource=plugin.validate_history_resource,
-        recover_overflow=plugin.recover_overflow,
     )
 
 
@@ -146,11 +145,9 @@ class HistoryCompactor:
         self.generate, self.record_usage = generate, record_usage
         self._prompts = prompts
 
-    def prepare_decision(
-        self, run_ref: str, build: LoopDecisionBuilder, refresh: Callable[[], None],
-        measure: DecisionCapacityMeter,
-    ) -> LoopDecisionProjection:
-        """Prepare one loop request at an awaited boundary before model dispatch."""
+    @hookimpl(trylast=True)
+    def prepare_decision(self, event: RequestPreparation) -> LoopDecisionProjection:
+        run_ref, build, refresh, measure = event.turn_id, event.build, event.refresh, event.measure
         for attempt in range(3):
             current = build()
             capacity, refusal = self._measure_candidate(current, measure)
@@ -195,9 +192,10 @@ class HistoryCompactor:
             return current.with_capacity(capacity, history_input_pressure_tokens=pressure)
         raise ConversationOperationConflict("history compaction exhausted without a final request")
 
-    def recover_overflow(self, run_ref: str, build: LoopDecisionBuilder, measure: DecisionCapacityMeter,
-                         baseline: int, rejected_activation: str | None) -> LoopDecisionProjection | None:
-        """Continue only from a committed, measurably smaller history surface."""
+    @hookimpl(trylast=True)
+    def recover_overflow(self, event: OverflowRecovery) -> LoopDecisionProjection | None:
+        run_ref, build, measure = event.turn_id, event.build, event.measure
+        baseline, rejected_activation = event.baseline, event.rejected_activation
         def reduced(projection: LoopDecisionProjection) -> LoopDecisionProjection | None:
             capacity, refusal = self._measure_candidate(projection, measure)
             if refusal is not None or capacity is None or capacity.estimated_input_tokens >= baseline:

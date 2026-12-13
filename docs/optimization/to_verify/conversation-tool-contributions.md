@@ -2,9 +2,71 @@
 
 问题编号 `CONVERSATION-TOOL-EXTENSION-001`。本方案面向给 personalAgent 接工具的开发者。业务服务负责完成操作，工具工厂把操作描述给模型并绑定到服务，主循环按本步已声明的操作调度。普通工具已有这条路径。本次优化把 Skill、文件和 MCP 加载器散落在主循环中的专属规则收回各自模块。首片用网页搜索核对普通路径，用 LongDS 的 Skill 加载验证迁移，第二片用邮件搜索与读信验证远端路径。本文记录设计和剩余验收。现行步骤绑定、限流、回执和 MCP 连接由 [ADR 0060](../../adr/0060-tool-binding-and-mcp-source.md) 和[既有实施记录](../completed/tool-binding-and-mcp-runtime.md)拥有。
 
+## 2026-12-13 能力边界与持久事实
+
+在 [ADR 0085](../../adr/0085-runtime-modules.md) 的会话装配上继续。决策见 [ADR 0086](../../adr/0086-capability-records.md)。改前工作树及对照记录保存在 [.tmp/seam-ownership-1213](../../../.tmp/seam-ownership-1213/)。下节固定版本的 Shell、工具声明与步骤绑定仍适用。本轮另核对 [Jobs 服务](../../../evals/agents/deepseek-harness/packages/jobs/jobs/src/index.ts) 和 [作业工具](../../../evals/agents/deepseek-harness/packages/jobs/tool-jobs/src/index.ts)。采用按能力供给声明操作、按执行规格调用提供方、独立管理作业。现有作业只有 Bash 一类执行源，继续用其类型和原有延迟工作标识。
+
+| 问题与可核对依据 | 修改与删除 | 判据 |
+| --- | --- | --- |
+| R9 用 `rg 'experiment_records|AcceptedBashToolRequest|CommandRecord'` 核对会话记录、预算、压缩和恢复。新增持久工具会迫使多处解释命令状态。 | 每项受理携带自身类型化事实。受理身份、修订和事务归会话，命令、回执、资源及计费投影归各能力。删除实验的并列可写列表和公共命令联合。 | 公共流程不按执行类型分支。恢复、取消、未知、预算、绑定与可见资源语义不变，写入仍在同一修订内。 |
+| R10 子任务准入解析 Bash 参数，结果轮准入维护工具名。 | 定义贡献时绑定委派约束和结果读取资格。会话仍检查父任务、预设、租约和本步绑定。主动读取回执和主动推送保持不同。 | 允许与拒绝子会话分别对照请求及文件，后台工作只结清一次。 |
+| R11 Bash 同时负责执行、作业控制和生命周期，后端接收整份产品命令。 | 组合根装配独立作业控制和工作者。执行器只读冻结规格，保留部署、沙箱、身份、期限和摘要检查。Skill 只接收脚本输入根。删除服务转发和旧命令入口。 | 对照前后台真实进程、工作区编辑、过期、原回执恢复与未知阻塞。执行提供方不依赖产品命令。 |
+| R12 禁用 bwrap 后，两份本地实际首请求仍有 Bash，均受理后返回 sandbox_unavailable。 | 提供方声明可用性。不可用时不披露新执行及脚本入口，保留已受理记录和回执核对。 | 重放工作区和作业配置，首请求无 Bash，强提零受理、零启动。可用配置声明保持。 |
+
+R9 至 R11 按内部重构和内部存储契约变更核对。R12 只修复确定性能力投影，依据为 [两种配置的实际请求和响应](../../../.tmp/seam-ownership-1213/base-unavailable.json)。在 Ubuntu 使用同一批归档附件响应、临时 PostgreSQL、受控 HTTP 与真实沙箱，逐版本各跑一轮下节的 13 种配置、六个恢复窗口、父子授权、后台作业与不可用反事实。核对原始请求、绑定、接手区间、回执及副作用，复查层次、静态检查和引用。额外诊断只证明所经边界，新增付费调用为零。出现非预期请求、重复启动、权限或恢复偏差即停止对应切片并修正。未覆盖的真实实验恢复和混批仍按下文登记。整体复审要求可用性和历史核对相互独立，原请求绑定不能被当前定义替换，未决历史不能依赖已安装策略。
+
+补充验证两个边界。第一，原本可用的本地进程在四个不同阶段中断，恢复前撤去执行器，分别检查未启动零派发、无回执只核对、已结清复用和未知保留。第二，临时材料绑定到独立检索部署，指定不存在的本地 Docker 套接字。经正式受理后观察真实后端失败，前后各一次，检查原命令、失败事实、回执及重开后的绑定。仅作故障诊断，不据此判断实验成功交付或真实模型表现。另以授权子会话强提后台执行，检查共享文件未写入。对运行中的本地后台进程，按同一作业号查询、请求取消并读取终态，不允许以取消受理替代进程终态。
+
+### R9 至 R12 实施记录
+
+2026-12-13。已按 [ADR 0086](../../adr/0086-capability-records.md)替换内部契约。详见[代码地图](../../architecture/code-map.md#受信任模块装配)和[工具说明](../../topics/tools.md)。在本机保存[基线](../../../.tmp/seam-ownership-1213/base/src/personal_agent/)、[结构对照](../../../.tmp/seam-ownership-1213/structure.json)和[运行对照](../../../.tmp/seam-ownership-1213/comparison-final.json)。所有计数相对于本轮起点的工作树。
+
+- [结构检查](../../../.tmp/seam-ownership-1213/structure.py)对九个通用会话文件搜索四类受理记录、原命令联合与实验记录等指定符号，命中行由 33 降至 0。原生执行、输入和持久进程三个模块引用产品命令的行数由 22 降至 0。Bash 服务移除五个作业控制与启停方法。生产和评测 Python 共涉及 57 个文件，新增 14 个、删除 1 个，净增 304 行。增加的代码用于独立契约、能力投影和执行快照完整性检查。新增持久类型仍须修改解码联合，新增普通工具无需增加持久类型。
+- [请求与行为对照](../../../.tmp/seam-ownership-1213/check_results.py)使用本地 Ubuntu、临时 PostgreSQL、归档响应及受控 HTTP。四次附件请求逐字节一致。13 组配置的首请求、共 29 次工具声明和 5 项受理身份核对通过。初轮后台配置先注册作业工具，导致声明顺序变化。已恢复原注册顺序并复核。六个窗口覆盖草稿恢复、过期、绑定变化、缺回执、已结清和未知。两种子预设、后台输出、目标开关、两个 Web 启动器与本地 MCP 另行核对。
+- [撤去执行器](../../../.tmp/seam-ownership-1213/verified-loss-recovery.json)后，已结清零调用，缺回执和未知各按原规格核对一次，未知仍阻止切换，未启动没有派发。两种[启动时不可用配置](../../../.tmp/seam-ownership-1213/verified-unavailable.json)无 Bash 声明，强提均零受理。独立作业控制可读取历史任务。[取消过程](../../../.tmp/seam-ownership-1213/final-cancel.trace)记录同一作业从运行、请求停止到最终取消。授权子会话强提后台执行在参数校验时已拒绝，共享文件未写入，此例没有到达网关。
+- [实验故障诊断](../../../.tmp/seam-ownership-1213/final-experiment.trace)在原、现版本各受理一次开发实验，实际产生后端失败，重开均能读取原命令、执行失败与失败回执。诊断端点随后按请求上限停止响应，未完成实验交付。评测证据读取器解析了五份当前轨迹。未覆盖成功的完整实验、实验中断后继续运行、旧版存档读取或真实模型混批。未执行公开数据集 Product E2E，不能据此推断质量或性能提升。
+
+## 2026-12-12 工具装配与持久受理
+
+本轮是内部重构。基点为 `d53aa7d66b3e` 的实际工作树，含会话事件、父子预设和主循环调整。[源码快照](../../../.tmp/capability-seams-20261212/base/src/personal_agent/)按文件保留改前身份。前六节的早期方案、验证及尚缺原件沿用原日期。跨模块决定见 [ADR 0083](../../adr/0083-tool-contributions.md)。
+
+| 需求与约束 | 变更和删除 | 保持行为的判据 |
+| --- | --- | --- |
+| R6 工具接入只声明一次。当前两处会话分别构造持久策略，通用准入再按四种参数选请求。 | 组合根同时登记定义、可选步骤行为与持久策略。父子会话从相同来源按原权限装配。具体策略在原事务中冻结请求。删除通用类型分流和重复策略名单。 | `rg` 检查通用准入中四个具体请求类型降到零。对同一请求核对原决定、作用域、绑定、摘要、接手区间与回执。旧绑定不能执行替换工具。 |
+| R7 Bash 声明和工作区生命周期各有唯一责任。原持久策略从 Schema 反推后台参数，组合根解释作业记录。 | Bash 消费方生成参数和沙箱指引。工作区沿用执行锁，委托 Bash 检查未决执行和退出。删除组合根的记录检查与参数反查。 | 同配置前后台声明保持。未启动过期零派发，结清复用回执，缺回执只核对原命令。未知执行不能放行关闭。 |
+| R8 Web 可替换。应用内直接构造两种读取和三种搜索实现。 | 读取与搜索分别显式注入。网络、供应商响应解析归 Infra。删除运行时可变提供方列表、旧导出和抓取对 FastAPI 异常的依赖。 | 两种搜索装配的声明、策略相同，关闭搜索仍有读取。沿用现有错误分类、空结果和正文提取语义。 |
+
+对照 [DeepSeek Harness 设计](../../../evals/agents/deepseek-harness/.agents/notes/implemented/architecture/2026-06-13-capability-seams.md) 的 `da0d9842537f4ce472691d53ad9467eaa5a0b0a8`。从 [基础组合](../../../evals/agents/deepseek-harness/packages/bundle/base/cordis.patch.yml) 跟踪 [Shell 契约](../../../evals/agents/deepseek-harness/packages/shell/shell/src/index.ts)、[沙箱执行器](../../../evals/agents/deepseek-harness/packages/shell/bash-sandbox/src/index.ts) 和 [工具注册](../../../evals/agents/deepseek-harness/packages/shell/tool-bash/src/index.ts)。工具按 Jobs 可用性构造参数，原步骤按 [定义身份](../../../evals/agents/deepseek-harness/packages/core/tools/src/step.ts) 检查。采用共同装配、独立实现和本步绑定。沿用本工程明确授权及持久回执，前台超时不改为后台。参考 [Web 选择逻辑](../../../evals/agents/deepseek-harness/packages/web/web/src/index.ts)，本工程固定部署每项只选择一个实现，无需热注册。
+
+**验收与复审。** 在 `.tmp/capability-seams-20261212` 保存对照。按 [两轮附件轨迹](../../../.tmp/event-domains-20261212/host.py) 的四次真实响应重放一次，核对全量请求、调用配对、计量和结果。使用临时数据库和本机 HTTP 端点对照 Web 两种搜索与禁用、Bash 受理及恢复、工作区编辑和 Artifact 写入。每配置每版本一次，故障窗口独立计数。沿用第 6 节封存原件的证据边界，额外受控输入只作工程诊断。模型和真实供应商新增请求预算均为零。核对依赖、静态检查和引用。若发生权限、执行次数、原始请求或恢复差异，停止相应切片并查明原因，不能以新旧入口并行处理。既有实验恢复与混批原件缺口单列。
+
+文件读取定义和历史权限校验一起登记。校验依赖当前会话，在会话创建时绑定。补充内置 Skill 加载、正文 404 及同名不同定义的隔离对照。后者用另一套提示词重开未派发的请求，只检查工具绑定失配时能否阻止派发。父子共用定义后，用本地委派入口对照允许和未允许 Bash 的两个子会话预设，按子请求与共享目录的实际结果核对。后台配置另派发一次真实本地作业，按返回的作业号取回输出，核对内部通知与模型结果的可见性。
+
+整体复审发现两个约束。已受理操作即使本步不可见仍须核对原有执行，不能靠当前可见工具判断历史未决状态。工作区读写共用一个步骤处理者，只有编辑需要持久受理。按操作组关联可选策略并保留独立的历史事实判定，以免引入双写或重复注册。身份、预设、权限、审计、模型选择和最终交付不变。没有独立生产消费者需要新增进程框架。仅替换内部路径，不迁移历史数据。
+
+### 2026-12-13 实施与验证
+
+R6 至 R8 已完成本轮内部重构对照。签收范围限于下表。本文早期检索实验和混批的原件缺口仍保留，未使用本轮受控输入替补。
+
+| 边界 | 改前和改后各运行一次的结果 |
+| --- | --- |
+| 历史会话输入 | 经正式 `AgentRuntime`、临时 PostgreSQL 和本机 HTTP 服务回放两轮附件任务。4 份出站请求逐字节相同，调用顺序、计量、修订及答复相同。两个金额分别为 240 和 360。 |
+| 装配与受理 | 13 组隔离场景共 29 份模型请求的工具声明一致。内置 Skill 加载成功。5 个持久请求的作用域、操作绑定、参数摘要一致，逐条核对各自的决定来源、接手区间和回执。任务盘由 Bash 写入，读取后编辑一次，再由 Bash 回读新值并关闭工作区。 |
+| Web | AnySearch、Tavily 和 SerpAPI 各向本机服务发送 1 次搜索，声明相同。禁用搜索时仍有读取，旧调用按原 ID 拒绝，搜索实收为零。空结果成功，搜索 403 属于权限错误。内置 HTML 与 Firecrawl 分别返回预期正文，正文 404 保持不可恢复错误。 |
+| 预设和后台作业 | 两组子会话均经父会话启动并等候结果。允许 Bash 时子会话在共享目录写出校验值，只允许读取时同一调用被拒绝且未生成文件。前台配置没有后台字段和作业工具。后台配置实跑 1 个作业，按作业号取回成功回执和输出文件引用，内部通知未进入工具正文。 |
+| 6 个恢复窗口 | 在正式执行经过对应位置时复制隔离目录，以新 Runtime 重开。未启动已过期、同名定义改变两组均拒绝且派发为零。已结清复用回执，缺回执只核对原命令一次。退出未知时拒绝沙箱切换，核对一次后仍为未知。草稿已写未记回执时找回原件，写入总共 1 次。 |
+
+[逐项对照](../../../.tmp/capability-seams-20261212/comparison.json) · [源码变动与依赖检查](../../../.tmp/capability-seams-20261212/audit.json) · [回放入口](../../../.tmp/capability-seams-20261212/launch.sh)
+
+**成本与约束。** 对改前工作树，45 个 Python 文件有变化，新增 18 个、删除 5 个，共净增 153 行。通用受理、持久策略索引及会话工具三个文件合计由 707 行降至 384 行。通用受理直接依赖的具体请求类型从 4 个降至 0 个。代价是定位具体策略和供应商多一次模块跳转。组合根不再查看作业候选，持久策略不再探测模型参数。应用抓取包移除对网络请求、HTML 解析及 FastAPI 的直接依赖。12 个顶层包的 28 条直接依赖边未变，原包间门禁保持。
+
+**复核方式。** 在仓库根以 `wsl -d Ubuntu -- bash .tmp/capability-seams-20261212/launch.sh host target` 运行目标组。脚本参数依次可选 `host`、`scenarios`、`recovery`、`child`、`background` 以及 `base`、`target`。用仓库虚拟环境执行该目录的 `compare.py` 和 `audit.py`。运行期间修正了回放服务的 SSE 分隔和模拟端点容量，委派对照为每个预设独立分配数据库和足够的共享额度。模型与供应商响应来自本机，未新增真实模型请求。诊断证明装配和执行边界，不作产品评分或发布依据。
+
+`scripts/check_layers.py`、`scripts/check_dev_spec.py`、`ruff check --select F401,F811,F821 src scripts`、`compileall -q src scripts` 和本轮路径的 `git diff --check` 通过。新增和修改的本地链接与锚点可达。所涉文档原有 41 处本机历史归档链接缺文件，全仓差异检查另报 `evals/CooperBench/README.md` 末尾空行。保留这些既有记录与工作树改动。
+
 ## 1. 哪些变化需要动主循环
 
-接一个已有传输的普通 MCP 查询，只需开放部署映射。普通本地工具也有可用的默认路径。例如 `web_search` 在工具工厂声明输入与治理，在组合根注册，Conversation 通过工具 Port 调用。工程约束出现在另一类变化上。以 `load_skill` 为例，修改一次 Skill 加载语义，需要同时找到目录藏在哪里、什么时候把说明发给模型、批内是否去重、脚本何时发布。它们今天分布在同一个主循环类的四个不同方法。[组合根](../../../src/personal_agent/orchestration/runtime.py) · [会话主循环](../../../src/personal_agent/application/conversation/service.py) · [Skill 实施记录](../completed/skill-loading-refactor.md)
+接一个已有传输的普通 MCP 查询，只需开放部署映射。普通本地工具也有可用的默认路径。例如 `web_search` 在工具工厂声明输入与治理，在组合根注册，Conversation 通过工具 Port 调用。工程约束出现在另一类变化上。以 `load_skill` 为例，修改一次 Skill 加载语义，需要同时找到目录藏在哪里、什么时候把说明发给模型、批内是否去重、脚本何时发布。这些职责曾分布在同一个主循环类的四个不同方法。[组合根](../../../src/personal_agent/orchestration/runtime.py) · [会话主循环](../../../src/personal_agent/application/conversation/turn_loop.py) · [Skill 实施记录](../completed/skill-loading-refactor.md)
 
 基线为 2026-12-01 的工作树，包含应用内知识管理退役改动。Git 基点为 `d17db563c55e`，实际读取的 `service.py` SHA-256 为 `dff3d3486ffeaa3ee5d6a80cf818022d7c6b5df3ad1014dadfba8b4ab899d103`。以下指标计数直接提及某个标识的不同方法，含方法内闭包，各行有重叠。它衡量开发者要查找的范围；质量、延迟和用量由独立证据说明。
 
@@ -73,7 +135,7 @@ flowchart TD
 
 | 开发需求 | 修改位置与交接 | 如何判断改动收在了正确位置 |
 | --- | --- | --- |
-| 切换已有搜索供应商 | `AgentRuntime._register_tools` 在搜索可用时用 `build_web_search_provider(settings)` 选择实现，注入 `build_web_search_tool`。现有 AnySearch、Tavily 等实现各自把远端响应转为 `WebSearchResult`。[组合根](../../../src/personal_agent/orchestration/runtime.py) · [搜索服务接口与实现](../../../src/personal_agent/application/capture/providers/web_search.py) | 切到另一个已配置且可用的实现，只改变配置。模型仍看到 `tool_web_search` 和相同参数，工具体照常调用 `provider.search(query, limit=limit)`。供应商返回的数据可以不同。 |
+| 切换已有搜索供应商 | [组合根](../../../src/personal_agent/orchestration/web.py) 在搜索可用时选择实现，注入 `build_web_search_tool`。[提供方](../../../src/personal_agent/infra/web/)各自把远端响应转为 `WebSearchResult`，通过[应用端口](../../../src/personal_agent/application/capture/ports.py)交给工具。 | 切到另一个已配置且可用的实现，只改变配置。模型仍看到 `tool_web_search` 和相同参数，工具体照常调用 `provider.search(query, limit=limit)`。供应商返回的数据可以不同。 |
 | 调整搜索结果的呈现 | `WEB_SEARCH_RESULT` 拥有输出校验和渲染。搜索工具把结果及来源交给现有返回路径。[网页搜索工厂](../../../src/personal_agent/tools/web_search.py) | 用同一份已取得的搜索结果重新渲染，能改变展示，新增搜索请求数为零。若新增模型可见业务字段，另按接口变更验收。 |
 | 在已有邮件 MCP 连接上开放读信 | 前提是服务端已提供读信且部署允许。为该操作配置映射，由 `MCPToolSource` 发现，`build_mcp_tool` 生成含原绑定的执行定义。搜索和读信分别授权。[来源](../../../src/personal_agent/orchestration/mcp_bindings.py) · [工具适配](../../../src/personal_agent/tools/mcp.py) | 无需写邮件专用 Python 工具或在 Loop 增加名称分支。按需模式先提交加载回执，后一步才可调用。已撤销的搜索不能抵达远端，仍获准的读信可独立曝光。 |
 

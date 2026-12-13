@@ -2,9 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
 import json
-from typing import Literal
+from collections.abc import Callable
 
 from pydantic import BaseModel
 
@@ -14,8 +13,6 @@ from personal_agent.capabilities.contracts.model import (
     StructuredModelRequest,
     sealed_context_projection_ref,
 )
-from personal_agent.kernel.contracts.scope import ExecutionScope
-from personal_agent.kernel.contracts.tool import ConversationToolProfile
 from personal_agent.kernel.prompt_registry import PromptCatalog
 
 from .analysis_tasks import history_input_sources, task_message_indices
@@ -24,27 +21,38 @@ from .budget import ConversationBudget
 from .context_materialization import materialize_interaction_inputs
 from .deferred_results import parent_task
 from .deferred_runtime import DeferredConversation
-from .durable_tools import ConversationDurableTools
-from .history_models import HistoryBlockBinding, HistoryNode, HistoryTurnPosition, InvocationHistoryBinding
-from .interaction_projection import project_interaction_inputs, render_interaction_input, user_turn_attachments
+from .history_models import (
+    HistoryBlockBinding,
+    HistoryNode,
+    HistoryTurnPosition,
+    InvocationHistoryBinding,
+)
+from .interaction_projection import (
+    project_interaction_inputs,
+    render_interaction_input,
+    user_turn_attachments,
+)
 from .interaction_prompt import build_interaction_system_prompt
 from .job_result_turns import JobResultTurns
 from .journal import InMemoryInteractionJournal
-from .model_actions import build_model_action_definitions, model_visible_capability_policy, project_test_mode_tools
+from .agent_events import AgentEvents
 from .model_history import (
-    LoopFeedbackProvider,
     LoopHistoryInput,
     LoopHistoryReader,
-    add_loop_feedback,
     latest_unpaired_rejected_output,
 )
 from .model_invocations import ConversationModelInvocations
-from .models import ArtifactSourceInput, CommittedUsage, InteractionTrace, SubmittedFinal, TurnContextComposition
-from .request_hooks import ConversationContextHooks
+from .models import (
+    ArtifactSourceInput,
+    CommittedUsage,
+    InteractionTrace,
+    SubmittedFinal,
+    TurnContextComposition,
+)
+from .plan_mode import direct_user_task
 from .resource_projection import readable_resource_refs
 from .session_goal import SessionGoalService
-from .tool_step import ToolStepHandlers
-from .plan_mode import direct_user_task
+from .session_tools import SessionTools
 from .todo_tools import render_todo_recovery, todo_history_node
 
 
@@ -56,39 +64,29 @@ class DecisionRequestBuilder:
         *,
         journal: InMemoryInteractionJournal,
         budget: ConversationBudget,
-        tool_handlers: ToolStepHandlers,
+        tools: SessionTools,
         answer_result: DirectAnswerResult,
         prompts: PromptCatalog,
-        context_hooks: ConversationContextHooks,
         model_invocations: ConversationModelInvocations,
-        tool_profile: ConversationToolProfile,
-        durable_tools: ConversationDurableTools,
         deferred: DeferredConversation | None,
         job_results: JobResultTurns | None,
         session_goals: SessionGoalService | None,
         runtime_checkpoint: Callable[[InteractionTrace], None] | None,
-        goal_gate: Callable[[InteractionTrace], Literal["active", "wrapup", "superseded"]],
-        can_ask: Callable[[InteractionTrace], bool],
         task_turns: Callable[[str], tuple[InteractionTrace, ...]],
-        loop_feedback_providers: Callable[[], tuple[LoopFeedbackProvider, ...]],
+        agent_events: AgentEvents,
     ) -> None:
         self._journal = journal
         self._budget = budget
-        self._tool_handlers = tool_handlers
+        self._tools = tools
         self._answer_result = answer_result
         self._prompts = prompts
-        self._context_hooks = context_hooks
         self._model_invocations = model_invocations
-        self._tool_profile = tool_profile
-        self._durable_tools = durable_tools
         self._deferred = deferred
         self._job_results = job_results
         self._session_goals = session_goals
         self._runtime_checkpoint = runtime_checkpoint
-        self._goal_gate = goal_gate
-        self._can_ask = can_ask
         self._task_turns = task_turns
-        self._loop_feedback_providers = loop_feedback_providers
+        self._agent_events = agent_events
 
     def _decision_output_budget(self, trace: InteractionTrace, usage: CommittedUsage) -> int:
         if self._runtime_checkpoint is not None or trace.job_result is not None:
@@ -116,32 +114,16 @@ class DecisionRequestBuilder:
         message_indices = task_message_indices(decision_trace, previous_turns)
         sourced_inputs = history_input_sources(decision_trace, previous_turns, inputs)
         tool_calls_exhausted = self._budget.tool_calls_exhausted(usage, decision_trace)
-        control_actions = tuple(action for action in self._tool_handlers.control_definitions(decision_trace)
-            if (decision_trace.job_result is None or action.target_name == "todo_write")
-            and (action.target_name != "request_clarification" or self._can_ask(decision_trace))
-            and (action.target_name != "exit_plan_mode" or (direct_user_task(decision_trace)
-                 and decision_trace.plan_mode is not None)))
-        action_definitions = build_model_action_definitions(capabilities,
-            experiment_run=decision_trace.deployment_digest is not None,
-            repeatable_tools=self._tool_handlers.repeatable_tools,
-            control_actions=control_actions,
-            answer_actions=self._answer_result.action_definitions(), prompts=self._prompts)
-        wrapup = self._goal_gate(decision_trace) == "wrapup"
-        if wrapup:
-            action_definitions = tuple(action for action in action_definitions if action.kind == "answer_result")
+        wrapup = self._agent_events.goal(decision_trace) == "wrapup"
         test_mode = self._answer_result.config.test_mode
-        tool_step = self._tool_handlers.capture(
-            project_test_mode_tools(action_definitions, enabled=test_mode), capabilities,
-            prompts=self._prompts, guidance_enabled=not tool_calls_exhausted,
-        )
+        tool_step = self._tools.capture(decision_trace, capabilities, self._answer_result,
+                                        wrapup=wrapup, guidance_enabled=not tool_calls_exhausted)
         action_definitions = tool_step.definitions
         guidance_actions = () if tool_calls_exhausted else action_definitions
-        capability_projection = model_visible_capability_policy(capabilities,
-            definitions=action_definitions, prompts=self._prompts)
+        capability_projection = tool_step.capability_policy(capabilities)
         prompt_name = "conversation.action"
         prompt_version = self._prompts.get(prompt_name).version
         system_content = build_interaction_system_prompt(
-            capabilities,
             capability_projection=capability_projection,
             explicit_research_entry=decision_trace.deployment_digest is not None,
             prompts=self._prompts,
@@ -152,14 +134,6 @@ class DecisionRequestBuilder:
         for policy, version in tool_step.system_guidance:
             system_content += "\n\n" + policy
             prompt_version += "+" + version
-        if self._deferred is not None:
-            guidance = self._prompts.get("conversation.deferred_work")
-            system_content += "\n\n" + guidance.template
-            prompt_version += "+" + guidance.version
-        if any(action.target_name == "list_agents" for action in guidance_actions):
-            team = self._prompts.get("conversation.team.policy")
-            system_content += "\n\n" + team.template
-            prompt_version += "+" + team.version
         if test_mode:
             note = self._prompts.get("conversation.test_mode")
             system_content += "\n\n" + note.template
@@ -196,9 +170,9 @@ class DecisionRequestBuilder:
             (item for _, item in decision_inputs), actions=guidance_actions, prompts=self._prompts))
         visible_inputs = tuple(item.model_copy(update={"source": source}) for (source, _), item in
                                zip(decision_inputs, rendered, strict=True))
-        reader = self._context_hooks.read_history if history_reader is None else history_reader
+        reader = self._agent_events.read_history if history_reader is None else history_reader
         history = reader(LoopHistoryInput(decision_trace, previous_turns, visible_messages, visible_inputs,
-            guidance_actions, todo, self._prompts, tuple(message_sources)))
+            guidance_actions, todo, self._prompts, tuple(message_sources), feedback=self._agent_events.feedback))
         visible_messages, model_history = history.messages, history.exchanges
         blocks = list(history.blocks)
         conversation_content = visible_messages[1:]
@@ -285,9 +259,6 @@ class DecisionRequestBuilder:
                     blocks.append(HistoryBlockBinding(section="messages", index=len(visible_messages),
                                                       sources=(plan_source,), role="source"))
                 visible_messages.append({"role": "system", "content": "\n\n".join(runtime_notices)})
-        if self._loop_feedback_providers():
-            scope = ExecutionScope(principal=decision_trace.principal, session_id=decision_trace.session_id, turn_id=run_ref)
-            model_history = add_loop_feedback(model_history, scope, self._loop_feedback_providers())
         request = StructuredModelRequest(
         operation="agent_interaction_turn",
         consumer_key="conversation:decision",

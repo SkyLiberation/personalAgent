@@ -136,8 +136,12 @@ def prepare(directory: Path, *, source_directory: Path) -> LongDSPreparation:
             raise ValueError("数据树出现未准入路径")
         filename = Path(path).name
         url = f"https://huggingface.co/datasets/zjunlp/LongDS/resolve/{DATASET_REVISION}/{path}"
-        with urlopen(url, timeout=60) as response:
-            content = response.read()
+        local = source_directory / "data" / filename
+        if local.is_file():
+            content = local.read_bytes()
+        else:
+            with urlopen(url, timeout=60) as response:
+                content = response.read()
         blob = sha1(f"blob {len(content)}\0".encode() + content).hexdigest()
         if len(content) != row["size"] or blob != row["oid"]:
             raise ValueError(f"数据字节或 Git blob 不符：{filename}")

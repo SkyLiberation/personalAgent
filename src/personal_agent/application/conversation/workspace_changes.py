@@ -191,7 +191,7 @@ class WorkspaceChangeService:
     def tool_handler(self, prompts: PromptCatalog) -> ToolStepHandler:
         from .tool_step import ToolStepHandler
 
-        return ToolStepHandler(WORKSPACE_CHANGE_HANDLER,
+        return ToolStepHandler(WORKSPACE_CHANGE_HANDLER, tool_names=frozenset({WORKSPACE_CHANGES}),
                                prepare_approval=partial(self.prepare_tool_call, prompts=prompts), local=True)
 
     def tool_capability(self, trace: InteractionTrace, source_platform: str) -> EffectiveToolCapability | None:

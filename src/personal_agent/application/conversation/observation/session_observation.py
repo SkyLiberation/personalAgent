@@ -55,6 +55,12 @@ class TurnChange(_Record):
     task_phase: TaskTurnPhase | None = None
     message_slots: tuple[MessageSlot, ...] = ()
 
+    @property
+    def affects_lifecycle(self) -> bool:
+        return self.started or self.deferred_closed or bool(self.closed_steps) or any(
+            slot.kind in {"supplement", "answer", "notice"} for slot in self.message_slots
+        )
+
 
 class InputChange(_Record):
     kind: Literal["input"] = "input"
@@ -160,7 +166,7 @@ def visible_plan_mode(trace: InteractionTrace) -> PlanModeView | None:
     mode = trace.plan_mode
     if mode is None:
         return None
-    closed_steps = {step.step_no for step in trace.main_steps if step.consumed}
+    closed_steps = {step.step_no for step in trace.settled_steps}
     reviews = tuple(review for review in mode.reviews if review.step_no in closed_steps)
     published_revisions = {review.revision for review in reviews}
     decisions = tuple(item for item in mode.decisions if item.revision in published_revisions)
@@ -214,7 +220,7 @@ def project_observed_turn(
     if (pending is None and (receipt is None or receipt.status == "applied")
             and (trace.final_message is not None or fact.deferred_closed)):
         notices = tuple(notice for item in trace.inputs if isinstance(item, ActionObservation)
-                        for notice in (item.deferred_notice, item.job_output_notice) if notice is not None)
+                        for notice in (item.deferred_notice, item.consumed_notice) if notice is not None)
         resources = delivery_resource_items(trace.principal, notices,
             partial(read_artifact, principal=trace.principal, owner=trace.principal))
     input_refs = set(trace.input_artifact_refs)
@@ -225,7 +231,7 @@ def project_observed_turn(
         plan_mode=visible_plan_mode(trace),
         todo=read_todo(trace),
         disposition=activity.disposition, activity=activity.view(), messages=fact.messages, resources=resources,
-        closed_steps=tuple(item.step_no for item in trace.main_steps if item.consumed),
+        closed_steps=tuple(item.step_no for item in trace.settled_steps),
         model_retry=ModelRetryView(retry_at=trace.pending_model_retry.retry_at) if trace.pending_model_retry else None,
         failure=trace.failure,
         input_artifacts=tuple(item.resource for item in trace.inputs if isinstance(item, ArtifactSourceInput)
@@ -307,9 +313,6 @@ class SessionObservation:
                     await asyncio.wait_for(changed.wait(), timeout=3)
                 except TimeoutError:
                     continue
-
-    def beginning(self, principal: AuthenticatedPrincipal, session_id: SessionId) -> str:
-        return self._cursors.encode(principal, session_id, 0)
 
     def history(self, principal: AuthenticatedPrincipal, session_id: SessionId) -> tuple[ObservedTurn, ...]:
         return tuple(self._project(fact) for fact in self._storage.history(principal, session_id))

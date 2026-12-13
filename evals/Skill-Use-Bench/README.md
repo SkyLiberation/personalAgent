@@ -1,5 +1,7 @@
 # Skill-Use-Bench
 
+personalAgent 使用[Linux Web 宿主](../../docs/evals/04-running-and-release.md#linux-工作区)。工具镜像在独立 Linux 卷里解包，`docs/` 对执行用户只读。评分按调用 ID 将成功回执中的技能身份与真实模型请求中的完整指令关联。
+
 `SF03_t1_merge_unordered` 使用公开原题、五份随附 PDF、`pdftk-server` 技能和上游评分器。适配器从固定 Git 提交读取原始字节，记录输入哈希。双方使用同一 Linux 工具链和 `STRUCTURED_*` 模型配置，分别在独立工作区执行。
 
 ## 运行和评分

@@ -15,10 +15,13 @@ from urllib.parse import quote
 
 from pydantic import AwareDatetime, BaseModel, Field, TypeAdapter, ValidationError
 
+from personal_agent.application.bash_execution.models import BashExecutionCommand
+from personal_agent.application.conversation.records import AcceptedToolRequest
+from personal_agent.infra.bash_execution.backend import ExecutionSnapshot
 from personal_agent.application.conversation.models import ConversationTurnDisposition
 from personal_agent.application.conversation.observation.visible_messages import VisibleMessage, VisibleMessageKind
 from personal_agent.kernel.contracts.background import CompletionNotice, DeferredWorkRef, ParentTaskBinding
-from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal, ExecutionScope, SessionId, TurnId
+from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal, SessionId, TurnId
 
 
 _Decoded = TypeVar("_Decoded", bound=BaseModel)
@@ -128,33 +131,6 @@ class _Event(BaseModel):
     seen_utc: AwareDatetime | None = None
 
 
-class _BashArgs(BaseModel):
-    command: str | None = None
-    run_in_background: bool = False
-
-
-class _ArtifactInput(BaseModel):
-    name: str
-    content_digest: str
-
-
-class _Command(BaseModel):
-    execution_scope: ExecutionScope
-    action_id: str
-    command_digest: str = Field(pattern=r"^[a-f0-9]{64}$")
-    inputs: tuple[_ArtifactInput, ...]
-    background_parent: ParentTaskBinding | None = None
-    accepted_at: AwareDatetime
-    deadline_at: AwareDatetime
-
-
-class _AcceptedCall(BaseModel):
-    action_id: str
-    tool_name: str
-    arguments: _BashArgs | None = None
-    command: _Command | None = None
-
-
 class _JobResult(BaseModel):
     origin: ParentTaskBinding
     works: tuple[DeferredWorkRef, ...]
@@ -163,14 +139,14 @@ class _JobResult(BaseModel):
 
 class _TurnInput(BaseModel):
     deferred_notice: CompletionNotice | None = None
-    job_output_notice: CompletionNotice | None = None
+    consumed_notice: CompletionNotice | None = None
 
 
 class _Trace(BaseModel):
     turn_id: TurnId
     session_id: SessionId
     principal: AuthenticatedPrincipal
-    accepted_tool_requests: tuple[_AcceptedCall, ...] = ()
+    accepted_tool_requests: tuple[AcceptedToolRequest, ...] = ()
     job_result: _JobResult | None = None
     goal_job_origin: ParentTaskBinding | None = None
     inputs: tuple[_TurnInput, ...] = ()
@@ -277,7 +253,7 @@ def _checked(ok: bool, yes: str, no: str, *sources: EvidenceReference) -> _Check
 
 @dataclass(frozen=True, slots=True)
 class _ObservedJob:
-    command: _Command
+    command: BashExecutionCommand
     background: bool
     source: EvidenceReference
     manifest_source: EvidenceReference | None
@@ -338,7 +314,8 @@ def _read_job(archive: Path, task: ParentTaskBinding, run: _RunInput, trace: _Tr
             manifest, manifest_ref = _read_archive_member(bundle, native, f"{prefix}/command.json")
             result_bytes, result_ref = _read_archive_member(bundle, native, f"{prefix}/execution/result.json")
             stdout, stdout_ref = _read_archive_member(bundle, native, f"{prefix}/execution/stdout.json")
-        if manifest is None or _Command.model_validate_json(manifest) != command or result_bytes is None:
+        if (manifest is None or result_bytes is None or
+                ExecutionSnapshot.model_validate_json(manifest) != ExecutionSnapshot.freeze(command.execution_spec())):
             return job
         result = _JobResultFile.model_validate_json(result_bytes)
     except (tarfile.TarError, EOFError, ValidationError):
@@ -571,7 +548,7 @@ def _has_origin(facts: _Facts, turn: _HistoryTurn) -> bool | None:
         # unreadable trace cannot be bypassed using a less specific projection.
         return (turn.job_result_origin_turn_id == facts.task.turn_id
                 if turn.turn_id not in facts.traces and turn.job_result_origin_turn_id is not None else None)
-    notices = tuple(notice for item in trace.inputs for notice in (item.deferred_notice, item.job_output_notice)
+    notices = tuple(notice for item in trace.inputs for notice in (item.deferred_notice, item.consumed_notice)
                     if notice is not None and notice.parent == facts.task and notice.work.kind == "job")
     matching = tuple(notice for notice in notices if facts.job is None or notice.work.id == facts.job.command.command_digest)
     if trace.job_result is not None:

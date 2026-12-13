@@ -50,13 +50,13 @@ def grade(scorer: Path, workspace: Path, out: Path, image: str) -> dict:
             "passed_checks": passed, "failed_checks": failed}
 
 
-def solve(args: argparse.Namespace, gym: Path, case: Path, model: ModelSettings | None, key: str | None) -> dict:
+def solve(args: argparse.Namespace, gym: Path, case: Path, model: ModelSettings | None, key: str | None, selected_arms: tuple[str, ...]) -> dict:
     captures: dict[str, Delivery] = {}
     out = args.output
     with ExitStack() as stack:
         environments = {}
         tool_catalog = None
-        for arm in ARMS:
+        for arm in selected_arms:
             directory = out / arm
             directory.mkdir()
             name, workspace = stack.enter_context(sandbox(gym, case, directory, args.task_image))
@@ -99,10 +99,11 @@ def solve(args: argparse.Namespace, gym: Path, case: Path, model: ModelSettings 
                                               args.task_image)
         else:
             summary["official_grader"] = {"status": "not_run"}
-    return {"arms": summaries, "valid_artifact_pair": all(
+    complete = all(
         row["delivery"]["aligned_tools"] and row["official_grader"]["status"] in {"passed", "failed"}
         for row in summaries.values()
-    )}
+    )
+    return {"arms": summaries, "complete": complete, "valid_artifact_pair": complete and selected_arms == ARMS}
 
 
 def main() -> int:
@@ -115,7 +116,9 @@ def main() -> int:
     parser.add_argument("--model-env", type=Path, default=Path(".env"))
     parser.add_argument("--task-image", default=IMAGE)
     parser.add_argument("--harness-image", default=HARNESS_IMAGE)
+    parser.add_argument("--agent", choices=("both", *ARMS), default="both")
     args = parser.parse_args()
+    selected_arms = ARMS if args.agent == "both" else (args.agent,)
     gym, case = source(args.upstream.resolve())
     scorer, prompt_path = case / "evaluation/main.py", case / "docs/task.md"
     inputs = {"case": CASE, "ms_eval_revision": SUITE_REVISION, "gym_revision": GYM_REVISION,
@@ -139,19 +142,19 @@ def main() -> int:
     args.output.mkdir(parents=True)
     (args.output / "question.txt").write_bytes(prompt_path.read_bytes())
     write_json(args.output / "plan.json", {**inputs, "code": archive.code_identity(),
-                "planned_arms": ARMS, "trials_per_arm": 1, "budget": BUDGET.model_dump(), "tool_concurrency": 1,
+                "planned_arms": selected_arms, "trials_per_arm": 1, "budget": BUDGET.model_dump(), "tool_concurrency": 1,
                 "output_tokens": OUTPUT_TOKENS, "timeout_seconds": TIMEOUT,
                 "model": model.model if model else None, "provider_host": urlsplit(model.base_url).hostname if model else None,
                 "task_image": docker("image", "inspect", "--format", "{{.Id}}", args.task_image),
                 "harness_image": args.harness_image})
     try:
-        report = solve(args, gym, case, model, key)
+        report = solve(args, gym, case, model, key, selected_arms)
     except Exception as error:
         write_json(args.output / "report.json", {"status": "error", "type": type(error).__name__, "error": str(error)})
         raise
     else:
         write_json(args.output / "report.json", report)
-        return int(not args.preflight_only and not report["valid_artifact_pair"])
+        return int(not args.preflight_only and not report["complete"])
     finally:
         archive.seal(args.output)
 

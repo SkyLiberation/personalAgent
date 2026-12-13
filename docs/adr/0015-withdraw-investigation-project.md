@@ -36,7 +36,7 @@ GPT Researcher 的提交、轮询、取消、超时和产物由 AgentGateway 记
 
 ## 4. 保留链路的回归边界
 
-删除前后各执行一次真实 `E17`。两次均从正式入口经 `AgentGateway` 调用 GPT Researcher，得到 `timed_out` Artifact，后续未收敛并返回 `limitation`。原结果均为未交付，委托链路仍能到达原执行边界。
+删除前后各执行一次真实委托。两次均从正式入口经 `AgentGateway` 调用 GPT Researcher，得到 `timed_out` Artifact，后续未收敛并返回 `limitation`。原结果均为未交付，委托链路仍能到达原执行边界。
 
 诊断归档分别为 `data/e2e_traces/20260826T113135.980866Z-19016-9b5c82ba` 和 `data/e2e_traces/withdrawal-e17-mechanism-on/20260826T113656.397743Z-3096-331f683e`。它们不是产品结果配对，只用于检查删除前后是否经过相同 AgentGateway 失败阶段。
 

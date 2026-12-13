@@ -63,9 +63,13 @@ class ControlTool:
     settle: Callable[[ControlToolCall, ControlToolContext], ControlToolResult]
     review_in_order: Callable[[BaseModel], bool] | None = None
     planning_safe: bool = True
+    available_in_job: bool = False
+    available_when: Callable[[InteractionTrace], bool] | None = None
 
     def available(self, trace: InteractionTrace) -> bool:
-        return self.planning_safe or "plan_review" not in trace.execution_restrictions
+        return ((trace.job_result is None or self.available_in_job)
+                and (self.planning_safe or "plan_review" not in trace.execution_restrictions)
+                and (self.available_when is None or self.available_when(trace)))
 
     @property
     def key(self) -> ToolStepHandlerKey:
@@ -94,7 +98,7 @@ def control_definition(
     )
 
 
-def clarification_tool(prompts: PromptCatalog) -> ControlTool:
+def clarification_tool(prompts: PromptCatalog, can_ask: Callable[[InteractionTrace], bool]) -> ControlTool:
     def settle(call: ControlToolCall, context: ControlToolContext) -> ControlToolResult:
         arguments = cast(RequestClarificationArguments, call.arguments)
         return ControlToolResult(
@@ -106,7 +110,7 @@ def clarification_tool(prompts: PromptCatalog) -> ControlTool:
         CLARIFICATION_TOOL, "request_clarification", prompts.get("conversation.clarification.description").template,
         RequestClarificationArguments.model_json_schema(),
         failure="provider_action_clarification_payload_invalid", exclusive=True,
-    ), RequestClarificationArguments, settle)
+    ), RequestClarificationArguments, settle, available_when=can_ask)
 
 
 def restriction_tool(prompts: PromptCatalog) -> ControlTool:

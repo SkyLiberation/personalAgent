@@ -15,7 +15,7 @@ LongDS 的任务盘、文件和 Bash 由会话沙箱授权。一次对话的结�
 | 实验程序、配置、不可变快照与编辑 | [程序产物](program-artifact-contract.md) |
 | E1、P1、恢复与结果消费的原始验证 | [实验验证](verify_results/research-experiment.md) |
 | 错例、提前舍入、排序与成文候选 | [错例审计](verify_results/analysis-correctness.md)、[结果成文候选](analysis-result-correctness.md) |
-| 原题与真实运行身份、逐轮结果及限制 | [验证记录](verify_results/README.md)、[评测盘点](../../evals/02-current-case-inventory.md) |
+| 原题与真实运行身份、逐轮结果及限制 | [验证记录](verify_results/README.md) |
 
 ## 3. 整体架构、增强顺序与本轮切片
 

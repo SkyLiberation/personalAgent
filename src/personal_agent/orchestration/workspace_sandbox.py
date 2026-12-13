@@ -5,7 +5,7 @@ from pathlib import Path
 
 from personal_agent.application.conversation.bash_authorization import require_bash_authorization
 from personal_agent.application.conversation.errors import ConversationWriterBusy
-from personal_agent.application.conversation.execution_records import task_workspace_access
+from personal_agent.application.conversation.workspace_records import task_workspace_access
 from personal_agent.application.conversation.journal_lock import exclusive_run_lock
 from personal_agent.application.conversation.models import DelegatedTurnSource, InteractionTrace
 from personal_agent.application.conversation.resource_projection import bash_workspace_files

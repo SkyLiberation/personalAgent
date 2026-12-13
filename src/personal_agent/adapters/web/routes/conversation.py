@@ -356,7 +356,7 @@ def register_conversation_routes(
         try:
             trace = require_turn(turn_id, principal)
             view = service.converse(session_id=trace.session_id, turn_id=turn_id, principal=principal,
-                source_platform="web", on_turn_stopping=request.app.state.context.on_turn_stopping)
+                source_platform="web")
             if view.failure is not None:
                 raise HTTPException(status_code=conversation_failure_status_code(view.failure),
                                     detail=view.failure.model_dump(mode="json", exclude_none=True))

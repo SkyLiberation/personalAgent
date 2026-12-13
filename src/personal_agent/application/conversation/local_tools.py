@@ -16,7 +16,6 @@ from personal_agent.kernel.contracts.tool import (
 from personal_agent.kernel.contracts.tool_result import model_result_contract
 from personal_agent.kernel.contracts.tool_runtime import ToolGatewayContext
 from personal_agent.kernel.prompt_registry import PromptCatalog
-from personal_agent.kernel.prompts import DEFAULT_PROMPTS
 
 from .context_materialization import GREP_FILE_CAPABILITY, READ_FILE_CAPABILITY
 from .file_reading import ArtifactReadResult, ReadFileArguments, read_file_text
@@ -63,8 +62,8 @@ def _read_definition(
     )
 
 
-def _file_tools(
-    artifacts: InteractionArtifactPort, matcher: ArtifactSearchPort | None, *, prompts: PromptCatalog,
+def artifact_read_definitions(
+    artifacts: InteractionArtifactPort, matcher: ArtifactSearchPort, *, prompts: PromptCatalog,
 ) -> tuple[ToolDefinition, ...]:
     def snapshot(path: str, context: ToolGatewayContext) -> ArtifactTextSnapshot:
         principal = context.execution_scope.principal
@@ -78,8 +77,6 @@ def _file_tools(
         READ_FILE_CAPABILITY, ReadFileArguments, ArtifactReadResult, read,
         description=prompts.get("conversation.read_file.description").template,
     )
-    if matcher is None:
-        return (reader,)
 
     def grep(arguments: GrepFileArguments, context: ToolGatewayContext) -> SourceSearchResult:
         return grep_file_text(
@@ -91,12 +88,3 @@ def _file_tools(
         description=prompts.get("conversation.grep_file.description").template,
     )
     return (reader, searcher)
-
-
-def conversation_tool_definitions(
-    *,
-    artifact_port: InteractionArtifactPort | None,
-    artifact_search: ArtifactSearchPort | None,
-    prompts: PromptCatalog = DEFAULT_PROMPTS,
-) -> tuple[ToolDefinition, ...]:
-    return _file_tools(artifact_port, artifact_search, prompts=prompts) if artifact_port is not None else ()

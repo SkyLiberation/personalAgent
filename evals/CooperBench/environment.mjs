@@ -1,6 +1,8 @@
 import { readFileSync } from 'node:fs'
 
 export const inject = ['agents', 'agentTeams', 'tools']
+
+const TEAM_TOOLS = ['team_task_create', 'team_task_get', 'team_task_list', 'team_task_update']
 export function apply(ctx, config) {
   const token = readFileSync('/dsh-config/bridge.secret', 'utf8')
   ctx.tools.register({
@@ -17,12 +19,13 @@ export function apply(ctx, config) {
       return await response.text()
     },
   })
-  const allow = ['repo_shell', 'subagent', 'subagent_fork', 'list_agents', 'send_message',
-    'wait_agent', 'team_task_create', 'team_task_get', 'team_task_list', 'team_task_update']
+  const team = config.team === true
+  const allow = ['repo_shell', 'subagent', 'subagent_fork', 'list_agents', 'send_message', 'wait_agent',
+    ...(team ? TEAM_TOOLS : [])]
   ctx.on('agent/created', async ({ agent }) => {
     agent.ctx.tools.restrict({ allow })
     if (agent.session.header.parentSession === undefined && agent.session.header.origin !== 'subagent') {
-      await ctx.agentTeams.setEnabled(agent, true)
+      await ctx.agentTeams.setEnabled(agent, team)
     }
   })
 }

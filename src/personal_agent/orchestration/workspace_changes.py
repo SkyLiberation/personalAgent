@@ -2,20 +2,24 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
 import os
-from pathlib import Path, PurePosixPath
 import re
 import stat
 import subprocess
+from collections.abc import Iterator
+from pathlib import Path, PurePosixPath
 
 from pydantic import BaseModel, Field, ValidationError
 
 from personal_agent.application.conversation.journal import InMemoryInteractionJournal
 from personal_agent.application.conversation.workspace_changes import (
-    Outcome, WorkspaceChange, WorkspaceChangeBinding, WorkspaceChangeService, change_paths,
+    Outcome,
+    WorkspaceChange,
+    WorkspaceChangeBinding,
+    WorkspaceChangeService,
+    change_paths,
 )
-from personal_agent.application.workspace.sandbox import WorkspaceBinding, WorkspaceDirectoryBinding, WorkspacePolicies
+from personal_agent.application.workspace.sandbox import WorkspaceDirectoryBinding
 from personal_agent.governance.gateway import ToolAuditSink, ToolGateway
 from personal_agent.kernel.config import Settings
 from personal_agent.kernel.config_models import MCPServerConfig
@@ -28,9 +32,11 @@ from personal_agent.kernel.contracts.tool_runtime import ApprovedToolDispatch, T
 from personal_agent.kernel.mcp_names import mcp_tool_name
 from personal_agent.kernel.observability import PolicyDecisionRecorder
 from personal_agent.kernel.prompt_registry import PromptCatalog
+from personal_agent.orchestration.conversation_tools import PluginContribution
 from personal_agent.orchestration.mcp_bindings import MCPToolSource
 from personal_agent.tools.base import tool_definition
 
+from .workspace_sandbox import WorkspaceSandbox
 
 _WORKSPACE_OPERATIONS = ("create_directory", "move_file")
 _FILESYSTEM_READ_OPERATIONS = frozenset({
@@ -187,14 +193,16 @@ def _host_component(part: str) -> bool:
     )
 
 
-def bind_workspace_changes(
+def workspace_changes(
     settings: Settings, mcp_sources: tuple[MCPToolSource, ...], *,
-    binding: WorkspaceBinding | None, policies: WorkspacePolicies,
+    sandbox: WorkspaceSandbox,
     policy: PolicyEvaluator, decisions: PolicyDecisionRecorder, audit: ToolAuditSink,
     journal: InMemoryInteractionJournal, prompts: PromptCatalog,
-) -> tuple[WorkspaceChangeService | None, Callable[[], None] | None]:
+) -> Iterator[WorkspaceChangeService | None]:
+    binding = sandbox.approval_binding
     if binding is None:
-        return None, None
+        yield None
+        return
     directory = binding.directory
     if directory is None or directory.access != "approval":
         raise ValueError("工作区变更要求逐项批准的部署目录")
@@ -236,6 +244,14 @@ def bind_workspace_changes(
     gateway = ToolGateway(
         policy_engine=policy, policy_decisions=decisions, audit_sink=audit, prompts=prompts,
     )
-    service = WorkspaceChangeService(approval, _WorkspaceToolPort(gateway, source, bindings, prompts, directory),
-                                     journal, policies)
-    return service, gateway.close
+    try:
+        port = _WorkspaceToolPort(gateway, source, bindings, prompts, directory)
+        yield WorkspaceChangeService(approval, port, journal, sandbox.policies)
+    finally:
+        gateway.close()
+
+
+def workspace_tools(service: WorkspaceChangeService | None, prompts: PromptCatalog) -> PluginContribution:
+    if service is None:
+        return PluginContribution()
+    return PluginContribution(local=((service.tool_handler(prompts), (("workspace_changes", service.tool_capability),)),))

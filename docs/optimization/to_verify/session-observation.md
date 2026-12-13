@@ -38,7 +38,7 @@ flowchart TD
 | Infra 的 SQLite 适配器 | 在现有 Conversation 数据库里实现会话索引和一致读取。Turn、Inbox、Goal 共用事务助手，写入者仍各自提交事实。这里可以复用同一个数据库连接；把多个独立提交包在进程内回调里无法得到同等保证。 |
 | Orchestration 与 Web | 在 `AgentRuntime` 按实例装配读取端口和可选的本地更新通知。Web 适配器掌握 HTTP、SSE 和连接生命周期；前端只归并有权看见的会话更新。打开观察页不会调用 `SessionDrive.advance`、`resume`、`inject` 或任何工具。 |
 
-原有 `ConversationService` 同步分发 `turn/start`、`user/message` 和 `step/end`。现在纯采集者从会话变更和固定修订重建这些记录。需要先于下一次决策完成的核验走显式的决策前扩展，用 `loop_feedback` 提交意见。扩展先处理上一步的已提交事实，循环再领取等待中的用户补充。[决策前扩展](../../../src/personal_agent/application/conversation/service.py) · [评测装配](../../../evals/conversation_http.py) · [数据分析核验](../../../evals/data_analysis_loop_hook.py)
+纯采集与决策前扩展的事件来源、读取位置和失败语义见[会话事件](../../architecture/hooks.md#轮次事件的当前归属)。[完成记录](../completed/conversation-lifecycle.md)
 
 ## 3. 写入、读取和断线契约
 

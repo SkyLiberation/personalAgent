@@ -17,7 +17,7 @@ from dotenv import dotenv_values
 from pydantic import BaseModel, Field
 
 from evals.Toolathlon.runner import container as docker_container, postgres_url, product_environment
-from evals.conversation_http import EvalTurnRequest, observation_frames, product, resume_turn, submit_input, turn_path, wait_for_product
+from evals.conversation_http import EvalTurnRequest, observation_frames, product, await_turn, submit_input, turn_path, wait_for_product
 from evals.run_deepseek_harness import CHECKOUT, sha256
 from personal_agent.adapters.web.routes.conversation import ConversationTurnResponse
 
@@ -148,9 +148,10 @@ def personal_agent(
         with _web(output, env, "restart") as (base, process):
             recovery.recovered_pid = process.identity.pid
             recovery.recovered_ns = perf_counter_ns()
-            response = resume_turn(base, recovery.turn_id, timeout=TIMEOUT, api_key=auth)
+            response = await_turn(base, recovery.session_id, recovery.turn_id,
+                                  deadline=monotonic() + TIMEOUT, api_key=auth, request=accepted.request)
             (output / "resume-response.json").write_bytes(response.content)
-            recovery.native["resume_status"] = response.status_code
+            recovery.native["observed_status"] = response.status_code
             response.raise_for_status()
             view = ConversationTurnResponse.model_validate_json(response.content)
             recovery.recovered_turn_id = view.turn_id

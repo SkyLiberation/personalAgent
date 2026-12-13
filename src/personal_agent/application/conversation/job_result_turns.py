@@ -2,27 +2,12 @@
 
 from datetime import UTC, datetime
 
-from personal_agent.application.bash_execution.models import BashJobStatus
 from personal_agent.kernel.prompt_registry import PromptCatalog
 
 from .deferred_results import JobResultSource, parent_task
 from .journal import InMemoryInteractionJournal
 from .models import CommittedUsage, ConversationMessage, InteractionTrace
-from .tool_step import ToolPresentation, ToolStepHandler
 from .turn_timing import TurnTiming
-
-
-def _present_job_output(_call, result: dict) -> ToolPresentation:
-    if result.get("ok") is not True:
-        return ToolPresentation(result)
-    status = BashJobStatus.model_validate(result["data"])
-    public_data = status.model_dump(mode="json", exclude={"notice"})
-    return ToolPresentation({**result, "data": public_data}, job_output_notice=status.notice)
-
-
-BASH_JOB_OUTPUT_HANDLER = ToolStepHandler(
-    "job_output.v1", tool_names=frozenset({"job_output"}), present=_present_job_output,
-)
 
 
 class JobResultTurns:

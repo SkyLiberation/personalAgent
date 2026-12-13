@@ -12,6 +12,7 @@ from personal_agent.kernel.contracts.scope import ExecutionScope
 from personal_agent.kernel.prompt_registry import PromptCatalog
 from personal_agent.kernel.prompts import DEFAULT_PROMPTS
 
+from .records.experiment import experiment_records
 from .models import (
     ActionObservation, DecisionFeedback, InteractionInput, InteractionTrace,
     SubmittedFinal,
@@ -59,7 +60,7 @@ class ResearchExperimentCompletionUseCase:
         if trace.final_message is not None and trace.final_message != submission.final:
             raise DeliveryIncomplete(DeliveryGap(code="identity_mismatch", message=self.prompts.render("conversation.experiment.final_mismatch")))
         self._validate_bash_results(trace)
-        self.experiments.validate(execution_scope=self.scope(trace), records=trace.experiment_records)
+        self.experiments.validate(execution_scope=self.scope(trace), records=experiment_records(trace.accepted_tool_requests))
 
     def _validate_bash_results(self, trace: InteractionTrace) -> None:
         """核对原 Journal 的实际执行、输入身份与终态，不创建文件交付集合。"""

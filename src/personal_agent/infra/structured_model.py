@@ -153,18 +153,24 @@ def _meaningful_delta(delta: Any) -> bool:
     return any(call.name or call.arguments for call in calls)
 
 
-def _aggregate_chat_chunks(chunks: Iterable[ChatCompletionChunk], attempt: ModelTransportAttempt) -> _ProviderCompletion:
+def _aggregate_chat_chunks(
+    chunks: Iterable[ChatCompletionChunk], attempt: ModelTransportAttempt,
+    first_delta: Callable[[str, int], None] | None,
+) -> _ProviderCompletion:
     """Keep role structural on SDK consumption copies and retain sticky errors."""
     state = ChatCompletionStreamState(response_format={"type": "text"}, input_tools=[])
     first_roles: dict[int, str] = {}
     seen_choices: set[int] = set()
     failures: dict[int, ModelStreamProtocolFailure] = {}
     legal_roles = frozenset({"developer", "system", "user", "assistant", "tool"})
-    for chunk in chunks:
+    for ordinal, chunk in enumerate(chunks, start=1):
         if chunk.object != "chat.completion.chunk":
             continue
         if any(_meaningful_delta(choice.delta) for choice in chunk.choices):
             attempt.observe_delta()
+            if first_delta is not None:
+                first_delta(attempt.attempt_id, ordinal)
+                first_delta = None
         if any(choice.finish_reason for choice in chunk.choices):
             attempt.terminal_frame_ms = attempt.elapsed_ms()
         choices = []
@@ -657,11 +663,12 @@ class OpenAIModelClient:
 
     def _sdk_completion(
         self, client: OpenAI, operation: str, kwargs: dict[str, Any], attempt: ModelTransportAttempt,
+        first_delta: Callable[[str, int], None] | None,
     ) -> _ProviderCompletion:
         try:
             if kwargs.get("stream"):
                 with client.chat.completions.create(**kwargs) as stream:
-                    return _aggregate_chat_chunks(stream, attempt)
+                    return _aggregate_chat_chunks(stream, attempt, first_delta)
             return _ProviderCompletion(payload=client.chat.completions.create(**kwargs))
         except (APIError, httpx.TransportError) as exc:
             raise self._provider_unavailable(operation, exc, attempt.attempt_id) from exc
@@ -713,7 +720,8 @@ class OpenAIModelClient:
                 _record_fact(response_sink, record)
 
         def invoke() -> ModelResponseRecord:
-            completion = self._sdk_completion(client, request.operation, kwargs, attempt)
+            first_delta = response_sink.first_delta if isinstance(response_sink, ModelInvocationRecorder) else None
+            completion = self._sdk_completion(client, request.operation, kwargs, attempt, first_delta)
             elapsed = attempt.elapsed_ms()
             attempt.finish()  # Archival is required local IO, outside the provider deadline.
             response = completion.payload

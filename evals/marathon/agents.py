@@ -6,7 +6,6 @@ from collections import Counter
 from collections.abc import Iterable
 from contextlib import contextmanager
 import json
-import tarfile
 from pathlib import Path
 from urllib.parse import urlsplit
 from uuid import uuid4
@@ -15,17 +14,14 @@ from dotenv import dotenv_values
 import httpx
 from pydantic import BaseModel, Field
 
-from evals.conversation_http import EvalTurnRequest, product, submit_turn, turn_path, wait_for_product
+from evals.conversation_http import EvalTurnRequest, submit_turn, turn_path, wait_for_product
 from evals.deepseek_runtime import native_runtime, write_profile
 from evals.deepseek_usage import read_harness_usage
 from evals.longDS.retrieval_capture_audit import SdkResponseObservation
 from personal_agent.capabilities.contracts.model_usage import ModelUsageSample
 from evals.longDS.run_longds_harness import write_record
 from evals.Toolathlon.runner import container, postgres_url, product_environment
-from personal_agent.adapters.web.auth import WEB_OWNER_PRINCIPAL
-from personal_agent.application.bash_execution.models import BashExecutionSettings
-from personal_agent.application.workspace.sandbox import WorkspaceBinding, WorkspaceDirectoryBinding
-from personal_agent.infra.workspace.deployment import WorkspaceDeployment
+from evals.linux_product import linux_product, tool_runtime
 
 
 WORKSPACE = "/workspace/marathon/work"
@@ -50,54 +46,24 @@ class Delivery(BaseModel):
     compaction_events: dict[str, int] = Field(default_factory=dict)
 
 
-def extract_host_workspace(seed: Path, directory: Path) -> Path:
-    directory.mkdir()
-    with tarfile.open(seed, "r") as archive:
-        archive.extractall(directory, filter="data")
-    return directory / "work"
-
-
 @contextmanager
 def personal(
     output: Path,
-    host_workspace: Path,
+    volume: str,
     model_env: Path,
     db_image: str,
     *,
+    image: str,
     workspace: str = WORKSPACE,
     skill_root: Path | None = None,
     user_skill_home: Path | None = None,
     project_skill_root: Path | None = None,
 ):
     session_id = f"marathon-{uuid4().hex}"
-    binding = WorkspaceBinding(
-        id=session_id,
-        principal=WEB_OWNER_PRINCIPAL,
-        session_id=session_id,
-        default_mode="workspace-write",
-        maximum_mode="workspace-write",
-        directory=WorkspaceDirectoryBinding(
-            mcp_server_id="marathon-files",
-            host_path=host_workspace.resolve(),
-            root=workspace,
-            access="workspace-write",
-        ),
-    )
-    deployment = output / "workspace-sandbox.json"
-    deployment.write_text(
-        WorkspaceDeployment(
-            bindings=(binding,),
-            bash=BashExecutionSettings(
-                binding_id=binding.id,
-                turn_timeout_seconds=TURN_TIMEOUT,
-                max_total_tokens=TASK_TOKENS,
-                max_execution_seconds=212 * TURN_TIMEOUT,
-                allow_network=False,
-                hidden_directories=(Path(__file__).resolve().parents[2], output.parent.resolve()),
-            ),
-        ).model_dump_json(indent=2),
-        encoding="utf-8",
-    )
+    runtime = tool_runtime(image)
+    mounts = []
+    if user_skill_home:
+        mounts.append((user_skill_home, "/private/home"))
     with container(
         db_image,
         "-p",
@@ -109,17 +75,9 @@ def personal(
     ) as database:
         env = product_environment(
             output,
-            postgres_url(database),
-            [
-                {
-                    "server_id": "marathon-files",
-                    "endpoint": "http://127.0.0.1:1",
-                    "tools": [],
-                },
-            ],
-            model_env,
-            workspace_deployment=deployment,
+            postgres_url(database).replace("@127.0.0.1:", "@host.docker.internal:"), [], model_env,
         )
+        env["PERSONAL_AGENT_MCP_SERVERS"] = '{"enabled":false}'
         auth = env["PERSONAL_AGENT_WEB_OWNER_KEY"]
         for name in (
             "MODEL",
@@ -146,16 +104,21 @@ def personal(
         env.pop("PERSONAL_AGENT_SKILL_ROOT", None)
         env.pop("PERSONAL_AGENT_SKILL_SCOPES", None)
         if skill_root is not None:
-            env["PERSONAL_AGENT_SKILL_ROOT"] = str(skill_root)
+            mounts.append((skill_root, "/private/skills"))
+            env["PERSONAL_AGENT_SKILL_ROOT"] = "/private/skills"
         if project_skill_root is not None:
+            mounts.append((project_skill_root, "/private/project"))
             env["PERSONAL_AGENT_SKILL_SCOPES"] = json.dumps({
-                "projects": [{"session_id": session_id, "root": str(project_skill_root)}],
+                "projects": [{"session_id": session_id, "root": "/private/project"}],
             })
         if skill_root or user_skill_home or project_skill_root:
             env["PERSONAL_AGENT_CONVERSATION_TOOLS"] = json.dumps(
                 {"enabled_groups": ["bash", "conversation_control", "skills"]}
             )
-        with product(output, env, sdk_directory=output / "sdk", skill_home=user_skill_home) as (base, process):
+        with linux_product(
+            output, env, session_id, image=runtime, volume=volume, root=workspace, readonly=tuple(mounts),
+            timeout=TURN_TIMEOUT, task_timeout=212 * TURN_TIMEOUT, task_tokens=TASK_TOKENS,
+        ) as (base, process, sandbox):
             if not wait_for_product(base, process, 60):
                 raise RuntimeError("Conversation Web failed readiness; see web.log")
             seen: set[Path] = set()
@@ -196,7 +159,7 @@ def personal(
                         pruning.update(new)
                 return delivery
 
-            yield submit
+            yield submit, sandbox
 
 
 def personal_turn(

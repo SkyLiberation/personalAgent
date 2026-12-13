@@ -6,7 +6,7 @@ Toolathlon 的 GDP 用例已有可读原件。模型连续五次抄错会话目�
 
 ## 决定
 
-正式工具 `bash` 接受命令、用途说明和可选工作目录。Conversation 资源投影按当前任务和已授权的工作区模式选择只读输入。工具准入在轮次提交事务内冻结清单，Bash 执行记录组件绑定命令和回执，原生适配器按约定路径挂载并执行。模型消费 Bash 的 stdout、stderr 及退出状态。Artifact 保存冻结的命令、输入版本和双流，支持按原调用核对执行事实。 [资源投影](../../src/personal_agent/application/conversation/resource_projection.py) · [执行记录](../../src/personal_agent/application/conversation/execution_records.py)
+正式工具 `bash` 接受命令、用途说明和可选工作目录。Conversation 资源投影按当前任务和已授权的工作区模式选择只读输入。工具准入在轮次提交事务内冻结清单，Bash 执行记录组件绑定命令和回执，原生适配器按约定路径挂载并执行。模型消费 Bash 的 stdout、stderr 及退出状态。Artifact 保存冻结的命令、输入版本和双流，支持按原调用核对执行事实。 [资源投影](../../src/personal_agent/application/conversation/resource_projection.py) · [执行记录](../../src/personal_agent/application/conversation/bash_records.py)
 
 Bash 从会话沙箱策略取得目录绑定及访问权限，共享目录可按部署需要与具名 MCP 服务使用同一宿主目录。冻结的用户附件和已加载 Skill 脚本只读挂载。独立任务使用 `/workspace`，配置共享目录时使用 `/workspace/inputs`。命令摘要绑定部署身份和有效策略，失败或未知写入沿原执行事实处理。[Skill 资源接入](0058-skill-script-resources.md) · [会话沙箱决定](0076-session-workspace-sandbox.md)
 

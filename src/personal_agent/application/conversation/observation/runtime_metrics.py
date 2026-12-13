@@ -230,7 +230,7 @@ def read_metrics_snapshot(trace: InteractionTrace, *, load_model_request: ModelR
         audit_evidence=StepAuditEvidence(status=audit_status, rows=tuple(by_invocation[call.invocation_id])),
     ) for call in calls if call.step_no is not None and call.replaced_by_invocation_id is None)
     compositions = {item.invocation_id: item for item in trace.context_composition}
-    previous_ends = {c.step_no + 1: c.step_closed_at for c in trace.main_steps if c.consumed}
+    previous_ends = {c.step_no + 1: c.step_closed_at for c in trace.settled_steps}
     return TurnMetricsSnapshot(
         turn_id=trace.turn_id, session_id=trace.session_id, principal_id=trace.principal.principal_id,
         # The Journal timeline carries the first input and one reply/input pair per successor.

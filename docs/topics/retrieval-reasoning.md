@@ -41,4 +41,4 @@ Open RAGBench、MultiHopRAG 等评测检索、融合、重排及证据选择；�
 
 服务未配置、不可达或读取失败形成明确失败事实；过滤后没有候选就是空候选。模型依据实际资料判断补证、修订、澄清或限制，有范围的未知按原用户结果契约验收。无据声明由来源支持核验处理；来源、坐标或身份越界由确定性准入拒绝。
 
-检索命中、工具成功和非空 `ContextPack` 都不表示用户目标完成。Verification 和 Completion 的当前实例见[核验专题](verification-and-completion.md)，实际用户结果由[评测盘点](../evals/02-current-case-inventory.md)维护。
+检索命中、工具成功和非空 `ContextPack` 都不表示用户目标完成。Verification 和 Completion 的当前实例见[核验专题](verification-and-completion.md)。

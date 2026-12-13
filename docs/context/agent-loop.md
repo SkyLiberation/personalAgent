@@ -48,7 +48,7 @@ MCP 工具结果在请求内展示一份正文。工具调用与结果按原顺�
 
 ### 1.1 普通工具额度耗尽后的收尾反馈
 
-普通工具次数上限为 `0` 或已用尽时，若主决策仍可继续，Conversation 根据 Journal 的已提交用量，在请求末尾的 Step Context 追加 `conversation.context.tool_calls_exhausted`。该消息使用 `user` 角色，来源是 Runtime。它要求主模型依据已有结果直接作答，并指出尚无法核实的部分。恢复后重建请求使用届时的已提交用量。配置 `unlimited` 时，普通工具次数不触发这条反馈。[请求构造](../../src/personal_agent/application/conversation/service.py) · [执行边界与验收](../budge/README.md#主决策与工具额度独立)
+普通工具次数上限为 `0` 或已用尽时，若主决策仍可继续，Conversation 根据 Journal 的已提交用量，在请求末尾的 Step Context 追加 `conversation.context.tool_calls_exhausted`。该消息使用 `user` 角色，来源是 Runtime。它要求主模型依据已有结果直接作答，并指出尚无法核实的部分。恢复后重建请求使用届时的已提交用量。配置 `unlimited` 时，普通工具次数不触发这条反馈。[请求构造](../../src/personal_agent/application/conversation/decision_request.py) · [执行边界与验收](../budge/README.md#主决策与工具额度独立)
 
 普通工具声明保留，以免耗尽状态本身改写工具表和首条 System Prompt 的能力说明。原有调用与回执继续按历史规则配对。技能目录和原件续读指引按本步可执行的工具生成。权限、目标阶段、执行控制和压缩仍可影响请求前缀。模型再次提议普通工具时，执行预算在派发前拦截并按原调用回传拒绝。[拦截反馈](runtime-feedback.md#4-工具与委托准入)
 
@@ -134,7 +134,7 @@ Toolathlon `notion-hr` 第 16 至 17 次请求曾在工具历史前重复发送�
 
 ## 3. 角色、历史与压缩边界
 
-主循环触发请求准备 Hook，再通过历史读取接口取得用户消息、原生工具交换和附加上下文。`AgentRuntime` 为这两个入口挂载历史插件。插件负责压力、裁剪、摘要和候选校验。[接入边界](../architecture/hooks.md#模型请求准备与历史压缩)
+新请求由 Agent 请求阶段组织。历史插件处理压力、裁剪、摘要和候选校验，窗口拒绝在请求错误阶段按原步骤绑定处理。冻结请求恢复优先。历史读取负责用户消息、原生工具交换和附加上下文，计量使用最终投影。[接入边界](../architecture/hooks.md#模型请求准备与历史压缩)
 
 - 原生历史保留角色、调用身份和配对结果。Runtime 拒绝和业务完成反馈随原交换出现，后续实际修复按发生顺序接续。
 - 会话模型切换按[模型选择 Spec](../optimization/completed/session-model-selection.md#6-模型-b-怎样读懂模型-a-的工具回执)在目标 Adapter 编码有效历史。来源身份满足原生条件时继续使用原生消息。可移植交换只携带可见正文、调用 ID、工具名、原始参数和按序配对的回执。配对缺项或目标协议无法表达时在 HTTP 前停止。拒绝原件只通过已记录的来源与已可见的拒绝反馈进入编码，历史压缩与可见性继续约束该投影。
@@ -200,11 +200,11 @@ Netflix Task 2 的 2 GiB 正式轨迹在第 1 轮末次请求与第 2 轮首请�
 | 查找内容 | 现有入口与直接责任 |
 | --- | --- |
 | 事实来源与任务分支 | [Conversation Journal](../../src/personal_agent/application/conversation/journal.py)、[历史身份](../../src/personal_agent/application/conversation/history_models.py)：定位原始交互、决定、观察、目标与判决，不另建可写历史 |
-| 主请求、提交与业务验收 | [Conversation Service](../../src/personal_agent/application/conversation/service.py) 负责组装步骤、接纳控制、派发和提交。 |
+| 主请求、提交与业务验收 | [主循环](../../src/personal_agent/application/conversation/turn_loop.py)推进模型决策、工具批次和交付。[步骤提交](../../src/personal_agent/application/conversation/step_settlement.py)合并本步事实。 |
 | 会话 Goal 状态和回执 | [会话 Goal 服务](../../src/personal_agent/application/conversation/session_goal.py)保存目标， [本地工具](../../src/personal_agent/application/conversation/session_goal_tools.py)绑定原主模型调用和来源。 |
 | 多轮原生调用、结果和反馈顺序 | [历史投影](../../src/personal_agent/application/conversation/model_history.py)配对工具回执并定位原请求中的位置。 |
 | 可见输入和最终发送消息 | [输入物化](../../src/personal_agent/application/conversation/context_materialization.py)、[模型契约](../../src/personal_agent/capabilities/contracts/model.py)、[服务方适配](../../src/personal_agent/infra/structured_model.py)：核对选材、模型历史交换及最终角色和顺序 |
-| 主循环压缩后的原件定位 | [历史插件](../../src/personal_agent/application/conversation/history_compaction.py)关联回执与原件，将已渲染的定位交给历史读取接口。[主请求](../../src/personal_agent/application/conversation/service.py)追加该接口返回的上下文，[服务方适配](../../src/personal_agent/infra/structured_model.py)按角色和顺序发送。 |
+| 主循环压缩后的原件定位 | [历史插件](../../src/personal_agent/application/conversation/history_compaction.py)关联回执与原件，将已渲染的定位交给历史读取接口。[主请求](../../src/personal_agent/application/conversation/decision_request.py)追加该接口返回的上下文，[服务方适配](../../src/personal_agent/infra/structured_model.py)按角色和顺序发送。 |
 | 业务结果检查 | [检索实验交付](../../src/personal_agent/application/conversation/research_delivery.py)负责绑定报告与实验凭据。 |
 | 稳定职责、工具说明和动态反馈 | [主循环 Prompt](../../src/personal_agent/kernel/prompt_templates/conversation.py)及[会话 Goal Prompt](../../src/personal_agent/kernel/prompt_templates/session_goal.py)各自注册中文和英文版本。 |
 

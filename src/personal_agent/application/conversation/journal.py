@@ -17,11 +17,12 @@ from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal, Execut
 from .deferred_journal import DeferredConversationJournal, DeferredTurnTransaction
 from .deferred_results import DeferredTurnState
 from .budget import deadline_elapsed
-from .durable_tools import ConversationDurableTools
 from .injected_context import ContextDelivery, InjectedContext, MemoryContextInbox, eligible
 from .errors import ConversationFailureDetail, ConversationOperationConflict, ConversationOperationNotFound, ConversationSteeringPending
 from .journal_lock import exclusive_run_lock
+from .session_events import TurnSubscriptions
 from .model_history import validate_decision_extension
+from .observation.activity import TurnActivityFacts
 from .models import (
     ConversationAnswerSegment, ConversationMessage, ConversationSessionSummary, FinalMessage, InteractionTrace,
     DecisionFeedback, DelegatedTurnSource, SessionId, StepModelBinding, ToolCallInterval, TurnSteering, TurnSteeringRequest,
@@ -31,6 +32,7 @@ from .session_inbox import (
     FollowupInput, MemorySessionInbox, PendingWebTurn, SessionInput, SessionInputConflict, SessionInputReceipt,
     SteerInput, check_followup_claim, submitted_turn_id,
 )
+from .tool_observation import ActionObservation
 from .tool_admission import validate_accepted_tool_requests
 from .approvals import ApprovalClosure, ApprovalDecisionReceipt, apply_approval_decision
 from .mcp_approvals import validate_mcp_approval_progress
@@ -70,6 +72,7 @@ class InMemoryInteractionJournal(DeferredConversationJournal):
     """Store and validate ordered conversation revisions."""
 
     def __init__(self) -> None:
+        self.subscriptions = TurnSubscriptions()
         self._traces: dict[str, InteractionTrace] = {}
         self._lock = RLock()
         self._inbox = MemorySessionInbox()
@@ -106,7 +109,7 @@ class InMemoryInteractionJournal(DeferredConversationJournal):
                 return turn.trace
             if trace.pending_model_retry is None and trace.pending_question is None:
                 raise ConversationOperationConflict("本轮没有待答问题或可停止的模型重试")
-            if (ConversationDurableTools.has_unsettled_commands(trace) or trace.has_unsettled_mcp_writes
+            if (trace.has_unsettled_commands or trace.has_unsettled_mcp_writes
                     or any(item.receipt is None or item.receipt.status == "unknown" for item in trace.workspace_changes)):
                 raise ConversationOperationConflict("请先处理本轮未结算的执行结果")
             if trace.pending_question is not None:
@@ -165,7 +168,7 @@ class InMemoryInteractionJournal(DeferredConversationJournal):
                 claimed = self.check_steering_commit(trace, previous, queued)
                 external_sources: dict[TurnId, DeferredTurnTransaction] = {}
                 for item in trace.inputs[len(previous.inputs) if previous is not None else 0:]:
-                    notice = getattr(item, "job_output_notice", None)
+                    notice = item.consumed_notice if isinstance(item, ActionObservation) else None
                     if notice is None:
                         continue
                     if turn.consume_local_job_output(notice, trace):
@@ -200,6 +203,8 @@ class InMemoryInteractionJournal(DeferredConversationJournal):
                 self._deferred_states[origin_id] = turn.state
             if source is not None and source.state != source_state:
                 self._deferred_states[source.trace.turn_id] = source.state
+            if self.subscriptions and trace is not None and TurnActivityFacts.from_committed(trace, turn.state).terminal is not None:
+                self.subscriptions.release(trace.turn_scope)
 
     def ready_deferred_turns(self, *, principal: AuthenticatedPrincipal | None = None,
                              session_id: SessionId | None = None) -> tuple[ParentTaskBinding, ...]:
@@ -234,19 +239,17 @@ class InMemoryInteractionJournal(DeferredConversationJournal):
                for item in trace.inputs):
             return "unknown_execution"
         if trace.workspace_changes and trace.workspace_changes[-1].receipt.status in {"rejected", "blocked"}:
-            return "unknown_execution" if ConversationDurableTools.has_unsettled_commands(trace) else None
+            return "unknown_execution" if trace.has_unsettled_commands else None
         if trace.final_message is None:
             return "waiting_results" if state is not None and state.waiting is not None else "running"
-        return "unknown_execution" if ConversationDurableTools.has_unsettled_commands(trace) else None
+        return "unknown_execution" if trace.has_unsettled_commands else None
 
     @classmethod
     def ensure_steering_open(cls, trace: InteractionTrace, state: DeferredTurnState | None) -> None:
-        receipts = (*trace.experiment_records, *trace.accepted_tool_requests)
         if (trace.source_platform != "web" or trace.job_result is not None or trace.final_message is not None
                 or trace.execution_restrictions or deadline_elapsed(trace.run_deadline_at)
                 or cls.input_blocker(trace, state) not in {"running", "waiting_results"}
-                or any((receipt := getattr(record, "receipt", None)) is not None and receipt.status == "unknown"
-                       for record in receipts)):
+                or any(item.receipt_unknown for item in trace.accepted_tool_requests)):
             raise SessionInputConflict("target_closed", trace.turn_id)
 
     def _bind_followup(self, trace: InteractionTrace) -> None:

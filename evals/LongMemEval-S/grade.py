@@ -63,7 +63,7 @@ class Judge:
 
 
 def score(source: Path, values: Mapping[str, str | None], samples: tuple[Sample, ...],
-          capture: Path, output: Path) -> dict:
+          capture: Path, output: Path, query_ids: list[str], sides: tuple[str, ...]) -> dict:
     judge = Judge(source, values)
     write_record(output / "judge.json", judge.identity)
     try:
@@ -75,8 +75,10 @@ def score(source: Path, values: Mapping[str, str | None], samples: tuple[Sample,
             raise RuntimeError("LongMemEval judge rejected its scoring controls")
         results = {}
         for sample in samples:
+            if sample.question_id not in query_ids:
+                continue
             detail = {}
-            for side in SIDES:
+            for side in sides:
                 path = capture / sample.question_id / side / "delivery.json"
                 delivery = json.loads(path.read_bytes()) if path.is_file() else None
                 row = {"status": "not_run" if delivery is None else delivery["reason"], "grade": None}
@@ -90,10 +92,10 @@ def score(source: Path, values: Mapping[str, str | None], samples: tuple[Sample,
             write_record(output / f"{sample.question_id}.json", detail)
         summary = {
             "cases": results,
-            "scored_pairs": sum(all(pair[side]["grade"] is not None for side in SIDES) for pair in results.values()),
-            "scored": {side: sum(pair[side]["grade"] is not None for pair in results.values()) for side in SIDES},
+            "scored_pairs": sum(sides == SIDES and all(pair[side]["grade"] is not None for side in sides) for pair in results.values()),
+            "scored": {side: sum(pair[side]["grade"] is not None for pair in results.values()) for side in sides},
             "passed": {side: sum(bool((pair[side]["grade"] or {}).get("passed")) for pair in results.values())
-                       for side in SIDES},
+                       for side in sides},
         }
         write_record(output / "summary.json", summary)
         return summary

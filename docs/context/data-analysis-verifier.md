@@ -10,20 +10,22 @@ DS-STAR 在代码执行后将题目、计划、脚本和执行输出交给 Verif
 
 ## 1. Hook 接入
 
+[核验接线](../architecture/hooks.md#评测-hook-接入)使用认证主体、会话、源轮次和有效步骤定位工具交换。反馈在请求计量前追加，压缩重算只读仍可见的原始交换。
+
 | 需求 | 触发时机 | 接入方式 |
 | --- | --- | --- |
 | DA-1 接收用户目标 | `user/message` 发布已提交的用户输入 | 将 `content` 原样加入核验上下文。新轮输入和同轮补充按实际提交顺序接续，同轮补充从提交位置起影响之后的步骤。 |
-| DA-2 采集当前步骤 | `step/end` 通知当前步骤已收尾 | 通过 `read_trace(scope)` 读取本步已提交的工具调用、参数和结果，按原调用顺序写入评测运行目录。 |
+| DA-2 采集当前步骤 | `tool/result` 提供已配对的工具证据，`step/end` 标志本步收尾 | 按作用域和步骤聚合，保留原调用顺序、参数和受限结果文本。每个含工具结果的步骤写一条采集记录。 |
 | DA-3 记录核验结果 | 闭环模式在 `step/end` 核验已提交的工具步骤 | 将用户原话、本步工具名、参数、结果和先前判定交给核验模型。按原轮次和步骤记录结果。 |
-| DA-4 注入失败反馈 | 下一次主模型请求包含对应的原生工具交换 | Hook 使用 `step/end` 采集的原生助手消息匹配工具交换，把该步骤的 `fail` 意见追加到原工具回执之后。`pass` 和核验不可用留在评测报告。 |
+| DA-4 注入失败反馈 | 下一次主模型请求包含对应的原生工具交换 | Hook 使用 `step/end` 的 `scope` 和 `step` 匹配工具交换，把该步骤的 `fail` 意见追加到原工具回执之后。`pass` 和核验不可用留在评测报告。 |
 
-Journal 拥有会话与工具执行事实。`evals/data_analysis_loop_hook.py` 拥有评测核验、判定和 `fail` 投影。事件 Hook 只读取 Journal。通用请求装配接收绑定原工具交换的反馈，在计量、请求摘要和 Journal 登记前并入已有 `runtime_feedback`。生产入口默认空装配，Verifier 专属状态与 Prompt 留在 `evals`。[Hook 契约](../architecture/hooks.md#评测-hook-接入)
+Journal 拥有会话与工具执行事实。`evals/data_analysis_loop_hook.py` 拥有评测核验、判定和 `fail` 投影。Agent 的决策准备扩展增量读取 Session 事件。Session 从已结算的原生交换生成 `tool/result`，核验器通过 `TurnProjection` 按作用域收集证据，`step/end` 触发核验并清空本步证据，采集记录以该事件的 `seq` 定位。独立观察者还可在 `turn/end` 清理残留，决策扩展不接收终态。跨轮可见的历史与反馈保留在本次运行的会话范围。通用请求装配接收绑定原工具交换的反馈，在计量、请求摘要和 Journal 登记前并入已有 `runtime_feedback`。生产入口默认空装配，Verifier 专属状态与 Prompt 留在 `evals`。[Hook 契约](../architecture/hooks.md#评测-hook-接入)
 
 ### 装配与故障边界
 
-LongDS `baseline` 使用 `--session-event-hook evals/data_analysis_loop_hook.py` 启用闭环。独立观察使用 `--session-event-hook evals/data_analysis_verifier.py`，采集结束后运行 `python -m evals.data_analysis_verifier <运行目录>` 生成报告。两种模式都保存工具证据和独立判定。未传 Hook 时沿用默认空订阅。
+LongDS `baseline` 使用 `--analysis-feedback` 启用闭环。独立观察使用 `--observer analysis`，采集结束后运行 `python -m evals.data_analysis_verifier <运行目录>` 生成报告。两种模式都保存工具证据和独立判定。未传 Hook 时沿用默认空订阅。
 
-采集沿用 Hook 的恢复与去重语义。闭环从新会话运行，反馈匹配同一认证主体和会话中的原生助手消息及可见工具回执。请求因预算重算时复用已产生的意见。同一运行内已发送的反馈随仍可见的原工具交换接续。工具调用 ID 用于原生工具协议和采集证据的追溯。模型按步骤核验，意见用代码、参数或结果说明问题。核验请求失败或回复不符合输出契约时，报告记录核验不可用，主循环沿原路径推进。
+采集沿用 Hook 的恢复与去重语义。闭环从新会话运行，反馈按源轮次与有效步骤匹配可见的工具回执。请求因预算重算时复用已产生的意见。同一运行内已发送的反馈随仍可见的原工具交换接续。工具调用 ID 用于原生工具协议和采集证据的追溯。模型按步骤核验，意见用代码、参数或结果说明问题。核验请求失败或回复不符合输出契约时，报告记录核验不可用，主循环沿原路径推进。
 
 ## 2. 判定与反馈
 
@@ -125,7 +127,7 @@ DA-5。闭环 Hook 和离线核验入口都装配核验历史压缩器。它在�
 | 主流程隔离 | 从同一封存输入对照空订阅、只读通过和失败意见。空订阅与只读通过的主请求相同。失败臂新增意见及对应摘要，保持其余消息、工具定义、原始回执、权限和 Journal 事实。 |
 | DA-5 压缩后继续核验 | 固定 Task 2 `retry` 的第一次核验容量拒绝，使用完整历史和当前步骤，沿原归档 MiniMax 路由回放一次。核对旧请求拒绝、摘要成功、核验实际消费摘要，用户原话和当前证据逐字保持，并记录两次模型调用。 |
 
-正式 Web 预览验证装配、采集、离线交接和主流程隔离。2026-11-25 封存的 Netflix Task 2 用于单独研究分析判定准确性。两类结果各自记录。[原 Hook 回放说明](../architecture/hooks.md#conversation-的-stepend-事件)
+正式 Web 预览验证装配、采集、离线交接和主流程隔离。2026-11-25 封存的 Netflix Task 2 用于单独研究分析判定准确性。两类结果各自记录。[Hook 回放说明](../optimization/completed/conversation-lifecycle.md)
 
 移除 Loop 反馈正文的调用 ID 时，用 Task 2 第 1 轮 Step 14 的封存请求各回放一次中英文模板。两种模板均在原工具回执之后附加修订意见，原请求的其余字段一致。[正文回放报告](../../.tmp/data-analysis-feedback-call-id-20261127/replay-report.json)
 

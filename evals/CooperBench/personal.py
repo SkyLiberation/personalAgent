@@ -124,7 +124,7 @@ def run_personal(out: Path, prompt: str, env_file: Path, url: str, token: str, s
         write_record(out / "identity.json", {"entry": "Conversation Web", "root": root, "model": model.model,
                      "source_sha256": source_digest(), "limits": limits(), "deferred": config.model_dump(mode="json")})
         try:
-            with product(out, env, environment_tools=Path(__file__).with_name("product_tools.py")) as (base, process):
+            with product(out, env, plugins=("cooperbench",)) as (base, process):
                 if not wait_for_product(base, process, 60):
                     raise RuntimeError("Conversation Web did not start")
                 seal(submit_and_wait(base, env["PERSONAL_AGENT_WEB_OWNER_KEY"], prompt, out, root))

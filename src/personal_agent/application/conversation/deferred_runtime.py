@@ -8,11 +8,14 @@ from personal_agent.kernel.config_models import DeferredWorkConfig
 from personal_agent.kernel.contracts.background import CompletionNotice, DeferredWorkRef, ParentTaskBinding
 from personal_agent.kernel.contracts.scope import ExecutionScope
 
-from .deferred_controls import AwaitResults
+from personal_agent.kernel.prompt_registry import PromptCatalog
+
+from .deferred_controls import AwaitResults, pending_results_feedback
+from .model_invocations import ConversationModelInvocations
 from .budget import ConversationBudget
-from .deferred_results import AWAIT_RESULTS
+from .deferred_results import AWAIT_RESULTS, can_finish_with_jobs
 from .deferred_results import DeferredBudgetLimits, DeferredWait, parent_task, result_owner
-from .models import ActionObservation, InteractionInput, InteractionTrace
+from .models import ActionObservation, CommittedUsage, DecisionFeedback, InteractionInput, InteractionTrace
 
 
 @dataclass(frozen=True, slots=True)
@@ -72,6 +75,34 @@ class DeferredConversation:
                 child_ref: str | None = None, output_paths: tuple[str, ...] = ()) -> bool:
         return self.journal.reserve_work(parent, work=work, limits=self.limits(parent), tokens=tokens, steps=steps,
                                          child_ref=child_ref, output_paths=output_paths)
+
+    def delivery_feedback(self, trace: InteractionTrace, usage: CommittedUsage,
+                          invocations: ConversationModelInvocations, prompts: PromptCatalog) -> DecisionFeedback | None:
+        if not self._blocks_delivery(trace):
+            return None
+        actions = ()
+        if not self.budget.tool_calls_exhausted(usage, trace):
+            record = next((item for item in reversed(trace.responded_steps)
+                           if item.step_no == trace.current_step_no), None)
+            if record is not None:
+                actions = invocations.model_request(trace.turn_id, record).action_definitions
+        return pending_results_feedback(actions, prompts)
+
+    def _blocks_delivery(self, trace: InteractionTrace) -> bool:
+        parent = result_owner(trace)
+        if self.journal.pending_deliveries(parent, consumer=trace.turn_id):
+            return True
+        return trace.job_result is None and any(
+            work.kind != "job" or not can_finish_with_jobs(trace) for work in self.journal.active_work(parent)
+        )
+
+    @staticmethod
+    def record_wait(trace: InteractionTrace, start: int, ready: bool) -> InteractionTrace:
+        recorded = tuple(item.model_copy(update={"payload": {**item.payload, "data": {
+            **item.payload["data"], "wait_status": "ready" if ready else "registered",
+        }}}) if isinstance(item, ActionObservation) and item.capability_id == AWAIT_RESULTS
+            and item.status == "succeeded" else item for item in trace.inputs[start:])
+        return trace.model_copy(update={"inputs": (*trace.inputs[:start], *recorded)})
 
     def wait_from(self, inputs: Sequence[InteractionInput], *, now: datetime) -> DeferredWait | None:
         for item in inputs:

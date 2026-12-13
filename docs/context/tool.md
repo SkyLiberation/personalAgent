@@ -73,7 +73,7 @@ Bash 由执行服务对已捕获的 stdout、stderr 分别提供至多 **64,000 
 
 Runtime 从执行时的完整文本生成 `observation_excerpt`。优先使用工具提供的正文，缺少正文时使用准备外置的序列化文本。预览按原顺序从开头连续保留，在实际序列化后的剩余空间内尽量多放原文。单行过长时允许显示行首。新回执用 `retrieval.original_bytes` 记录原始回执的字节数，用 `observation_excerpt_omitted_chars` 记录预览省略的正文字符数。已有归档回执继续使用其中可用的预览和原件引用。
 
-会话记录保存已提交的回执及内部来源引用，完整正文由 Artifact 写入应用数据目录的 tool-output 会话子目录。主请求在已有预览上装配当轮读搜指引，并再次计量整个回执。[回执生成](../../src/personal_agent/application/conversation/service.py) · [模型请求投影](../../src/personal_agent/application/conversation/context_materialization.py)
+会话记录保存已提交的回执及内部来源引用，完整正文由 Artifact 写入应用数据目录的 tool-output 会话子目录。主请求在已有预览上装配当轮读搜指引，并再次计量整个回执。[回执生成](../../src/personal_agent/application/conversation/tool_execution.py) · [模型请求投影](../../src/personal_agent/application/conversation/context_materialization.py)
 
 ### 原生工具消息的展示
 

@@ -124,4 +124,4 @@ def todo_write_tool(prompts: PromptCatalog, artifacts: InteractionArtifactPort |
 
     return ControlTool(control_definition("todo_write", "todo_write", prompts.get("conversation.todo.description").template,
         TodoWriteArguments.model_json_schema(), failure="provider_action_todo_payload_invalid"),
-        TodoWriteArguments, settle, planning_safe=False)
+        TodoWriteArguments, settle, planning_safe=False, available_in_job=True)

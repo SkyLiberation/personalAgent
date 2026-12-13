@@ -9,7 +9,7 @@ from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING
 
 from personal_agent.application.bash_execution.models import (
-    BashExecutionCommand, BashInputIdentity,
+    BashExecSpec, BashInputIdentity,
 )
 
 if TYPE_CHECKING:
@@ -19,7 +19,7 @@ _VerifiedInput = tuple[BashInputIdentity, int, int, int, int]
 
 
 def stage_inputs(
-    directory: Path, command: BashExecutionCommand, locate_input: BashInputLocator, *,
+    directory: Path, command: BashExecSpec, locate_input: BashInputLocator, *,
     verified_inputs: dict[str, _VerifiedInput] | None = None,
 ) -> None:
     directory.mkdir(mode=0o700)
@@ -44,7 +44,7 @@ def _input_signature(identity: BashInputIdentity, stat: os.stat_result) -> _Veri
     return identity, stat.st_dev, stat.st_ino, stat.st_mtime_ns, stat.st_size
 
 
-def publish_task_inputs(directory: Path, staged: Path, command: BashExecutionCommand) -> None:
+def publish_task_inputs(directory: Path, staged: Path, command: BashExecSpec) -> None:
     """Publish verified bytes under the stable read-only mount of this task."""
     directory.mkdir(mode=0o700, exist_ok=True)
     with TemporaryDirectory(dir=staged.parent) as temporary:

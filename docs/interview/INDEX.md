@@ -12,4 +12,4 @@
 | 外部写入已生效却丢了回执，重启后如何避免重复执行？ | [Agent Durability Lab 故障复验](../interviewExercise/cases/public-eval-case-studies.md) |
 | 怎样依据模型请求、反馈和回执排障？ | [工具调用复盘](08-tool-calling-pitfall.md) · [工程案例](10-development-pitfalls.md#15-agent-常见错误与排障) |
 
-个人知识库与内置 Research 的早期设计见[历史领域案例](05-knowledge-and-domain-workflows.md)。旧自建评测保留为[历史用例设计](09-e2e-case-design-review.md)。材料的事实核对与正文归属见[维护规范](00-material-maintenance.md)。
+个人知识库与内置 Research 的早期设计见[历史领域案例](05-knowledge-and-domain-workflows.md)。材料的事实核对与正文归属见[维护规范](00-material-maintenance.md)。

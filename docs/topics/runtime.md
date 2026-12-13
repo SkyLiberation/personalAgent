@@ -48,11 +48,11 @@ messages + authenticated principal
 
 部署绑定的检索实验通过同一协议提交完整候选。`SubmittedFinal` 与实际用量持久后检查引用、实际执行、冻结、test 及权限，再返回同一 Final。恢复沿同稿完成校验。领域检查由 [ADR 0037](../adr/0037-experiment-submission-first-delivery.md)拥有。
 
-主循环的职责及代码落点见[架构现状](../architecture/core-architecture-current-state.md#31-当前主循环的职责混合)。[主循环边界 Spec](../optimization/to_verify/conversation-loop-boundaries.md)拥有待验证的整理方案。
+主循环的职责及代码位置见[会话主循环](../architecture/core-architecture-current-state.md#31-会话主循环的职责)。[步骤事件](../architecture/hooks.md#轮次事件的当前归属)由已提交修订投影。
 
 模型决定开放语义和下一步 Proposal；代码决定 schema、scope、policy、唯一推导、预算与不变量；执行系统产生 execution fact；Verifier 和 Completion Gate 分别判断语义满足与 required result contract。
 
-ConversationService 提交模型决策产生的 `DecisionFeedback` 时绑定 `decision_turn`，Journal 恢复后仍可把每条反馈与原调用配对。可修复的拒绝随下一步模型请求送达，主决策和 token 预算及运行截止条件控制是否发起下一步。[Runtime 拦截反馈](../context/runtime-feedback.md) · [运行预算](../budge/README.md)
+`StepSettlement` 提交模型决策产生的 `DecisionFeedback` 时绑定 `decision_turn`，Journal 恢复后仍可把每条反馈与原调用配对。可修复的拒绝随下一步模型请求送达，主决策和 token 预算及运行截止条件控制是否发起下一步。[Runtime 拦截反馈](../context/runtime-feedback.md) · [运行预算](../budge/README.md)
 
 终止计划没有可执行活动项，直接提交新工具仍会被拒绝。反馈明确允许模型提出后续计划，沿已有交互模式与唯一活动项准入继续执行；不把历史已完成工作项重新标为未完成，也不把计划终止等同于用户任务完成。
 
@@ -78,7 +78,7 @@ LongDS 无人值守入口采用测试模式，沿用五项业务工具的清单�
 
 Web 问题的登记、回答和原轮恢复见[会话用户交互](../adr/0077-conversation-user-interactions.md)。
 
-新主决策在能力物化前检查步数、token 和截止。普通工具额度耗尽后，Runtime 在派发前拦截调用，有决策余额时提示模型基于已取得的结果作答。已有付费原件可继续解码，交付仍经过适用的业务结果检查。用量阈值按已知消费检查，在途请求可超出阈值。[预算执行](../budge/README.md#主决策与工具额度独立) · [评测盘点](../evals/02-current-case-inventory.md)
+新主决策在能力物化前检查步数、token 和截止。普通工具额度耗尽后，Runtime 在派发前拦截调用，有决策余额时提示模型基于已取得的结果作答。已有付费原件可继续解码，交付仍经过适用的业务结果检查。用量阈值按已知消费检查，在途请求可超出阈值。[预算执行](../budge/README.md#主决策与工具额度独立)
 
 正常动作批次在 Plan／continue 准入后、工具持久接受前，先由现有 Journal 提交本批已发生的模型费用、Context 和已接纳 Plan。后续提交写完整用量并保留 latest 业务事实，两个动作不重复累加同一响应费用；提交失败不继续派发。该顺序的真实阶段反事实已验收，完整重启与交付仍独立验收，见[研究 Spec](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/verify_results/research-experiment.md#2-决策状态先于持久接受)与 [ADR 0035](../adr/0035-research-experiment-artifact-delivery.md)。
 

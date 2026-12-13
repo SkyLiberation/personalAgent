@@ -12,6 +12,8 @@ from evals.linux_product import IMAGE as LINUX_WEB_IMAGE
 from .world import REVISION
 
 WORKER_ONLY_ACCESS = "sdk-worker-preset"
+CONVERSATION_WORKER_ACCESS = "conversation-worker-preset"
+WORKER_PRESET = "swarmbench-worker"
 
 
 def run_case(args, instance: str) -> dict:
@@ -70,10 +72,8 @@ def case_result(directory: Path, instance: str, exit_code: int) -> dict:
     if report["instance"] != instance:
         raise ValueError(f"Report identity mismatch for {instance}")
     reason = report["finish_reason"]
-    if report.get("sdk_completed") and report.get("orchestration_passed") is False:
-        status = "orchestration_failed"
-    elif report.get("completed", report.get("sdk_completed")):
-        status = "completed"
+    if report.get("completed", report.get("sdk_completed")):
+        status = "orchestration_failed" if report.get("orchestration_passed") is False else "completed"
     elif reason == "timeout" and report["model_usage_events"]:
         status = "timeout"
     elif "disposition" in report and reason in {"limitation", "question_required"}:

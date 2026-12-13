@@ -4,6 +4,9 @@
 
 | 已解决的问题 | 固化记录 |
 | --- | --- |
+| 如何让运行策略独立组合并按作用域重建会话 | [运行事件协作](event-runtime.md) |
+| 如何区分运行阶段、能力返回和会话结算 | [三个事件域](event-domains.md) |
+| 评测如何按序读取工具与轮次事件，如何组合和释放扩展 | [会话事件读取与扩展组合](session-events.md) |
 | 提问、审阅计划、批准单次操作各自如何接回原调用 | [会话用户交互](conversation-user-interactions.md) |
 | 文件工具依赖 Bash，文件、进程与审批清单需要统一目录授权 | [会话沙箱、文件访问与 Bash 执行](session-sandbox-policy.md) |
 | 技能目录、加载正文与资源解析的职责重叠 | [技能加载重构](skill-loading-refactor.md) |
@@ -22,6 +25,7 @@
 | 可读性优先级与 Code Agent 局部阅读边界未明确，模型响应解析与调用装配混装 | [可读性优先与功能模块化](code-readability-modularity.md) |
 | Runtime 的装配职责与业务协调边界不清 | [装配边界与工程取舍](runtime-composition-boundary.md) |
 | 延迟工作授权、子会话额度与工具可见性规则以闭包写在 `AgentRuntime` 构造过程 | [装配层业务规则归位](runtime-business-rules-ownership.md) |
+| 观察者与决策准备分别推导步骤，主循环混合执行和交付 | [会话事件与执行边界](conversation-lifecycle.md) |
 | 模型请求、动作声明与 Prompt 构造与主循环同处一个类 | [主循环决策请求构造抽取](conversation-decision-request-extraction.md) |
 | 无消费者的模型 token 流链路增加维护成本 | [旧模型流退役](model-streaming-retirement.md) |
 | 能力解析器及其协作者没有消费者，代码地图仍列为阅读入口 | [无消费者能力解析器清理](capability-resolver-cleanup.md) |

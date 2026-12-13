@@ -6,7 +6,6 @@ from typing import Any
 from personal_agent.application.bash_execution.models import BashWorkspaceFile
 from personal_agent.capabilities.contracts.model import ModelActionDefinition
 from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal, ExecutionScope
-from personal_agent.kernel.contracts.tool import ConversationToolProfile
 from personal_agent.kernel.prompt_registry import PromptCatalog
 
 from .models import EffectiveCapabilities, EffectiveToolCapability, InteractionTrace
@@ -22,12 +21,11 @@ SKILL_TOOL_HANDLER = "skill_load.v1"
 
 class SkillToolContribution:
     def __init__(self, catalog: SkillCatalog, scripts: SkillScriptPublisher | None, *,
-                 journal: ConversationRevisionStore, profile: ConversationToolProfile,
+                 journal: ConversationRevisionStore,
                  prompts: PromptCatalog) -> None:
-        self._catalog = catalog
+        self.catalog = catalog
         self._scripts = scripts
         self._journal = journal
-        self._profile = profile
         self._prompts = prompts
 
     @property
@@ -36,11 +34,11 @@ class SkillToolContribution:
                                present=self.present, repeatable_in_batch=True)
 
     def scope_digest(self, principal: AuthenticatedPrincipal, session_id: str, *, source_platform: str) -> str | None:
-        return self._catalog.scope_digest(principal, session_id, source_platform=source_platform)
+        return self.catalog.scope_digest(principal, session_id, source_platform=source_platform)
 
     def project(self, tool: EffectiveToolCapability, trace: InteractionTrace, source_platform: str
                 ) -> EffectiveToolCapability | None:
-        visible = self._catalog.visible(trace.principal, trace.session_id, source_platform=source_platform)
+        visible = self.catalog.visible(trace.principal, trace.session_id, source_platform=source_platform)
         return tool.model_copy(update={"step_note": render_skill_summaries(visible)}) if visible else None
 
     def guidance(self, capabilities: EffectiveCapabilities, actions: tuple[ModelActionDefinition, ...]) -> tuple[str, tuple[str, ...]]:
@@ -66,9 +64,9 @@ class SkillToolContribution:
             if loaded.name != call.action.arguments.get("name"):
                 raise ValueError("The loaded skill does not match the admitted name")
             trace = self._journal.get(call.scope.turn_id)
-            skill = self._catalog.resolve_loaded(loaded, call.scope, source_platform=call.source_platform)
+            skill = self.catalog.resolve_loaded(loaded, call.scope, source_platform=call.source_platform)
             scripts = None
-            if self._scripts is not None and trace.bash_profile_digest is not None and self._profile.enables("bash"):
+            if self._scripts is not None and trace.bash_profile_digest is not None:
                 scripts = self._scripts(skill, call.scope, loaded_skill_workspace_files(trace, self._journal))
         except (OSError, RuntimeError, ValueError):
             return ToolPresentation({

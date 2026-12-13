@@ -9,7 +9,7 @@ from pathlib import Path
 from zipfile import ZipFile
 
 from evals.longDS.run_longds_harness import write_record
-from .batch import WORKER_ONLY_ACCESS, batch_summary, case_result
+from .batch import CONVERSATION_WORKER_ACCESS, WORKER_ONLY_ACCESS, batch_summary, case_result
 from .world import REVISION
 
 
@@ -167,13 +167,12 @@ def compare(deepseek, personal, destination):
                 snapshots.append(snapshot_contents(directory / "snapshot.zip"))
                 prompts.append((directory / "prompt.txt").read_text(encoding="utf-8"))
         if len(snapshots) == 2:
-            if (
-                pair["deepseek"]["tool_access"] == WORKER_ONLY_ACCESS
-                and pair["personal"]["tool_access"] != WORKER_ONLY_ACCESS
-            ):
-                raise ValueError(
-                    f"Only DeepSeek requires worker-only business tools: {key}"
-                )
+            sdk_workers = pair["deepseek"]["tool_access"] == WORKER_ONLY_ACCESS
+            web_workers = pair["personal"]["tool_access"] == CONVERSATION_WORKER_ACCESS
+            if sdk_workers != web_workers:
+                raise ValueError(f"Worker-only business tool permissions differ: {key}")
+            if sdk_workers:
+                raise ValueError(f"SDK and Conversation worker presets have different step and token budgets: {key}")
             if (
                 snapshots[0] != snapshots[1]
                 or prompts[0] != prompts[1]

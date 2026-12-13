@@ -12,14 +12,14 @@ from personal_agent.kernel.prompt_registry import PromptCatalog
 from .models import ActionObservation, EffectiveToolCapability, InteractionTrace
 from .ports import ConversationRevisionStore
 from .session_goal import (
-    CreateGoal, GoalToolCall, MIN_BLOCKED_ROUNDS, ReadGoal, SessionGoalError,
+    GOAL_UPDATE, CreateGoal, GoalToolCall, MIN_BLOCKED_ROUNDS, ReadGoal, SessionGoalError,
     SessionGoalService, UpdateGoal,
 )
 from .tool_step import ToolStepCall, ToolStepHandler
 
 
 SESSION_GOAL_HANDLER = "session_goal.v1"
-_ARGUMENTS = {"get_goal": ReadGoal, "create_goal": CreateGoal, "update_goal": UpdateGoal}
+_ARGUMENTS = {"get_goal": ReadGoal, "create_goal": CreateGoal, GOAL_UPDATE: UpdateGoal}
 SESSION_GOAL_TOOLS = frozenset(_ARGUMENTS)
 
 

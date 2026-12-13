@@ -41,6 +41,14 @@ class ConversationToolProfile(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True)
     enabled_groups: tuple[ConversationToolGroup, ...] | None = None
+    allow: tuple[str, ...] | None = None
+
+    @field_validator("allow")
+    @classmethod
+    def validate_names(cls, names: tuple[str, ...] | None) -> tuple[str, ...] | None:
+        if names is not None and (len(set(names)) != len(names) or any(not n or n.strip() != n for n in names)):
+            raise ValueError("tool allow-list requires distinct, nonempty canonical names")
+        return names
 
     @field_validator("enabled_groups")
     @classmethod
@@ -58,6 +66,31 @@ class ConversationToolProfile(BaseModel):
 
     def enables(self, group: ConversationToolGroup) -> bool:
         return self.enabled_groups is None or group in self.enabled_groups
+
+    @property
+    def allows_bash(self) -> bool:
+        return self.allows("bash", "bash")
+
+    def allows_name(self, name: str) -> bool:
+        return self.allow is None or name in self.allow
+
+    def allows(self, name: str, group: ConversationToolGroup) -> bool:
+        return self.enables(group) and self.allows_name(name)
+
+
+class AgentPreset(BaseModel):
+    """Deployment-selected, immutable local session composition. No connector secrets."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    id: str = Field(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,79}$")
+    tools: ConversationToolProfile
+
+    @field_validator("tools")
+    @classmethod
+    def require_explicit_names(cls, tools: ConversationToolProfile) -> ConversationToolProfile:
+        if tools.allow is None:
+            raise ValueError("a named agent preset requires an explicit tool allow-list")
+        return tools
 
 
 SideEffectType = Literal[

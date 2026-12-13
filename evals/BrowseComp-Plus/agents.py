@@ -12,6 +12,7 @@ from uuid import uuid4
 import httpx
 from pydantic import BaseModel
 
+from evals.mcp_conversations import CONTROLS
 from evals.conversation_http import EvalTurnRequest, WebSettingsSnapshot, product, submit_turn, turn_path, wait_for_product
 from evals.deepseek_runtime import native_runtime
 from evals.mcp_harness_profile import OUTPUT_LIMIT, ModelSettings, QuestionTools, RunBudget, write_harness_profile as shared_profile
@@ -116,9 +117,8 @@ def personal_delivery(output: Path, *, tools: QuestionTools = BROWSECOMP_TOOLS) 
         {tool["function"]["name"] for tool in json.loads(path.read_bytes()).get("tools", ())}
         for path in requests
     ]
-    controls = {"todo_write", "control_request_clarification", "control_report_turn_status"}
     expected = {mcp_tool_name(tools.server_id, name) for name in tools.descriptions}
-    action_inventories = [inventory - controls for inventory in inventories if inventory]
+    action_inventories = [inventory - CONTROLS for inventory in inventories if inventory]
     if not action_inventories or any(inventory != expected for inventory in action_inventories):
         raise ValueError(f"Unexpected PersonalAgent tool inventory: {action_inventories}")
     return Delivery(session_id=turn.session_id, answer=turn.message.content, completed=turn.disposition == "answer",

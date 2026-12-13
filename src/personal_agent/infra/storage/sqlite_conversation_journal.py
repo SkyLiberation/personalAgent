@@ -13,6 +13,7 @@ from itertools import chain
 from pathlib import Path
 from typing import Literal
 
+from personal_agent.application.conversation.observation.activity import TurnActivityFacts
 from personal_agent.application.conversation.deferred_journal import DeferredTurnTransaction
 from personal_agent.application.conversation.deferred_results import DeferredTurnState, result_owner
 from personal_agent.application.conversation.errors import (
@@ -739,6 +740,8 @@ class SqliteInteractionJournal(InMemoryInteractionJournal):
         if (turn.source is not None and turn.goal_source is None and
                 (turn.state.deliveries != state.deliveries or turn.state.closed_parents != state.closed_parents)):
             self._refresh_goal_readiness(db, turn.source, now)
+        if self.subscriptions and TurnActivityFacts.from_committed(trace, turn.state).terminal is not None:
+            tx.finished.add(trace.turn_scope)
         if trace.source_platform == "web" and not trace.session_id.startswith("child_"):
             for change in chain(observation.turn_updates(db, trace, previous, state=turn.state, prior_state=state),
                                 deferred_changes(state, turn.state, trace)):
@@ -764,7 +767,7 @@ class SqliteInteractionJournal(InMemoryInteractionJournal):
     def _commit_job_outputs(self, db: sqlite3.Connection, turn: DeferredTurnTransaction,
                             trace: InteractionTrace, previous: InteractionTrace | None, session: observation.SessionAppend) -> None:
         for item in trace.inputs[len(previous.inputs) if previous is not None else 0:]:
-            notice = getattr(item, "job_output_notice", None)
+            notice = item.consumed_notice if isinstance(item, ActionObservation) else None
             if notice is None:
                 continue
             if turn.consume_local_job_output(notice, trace):
@@ -908,17 +911,18 @@ class SqliteInteractionJournal(InMemoryInteractionJournal):
     def _tail_row(self, db: sqlite3.Connection, principal: AuthenticatedPrincipal, session_id: SessionId):
         return db.execute(_TAIL, sqlite_session_inbox.scope_key(principal, session_id)).fetchone()
 
+    def get_revision(self, turn_id: TurnId, revision: int) -> InteractionTrace | None:
+        """Open a consistent snapshot for an independent diagnostics read."""
+        validate_turn_ref(turn_id)
+        with closing(self._connect()) as db, db:
+            db.execute("BEGIN")
+            return self._at_revision(db, turn_id, revision)
+
     def _at_revision(self, db: sqlite3.Connection, turn_id: TurnId, revision: int) -> InteractionTrace | None:
         if not db.execute("SELECT 1 FROM revision WHERE turn_id=? AND number=?", (turn_id, revision)).fetchone():
             return None
         rows = db.execute(_TIMELINE, (turn_id, revision, turn_id)).fetchall()
         return self._decode_timeline(db, rows, all_turns=False)[0] if rows else None
-
-    def get_revision(self, turn_id: TurnId, revision: int) -> InteractionTrace | None:
-        validate_turn_ref(turn_id)
-        with closing(self._connect()) as db, db:
-            db.execute("BEGIN")
-            return self._at_revision(db, turn_id, revision)
 
     def _session_runs(self, db: sqlite3.Connection, principal: AuthenticatedPrincipal,
                       session_id: SessionId) -> tuple[InteractionTrace, ...]:

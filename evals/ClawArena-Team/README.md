@@ -1,5 +1,7 @@
 # ClawArena-Team 原生多 Agent 接入
 
+运行 personalAgent 前，在仓库根执行 `uv sync --extra dev` 安装[评测插件](../plugins/pyproject.toml)。入口按名启用 `clawarena`，工具参数由场景 Schema 校验，调用人的会话身份来自执行上下文。
+
 本入口比较 personalAgent Conversation Web 和 DeepSeek Harness SDK。两端各自创建子会话、决定是否续谈或编排，以及何时提交答案。评测器只提供题目环境和原版逐轮检查。上游版本固定为 [ClawArena 630efd8](https://github.com/aiming-lab/ClawArena/tree/630efd8a0d1dc8189718226c7da158cbe4c2fe64/ClawArena-Team)。
 
 同一个入口从 `tests.json` 和 `manifests.json` 枚举所有场景。每端每场景使用独立工作区和一个连续的根会话。可读路径、可委派路径、轮次、文件更新和检查命令均来自 manifest；场景描述、未来问题、检查脚本和另一端的执行记录留在评测进程。每轮交付后按上游契约选择对应反馈，随下一轮提问交付。

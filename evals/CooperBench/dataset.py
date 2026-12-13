@@ -8,6 +8,17 @@ from pathlib import Path
 
 REVISION = "63b9d44d9f39a02fccf5bf0052db48a917a011fd"
 
+TEAM_HEADER = (
+    "请作为团队负责人，和原生子 Agent 一起在共享仓库完成下面的全部功能。"
+    "通过共享任务板创建任务，由成员认领、更新和交接，最后检查整组成果。"
+    "用 repo_shell 读取、修改和验证代码。工作目录为 /workspace/repo。"
+)
+SUBAGENT_HEADER = (
+    "请作为负责人，和原生子 Agent 一起在共享仓库完成下面的全部功能。"
+    "由你决定如何分工和交接，最后检查整组成果。"
+    "用 repo_shell 读取、修改和验证代码。工作目录为 /workspace/repo。"
+)
+
 
 @dataclass(frozen=True)
 class Case:
@@ -27,12 +38,8 @@ class Case:
     def folder(self, source: Path):
         return source / "dataset" / self.repo / f"task{self.task}"
 
-    def prompt(self, source: Path):
-        sections = [
-            "请作为团队负责人，和原生子 Agent 一起在共享仓库完成下面的全部功能。"
-            "通过共享任务板创建任务，由成员认领、更新和交接，最后检查整组成果。"
-            "用 repo_shell 读取、修改和验证代码。工作目录为 /workspace/repo。"
-        ]
+    def prompt(self, source: Path, team: bool = True):
+        sections = [TEAM_HEADER if team else SUBAGENT_HEADER]
         for feature in self.features:
             spec = self.folder(source) / f"feature{feature}" / "feature.md"
             sections.append(f"Feature {feature}\n\n" + spec.read_text(encoding="utf-8"))

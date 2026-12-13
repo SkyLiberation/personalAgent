@@ -12,4 +12,4 @@
 
 Conversation 拥有当前用户目标和最终答复。Tool Gateway 和 Agent Gateway 产生实际执行记录，Conversation 按结果契约核验并交付。
 
-系统级边界见[当前核心架构](../architecture/core-architecture-current-state.md)，工具协议见[工具专题](../topics/tools.md)，产品和发布证据见[评测盘点](../evals/02-current-case-inventory.md)。
+系统级边界见[当前核心架构](../architecture/core-architecture-current-state.md)，工具协议见[工具专题](../topics/tools.md)。

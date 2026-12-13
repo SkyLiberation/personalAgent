@@ -95,7 +95,7 @@ def simulate(arm, task, env, agent, config, out, model_env, model, key, harness_
         agent.close()
 
 
-def pair(task, directory, model_env, model, key, image, seed) -> PairResult:
+def run_task(task, directory, model_env, model, key, image, seed, selected_arms) -> PairResult:
     from tau2.data_model.simulation import SimulationRun
     from tau2.domains.telecom.environment import get_environment
     from tau2.domains.telecom.utils import TELECOM_MAIN_POLICY_PATH
@@ -106,7 +106,7 @@ def pair(task, directory, model_env, model, key, image, seed) -> PairResult:
     with ExitStack() as stack:
         environments = {}
         initial = []
-        for arm in ARMS:
+        for arm in selected_arms:
             out = directory / arm
             out.mkdir(parents=True)
             env = get_environment()
@@ -117,12 +117,12 @@ def pair(task, directory, model_env, model, key, image, seed) -> PairResult:
                             "agent_tools": [t.openai_schema for t in env.get_tools()],
                             "user_tools": [t.openai_schema for t in env.get_user_tools()]})
             environments[arm] = (env, agent, config)
-        if initial[0] != initial[1]:
+        if any(item != initial[0] for item in initial[1:]):
             raise ValueError("Initial databases, policy or tool schemas differ between arms")
         write_record(directory / "environment.json", initial[0])
         with ThreadPoolExecutor(max_workers=2) as pool:
             runs = {arm: pool.submit(simulate, arm, task, *environments[arm], directory / arm, model_env,
-                                     model, key, image, seed) for arm in ARMS}
+                                     model, key, image, seed) for arm in selected_arms}
             results = {arm: run.result() for arm, run in runs.items()}
     for arm, row in results.items():
         if row["status"] != "captured":
@@ -135,7 +135,7 @@ def pair(task, directory, model_env, model, key, image, seed) -> PairResult:
             row.update(status="scored", reward=reward.reward, passed=reward.reward == 1)
         except Exception as exc:
             row.update(status="grading_error", error_type=type(exc).__name__, error=str(exc))
-    return {"task_id": task.id, "arms": results, "valid_pair": all(r["status"] == "scored" for r in results.values())}
+    return {"task_id": task.id, "arms": results, "valid_pair": selected_arms == ARMS and all(r["status"] == "scored" for r in results.values())}
 
 
 def main() -> int:
@@ -148,7 +148,9 @@ def main() -> int:
     parser.add_argument("--model-env", type=Path, default=Path(".env"))
     parser.add_argument("--output", type=Path)
     parser.add_argument("--harness-image", default=HARNESS_IMAGE)
+    parser.add_argument("--agent", choices=("both", *ARMS), default="both")
     args = parser.parse_args()
+    selected_arms = ARMS if args.agent == "both" else (args.agent,)
     logger.remove()
     tasks = source(args.upstream.resolve())
     indices = ([i for i, task in enumerate(tasks) if dual_control(task)]
@@ -173,23 +175,23 @@ def main() -> int:
     out.mkdir(parents=True, exist_ok=False)
     write_record(out / "plan.json", {"tau2_revision": REVISION, "model": model.model_dump(), "code": code_identity(),
                  "harness_image": args.harness_image, "sdk_revision": subprocess.check_output(
-                     ("git", "-C", str(CHECKOUT), "rev-parse", "HEAD"), text=True).strip(),
+                     ("git", "-C", str(CHECKOUT), "rev-parse", "HEAD"), text=True).strip() if "deepseek" in selected_arms else None,
                  "packages": {name: version(name) for name in ("litellm", "mcp", "openai", "tau2", "pydantic")},
-                 "planned": {i: tasks[i].id for i in indices}, "arms": ARMS, "trials": 1, "simulator_seed": seed,
+                 "planned": {i: tasks[i].id for i in indices}, "arms": selected_arms, "trials": 1, "simulator_seed": seed,
                  "user_llm": "openai/" + model.model, "user_temperature": 0, "budget_per_turn": BUDGET.model_dump(),
                  "output_limit": OUTPUT_LIMIT, "timeout": TIMEOUT, "upstream_max_steps": 200, "upstream_max_errors": 10})
     results: dict[int, PairResult] = {}
     try:
         for i in indices:
-            print(f"开始 Telecom {i} 双端验证", flush=True)
+            print(f"开始 Telecom {i} 验证", flush=True)
             try:
-                results[i] = pair(tasks[i], out / f"case-{i:03}", model_env, model, key, args.harness_image, seed)
+                results[i] = run_task(tasks[i], out / f"case-{i:03}", model_env, model, key, args.harness_image, seed, selected_arms)
             except Exception as exc:
                 results[i] = {"task_id": tasks[i].id, "arms": {}, "valid_pair": False,
                               "setup_error": f"{type(exc).__name__}: {exc}".replace(key, "[redacted]")}
             write_record(out / "report.json", results)
             print(json.dumps(results[i], ensure_ascii=False), flush=True)
-            if not results[i]["valid_pair"]:
+            if not all(results[i]["arms"].get(arm, {}).get("status") == "scored" for arm in selected_arms):
                 return 2
         return 0
     finally:

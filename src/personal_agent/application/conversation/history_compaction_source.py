@@ -13,10 +13,7 @@ from .interaction_projection import ProjectedInteractionInput, render_interactio
 from .context_materialization import materialize_interaction_inputs
 from .history_models import HistoryCompactionCheckpoint, HistoryNode, HistoryPrune, HistoryRunCoverage
 from .model_history import decision_input_indices, input_identity, render_control_disposition
-from .models import (
-    AcceptedArtifactToolRequest, AcceptedBashToolRequest, AcceptedWorkspaceEditToolRequest, ActionObservation,
-    InteractionInput, InteractionTrace, ModelDecisionRecord,
-)
+from .models import ActionObservation, InteractionInput, InteractionTrace, ModelDecisionRecord
 from .skills import LOAD_SKILL_CAPABILITY
 
 
@@ -138,12 +135,7 @@ def select_coverage(
             while boundary and (kept < tail_budget or len(records) - boundary < 2):
                 boundary -= 1
                 kept += costs[boundary]
-            pending = {item.action_id for item in source.accepted_tool_requests
-                       if ((isinstance(item, (AcceptedArtifactToolRequest, AcceptedWorkspaceEditToolRequest))
-                            and item.receipt is None and item.failure is None)
-                           or (isinstance(item, AcceptedBashToolRequest) and item.receipt is None))}
-            pending.update(item.action_id for item in source.experiment_records
-                           if item.receipt is None or item.receipt.status == "unknown")
+            pending = {item.action_id for item in source.accepted_tool_requests if item.retain_history}
             for index, record in enumerate(records):
                 if pending.intersection(record.assistant.call_ids):
                     boundary = min(boundary, index)

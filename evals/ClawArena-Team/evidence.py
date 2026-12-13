@@ -3,7 +3,15 @@
 import json
 import re
 from collections import Counter
-from evals.SwarmBench.personal import child_activations
+
+
+def child_activations(trace):
+    for item in trace["inputs"]:
+        if item.get("capability_id") not in {"start_agent", "send_to_agent"} or item.get("status") != "succeeded":
+            continue
+        data = item["payload"].get("data")
+        if isinstance(data, dict) and data.get("status") == "accepted":
+            yield data["activation_ref"]["id"], data["child_ref"]
 
 
 def sdk_events(directory):

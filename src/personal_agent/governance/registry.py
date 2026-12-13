@@ -7,6 +7,8 @@ from typing import Any, Protocol
 
 from langchain_core.tools import BaseTool
 
+from personal_agent.capabilities.events import CapabilityEvents
+from personal_agent.governance.tool_pipeline import ToolPolicies
 from personal_agent.capabilities.contracts.interaction import (
     InteractionToolCallValidation,
     InteractionToolDefinition,
@@ -74,22 +76,37 @@ class ToolExecutor:
         *,
         policy_engine: PolicyEvaluator | None = None,
         policy_decisions: PolicyDecisionRecorder | None = None,
+        capability_events: CapabilityEvents | None = None,
+        policies: ToolPolicies = ToolPolicies(),
         prompts: PromptCatalog = DEFAULT_PROMPTS,
         authorize_dispatch: Callable[[ToolDefinition, dict[str, Any], ToolGatewayContext], bool] | None = None,
     ) -> None:
         self._prompts = prompts
         self._gateway = ToolGateway(
+            capability_events=capability_events, policies=policies,
             prompts=prompts, audit_sink=audit_sink, policy_engine=policy_engine,
             policy_decisions=policy_decisions,
             authorize_dispatch=authorize_dispatch,
         )
         self._registered: dict[str, _RegisteredTool] = {}
         self._sources: list[ToolDefinitionSource] = []
+        self._sealed = False
+
+    def seal(self, local_names: frozenset[str]) -> None:
+        """Stop accepting mounts. Registered sources still own their live catalog."""
+        self.require_building()
+        self._check_name_collisions(local_names, self._reserved_names())
+        self._sealed = True
+
+    def require_building(self) -> None:
+        if self._sealed:
+            raise RuntimeError("工具装配已结束")
 
     def close(self) -> None:
         self._gateway.close()
 
     def register(self, tool: BaseTool | ToolDefinition, *, group: ConversationToolGroup | None = None) -> None:
+        self.require_building()
         entry = self._entry(tool, group=group)
         if len(set(entry.definition.aliases)) != len(entry.definition.aliases):
             raise ValueError(f"{entry.definition.name!r} has duplicate aliases")
@@ -100,6 +117,7 @@ class ToolExecutor:
         self._registered[entry.definition.name] = entry
 
     def register_source(self, source: ToolDefinitionSource) -> None:
+        self.require_building()
         self._check_name_collisions(source.reserved_names | source.reserved_operations, self._reserved_names())
         self._source_entries(source)
         self._sources.append(source)

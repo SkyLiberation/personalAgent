@@ -3,14 +3,24 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from typing import Any, Protocol
 
+from pluggy import HookimplMarker, HookspecMarker
 from pydantic import BaseModel
 
-from personal_agent.capabilities.contracts.model import ModelCapacityCheck, StructuredModelRequest, StructuredModelResponse
+from personal_agent.capabilities.contracts.model import (
+    ModelCapacityCheck,
+    StructuredModelRequest,
+    StructuredModelResponse,
+)
 from personal_agent.kernel.contracts.resource import ResourceRef
+from personal_agent.kernel.contracts.scope import TurnId
 
-from .model_history import LoopHistoryReader, read_loop_history
 from .history_models import HistoryPrune, InvocationHistoryBinding
+from .model_history import LoopHistoryReader, read_loop_history
 from .models import CommittedUsage, InteractionTrace, TurnContextComposition
+
+PROJECT = "personal_agent"
+hookimpl = HookimplMarker(PROJECT)
+hookspec = HookspecMarker(PROJECT)
 
 
 @dataclass(frozen=True, slots=True)
@@ -34,27 +44,42 @@ class LoopDecisionBuilder(Protocol):
 
 
 DecisionCapacityMeter = Callable[[StructuredModelRequest[BaseModel]], ModelCapacityCheck | None]
-BeforeDecision = Callable[[str, LoopDecisionBuilder, Callable[[], None], DecisionCapacityMeter], LoopDecisionProjection]
-RecoverOverflow = Callable[[str, LoopDecisionBuilder, DecisionCapacityMeter, int, str | None], LoopDecisionProjection | None]
 GenerateContextModel = Callable[
     [StructuredModelRequest[Any], str, InvocationHistoryBinding], StructuredModelResponse[Any],
 ]
 RecordContextUsage = Callable[[CommittedUsage, StructuredModelResponse[Any]], CommittedUsage]
 
 
-def prepare_decision_direct(
-    run_ref: str, build: LoopDecisionBuilder, refresh: Callable[[], None], measure: DecisionCapacityMeter,
-) -> LoopDecisionProjection:
-    projection = build()
-    return projection.with_capacity(measure(projection.request))
+@dataclass(frozen=True, slots=True)
+class RequestPreparation:
+    turn_id: TurnId
+    build: LoopDecisionBuilder
+    refresh: Callable[[], None]
+    measure: DecisionCapacityMeter
+
+
+@dataclass(frozen=True, slots=True)
+class OverflowRecovery:
+    turn_id: TurnId
+    build: LoopDecisionBuilder
+    measure: DecisionCapacityMeter
+    baseline: int
+    rejected_activation: str | None
+
+
+class ContextPlugin(Protocol):
+    @hookspec(firstresult=True)
+    def prepare_decision(self, event: RequestPreparation) -> LoopDecisionProjection | None: ...
+
+    @hookspec(firstresult=True)
+    def recover_overflow(self, event: OverflowRecovery) -> LoopDecisionProjection | None: ...
 
 
 @dataclass(frozen=True, slots=True)
 class ConversationContextHooks:
-    before_decision: BeforeDecision = prepare_decision_direct
+    plugins: tuple[ContextPlugin, ...] = ()
     read_history: LoopHistoryReader = read_loop_history
     validate_history_resource: Callable[[InteractionTrace, ResourceRef], None] | None = None
-    recover_overflow: RecoverOverflow | None = None
 
 
 class ContextHooksFactory(Protocol):

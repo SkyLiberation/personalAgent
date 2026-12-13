@@ -21,7 +21,7 @@ from evals.longDS.longds_materials import seal, verify_seal
 from evals.longDS.run_longds_harness import write_record
 from personal_agent.application.bash_execution.models import BashToolResult
 from personal_agent.application.conversation.models import ActionObservation
-from personal_agent.application.conversation.skills import LOAD_SKILL_CAPABILITY, LoadedSkill, LoadedSkillIdentity
+from personal_agent.application.conversation.skills import LOAD_SKILL_CAPABILITY, LoadedSkillIdentity
 
 
 SKILL = "pdftk-server"
@@ -60,6 +60,18 @@ def recorded_skill(observation: dict) -> LoadedSkillIdentity | None:
     return ActionObservation.model_validate(observation).loaded_skill
 
 
+def delivered_instructions(requests, instructions: str) -> set[str]:
+    """Match the exact instruction body sent on the wire to its successful receipt."""
+    return {
+        message["tool_call_id"]
+        for request, _ in requests for message in request["messages"]
+        if message["role"] == "tool" and message.get("tool_call_id")
+        and (message.get("content") or "").partition("<skill_instructions>\n")[2]
+        .partition("\n</skill_instructions>")[0].strip() == instructions
+        and "\n</skill_instructions>" in message["content"]
+    }
+
+
 def scope_grade(side: Path, expected_source: str, instructions: str) -> dict:
     requests = list(skill_requests(side))
     trace = read(side / "turn-001.trace.json")
@@ -71,15 +83,9 @@ def scope_grade(side: Path, expected_source: str, instructions: str) -> dict:
     visible_once = bool(requests) and all(skill_catalogs(request) == [[SKILL]] for request, _ in requests)
     matching_receipts = {
         call_id for call_id, data in loaded.items()
-        if isinstance(data, LoadedSkill) and data.name == SKILL and data.source == expected_source
-        and data.instructions.strip() == instructions
+        if data.name == SKILL and data.source == expected_source
     }
-    body_sent = any(
-        message.get("tool_call_id") in matching_receipts
-        and (message.get("content") or "").partition("<skill_instructions>\n")[2]
-        .partition("\n</skill_instructions>")[0].strip() == instructions
-        for request, _ in requests for message in request["messages"] if message["role"] == "tool"
-    )
+    body_sent = bool(matching_receipts) and matching_receipts <= delivered_instructions(requests, instructions)
     return {
         "expected_source": expected_source, "sources": sorted({data.source for data in loaded.values()}),
         "visible_once": visible_once, "body_sent": body_sent,
@@ -87,7 +93,7 @@ def scope_grade(side: Path, expected_source: str, instructions: str) -> dict:
     }
 
 
-def project_calls(side: Path, instructions: str) -> tuple[list[dict], str, bool]:
+def project_calls(side: Path, instructions: str, expected_source: str | None) -> tuple[list[dict], str, bool]:
     if side.name == "deepseek-harness":
         trace = read(side / "turn-001.json")
         events = trace["events"]
@@ -110,9 +116,11 @@ def project_calls(side: Path, instructions: str) -> tuple[list[dict], str, bool]
         calls = [(tool["callId"], tool["name"], tool["arguments"]) for tool in tools]
     else:
         trace = read(side / "turn-001.trace.json")
+        requests = list(skill_requests(side))
+        delivered = delivered_instructions(requests, instructions)
         registered = any(
             f'"name": "{SKILL}"' in description or any(SKILL in names for names in skill_catalogs(request))
-            for request, description in skill_requests(side)
+            for request, description in requests
         )
         results = {}
         for result in trace["inputs"]:
@@ -125,7 +133,8 @@ def project_calls(side: Path, instructions: str) -> tuple[list[dict], str, bool]
             else:
                 body = json.dumps(result_data, ensure_ascii=False) if payload["ok"] else (payload["error"] or "Tool failed")
             skill = recorded_skill(result)
-            loaded = isinstance(skill, LoadedSkill) and skill.instructions.strip() == instructions
+            loaded = (skill is not None and skill.name == SKILL and skill.source == expected_source
+                      and result["action_id"] in delivered)
             results[result["action_id"]] = body, loaded
         calls = []
         for record in trace["model_decisions"]:
@@ -257,7 +266,7 @@ def main() -> int:
         expected.extend(pages)
         geometry.extend(dimensions)
     info = read(run / "run.json")
-    sides = info.get("agents", ("personal-agent", "deepseek-harness"))
+    sides = info["agents"]
     graded = {}
     scope_report = None
     for name in sides:
@@ -266,10 +275,10 @@ def main() -> int:
             continue
         scored = output / name
         scored.mkdir()
-        trace = normalize(scored, *project_calls(side, instructions))
+        trace = normalize(scored, *project_calls(side, instructions, info["personal_skill_scope"]))
         graded[name] = pdf_grade(side, seed, expected, geometry, image, verifier)
         write_record(scored / "pdf-verification.json", graded[name])
-        if name == "personal-agent" and info.get("personal_skill_scope") in {"project", "user"}:
+        if name == "personal-agent" and info["personal_skill_scope"] is not None:
             scope_report = scope_grade(side, info["personal_skill_scope"], instructions)
             write_record(scored / "scope-verification.json", scope_report)
         subprocess.run([

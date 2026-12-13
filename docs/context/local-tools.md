@@ -21,11 +21,11 @@
 | 启用 Goal 的顶层 Web 会话 | 宿主为跨轮工作提供三个原生 Goal 工具。首个模型请求可直接选择已授权业务工具。[部署配置](../env.md) |
 | 提交回答 | 模型以完整 Markdown 交付答复。绑定检索实验时，业务用例核对报告与必要执行证据。 |
 
-网页读取依赖网页抓取服务，搜索依赖可用搜索配置。各入口只投影其已装配的能力。[Conversation 投影](../../src/personal_agent/application/conversation/service.py)
+网页读取依赖网页抓取服务，搜索依赖可用搜索配置。各入口只投影其已装配的能力。[Conversation 投影](../../src/personal_agent/application/conversation/session_tools.py)
 
 ### Conversation 工具组配置
 
-`PERSONAL_AGENT_CONVERSATION_TOOLS` 接受 JSON，例如 `{"enabled_groups":["bash","files_and_artifacts","conversation_control"]}`。未配置时沿用已装配的默认能力。显式配置必须包含 `conversation_control`，该组提供计划、澄清和状态控制。其余组独立选择。配置随 Web 进程启动固定，主循环从按权限筛选的能力中取选定组，再按当前阶段和预算生成声明。轮次注册时绑定工具组，恢复时核对该绑定，防止部署收窄后继续沿用旧工具声明的未决请求。历史记录按当时的默认组解释。[DeepSeek Harness 标准预设](https://github.com/deepseek-ai/deepseek-harness/blob/2e39e70496aa02986ca6a820c5d497e816b69d7e/packages/bundle/web-app/presets/standard.patch.yml#L20-L54)
+`PERSONAL_AGENT_CONVERSATION_TOOLS` 接受 JSON，例如 `{"enabled_groups":["bash","files_and_artifacts","conversation_control"]}`。未配置时沿用已装配的默认能力。显式配置必须包含 `conversation_control`，该组提供计划、澄清和状态控制。其余组独立选择。部署配置在 Web 进程启动时固定。[会话工具](../../src/personal_agent/application/conversation/session_tools.py)逐步核对分组、精确名称、当前阶段及实时授权，用最终声明选择工具指引。普通调用额度耗尽时保留声明，停止提供调用指引并在派发前拒绝。轮次注册时绑定工具组和名称清单，恢复时核对该绑定，防止部署收窄后继续沿用旧工具声明的未决请求。[DeepSeek Harness 标准预设](https://github.com/deepseek-ai/deepseek-harness/blob/2e39e70496aa02986ca6a820c5d497e816b69d7e/packages/bundle/web-app/presets/standard.patch.yml#L20-L54)
 
 | 配置组 | Conversation 能力 |
 | --- | --- |
@@ -37,6 +37,31 @@
 | `extensions`、`delegation` | MCP 等额外注册工具、子 Agent |
 
 LongDS Task 3 第 34 轮第 6 步的原始请求声明了仍使用 `resource_id` 的附件检查工具。文本访问统一走 `tool_read_file` 和 `tool_grep_file` 的 `file_path` 契约。退役附件检查工具时同步清理其注册、预览处理和模型提示。其专用图片问答和音频转写入口随工具退役。独立的文件上传仍通过 Artifact 入口。复用该步已封存的 Journal 回放正式请求，LongDS 的工具声明由 10 项变为 9 项，保留声明完全一致。正式 Web 的工具清单已移除该项，直接调用返回工具不存在。[原工具组回放](../../.tmp/longds-tool-profile-20261120/report.json) · [退役验证](../../.tmp/inspect-artifact-retirement-20261121/report.json)
+
+### 本地子会话工具预设
+
+主会话和本地子会话可以各自配置 `enabled_groups` 与 `allow`。两项同时存在时取交集。`allow` 使用注册名或控制动作的目标名，省略表示不按名称缩减，空数组表示不开放操作。普通文本答复不依赖工具。MCP 按需加载目录只从当前获准的工具生成。部署选定具名预设时必须明确列出子会话允许的名称。
+
+例如，主会话只负责派工、收发消息和等待，本地子会话可调用已登记的库存查询工具。先为 `PERSONAL_AGENT_CONVERSATION_TOOLS` 设置以下配置。
+
+```json
+{"enabled_groups":["conversation_control","delegation","agent_teams"],"allow":["start_agent","send_to_agent","list_agents","wait_agent"]}
+```
+
+再为 `PERSONAL_AGENT_DEFERRED_WORK` 选择本地预设。
+
+```json
+{
+  "local_agents": true,
+  "agent_preset": "inventory-reader",
+  "agent_presets": [{
+    "id": "inventory-reader",
+    "tools": {"allow":["send_to_agent","list_agents","wait_agent","mcp__inventory__lookup"]}
+  }]
+}
+```
+
+负责人通过 `start_agent` 的说明了解本地子会话的工具上限。成员查询与通信独立于任务板操作。预设不能授予工作区、审批或资源访问权，也不能绕过父任务限制。首次派工固定选择和授权范围，续发与恢复都核对原绑定。改名、换选、移除或修改原预设后，应重新派工。[权限与恢复决定](../adr/0079-agent-tool-presets.md)
 
 ## 2. 对话可用的注册工具
 

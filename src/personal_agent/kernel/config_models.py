@@ -17,13 +17,30 @@ from personal_agent.kernel.contracts.capability_values import (
     FreshnessProfile,
 )
 from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal
-from personal_agent.kernel.contracts.tool import RiskLevel, SideEffectType, ToolExposure
+from personal_agent.kernel.contracts.tool import AgentPreset, RiskLevel, SideEffectType, ToolExposure
 
 DEFAULT_GENERATIVE_MODEL = "mimo-v2.6-flash"
 
 
 class _StrictBase(BaseModel):
     model_config = ConfigDict(extra="forbid")
+
+
+class PluginProfile(_StrictBase):
+    """Deployment choices only. Session permissions are checked separately."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    enabled: tuple[Literal["web", "knowledge", "skills"], ...] = ("web", "knowledge", "skills")
+    extensions: tuple[str, ...] = ()
+
+    @model_validator(mode="after")
+    def unique_names(self):
+        names = self.enabled + self.extensions
+        if len(set(names)) != len(names) or any(
+            not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", name) for name in names
+        ):
+            raise ValueError("插件名须有效且不能重复")
+        return self
 
 
 class ModelCapacityConfig(_StrictBase):
@@ -303,6 +320,8 @@ class DeferredWorkspaceHandleConfig(_StrictBase):
 
 class DeferredWorkConfig(_StrictBase):
     local_agents: bool = False
+    agent_presets: tuple[AgentPreset, ...] = ()
+    agent_preset: str | None = None
     job_result_delivery: Literal["wakeup", "quiet"] = "wakeup"
     max_result_wakeups: int = Field(default=4, ge=0)
     max_job_workers: int = Field(default=2, ge=1)
@@ -318,6 +337,21 @@ class DeferredWorkConfig(_StrictBase):
     workspace_readers: dict[str, tuple[str, ...]] = Field(default_factory=dict)
     workspace_handles: dict[str, DeferredWorkspaceHandleConfig] = Field(default_factory=dict)
     child_read_tools: tuple[str, ...] | None = None
+
+    @model_validator(mode="after")
+    def validate_agent_presets(self):
+        ids = {preset.id for preset in self.agent_presets}
+        if len(ids) != len(self.agent_presets):
+            raise ValueError("agent preset ids must be unique")
+        if ids or self.agent_preset is not None:
+            if not self.local_agents or self.agent_preset not in ids:
+                raise ValueError("local delegation requires a registered agent_preset selection")
+        return self
+
+    def selected_preset(self) -> AgentPreset | None:
+        if self.agent_preset is None:
+            return None
+        return next(preset for preset in self.agent_presets if preset.id == self.agent_preset)
 
     @model_validator(mode="after")
     def require_workspace_binding(self):

@@ -5,6 +5,7 @@ from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from personal_agent.capabilities.contracts.model import ModelActionDefinition
 from personal_agent.application.artifacts.models import artifact_file_path
 from personal_agent.application.delegation import AcceptedActivation, ChildAdmissionUnknown, ContinuableAgents
 from personal_agent.kernel.contracts.agent import SubagentProfile
@@ -17,11 +18,37 @@ from personal_agent.kernel.prompt_registry import PromptCatalog
 from personal_agent.kernel.prompts import DEFAULT_PROMPTS
 
 from .deferred_results import AWAIT_RESULTS
+from .models import DecisionFeedback, ToolCallProposal
 from .team_messaging import TeamMessage
 from .team_tools import TeamAccess
 
 
-DEFERRED_CONTROLS = frozenset({AWAIT_RESULTS, "start_agent", "send_to_agent", "close_agent"})
+def collaboration_guidance(actions: tuple[ModelActionDefinition, ...], prompts: PromptCatalog) -> tuple[tuple[str, str], ...]:
+    visible = {action.target_name for action in actions}
+    guidance = []
+    if AWAIT_RESULTS in visible:
+        guidance.append(prompts.get("conversation.deferred_work" if "bash" in visible else "conversation.deferred.wait"))
+    if "list_agents" in visible:
+        board = {"team_task_list", "team_task_create", "team_task_update", AWAIT_RESULTS, "wait_agent"} <= visible
+        guidance.append(prompts.get("conversation.team.policy" if board else "conversation.team.communication"))
+    return tuple((item.template, item.version) for item in guidance)
+
+
+def pending_results_feedback(actions: tuple[ModelActionDefinition, ...], prompts: PromptCatalog) -> DecisionFeedback:
+    names = {action.target_name: action.name for action in actions if action.kind == "tool"}
+    wait = names.get(AWAIT_RESULTS) or names.get("wait_agent")
+    message = (prompts.render("conversation.deferred.pending_wait", tool=wait) if wait
+               else prompts.get("conversation.deferred.pending").template)
+    return DecisionFeedback(action_id="deferred_results", reason_code="deferred_results_pending", message=message)
+
+
+def deferred_batch_rejections(actions: tuple[ToolCallProposal, ...], prompts: PromptCatalog) -> dict[str, DecisionFeedback]:
+    waits = [action for action in actions if action.tool_name == AWAIT_RESULTS]
+    if len(waits) < 2:
+        return {}
+    return {action.action_id: DecisionFeedback(action_id=action.action_id, action_name=action.tool_name,
+            reason_code="duplicate_await_results", message=prompts.get("conversation.deferred.duplicate_wait").template)
+            for action in waits}
 
 
 class _Arguments(BaseModel):

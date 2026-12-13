@@ -1,20 +1,18 @@
 from __future__ import annotations
 
-from fastapi import HTTPException
 from langchain_core.tools import BaseTool, tool
 from pydantic import BaseModel, ConfigDict, Field
 
-from personal_agent.application.capture import CaptureService
+from personal_agent.application.capture.ports import CaptureError
+from personal_agent.application.capture.service import CaptureService
 from personal_agent.application.capture.web_source import (
     MAX_SOURCE_PAYLOAD_BYTES,
     WebReadOutput,
     source_body_text,
 )
-from personal_agent.kernel.config import Settings
 from personal_agent.kernel.contracts.tool import ToolError
 from personal_agent.kernel.contracts.tool_result import ToolResultContract, ToolResultRendering
 from personal_agent.kernel.prompt_registry import PromptCatalog
-from personal_agent.kernel.prompts import create_prompt_catalog
 from personal_agent.tools.base import governance_extras, tool_response, tool_success, url_allowed
 
 
@@ -38,12 +36,10 @@ WEB_READ_RESULT = ToolResultContract(WebReadOutput.model_validate, _render_read,
 
 
 def build_web_read_tool(
-    settings: Settings, capture_service: CaptureService,
-    *, prompts: PromptCatalog | None = None,
+    capture_service: CaptureService,
+    *, allowed_domains: tuple[str, ...], prompts: PromptCatalog,
 ) -> BaseTool:
-    prompts = prompts if prompts is not None else create_prompt_catalog(settings.prompt_language)
     description = prompts.get("web_read.description")
-    allowed_domains = tuple(settings.web_search.allowed_domains)
 
     @tool(
         "web_read",
@@ -66,9 +62,8 @@ def build_web_read_tool(
             if not captured.text.strip():
                 raise ValueError(prompts.render('tools.web_read.no_body'))
             source_text = source_body_text(captured, max_bytes=MAX_SOURCE_PAYLOAD_BYTES, prompts=prompts)
-        except HTTPException as error:
-            kind = "permission" if error.status_code in {401, 403} else "unrecoverable"
-            raise ToolError(prompts.render('tools.web_read.failed', detail=error.detail), kind=kind) from error
+        except CaptureError as error:
+            raise ToolError(prompts.render('tools.web_read.failed', detail=error)) from error
         except (TimeoutError, ConnectionError) as error:
             raise ToolError(prompts.render('tools.web_read.transient', detail=error), kind="transient") from error
         except ValueError as error:

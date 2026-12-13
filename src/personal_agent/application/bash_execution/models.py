@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import hashlib
 import json
-from pathlib import Path
 import re
+from pathlib import Path
 from typing import Annotated, Literal
 
 from pydantic import (
@@ -19,12 +19,24 @@ from pydantic import (
     model_validator,
 )
 
-from personal_agent.application.workspace.sandbox import EffectiveSandboxPolicy, TaskWorkspaceAccess, WorkspaceBinding
-from personal_agent.kernel.contracts.background import CompletionNotice, DeferredWorkRef, ParentTaskBinding
+from personal_agent.application.workspace.sandbox import (
+    EffectiveSandboxPolicy,
+    TaskWorkspaceAccess,
+    WorkspaceBinding,
+)
+from personal_agent.kernel.contracts.background import (
+    CompletionNotice,
+    DeferredWorkRef,
+    ParentTaskBinding,
+)
 from personal_agent.kernel.contracts.resource import ResourceRef
-from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal, ExecutionScope, TurnId
-from personal_agent.kernel.prompts import DEFAULT_PROMPTS
+from personal_agent.kernel.contracts.scope import (
+    AuthenticatedPrincipal,
+    ExecutionScope,
+    TurnId,
+)
 from personal_agent.kernel.prompt_registry import PromptCatalog
+from personal_agent.kernel.prompts import DEFAULT_PROMPTS
 
 PROGRAM_MAX_BYTES = 128 * 1024
 BASH_STREAM_PREVIEW_BYTES = 64_000
@@ -265,22 +277,60 @@ class BashInputIdentity(BashModel):
         return validate_workspace_path(name, prompts=prompts)
 
 
-class BashExecutionCommand(BashModel):
+class _Executable(BashModel):
     execution_scope: ExecutionScope
-    action_id: Identifier
-    request_digest: Digest
     deployment_digest: Digest
     sandbox_policy: EffectiveSandboxPolicy
     limits: BashExecutionLimits
     program: BashInputIdentity
     inputs: tuple[BashInputIdentity, ...]
     workdir: str
-    accepted_at: AwareDatetime
     deadline_at: AwareDatetime
-    reserved_seconds: PositiveSeconds
     command_digest: Digest
     task_workspace: TaskWorkspaceAccess | None = None
+
+    @model_validator(mode="after")
+    def validate_inputs(self, info: ValidationInfo) -> _Executable:
+        prompts = info.context if isinstance(info.context, PromptCatalog) else DEFAULT_PROMPTS
+        if (
+            self.program.name != "command.sh"
+            or self.program.size_bytes > PROGRAM_MAX_BYTES
+        ):
+            raise ValueError(prompts.render('bash_validation.program_identity'))
+        names = [item.name.casefold() for item in (self.program, *self.inputs)]
+        if self.workdir != ".":
+            validate_workspace_path(self.workdir, prompts=prompts)
+        if len(names) != len(set(names)):
+            raise ValueError(prompts.render('bash_validation.duplicate_inputs'))
+        if any(
+            item.resource_ref.owner != self.execution_scope.principal
+            or item.resource_ref.resource_type != "artifact"
+            for item in (self.program, *self.inputs)
+        ):
+            raise ValueError(prompts.render('bash_validation.input_owner'))
+        return self
+
+
+class BashExecSpec(_Executable):
+    """The process boundary has no access to job ancestry, admission or quota decisions."""
+
+    background: bool
+
+
+class BashExecutionCommand(_Executable):
+    action_id: Identifier
+    request_digest: Digest
+    accepted_at: AwareDatetime
+    reserved_seconds: PositiveSeconds
     background_parent: ParentTaskBinding | None = None
+
+    def execution_spec(self) -> BashExecSpec:
+        return BashExecSpec(
+            execution_scope=self.execution_scope, deployment_digest=self.deployment_digest,
+            sandbox_policy=self.sandbox_policy, limits=self.limits, program=self.program, inputs=self.inputs,
+            workdir=self.workdir, deadline_at=self.deadline_at, command_digest=self.command_digest,
+            task_workspace=self.task_workspace, background=self.background_parent is not None,
+        )
 
     def bound_digest(self) -> str:
         payload = self.model_dump(mode="json", exclude={"command_digest"})
@@ -306,22 +356,6 @@ class BashExecutionCommand(BashModel):
             > (self.deadline_at - self.accepted_at).total_seconds()
         ):
             raise ValueError(prompts.render('bash_validation.reservation'))
-        if (
-            self.program.name != "command.sh"
-            or self.program.size_bytes > PROGRAM_MAX_BYTES
-        ):
-            raise ValueError(prompts.render('bash_validation.program_identity'))
-        names = [item.name.casefold() for item in (self.program, *self.inputs)]
-        if self.workdir != ".":
-            validate_workspace_path(self.workdir, prompts=prompts)
-        if len(names) != len(set(names)):
-            raise ValueError(prompts.render('bash_validation.duplicate_inputs'))
-        if any(
-            item.resource_ref.owner != self.execution_scope.principal
-            or item.resource_ref.resource_type != "artifact"
-            for item in (self.program, *self.inputs)
-        ):
-            raise ValueError(prompts.render('bash_validation.input_owner'))
         if self.command_digest != self.bound_digest():
             raise ValueError(prompts.render('bash_validation.command_digest'))
         return self

@@ -52,4 +52,5 @@ def exit_plan_mode_tool(
     return ControlTool(control_definition(
         "exit_plan_mode", "exit_plan_mode", prompts.get("conversation.plan_mode.exit.description").template,
         ExitPlanModeArguments.model_json_schema(), failure="provider_action_plan_payload_invalid",
-    ), ExitPlanModeArguments, settle, review_in_order=lambda _: True)
+    ), ExitPlanModeArguments, settle, review_in_order=lambda _: True,
+        available_when=lambda trace: direct_user_task(trace) and trace.plan_mode is not None)

@@ -25,7 +25,7 @@ from personal_agent.application.bash_execution.models import (
     BASH_DEFAULT_INPUTS_DIR,
     BASH_TEMP_DIR,
     BashBackendOutcome,
-    BashExecutionCommand,
+    BashExecSpec, canonical_digest,
     BashExecutionFact,
     BashExecutionProfile,
     Digest,
@@ -48,6 +48,21 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 _SettledStatus = Literal["succeeded", "failed", "timed_out", "output_limit", "cancelled"]
 _CANCEL_POLL_SECONDS = 0.1
+
+
+class ExecutionSnapshot(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    spec: BashExecSpec
+    digest: Digest
+
+    @classmethod
+    def freeze(cls, spec: BashExecSpec) -> "ExecutionSnapshot":
+        return cls(spec=spec, digest=canonical_digest(spec.model_dump(mode="json")))
+
+    def verified(self, command_digest: str) -> BashExecSpec:
+        if self.spec.command_digest != command_digest or self != self.freeze(self.spec):
+            raise ValueError("执行规格与目录或摘要不匹配")
+        return self.spec
 
 
 class _Result(BaseModel):
@@ -107,7 +122,7 @@ class NativeBashExecutionBackend:
             raise ValueError("Background Bash requires an isolated workspace per command")
         self._lock = RLock()
 
-    def _root(self, command: BashExecutionCommand) -> Path:
+    def _root(self, command: BashExecSpec) -> Path:
         if (
             command.execution_scope.principal != self.profile.authorized_principal
             or command.deployment_digest != self.profile.deployment_digest
@@ -122,27 +137,27 @@ class NativeBashExecutionBackend:
             raise ValueError(self._prompts.render("bash_backend.directory_symlink"))
         return root
 
-    def _snapshot(self, root: Path, command: BashExecutionCommand) -> None:
+    def _snapshot(self, root: Path, command: BashExecSpec) -> None:
         path = root / "command.json"
-        if path.is_symlink() or BashExecutionCommand.model_validate_json(
+        if path.is_symlink() or ExecutionSnapshot.model_validate_json(
             path.read_bytes(), context=self._prompts,
-        ) != command:
+        ).verified(root.name) != command:
             raise ValueError(self._prompts.render("bash_backend.job_command"))
 
     def execute(
-        self, command: BashExecutionCommand, locate_input: BashInputLocator,
+        self, command: BashExecSpec, locate_input: BashInputLocator,
         *, run_deadline_at: datetime,
     ) -> BashBackendOutcome:
-        if command.background_parent is not None:
+        if command.background:
             raise ValueError("Background Bash requires its worker dispatch path")
         return self._execute(command, locate_input, run_deadline_at=run_deadline_at,
                              cancellation_requested=self._foreground_cancellation(command.execution_scope))
 
     @contextmanager
-    def background_claim(self, command: BashExecutionCommand) -> Iterator[bool]:
+    def background_claim(self, command: BashExecSpec) -> Iterator[bool]:
         from fcntl import LOCK_EX, LOCK_NB, flock
 
-        if not self.profile.allow_background or self._persistent is not None or command.background_parent is None:
+        if not self.profile.allow_background or self._persistent is not None or not command.background:
             raise PermissionError("Native Bash background execution is disabled")
         root = self._root(command)
         root.mkdir(parents=True, exist_ok=True)
@@ -157,16 +172,16 @@ class NativeBashExecutionBackend:
             yield True
 
     def execute_background(
-        self, command: BashExecutionCommand, locate_input: BashInputLocator, *,
+        self, command: BashExecSpec, locate_input: BashInputLocator, *,
         run_deadline_at: datetime, cancellation_requested: Callable[[], bool], on_started: Callable[[], None],
     ) -> BashBackendOutcome:
-        if not self.profile.allow_background or self._persistent is not None or command.background_parent is None:
+        if not self.profile.allow_background or self._persistent is not None or not command.background:
             raise PermissionError("Native Bash background execution is disabled")
         return self._execute(command, locate_input, run_deadline_at=run_deadline_at,
                              cancellation_requested=cancellation_requested, on_started=on_started)
 
     def _execute(
-        self, command: BashExecutionCommand, locate_input: BashInputLocator, *,
+        self, command: BashExecSpec, locate_input: BashInputLocator, *,
         run_deadline_at: datetime, cancellation_requested: Callable[[], bool] | None = None,
         on_started: Callable[[], None] | None = None,
     ) -> BashBackendOutcome:
@@ -182,7 +197,7 @@ class NativeBashExecutionBackend:
                                   cancellation_requested=cancellation_requested, on_started=on_started)
 
     def _dispatch(
-        self, command: BashExecutionCommand, locate_input: BashInputLocator, *,
+        self, command: BashExecSpec, locate_input: BashInputLocator, *,
         run_deadline_at: datetime, cancellation_requested: Callable[[], bool] | None,
         on_started: Callable[[], None] | None,
     ) -> BashBackendOutcome:
@@ -192,11 +207,11 @@ class NativeBashExecutionBackend:
         # Background jobs are admitted only on the isolated profile and hold
         # their own cross-process claim. The foreground workspace lock still
         # guards persistent and shared workspace state.
-        with (nullcontext() if command.background_parent is not None else self._lock):
+        with (nullcontext() if command.background else self._lock):
             root.mkdir(parents=True, exist_ok=True)
             try:
                 with (root / "command.json").open("x", encoding="utf-8") as stream:
-                    stream.write(command.model_dump_json())
+                    stream.write(ExecutionSnapshot.freeze(command).model_dump_json())
             except FileExistsError:
                 self._snapshot(root, command)
             output = root / "execution"
@@ -257,7 +272,7 @@ class NativeBashExecutionBackend:
                 return self.reconcile(command)
             return outcome
 
-    def _argv(self, command: BashExecutionCommand, inputs: Path, scratch: Path | None, *,
+    def _argv(self, command: BashExecSpec, inputs: Path, scratch: Path | None, *,
               relative_workdir: str) -> list[str]:
         policy = command.sandbox_policy
         input_root = policy.root("inputs").logical_root
@@ -306,7 +321,7 @@ class NativeBashExecutionBackend:
         return argv
 
     def _run(
-        self, command: BashExecutionCommand, inputs: Path, scratch: Path | None, *, stable_inputs: Path | None,
+        self, command: BashExecSpec, inputs: Path, scratch: Path | None, *, stable_inputs: Path | None,
         cancellation_requested: Callable[[], bool] | None = None,
         on_started: Callable[[], None] | None = None,
     ) -> BashBackendOutcome:
@@ -341,7 +356,7 @@ class NativeBashExecutionBackend:
 
     @staticmethod
     def _run_once(
-        argv: list[str], env: dict[str, str], command: BashExecutionCommand, *, started: float, deadline: float,
+        argv: list[str], env: dict[str, str], command: BashExecSpec, *, started: float, deadline: float,
         cancellation_requested: Callable[[], bool] | None = None, on_started: Callable[[], None] | None = None,
     ) -> BashBackendOutcome:
         with Popen(argv, env=env, stdin=DEVNULL, stdout=PIPE, stderr=PIPE, start_new_session=True) as process:
@@ -377,11 +392,11 @@ class NativeBashExecutionBackend:
             stdout_digest=sha256(outcome.stdout).hexdigest(), stderr_digest=sha256(outcome.stderr).hexdigest(),
         ))
 
-    def reconcile(self, command: BashExecutionCommand) -> BashBackendOutcome:
+    def reconcile(self, command: BashExecSpec) -> BashBackendOutcome:
         root = self._root(command)
         output = root / "execution"
         record = output / "result.json"
-        background = command.background_parent is not None
+        background = command.background
         with (nullcontext() if background else self._lock):
             if not record.is_file():
                 # Native dispatch always creates this directory before launch.
@@ -419,7 +434,9 @@ class NativeBashExecutionBackend:
             if not execution.exists() or (execution / "result.json").is_file():
                 continue
             try:
-                command = BashExecutionCommand.model_validate_json(record.read_bytes(), context=self._prompts)
+                if record.is_symlink() or record.parent.is_symlink():
+                    return True
+                command = ExecutionSnapshot.model_validate_json(record.read_bytes(), context=self._prompts).verified(record.parent.name)
             except (OSError, ValueError):
                 return True
             try:
@@ -430,7 +447,7 @@ class NativeBashExecutionBackend:
                 return True
         return False
 
-    def _claim_persistent(self, command: BashExecutionCommand) -> None:
+    def _claim_persistent(self, command: BashExecSpec) -> None:
         scope = command.execution_scope
         if scope.session_id is None:
             raise WorkspaceUnavailable("持久 Bash 没有已绑定会话")
@@ -446,6 +463,11 @@ class NativeBashExecutionBackend:
         else:
             write_record(self._persistent_lease, expected)
         self._persistent_policy = command.sandbox_policy.digest
+
+    def close_session(self, principal: AuthenticatedPrincipal, session_id: SessionId) -> None:
+        binding = self.profile.workspace_binding
+        if binding is not None and binding.principal == principal and binding.session_id == session_id:
+            self.close_persistent()
 
     def close_persistent(self) -> None:
         with self._lock:
@@ -467,7 +489,7 @@ class NativeBashExecutionBackend:
 
 
 def _capture(
-    process: Popen[bytes], command: BashExecutionCommand, deadline: float,
+    process: Popen[bytes], command: BashExecSpec, deadline: float,
     *, cancellation_requested: Callable[[], bool] | None = None,
 ) -> tuple[_SettledStatus, bytes, bytes, set[str]]:
     buffers = {"stdout": bytearray(), "stderr": bytearray()}

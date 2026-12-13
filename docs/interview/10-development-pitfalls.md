@@ -2,7 +2,7 @@
 
 **这份文档总结开发中出现的具体错误、尝试过的修正和证据支持的收益。** 首项复盘是“把局部没有观察到，写成整份文档没有规定”。后续按问题补充，不按会话追加流水，也不把失败候选写成已落地能力。
 
-本文是面试讲述与经验回顾入口。完整实验由 [优化记录索引](../optimization/README.md)和连续记录拥有，当前机制由专题与 ADR 拥有，产品验收由[评测盘点](../evals/02-current-case-inventory.md)拥有。工具参数协议的独立复盘见[第 08 篇](08-tool-calling-pitfall.md)，此处不重复展开。历史缺项门禁已经停用；下文保留原条件下的经验，并将取证、选证与修订缺口集中到第 14 节。
+本文是面试讲述与经验回顾入口。完整实验由 [优化记录索引](../optimization/README.md)和连续记录拥有，当前机制由专题与 ADR 拥有。工具参数协议的独立复盘见[第 08 篇](08-tool-calling-pitfall.md)，此处不重复展开。历史缺项门禁已经停用；下文保留原条件下的经验，并将取证、选证与修订缺口集中到第 14 节。
 
 准备“Agent 常见错误有哪些、怎样排障、项目如何证明相关能力”时，先读[第 15 节](#15-agent-常见错误与排障)，再按案例进入对应优化记录。
 
@@ -34,7 +34,7 @@
 
 ### 1.4 验证证明了拦截和恢复，完整任务仍失败
 
-**历史正式轨迹从 23/121 时被拒，到补读并重验，证明了局部反馈消费。** 原研究任务仍失败，稿件还混淆参数约束与执行结果，语义核验没有拦住；完整结果由[正式评测](../evals/02-current-case-inventory.md#覆盖门禁生产迁移的验收边界)拥有。这里能讲拦截与恢复，不能讲研究质量已经可靠。
+**历史正式轨迹从 23/121 时被拒，到补读并重验，证明了局部反馈消费。** 原研究任务仍失败，稿件还混淆参数约束与执行结果，语义核验没有拦住。这里能讲拦截与恢复，不能讲研究质量已经可靠。
 
 ### 1.5 面试中需要明确的工程边界
 
@@ -228,7 +228,7 @@
 
 相关设计及证据见[选证候选](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/claim-evidence-selection.md)、[研究目标覆盖](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/research-goal-coverage.md)及[上下文取得与反馈消费](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/source-proof-boundary-isolation.md#L21)拥有。面试材料不另存待实施方案或新验收门槛。
 
-原研究目标已在 2026-10-16 正式续验中交付并通过独立评分，该用例关闭，详见[正式结果](../evals/02-current-case-inventory.md#2026-10-16-统一研究与最终回答的正式验证)。本节区分初稿、真实修订与完整交付的贡献，其他既定边界及成本收益仍按各自证据判断。
+原研究目标已在 2026-10-16 正式续验中交付并通过独立评分，该用例关闭。本节区分初稿、真实修订与完整交付的贡献，其他既定边界及成本收益仍按各自证据判断。
 
 ## 15. Agent 常见错误与排障
 

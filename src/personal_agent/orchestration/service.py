@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from contextlib import ExitStack
 from typing import TYPE_CHECKING
 
 from personal_agent.application.conversation.models import ConversationSessionSummary, ConversationTurnView
@@ -10,8 +9,6 @@ from personal_agent.application.workspace.sandbox import SandboxModeChange, Sand
 from personal_agent.kernel.config import Settings
 from personal_agent.kernel.contracts.policy import EntrySource
 from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal, ExecutionScope, SessionId, TurnId
-from personal_agent.kernel.prompts import create_prompt_catalog
-from personal_agent.orchestration.mcp_bindings import bind_mcp_tools
 from personal_agent.orchestration.runtime import AgentRuntime
 
 if TYPE_CHECKING:
@@ -22,38 +19,25 @@ class AgentService:
     """Application service facade that owns the concrete runtime.
 
     ``AgentService`` is the boundary used by CLI, Web and Feishu adapters. It
-    wires durable stores, then delegates use cases to an explicit
-    ``AgentRuntime`` instance instead of inheriting runtime internals.
+    delegates composition and use cases to a single owned ``AgentRuntime``.
     """
 
     def __init__(
         self, settings: Settings | None = None,
         *, skill_catalog: "SkillCatalog | None" = None, host_web_sessions: bool = False,
     ) -> None:
-        resolved_settings = settings or Settings.from_env()
-        prompts = create_prompt_catalog(resolved_settings.prompt_language)
-        if not resolved_settings.postgres_url:
-            raise ValueError("PERSONAL_AGENT_POSTGRES_URL is required for business persistence.")
-        with ExitStack() as resources:
-            mcp_sources = bind_mcp_tools(resolved_settings.mcp, resources)
-            self.runtime = AgentRuntime(
-                settings=resolved_settings,
-                prompts=prompts,
-                mcp_sources=mcp_sources,
-                skill_catalog=skill_catalog,
-                host_web_sessions=host_web_sessions,
-            )
-            self.diagnostics = self.runtime.diagnostics
-            self.session_models = self.runtime.session_models
-
-            resources.callback(self.runtime.close)
-            self._resources = resources.pop_all()
+        self.runtime = AgentRuntime(
+            settings=settings or Settings.from_env(),
+            skill_catalog=skill_catalog, host_web_sessions=host_web_sessions,
+        )
+        self.diagnostics = self.runtime.diagnostics
+        self.session_models = self.runtime.session_models
 
     def startup(self) -> None:
         self.runtime.startup()
 
     def close(self) -> None:
-        self._resources.close()
+        self.runtime.close()
 
     def __enter__(self) -> AgentService:
         return self
@@ -62,24 +46,8 @@ class AgentService:
         self.close()
 
     @property
-    def settings(self):
+    def settings(self) -> Settings:
         return self.runtime.settings
-
-    @settings.setter
-    def settings(self, value):
-        self.runtime.settings = value
-
-    @property
-    def tool_governance_store(self):
-        return self.runtime.tool_governance_store
-
-    @property
-    def tool_executor(self):
-        return self.runtime.tool_executor
-
-    @property
-    def agent_gateway(self):
-        return self.runtime.agent_gateway
 
     @property
     def artifact_service(self):

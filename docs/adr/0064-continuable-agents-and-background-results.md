@@ -20,7 +20,7 @@
 
 本地子会话的前台 Bash 从原父任务取得已授权的沙箱，工作目录与父级共享，执行记录归实际调用的子轮。模型提出任务和命令；Runtime 核对父任务、当前激活、截止、额度、工具配置及沙箱策略。父级只读限制和逐文件唯一写者约束均不得通过通用 Shell 放宽。服务端 MCP 资源继续由对应服务执行。[Harness 子会话组合与权限继承](https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/subagent/subagent/src/child-agent.ts)
 
-验收用例取自 SwarmBench 子会话看不到 Bash 的实发请求。独立 Web 委托中，父会话准备沙箱文件，子会话用前台 Bash 处理并回传，核对父级所见文件及子级执行回执。另查父级未获 Bash 或限制执行时的拒绝。公开下载题沿用同一评测入口，Shell 与 MCP 下载目录分别提供独立的实际工作区。
+验收用例取自 SwarmBench 子会话看不到 Bash 的历史实发请求。独立 Web 委托中，父会话准备沙箱文件，子会话用前台 Bash 处理并回传，核对父级所见文件及子级执行回执。另查父级未获 Bash 或限制执行时的拒绝。公开下载题现已按[子会话工具预设](0079-agent-tool-presets.md)隔离权限，主子会话均不开启 Bash。
 
 普通 MCP 激活复用父级身份、平台、部署目录与当前执行限制，子会话自行发现、调用和接收工具结果。文件唯一写者只适用于配置了共享工作区的部署。显式的子级只读名单可以进一步收紧范围。工具投影和 Gateway 派发共同消费同一激活授权，父级的资源引用与审批仍只对原作用域有效。[采用依据与验收](../optimization/to_verify/continuable-agents-and-background-results.md#5-安全上下文与成本)
 

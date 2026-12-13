@@ -104,7 +104,7 @@ typed status、artifact/receipt ref 和错误分类；不能只压成一段无�
 
 主请求达到[压缩压力阈值](../context/context-management.md#1-历史压缩)时，先尝试裁剪可重读的旧回执并重测。仍达压时，[HistoryCompactor](../../src/personal_agent/application/conversation/history_compaction.py)对按 run 绑定的完整旧交互前缀生成摘要，保留用户原话、当前目标、未决反馈及近期配对尾部。Python 执行层已外置全文、限制预览；旧预览随已覆盖完整交互退出请求，原 stdout/stderr 引用仍可读取；已覆盖的模型交换和旧答复正文不再被历史重建恢复。纯请求构造同时服务候选和正式调用，经模型 Port 测量完整 wire 输入，严格缩小才激活。主决策最多尝试两次摘要，末端仍按输出和协议预留执行硬容量检查。原件快照及 lineage 只用于工作恢复，不取得业务证据资格。摘要沿用部署参数，当前实施和验收状态见[目标维护 Spec §9.20](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/analysis-goal-maintenance.md#L1354)，参数归属见[环境说明](../env.md#provider-选择与参数绑定)。
 
-LongDS 的 direct／none 流程已实际触发本地估算容量拒绝，完成摘要激活、后继消费和多次续跑；完整交付与答案正确性分别计分。本地估算压力不代表 Provider 实际 token 达到窗口极限，也不证明全文语义保真或净成本收益。较早的进程恢复不能证明压缩后检查点的跨进程复用。实际身份、分数及未覆盖项由 [Loop Schema §16](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/conversation-loop-schema.md#L494)和[当前评测盘点](../evals/02-current-case-inventory.md)维护。
+LongDS 的 direct／none 流程已实际触发本地估算容量拒绝，完成摘要激活、后继消费和多次续跑；完整交付与答案正确性分别计分。本地估算压力不代表 Provider 实际 token 达到窗口极限，也不证明全文语义保真或净成本收益。较早的进程恢复不能证明压缩后检查点的跨进程复用。实际身份、分数及未覆盖项由 [Loop Schema §16](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/conversation-loop-schema.md#L494)维护。
 
 Intent 与主循环均在实际发送前使用同一容量门禁；因上下文容量拒绝时复用已有压缩器，重新物化适用摘要后继续。提取前先提交实际恢复输入，压缩仍绑定原 Journal 与 Artifact。原用户要求、当前条件和必要引用不由摘要改写；是否在某次运行触发压缩按实际记录报告，不以配置存在替代验证。
 
@@ -116,7 +116,7 @@ Intent 与主循环均在实际发送前使用同一容量门禁；因上下文�
 
 **已取得的提取文本先保留，再由 Observation 边界限制模型输入；搜索摘要不能冒充网页正文。** `CaptureService.capture_url()` 返回 typed `UrlCaptureResult(url, text, provider)`，抓取 Provider 不再把返回文本静默截成 12,000 字符。完整仅指保留 Provider 实际交付的提取文本，不保证动态网页、图片或 Provider 未返回内容也已取得。
 
-内置 HTML 提取的唯一 owner 是 `application/capture/utils.py`：页面有唯一外层 `main` 或 `role="main"` 时选择该区域，并移除其中明确的 `nav`／`role="navigation"`；位于 `script/style/noscript` 祖先中的区域不参与选择。无主区域或多个外层主区域时保留原全文范围，不按题目关键词、长度或站点规则猜测正文。正文内的 `header`、`footer` 不额外过滤。
+内置 HTML 提取的唯一 owner 是 [网页解析模块](../../src/personal_agent/infra/web/html.py)：页面有唯一外层 `main` 或 `role="main"` 时选择该区域，并移除其中明确的 `nav`／`role="navigation"`；位于 `script/style/noscript` 祖先中的区域不参与选择。无主区域或多个外层主区域时保留原全文范围，不按题目关键词、长度或站点规则猜测正文。正文内的 `header`、`footer` 不额外过滤。
 
 选定范围后，原解析器按原文顺序连接内联文本，以块、表格单元格和定义项为边界输出，普通段落只折叠 HTML 空白，`pre` 保留换行和缩进；不全局去重文本节点、词语或段落。`script/style/noscript` 仍排除。该实现不运行 JavaScript、不计算 CSS 可见性，不承担来源权威判断或事实校验。新正文使用自身 Artifact 身份和行坐标，不重写历史版本。确定性反事实、最终代码的正式 Capture 消费与精确读取检查点已成立；完整研究仍有修订、预算和成文解析阻塞，不能将局部验收写成 Product E2E 通过。验证与保留边界见[正文提取第 110 节](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/source-extraction.md#L87)。
 
@@ -126,7 +126,7 @@ Intent 与主循环均在实际发送前使用同一容量门禁；因上下文�
 
 目标代码的搜索与读取共同使用正文行号，分别返回命中位置和连续窗口。只搜索到局部不能视为全文已读；超长行按 `next_read.start_column` 续读，代码累计实际范围，覆盖一整行才计入完整行。正文及参数共同受 20,000 字符 Observation 上限约束。Artifact 的 UTF-8 字节读写保持换行，不让宿主操作系统转换原文。旧读取实现保留但不投影且准入拒绝，无回退；试接入范围、证据与风险见 [ADR 0024](../adr/0024-plain-source-tools-and-inline-citations.md)。
 
-正文保留与重读的历史缺陷证据，以及搜索/读取分离候选的当前结果，分别由[当前评测用例盘点](../evals/02-current-case-inventory.md)维护。既有保真修复闭环不能替代新候选准入，也不证明通用事实合成正确率、网络稳定性或成本下降。
+既有保真修复闭环不能替代新候选准入，也不证明通用事实合成正确率、网络稳定性或成本下降。
 
 ### Artifact-backed Observation 的请求级物化
 

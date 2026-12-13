@@ -22,7 +22,7 @@ from evals.mcp_harness_profile import (
     model_provider,
 )
 from .mcp_world import mcp_world
-from .batch import WORKER_ONLY_ACCESS, delivery_fields, run_batch
+from .batch import WORKER_ONLY_ACCESS, WORKER_PRESET, delivery_fields, run_batch
 from .world import REVISION, episode, instance_ids
 
 DSH = "da0d9842537f4ce472691d53ad9467eaa5a0b0a8"
@@ -35,8 +35,6 @@ DEFAULT_IMAGE = f"personal-agent-swarmbench-sdk:{SDK_VERSION}"
 TIMEOUT = 1200
 MESSAGING = ("send_message", "list_agents", "wait_agent")
 LEAD_TOOLS = ("subagent", *MESSAGING)
-WORKER_PRESET = "swarmbench-worker"
-ROLE_DENIAL = "SwarmBench: tool outside the session role"
 
 
 def make_profile(out, model, connector, root, tool_names):
@@ -93,7 +91,6 @@ def make_profile(out, model, connector, root, tool_names):
                         "id": "swarmbench-roles",
                         "name": "/config/roles.mjs",
                         "config": {
-                            "denial": ROLE_DENIAL,
                             "root": root,
                             "lead": LEAD_TOOLS,
                             "worker": [*MESSAGING, *sorted(tool_names)],
@@ -154,9 +151,8 @@ def session_tool_activity(events, children, root, environment_tools):
             key = (session, message["toolCallId"])
             if (
                 key in forbidden
-                and message.get("isError")
-                and message.get("content")
-                == [{"type": "text", "text": f"Error: {ROLE_DENIAL}"}]
+                and message.get("isError") is True
+                and data.get("error", {}).get("code") == "UNKNOWN_TOOL"
             ):
                 denied[forbidden.pop(key)] += 1
             if key in calls and not message.get("isError"):

@@ -98,5 +98,4 @@
 证据分类、当前用例和发布资格分别由以下文档维护：
 
 - [当前评测体系](../evals/README.md)；
-- [当前端到端用例盘点](../evals/02-current-case-inventory.md)；
 - [评测执行与发布](../evals/04-running-and-release.md)。

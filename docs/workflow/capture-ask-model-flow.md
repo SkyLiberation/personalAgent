@@ -18,7 +18,7 @@ flowchart LR
     L -->|"用户明确保存"| S["Prepare + Confirmation + Knowledge write"]
 ```
 
-面向用户的回答由同一 Conversation 链路交付。`ASK-001A/B` 分别验收个人资料与多来源场景；实际结果及判据覆盖由[评测盘点](../evals/02-current-case-inventory.md)拥有，不能从存在这两个用例推导当前完整用户目标已通过。
+面向用户的回答由同一 Conversation 链路交付。
 
 ## Capture 写路径
 

@@ -55,7 +55,7 @@ Event 体系。
 
 ## E2E
 
-`E04/E10` 是直接业务入口的 Application Integration，`E22` 验收自然语言删除的 Product E2E；分类和实际结果见[评测盘点](../evals/02-current-case-inventory.md)，不将直接 API 用例计入产品发布分母。相关检查点包括：
+直接 API 用例不计入产品发布分母。相关检查点包括：
 
 - prepare 零副作用；
 - scope、错误 command id、缺失确认和 reject 反事实；

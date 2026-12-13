@@ -1,6 +1,6 @@
 # MCP 客户端与 Toolathlon 评测接入 Spec
 
-现行连接和目录决定见 [ADR 0060](../adr/0060-tool-binding-and-mcp-source.md)。部署字段见 [MCP 配置](../env.md#mcp-工具接入)。本文记录 Toolathlon 入口、工作区确认、协议判据和历史验收身份。
+连接的装配与释放见[插件生命周期](../architecture/code-map.md#受信任模块装配)。现行连接和目录决定见 [ADR 0060](../adr/0060-tool-binding-and-mcp-source.md)。部署字段见 [MCP 配置](../env.md#mcp-工具接入)。本文记录 Toolathlon 入口、工作区确认、协议判据和历史验收身份。
 
 ## 1. 目标、范围与依据
 
@@ -9,7 +9,7 @@
 | 已确认的事实 | 对设计的影响 |
 | --- | --- |
 | `build_mcp_tools()` 同时创建客户端、发现工具和构造工具。客户端由工具闭包持有，现行 Web 关闭入口未调用 MCP 客户端的 `close()`。 | 将连接资源交给组合根管理，处理装配失败与正常退出。[工具工厂](../../src/personal_agent/tools/mcp.py) · [Web 关闭入口](../../src/personal_agent/adapters/web/context.py) |
-| 当前 stdio 客户端启动子进程时复制宿主环境。历史受控探针的 9 个已执行样本都把授权目录外的标记带入模型可见 Observation。 | 工具权限和进程权限分别验收。该探针结果用于定位边界风险，真实 Server 的隔离效果由新运行确认。[客户端](../../src/personal_agent/infra/mcp.py) · [历史用例盘点](../evals/02-current-case-inventory.md) |
+| 当前 stdio 客户端启动子进程时复制宿主环境。历史受控探针的 9 个已执行样本都把授权目录外的标记带入模型可见 Observation。 | 工具权限和进程权限分别验收。该探针结果用于定位边界风险，真实 Server 的隔离效果由新运行确认。[客户端](../../src/personal_agent/infra/mcp.py) |
 | 现有评测通过子进程配置注入测试 MCP。通用 Web 启动辅助以宿主环境的副本为起点。 | 复用启动和 HTTP 交互，Toolathlon 的环境由套件从显式输入生成。[启动辅助](https://github.com/SkyLiberation/personalAgent/blob/b2c34d90e5476a78282b9884e8edc947509525af/evals/e2e_quality/test_release_user_outcomes.py) · [治理评测](https://github.com/SkyLiberation/personalAgent/blob/b2c34d90e5476a78282b9884e8edc947509525af/evals/e2e_quality/test_governance_and_budget.py) |
 | 关闭外部 MCP 后，Conversation 仍会投影获准的本地工具、Artifact 动作和已装配的子智能体。回答测试模式收窄会话本地流程控制和轮次状态报告。 | 区分环境隔离与同工具条件对照。仅当后者成为正式目标时，扩展通用能力限制。[能力投影](../../src/personal_agent/application/conversation/service.py) · [回答测试模式](../topics/runtime.md#回答测试模式) |
 
@@ -33,7 +33,7 @@
 | 责任主体 | 拥有的事实或决定 | 直接消费者 |
 | --- | --- | --- |
 | MCP Server | 远端工具名、远端 Schema、调用返回和外部系统状态 | `infra/mcp.py`，以及按独立权限读取终态的评测器 |
-| 部署配置 | 稳定的 `server_id`、连接位置、凭据引用、运行隔离和显式工具映射。映射负责本地名、权限范围、副作用及结果契约。 | `AgentService` 装配和能力盘点 |
+| 部署配置 | 稳定的 `server_id`、连接位置、凭据引用、运行隔离和显式工具映射。映射负责本地名、权限范围、副作用及结果契约。 | `AgentRuntime` 装配和能力盘点 |
 | 组合根 | 每个启用 Server 的客户端、连接生命周期和已装配工具 | `AgentRuntime`、Web 和 CLI 的退出入口 |
 | Conversation 与治理层 | 业务动作可见性、当前身份和资源范围下的准入、执行审计、用户结果核验 | 模型、执行网关和用户交付 |
 | 评测套件 | 上游任务版本、初始环境、用例输入、工具配置、评分及证据身份 | 评测运行器、评分器和既有证据归档 |
@@ -90,7 +90,7 @@ toolServer/Toolathlon/           独立上游 checkout 或评测容器来源
 
 ### 5.1 装配与关闭
 
-1. `AgentService` 解析唯一的 `MCPConfig`，创建资源栈并调用 `bind_mcp_tools`。先检查启用配置中的 Server 标识和映射键。只连接具有有效映射的启用 Server，连接资源一经取得即登记关闭。
+1. [AgentRuntime](../architecture/code-map.md#受信任模块装配) 从 Settings 读取唯一的 `MCPConfig`，创建资源栈并调用 `bind_mcp_tools`。先检查启用配置中的 Server 标识和映射键。只连接具有有效映射的启用 Server，连接资源一经取得即登记关闭。
 2. 每个服务握手、发现并校验目录。必需服务首轮失败会回收已取得的资源并停止装配，可选服务失败时先撤下其目录。Runtime 注册动态来源并检查名称冲突。
 3. Web lifespan 和 CLI 命令共享 `AgentService.close()`。Web 在服务创建后、lifespan 接管前装配失败时，由创建方负责关闭。运维脚本和评测辅助按各自的 `AgentService` 构造点持有并释放资源。
 4. 连接按服务、部署配置和凭据隔离。目录变更时暂停该服务的新派发，发布校验通过的完整目录。进程退出或会话失效后以新客户端重新握手。关闭等待 stdio 子进程退出，未确认回收时停止同服务的后续启动。评测容器和账号由 Runner 回收。
@@ -407,4 +407,4 @@ V4 只读对照在真实初始档案上展开 22 个文件。正式工具 API �
 | 3 | 在评测侧落实独立环境、显式映射和归档，执行 V3。在合法写入可达后，先用现行机制取得 V4 基线，再决定是否需要生产改动。 | 改编用例在自己的身份下报告。若已有能力足以满足结果，按现有路径收敛。 |
 | 4 | 只有选定任务要求聚合网关，才按 V6 决定和验收传输。如果同工具对照成为正式目标，再按 V5 启用通用能力限制。 | 条件未满足时保持方案为候选。必要的传输、授权或部署边界变更按 REL 记录。 |
 
-本 Spec 的实施准入由[变更证据](../devSpec/change-evidence.md#7-强制开发与设计流程)和[迁移与完成门禁](../devSpec/migration-release.md)管理。涉及能力投影实际改动时，先审计真实请求与构造链，再同步[上下文契约](../devSpec/context-memory-retrieval.md)。落地后更新现行架构、工具及配置正文。本文保持候选方案和需求追溯的唯一入口，实际结果进入既有评测盘点。
+本 Spec 的实施准入由[变更证据](../devSpec/change-evidence.md#7-强制开发与设计流程)和[迁移与完成门禁](../devSpec/migration-release.md)管理。涉及能力投影实际改动时，先审计真实请求与构造链，再同步[上下文契约](../devSpec/context-memory-retrieval.md)。落地后更新现行架构、工具及配置正文。本文保持候选方案和需求追溯的唯一入口。

@@ -12,11 +12,26 @@
 
 ## Batch Download 验证范围与入口
 
-personalAgent 继续通过生产 Conversation Web 提交原题，工具投影和调用沿用产品策略。它与下述 Harness 的角色权限和预算不同，两侧结果分开记录，暂停配对比较。[SwarmBench 结果](../../docs/problems/SwarmBench/README.md)
+personalAgent 通过生产 Conversation Web 提交原题。[本地子会话预设](../../docs/adr/0079-agent-tool-presets.md) 将主会话限定为派工、通信、查询和等待。仅本地子会话能操作题目 MCP，双方均无 Bash 或任务板。用 `bd_preview_015` 检查自主派工、实际工具调用、回传和交付，单题与全量沿用同一配置。两侧步骤与 token 预算不同，分开记录[实跑结果](../../docs/problems/SwarmBench/README.md)，暂停配对比较。
 
 全量入口从固定提交的 `tasks/task.jsonl` 枚举全部 50 道 Batch Download 题。单题与全量共用相同的题面读取、SDK 配置、工具、截止和官方评分，每题启动独立进程、会话、容器和下载目录。全量运行记录选中的完整清单，逐题保存终态、官方得分和错误。基础设施失败不计作模型成绩。
 
-汇总中的 `full_downloads` 只统计官方文件 F1 满分。`passed` 还要求正常完成，Harness 须通过下表的编排检查。SDK 已完成但编排未通过的题目记为 `orchestration_failed`，保留原始评分。`complete_user_results` 在通过基础上再核对整段最终答复是否为指定结构的 JSON 清单、清单与实际输出是否一致，以及指定目录外是否没有额外文件。
+汇总中的 `full_downloads` 只统计官方文件 F1 满分。`passed` 还要求正常完成并通过编排检查。已完成答复但编排未通过的题目记为 `orchestration_failed`，保留原始评分。超时与额度耗尽保留原终态。`complete_user_results` 在通过基础上再核对整段最终答复是否为指定结构的 JSON 清单、清单与实际输出是否一致，以及指定目录外是否没有额外文件。
+
+### personalAgent 主子会话隔离
+
+[Web 入口](personal.py) 使用 `conversation-worker-preset` 标识配置。[角色配置与核查](personal_roles.py) 从当前题目的工具定义生成 `swarmbench-worker` 预设。只把工具名写入预设，服务地址与凭据由 MCP 连接器管理。
+
+| 角色 | 可用操作 |
+| --- | --- |
+| 主会话 | `start_agent`、`send_to_agent`、`list_agents`、`wait_agent` |
+| 本地子会话 | `send_to_agent`、`list_agents`、`wait_agent` 和上游五个业务工具 |
+
+运行后按会话日志中的额度预留记录关联真实父子轮次，包含由同伴触发的再次激活。逐轮核对绑定的授权范围、实发请求摘要、完整工具清单与执行回执。主会话不得调用业务工具。至少一个子激活需成功执行业务工具并成功回传，全部激活都需有主会话已领取的终态。未委托不通过。验收同时检查原始上游文件评分和最终清单。
+
+在 [personalAgent 隔离诊断](../../.tmp/session-tools-20261210/verification.json) 中，脚本化模型先后触发同一子会话两次，两次均成功列目录并回传。另一次诊断中，主会话尝试列目录和调用 Bash 均在派发前被拒绝，未委托被判编排失败。将被拒绝的列目录请求交给[执行网关复核](../../.tmp/session-tools-20261210/gateway.json)，预检和执行均拒绝。诊断不计入模型成绩。
+
+[最新实跑](../../docs/problems/SwarmBench/README.md#整体表现)沿用原题和同一份角色配置。该次没有触发提前交付分支。用上次实跑的第 10、11 步原始请求和本次独立 Web 诊断验证等待反馈，详见[会话工具边界](../../docs/adr/0079-agent-tool-presets.md#会话工具边界)。
 
 ### Harness 主子会话隔离
 
@@ -24,17 +39,23 @@ personalAgent 继续通过生产 Conversation Web 提交原题，工具投影和
 
 | 要求 | 实施与验收 |
 | --- | --- |
-| BD1 角色隔离 | 去掉全局业务注册，启用官方 Preset 注册表。仅在 `swarmbench-worker` 中挂载 `dsh-mcp-client`。根会话保留 `subagent`、`send_message`、`list_agents`、`wait_agent`，关闭 Fork。子会话仅能通信、查询、等待和调用题目声明的五个工具。在创建与恢复时使用官方工具限制和执行守卫。检查所有实发工具清单，越权调用不得抵达业务服务。 |
+| BD1 角色隔离 | 仅在 `swarmbench-worker` 中挂载 `dsh-mcp-client`。根会话保留 `subagent`、`send_message`、`list_agents`、`wait_agent`，关闭 Fork。直属子会话仅能通信、查询、等待和调用题目声明的五个工具。创建和恢复时核对身份和工具集合，派发时由 Harness 复查本步声明与当前定义。越权调用不得抵达业务服务。 |
 | BD2 完整采集 | [sdk_episode.py](sdk_episode.py) 先订阅会话树，调用 `session/prompt` 和 `session/wait`，保存子会话起止与根会话最后答复。沿用整题 1,200 秒和单次输出 32,768 tokens。超时、缺失终态、缺少委托或越权不得计通过。 |
 | BD3 自主编排 | 由模型决定如何分工，脚本不代派。评测侧检查委托、子级业务回执与父级回传，另报官方文件 F1 和严格交付。未委托直接判编排失败，不模拟上游拒绝提交后的再次决策。采用固定模型和工具集，不启用额外 Team 任务板，不宣称复现上游异构模型调度。 |
 
-验证先列出全量题号，使用 `bd_preview_015` 环境进行隔离接线诊断，检查父级拒绝、子级恢复和延迟回传。诊断不计分。通过后用同题原题单边实跑一次，检查模型自主派工、真实下载和收尾。以历史同题 6 个目标、旧授权运行接近 1,200 秒为依据，按原预算完成该题即停。权限泄漏时停止并保留现场，不回退到全局注册。接线与交付分别验收。
+[角色插件](roles.mjs) 在 `agent/created` 核对根会话和直属子会话，用 `tools.restrict` 限制继承工具，再核对完整可见集合。单题、批量和复跑共用固定工具配置。作用域自行注册的工具不受继承限制，若在会话运行中追加本地工具，须重新验证隔离边界。
 
-[角色插件](roles.mjs) 由 SDK 配置加载，在 `agent/created` 核对会话谱系，通过 `tools.restrict` 限制可见工具，并用 `tools.guard` 拦截越权执行。子会话由原生 `subagent` 创建和恢复。封存的 `identity.json` 以 `tool_access=sdk-worker-preset` 标识该配置。可从 [SDK 协议](../agents/deepseek-harness/packages/sdk/server/README.zh.md) 和 [Python SDK](../agents/deepseek-harness/python/sdk/README.zh.md) 核对订阅、提交和等待接口。
+旧版在插件中另存一份角色名单，评测还依赖自定义拒绝文案。[原题轨迹](../../.tmp/sb1210/015/records/events.jsonl) 中 100 次拒绝均来自子会话，调用名均未在对应请求中声明。固定版本的 [工具注册表](../agents/deepseek-harness/packages/core/tools/src/index.ts) 和 [派发流水线](../agents/deepseek-harness/packages/core/tools/src/pipeline.ts) 已检查可见性和定义身份。移除重复守卫后，[采集器](run.py) 逐次核对工具清单，按会话和调用 ID 配对。只有失败回执带原生 `error.code=UNKNOWN_TOOL` 才能证明名单外调用被拒绝。成功、其他错误或缺失回执均不能通过隔离检查。
 
-在 [SDK 隔离诊断](../../.tmp/sb-role-20261210/verification-final.json) 中，脚本化模型发出 7 次主会话请求和 4 次子会话请求。主会话直接列目录和执行 Bash 均被拒绝。子会话首次运行和再次激活各成功列目录一次。主会话先后结束三轮，采集器取到第三轮答复。另一次无委托诊断被记为编排失败。两次诊断均不计入模型成绩。
+BD1 已枚举 50 题，在 `bd_preview_015` 环境完成[SDK 隔离诊断与派发回放](../../.tmp/sb-native-role-20261210/verification.json)。每项各一次，限时 65 秒，出现越权执行即停止。以下结果只验证接入与采集，不计模型成绩。
 
-[原题实跑](../../docs/problems/SwarmBench/README.md#整体表现) 使用 [sb1210 封存的适配器](../../.tmp/sb1210/source/run.py)。实跑期间将守卫拒绝文案移入评测配置，并将答复提取改为直接读取 SDK 公开事件。实跑没有进入最终答复阶段。最终版的会话收尾由上述 SDK 诊断验证，隔离与回传统计另用实跑轨迹复核。
+| 检查 | 结果 |
+| --- | --- |
+| [主子会话与恢复](../../.tmp/sb-native-role-20261210/probe/case/report.json) | 主会话 7 次、子会话 4 次模型请求的工具清单均符合角色。主会话列目录和调用 Bash 均返回 `UNKNOWN_TOOL`。同一子会话两次激活均成功列目录并回传。 |
+| [原题调用回放](../../.tmp/sb-native-role-20261210/replay/case/report.json) | 按原 54 个批次回放 101 次调用，保留调用 ID、名称和参数。100 次名单外调用均返回 `UNKNOWN_TOOL`，同批的 1 次合法列目录成功。 |
+| 反例 | 旧全局注册轨迹未通过隔离检查。旧守卫文案不能充当原生错误码。[无委托诊断](../../.tmp/sb-native-role-20261210/no_delegation/case/report.json) 判为编排失败。 |
+
+[原题实跑](../../docs/problems/SwarmBench/README.md#整体表现) 和[旧 SDK 诊断](../../.tmp/sb-role-20261210/verification-final.json) 使用带守卫的适配器。[封存源码](../../.tmp/sb1210/source/run.py) 和各次 `checksums.json` 保留原配置身份。`tool_access=sdk-worker-preset` 表示子会话专用 MCP，具体插件版本以归档的 `profile/roles.mjs` 为准。
 
 历史全局配置下，`bd_preview_015` 的根会话首个请求包含五个业务工具和原生派工接口。[旧配置](../../.tmp/swarmbench-default-mcp-wnpuvgs6/episode/profile/cordis.json) · [首轮工具记录](../../.tmp/swarmbench-default-mcp-wnpuvgs6/episode/report.json)
 
@@ -97,20 +118,19 @@ docker build -t personal-agent-swarmbench-sdk:0.2.3-alpha.4 -f evals/SwarmBench/
 .\.venv\Scripts\python.exe -X utf8 -m evals.SwarmBench.run --out .tmp/swarmbench/full
 ```
 
-`--source` 可指向含指定提交的已有 SwarmBench Git 仓库。首次使用默认路径会自动克隆。`--list` 只列出该版本的全部题号，`--instance ID` 执行其中一题。全量入口默认串行，`--jobs N` 指定并行题数。每次使用新的 `--out`。全量目录的 `manifest.json` 保存清单，`summary.json` 随每题结束更新。各题分别保留原始题面、轨迹、答案、实际文件、官方 `grade.json` 和 `report.json`。Harness 单题退出码 0 对应上文的 `passed`，全量退出码 0 表示每题均达到该标准。
+`--source` 可指向含指定提交的已有 SwarmBench Git 仓库。首次使用默认路径会自动克隆。`--list` 只列出该版本的全部题号，`--instance ID` 执行其中一题。全量入口默认串行，`--jobs N` 指定并行题数。每次使用新的 `--out`。全量目录的 `manifest.json` 保存清单，`summary.json` 随每题结束更新。各题分别保留原始题面、轨迹、答案、实际文件、官方 `grade.json` 和 `report.json`。两侧单题退出码 0 对应上文的 `passed`，全量退出码 0 表示每题均达到该标准。
 
-personalAgent 入口使用 Docker Desktop 的 Linux 容器。每题以同一部署启动独立的 Conversation Web、数据库和空白 Bash 工作区。Bash 的会话绑定只授予该工作区读写权限，关闭网络。上游五个 HTTP MCP 工具访问宿主侧的任务环境，文件下载及官方评分在容器外完成。题库、答案、下载目录均不挂载。父子会话由产品决定工具投影，模型自行选择是否委托。
-
-接线验证选用原题 `bd_preview_038`。分别核对父级实发请求中的 Bash 与五个 MCP 工具、实际出现的子会话及其工具、官方文件得分与最终清单。独立的沙箱检查核对共享目录、私有资料不可读及断网条件。历史运行保留各自的部署身份。
+personalAgent 每题启动独立的 Linux Conversation Web 和数据库。上游五个 HTTP MCP 工具访问宿主侧的任务环境，文件下载及官方评分在容器外完成。题库、答案、下载目录均不挂载。运行单题或复跑时使用新的输出目录。
 
 ```powershell
 docker build -t personal-agent-conversation-linux:local -f evals/linux-product.Dockerfile .
+.\.venv\Scripts\python.exe -X utf8 -m evals.SwarmBench.run --agent personal --instance bd_preview_015 --out .tmp/swarmbench/personal-015
 .\.venv\Scripts\python.exe -X utf8 -m evals.SwarmBench.run --agent personal --out .tmp/swarmbench/personal
 ```
 
-[归档比对工具](compare.py) 可复核历史批次。当前 personalAgent 允许根会话使用业务工具，预算也不同，不能与子会话专用 MCP 配置配对。
+[归档比对工具](compare.py) 可复核历史批次。两侧当前的子会话预设均限制主会话直接操作业务工具，但[执行预算](../TEST_LIMITS.md)不同，不能配对。
 
-## Linux 接线的定向实跑
+## 历史 Linux 共享工具配置的定向实跑
 
 采集器在 Web 退出后从 Linux 原生数据卷导出 Journal，按实发名称 `tool_bash`、会话身份和请求摘要核对工具。过渡版本曾用内部名称 `bash` 误报不可见，同次 17 个请求已另行复核。公开原题的实际成绩和独立子会话验证见[父子沙箱验证报告](../../docs/problems/SwarmBench/README.md#2026-12-09-子会话前台-bash-与服务端下载)。[过渡版本采集复核](../../.tmp/swarmbench-bash-20261209/038-linux-wire-audit.json)
 

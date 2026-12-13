@@ -224,6 +224,12 @@ def _worker(
         "personal-agent.job": key,
         "personal-agent.inputs": canonical_digest(input_hashes),
     }
+
+    def worker_identity_mismatch(container: docker.models.containers.Container) -> bool:
+        return container.attrs.get("Image") != job.image_id or any(
+            container.labels.get(k) != v for k, v in labels.items()
+        )
+
     terminal = False
     container = None
     with closing(_docker_client(environment.endpoint)) as client:
@@ -261,9 +267,7 @@ def _worker(
                     ),
                 )
             container.reload()
-            if container.attrs.get("Image") != job.image_id or any(
-                container.labels.get(k) != v for k, v in labels.items()
-            ):
+            if worker_identity_mismatch(container):
                 container = None
                 raise ValueError("后端作业与原镜像/输入绑定不同")
             state["container_id"] = container.id
@@ -311,9 +315,7 @@ def _worker(
                 try:
                     container = client.containers.get(name)
                     container.reload()
-                    if container.attrs.get("Image") != job.image_id or any(
-                        container.labels.get(k) != v for k, v in labels.items()
-                    ):
+                    if worker_identity_mismatch(container):
                         container = None
                 except docker.errors.DockerException:
                     container = None

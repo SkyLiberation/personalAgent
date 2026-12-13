@@ -6,6 +6,8 @@ readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
   "docker==7.1.0",
+  "dishka==1.10.1",
+  "pluggy==1.7.0",
   "pyarrow>=24.0.0",
   "pywin32>=306; sys_platform == 'win32'",
   "beautifulsoup4>=4.12.0",
@@ -58,8 +60,12 @@ markers = [
 requires = ["setuptools>=68", "wheel"]
 build-backend = "setuptools.build_meta"
 
+[tool.uv.sources]
+personal-agent-eval-plugins = {path = "evals/plugins", editable = true}
+
 [dependency-groups]
 dev = [
+    "personal-agent-eval-plugins",
     "ruff>=0.15.12",
 ]
 

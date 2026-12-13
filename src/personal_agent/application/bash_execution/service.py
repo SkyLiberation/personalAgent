@@ -2,21 +2,19 @@
 
 from __future__ import annotations
 
-from personal_agent.kernel.prompt_registry import PromptCatalog
-from personal_agent.kernel.prompts import DEFAULT_PROMPTS
-
 import hashlib
 from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Literal
 
-from personal_agent.kernel.contracts.background import CompletionNotice, DeferredWorkRef, ParentTaskBinding
+from personal_agent.kernel.contracts.background import ParentTaskBinding
 from personal_agent.kernel.contracts.resource import ResourceRef
 from personal_agent.kernel.contracts.scope import ExecutionScope
 from personal_agent.kernel.contracts.tool_runtime import accepted_tool_request_digest
+from personal_agent.kernel.prompt_registry import PromptCatalog
+from personal_agent.kernel.prompts import DEFAULT_PROMPTS
+
 from .models import (
-    BASH_JOB_LIST_DEFAULT_LIMIT,
     BASH_STREAM_PREVIEW_BYTES,
     PROGRAM_MAX_BYTES,
     BashArgs,
@@ -28,15 +26,16 @@ from .models import (
     BashInputIdentity,
     BashInputManifest,
     BashJobAccepted,
-    BashJobOperation,
-    BashJobPage,
     BashJobSource,
-    BashJobStatus,
     BashJournalView,
     BashToolResult,
 )
-from .background import BashBackgroundJobs
-from .ports import BashArtifactPort, BashBackgroundExecutionPort, BashBackgroundJobPort, BashExecutionPort, BashJournalPort
+from .ports import (
+    BashArtifactPort,
+    BashExecutionPort,
+    BashJobSubmission,
+    BashJournalPort,
+)
 
 
 class BashExecutionService:
@@ -49,14 +48,6 @@ class BashExecutionService:
         profile: BashExecutionProfile,
         prompts: PromptCatalog = DEFAULT_PROMPTS,
         clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
-        parent_for: Callable[[ExecutionScope], ParentTaskBinding] | None = None,
-        enqueue: Callable[[CompletionNotice], object] | None = None,
-        reserve: Callable[[ParentTaskBinding, DeferredWorkRef], bool] | None = None,
-        deadline_for: Callable[[ParentTaskBinding], datetime] | None = None,
-        is_parent_closed: Callable[[ParentTaskBinding], bool] | None = None,
-        jobs: BashBackgroundJobPort | None = None,
-        authorize_job: Callable[[ExecutionScope, ParentTaskBinding, DeferredWorkRef, BashJobOperation], bool] | None = None,
-        max_background_workers: int = 2,
     ) -> None:
         self._prompts = prompts
         self.artifacts = artifacts
@@ -64,71 +55,6 @@ class BashExecutionService:
         self.execution = execution
         self.profile = profile
         self.clock = clock
-        self._parent_for = parent_for
-        self._deadline_for = deadline_for
-        self._background = None
-        if profile.allow_background:
-            if (profile.persistent_bash or profile.workspace is not None or profile.task_workspace
-                    or not isinstance(execution, BashBackgroundExecutionPort)
-                    or jobs is None or parent_for is None or enqueue is None or reserve is None
-                    or max_background_workers < 1):
-                raise ValueError("Background Bash requires a controllable executor and durable delivery")
-            self._background = BashBackgroundJobs(
-                jobs=jobs, execution=execution, load=self._load_background_command,
-                publish=self._publish_outcome, locate_input=self._locate_input,
-                reserve=reserve, enqueue=enqueue, prompts=prompts, clock=clock,
-                is_parent_closed=is_parent_closed, authorize=authorize_job, max_workers=max_background_workers,
-            )
-
-    @property
-    def background_enabled(self) -> bool:
-        return self._background is not None
-
-    def start_background(self) -> None:
-        if self._background is not None:
-            self._background.start()
-
-    def stop_background(self) -> None:
-        if self._background is not None:
-            self._background.stop()
-
-    def parent_for(self, scope: ExecutionScope) -> ParentTaskBinding:
-        if self._parent_for is None or scope.principal != self.profile.authorized_principal:
-            raise PermissionError(self._prompts.render("bash_execution.background.forbidden"))
-        return self._parent_for(scope)
-
-    def _job_controls(self, scope: ExecutionScope) -> BashBackgroundJobs:
-        if self._background is None:
-            raise PermissionError(self._prompts.render("bash_execution.background.unavailable"))
-        self.parent_for(scope)
-        return self._background
-
-    def job_output(self, job_ref: DeferredWorkRef, *, execution_scope: ExecutionScope) -> BashJobStatus:
-        result = self._job_controls(execution_scope).output(job_ref, execution_scope)
-        receipt = result.receipt
-        if receipt is None:
-            return result
-        unavailable: list[Literal["stdout", "stderr"]] = []
-        principal = execution_scope.principal
-        for stream, ref in (("stdout", receipt.stdout_ref), ("stderr", receipt.stderr_ref)):
-            if ref is None:
-                continue
-            try:
-                self.artifacts.describe_upload(ref, principal=principal, owner=principal)
-            except (OSError, RuntimeError, PermissionError, ValueError):
-                unavailable.append(stream)
-        if not unavailable:
-            return result
-        visible_receipt = receipt.model_copy(update={f"{stream}_ref": None for stream in unavailable})
-        return result.model_copy(update={"receipt": visible_receipt, "unavailable_outputs": tuple(unavailable)})
-
-    def job_kill(self, job_ref: DeferredWorkRef, *, execution_scope: ExecutionScope) -> BashJobStatus:
-        return self._job_controls(execution_scope).kill(job_ref, execution_scope)
-
-    def job_list(
-        self, *, execution_scope: ExecutionScope, limit: int = BASH_JOB_LIST_DEFAULT_LIMIT, cursor: int | None = None,
-    ) -> BashJobPage:
-        return self._job_controls(execution_scope).list(execution_scope, limit=limit, cursor=cursor)
 
     def execute(
         self,
@@ -137,6 +63,7 @@ class BashExecutionService:
         execution_scope: ExecutionScope,
         action_id: str,
         request_digest: str,
+        jobs: BashJobSubmission | None,
     ) -> BashToolResult | BashJobAccepted:
         if execution_scope.principal != self.profile.authorized_principal:
             raise PermissionError(self._prompts.render('bash_execution.authorization'))
@@ -148,7 +75,7 @@ class BashExecutionService:
         )
         if request_digest != expected:
             raise PermissionError(self._prompts.render('bash_execution.request_digest'))
-        if arguments.run_in_background and self._background is None:
+        if arguments.run_in_background and (jobs is None or not self.profile.allow_background):
             raise PermissionError(self._prompts.render("bash_execution.background.unavailable"))
         view = self.journal.load_bash_execution(
             execution_scope=execution_scope,
@@ -170,25 +97,30 @@ class BashExecutionService:
             if view.command is None:
                 raise ValueError(self._prompts.render('bash_execution.receipt_command'))
             return self._response(view.receipt, execution_scope)
+        if view.execution is None and not self.execution.available:
+            raise PermissionError(self._prompts.render("bash_execution.sandbox_unavailable"))
         command = view.command
         if command is None:
             if view.execution is not None or view.receipt is not None:
                 raise ValueError(self._prompts.render('bash_execution.execution_command'))
-            parent = self.parent_for(execution_scope) if arguments.run_in_background else None
-            command = self._command(view, background_parent=parent)
+            parent = jobs.parent_for(execution_scope) if arguments.run_in_background and jobs is not None else None
+            deadline = jobs.deadline_for(parent) if parent is not None and jobs is not None else view.run_deadline_at
+            command = self._command(view, background_parent=parent, deadline=deadline)
             self.journal.bind_bash_command(
                 execution_scope=execution_scope,
                 action_id=action_id,
                 command=command,
             )
-        if command.background_parent is not None and self._background is not None:
-            return self._background.register(command)
+        if command.background_parent is not None:
+            if jobs is None:
+                raise PermissionError(self._prompts.render("bash_execution.background.unavailable"))
+            return jobs.register(command)
         if view.command is not None and view.execution is None:
             self._validate_input_identities(command)
         if view.execution is not None:
             # Dispatching and terminal-without-receipt both resume the original
             # job. A missing capture must never trigger another computation.
-            outcome = self.execution.reconcile(command)
+            outcome = self.execution.reconcile(command.execution_spec())
             if view.execution.status not in {"dispatching", "unknown"}:
                 original = view.execution
                 if outcome.execution.output_available:
@@ -211,7 +143,7 @@ class BashExecutionService:
                 fact=BashExecutionFact(status="dispatching", output_available=False),
             )
             outcome = self.execution.execute(
-                command, lambda item: self._locate_input(item, execution_scope), run_deadline_at=view.run_deadline_at,
+                command.execution_spec(), lambda item: self.locate_input(item, execution_scope), run_deadline_at=view.run_deadline_at,
             )
         if view.execution is None or view.execution.status in {
             "dispatching",
@@ -222,7 +154,7 @@ class BashExecutionService:
                 action_id=action_id,
                 fact=outcome.execution,
             )
-        receipt = self._publish_outcome(command, outcome)
+        receipt = self.publish_outcome(command, outcome)
         self.journal.record_bash_result(
             execution_scope=execution_scope,
             action_id=action_id,
@@ -230,7 +162,7 @@ class BashExecutionService:
         )
         return self._response(receipt, execution_scope, stdout=outcome.stdout, stderr=outcome.stderr)
 
-    def _load_background_command(self, source: BashJobSource) -> BashExecutionCommand:
+    def load_background_command(self, source: BashJobSource) -> BashExecutionCommand:
         view = self.journal.load_bash_execution(
             execution_scope=source.execution_scope, action_id=source.action_id,
             request_digest=source.request_digest,
@@ -259,7 +191,7 @@ class BashExecutionService:
             "content_digest": metadata.content_digest, "size_bytes": metadata.size_bytes,
         }, context=self._prompts)
 
-    def _locate_input(self, identity: BashInputIdentity, scope: ExecutionScope) -> Path:
+    def locate_input(self, identity: BashInputIdentity, scope: ExecutionScope) -> Path:
         stored, path = self.artifacts.locate_upload(
             identity.resource_ref,
             principal=scope.principal,
@@ -294,11 +226,9 @@ class BashExecutionService:
         )
 
     def _command(
-        self, view: BashJournalView, *, background_parent: ParentTaskBinding | None = None,
+        self, view: BashJournalView, *, background_parent: ParentTaskBinding | None, deadline: datetime,
     ) -> BashExecutionCommand:
-        run_deadline = view.run_deadline_at
-        if background_parent is not None and self._deadline_for is not None:
-            run_deadline = min(run_deadline, self._deadline_for(background_parent))
+        run_deadline = min(view.run_deadline_at, deadline)
         if (
             view.remaining_execution_seconds <= 0
             or self.clock() >= run_deadline
@@ -390,7 +320,7 @@ class BashExecutionService:
             if current != item:
                 raise ValueError(self._prompts.render('bash_execution.original_command'))
 
-    def _publish_outcome(
+    def publish_outcome(
         self, command: BashExecutionCommand, outcome: BashBackendOutcome
     ) -> BashExecutionReceipt:
         fact = outcome.execution

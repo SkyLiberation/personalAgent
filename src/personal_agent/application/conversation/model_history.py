@@ -1,36 +1,55 @@
 """Native model exchanges projected from the run's canonical decision facts."""
+import json
 from bisect import bisect_left
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-import json
 from typing import Any
 
 from personal_agent.capabilities.contracts.model import (
-    ModelActionDefinition, ModelAssistantMessage, ModelHistoryEntry, ModelRejectedOutput, ModelResponseRecord,
-    ModelToolExchange, ModelToolResult, ModelUserHistoryMessage, StructuredModelResponse,
+    ModelActionDefinition,
+    ModelAssistantMessage,
+    ModelHistoryEntry,
+    ModelRejectedOutput,
+    ModelResponseRecord,
+    ModelToolExchange,
+    ModelToolResult,
+    ModelUserHistoryMessage,
 )
-from personal_agent.kernel.prompt_registry import PromptCatalog
 from personal_agent.kernel.contracts.resource import ResourceRef
 from personal_agent.kernel.contracts.scope import ExecutionScope
+from personal_agent.kernel.prompt_registry import PromptCatalog
 
-from .artifact_sources import tool_result_artifact_refs
-from .interaction_projection import ProjectedInteractionInput, render_interaction_input, render_decision_feedback
 from .analysis_tasks import task_message_indices
+from .artifact_sources import tool_result_artifact_refs
 from .errors import ConversationOperationConflict
 from .history_fold import HistoryFold, fold_history, history_digest_text, step_nodes
 from .history_models import (
-    HistoryBlockBinding, HistoryBlockRole, HistoryCompactionCheckpoint, HistoryItemKey, HistoryNode, HistoryPrune,
+    HistoryBlockBinding,
+    HistoryBlockRole,
+    HistoryCompactionCheckpoint,
+    HistoryItemKey,
+    HistoryNode,
+    HistoryPrune,
 )
 from .history_tool_pruning import prune_history_tool_result
+from .interaction_projection import (
+    ProjectedInteractionInput,
+    render_decision_feedback,
+    render_interaction_input,
+)
+from .models import (
+    ActionObservation,
+    ArtifactSourceInput,
+    DecisionFeedback,
+    InteractionTrace,
+    ModelCallDisposition,
+    ModelDecisionRecord,
+    SubmittedFinal,
+)
 from .todo import TodoSnapshot, TodoVersionRef
 from .todo_tools import render_todo_receipt
-from .models import (
-    ActionObservation, ArtifactSourceInput, DecisionFeedback, InteractionTrace, ModelCallDisposition,
-    ModelDecisionRecord, SubmittedFinal, ToolCallInterval,
-)
 
-
-LoopFeedbackProvider = Callable[[ExecutionScope, ModelToolExchange], tuple[str, ...]]
+StepFeedback = Callable[[ExecutionScope, int], tuple[str, ...]]
 
 
 @dataclass(frozen=True, slots=True)
@@ -43,6 +62,7 @@ class LoopHistoryInput:
     todo: TodoSnapshot | None
     prompts: PromptCatalog
     message_sources: tuple[HistoryNode | None, ...] = ()
+    feedback: StepFeedback | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -76,7 +96,7 @@ def read_loop_history(
     trace, previous = context.trace, context.previous_turns
     if surface is None:
         surface = fold_history((*previous, trace))
-    rendering = _HistoryRendering(surface, prune_eligible, trace.revision + 1, [], [])
+    rendering = _HistoryRendering(surface, prune_eligible, trace.revision + 1, [], [], context.feedback)
     exchanges, unpaired, todo_visible = project_conversation_history(
         trace, previous, context.observations, prompts=context.prompts,
         todo=context.todo, rendering=rendering,
@@ -102,6 +122,7 @@ class _HistoryRendering:
     revision: int
     blocks: list[HistoryBlockBinding]
     prunes: list[HistoryPrune]
+    feedback: StepFeedback | None
 
     def bind(self, index: int, node: HistoryNode, part: str | None = None, *, role: HistoryBlockRole = "source") -> None:
         self.blocks.append(HistoryBlockBinding(section="model_history", index=index, part=part, sources=(node,), role=role))
@@ -125,19 +146,6 @@ def recorded_history_artifact_refs(sources: Sequence[InteractionTrace]) -> froze
     """Identify derived history artifacts without granting model visibility."""
     return frozenset(ref for source in sources if source.history_compaction is not None
         for ref in (*source.history_compaction.prior_snapshot_refs, source.history_compaction.snapshot_ref))
-
-
-def add_loop_feedback(
-    history: tuple[ModelHistoryEntry, ...], scope: ExecutionScope, providers: tuple[LoopFeedbackProvider, ...],
-) -> tuple[ModelHistoryEntry, ...]:
-    projected: list[ModelHistoryEntry] = []
-    for exchange in history:
-        if isinstance(exchange, ModelToolExchange) and exchange.results:
-            extra = tuple(line for provider in providers for line in provider(scope, exchange))
-            if extra:
-                exchange = exchange.model_copy(update={"runtime_feedback": (*exchange.runtime_feedback, *extra)})
-        projected.append(exchange)
-    return tuple(projected)
 
 
 def input_identity(item) -> HistoryItemKey | None:
@@ -195,38 +203,6 @@ def decision_input_indices(trace: InteractionTrace, record: ModelDecisionRecord)
             if eligible and eligible[-1] == record.step_no:
                 indices.append(index)
     return tuple(indices)
-
-
-def update_decisions(
-    trace: InteractionTrace | None, *, inputs, step_no: int,
-    response: StructuredModelResponse | None = None,
-    dispositions: tuple[ModelCallDisposition, ...] = (),
-    tool_intervals: tuple[ToolCallInterval, ...] = (),
-) -> tuple[ModelDecisionRecord, ...]:
-    records = list(trace.model_decisions if trace is not None else ())
-    index = next((i for i in range(len(records) - 1, -1, -1)
-                  if records[i].step_no == step_no), None)
-    if index is None:
-        if dispositions or tool_intervals:
-            raise ConversationOperationConflict("控制处置缺少同轮原生模型响应")
-        return tuple(records)
-    record = records[index]
-    current = {item.call_id: item for item in record.dispositions}
-    for item in dispositions:
-        if record.assistant is None or item.call_id not in record.assistant.call_ids:
-            raise ConversationOperationConflict("控制处置未绑定原调用")
-        if item.call_id in current and current[item.call_id] != item:
-            raise ConversationOperationConflict("已提交控制处置不能改写")
-        current[item.call_id] = item
-    blocked_by = record.blocked_by
-    if blocked_by is None:
-        feedback = next((item for item in inputs if isinstance(item, DecisionFeedback)
-                         and item.decision_turn == step_no), None)
-        blocked_by = input_identity(feedback) if feedback is not None else None
-    records[index] = record.with_tool_intervals(tool_intervals).model_copy(update={
-        "dispositions": tuple(current.values()), "blocked_by": blocked_by,
-    })
-    return tuple(records)
 
 
 def validate_decision_extension(previous: InteractionTrace, current: InteractionTrace) -> None:
@@ -361,9 +337,7 @@ def project_model_history(
     supplement = next(steering, None)
     last_skill_name: str | None = None
     consecutive_skill_loads = 0
-    for record in trace.model_decisions:
-        if record.step_no is None:
-            continue
+    for record in trace.main_steps:
         while supplement is not None and supplement.after_step < record.step_no:
             rendering.bind(offset + len(exchanges), HistoryNode(turn_id=trace.turn_id, kind="steer",
                 step_no=supplement.after_step, call_id=supplement.client_request_id))
@@ -463,8 +437,10 @@ def project_model_history(
             rendering.bind(position, node, f"result:{ordinal}", role=role)
         for ordinal, index in enumerate(feedback):
             rendering.bind(position, HistoryNode(turn_id=trace.turn_id, kind="feedback", ordinal=index), f"feedback:{ordinal}")
+        advice = (rendering.feedback(trace.turn_scope, record.step_no)
+                  if results and rendering.feedback is not None and record.step_no is not None else ())
         exchanges.append(ModelToolExchange(assistant=record.assistant, results=tuple(results),
-            runtime_feedback=(*(render_interaction_input(keyed[index], prompts=prompts) for index in feedback), *skill_notices)))
+            runtime_feedback=(*(render_interaction_input(keyed[index], prompts=prompts) for index in feedback), *skill_notices, *advice)))
         answer = next((item for item in trace.questions if item.step_no == record.step_no and item.answer is not None), None)
         if answer is not None:
             node = HistoryNode(turn_id=trace.turn_id, kind="question_answer", step_no=record.step_no, call_id=answer.call_id)

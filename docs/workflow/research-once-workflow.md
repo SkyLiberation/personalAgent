@@ -59,4 +59,4 @@ prepare_run
 
 缺少来源 URL、找不到对应事件、核心论断不受支持或存在矛盾的条目退出 digest。无据的 supporting/context 论断移除并降低可信标签。事件状态与 claim 支持共同决定 `confidence_label`；最终运行可为 `completed_verified`、`completed_with_limitations` 或具体 partial 状态。无条目时输出本次窗口没有已支持重大更新的说明，不能从空结果推出全局不存在。
 
-订阅投递消费已核验 digest，账本约束重复发送，反馈绑定产生结果的运行。投递成功和内容正确分别验收；原结果、归档及当时尚未覆盖的质量边界由[评测盘点](../evals/02-current-case-inventory.md)拥有。自 2026-09-18 起，历史单元测试只读保留，后续按 [QLT](../devSpec/quality-security.md#1-测试职责与覆盖)选择真实 E2E、Offline Eval 和适用静态检查。
+订阅投递消费已核验 digest，账本约束重复发送，反馈绑定产生结果的运行。投递成功和内容正确分别验收。自 2026-09-18 起，历史单元测试只读保留，后续按 [QLT](../devSpec/quality-security.md#1-测试职责与覆盖)选择真实 E2E、Offline Eval 和适用静态检查。

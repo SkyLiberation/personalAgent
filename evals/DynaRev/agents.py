@@ -67,8 +67,12 @@ def personal_agent(episode: BrowserEpisode, endpoint: str, model_env: Path, post
             PERSONAL_AGENT_INTERACTION_MAX_TOTAL_TOKENS="1600000",
             PERSONAL_AGENT_INTERACTION_MAX_CONCURRENCY="1",
         )
+        plugins = ()
+        if episode.completion_endpoint is not None:
+            env["DYNAREV_COMPLETION_ENDPOINT"] = episode.completion_endpoint
+            plugins = ("dynarev",)
         with product(
-            output, env, sdk_directory=output / "sdk", turn_stopping_endpoint=episode.completion_endpoint,
+            output, env, sdk_directory=output / "sdk", plugins=plugins,
         ) as (base, process):
             if not wait_for_product(base, process, 45):
                 raise RuntimeError("PersonalAgent Web failed readiness")

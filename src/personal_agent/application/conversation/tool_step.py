@@ -4,23 +4,31 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Protocol
 
 from pydantic import JsonValue
 
 from personal_agent.capabilities.contracts.model import ModelActionDefinition, ModelToolBranch, ToolStepHandlerKey
 from personal_agent.kernel.contracts.background import CompletionNotice
 from personal_agent.kernel.contracts.resource import ResourceRef
-from personal_agent.kernel.prompt_registry import PromptCatalog
 from personal_agent.kernel.contracts.scope import ExecutionScope
+from personal_agent.kernel.contracts.tool import ConversationToolGroup
 from personal_agent.kernel.contracts.tool_origin import ModelToolOrigin
+from personal_agent.kernel.prompt_registry import PromptCatalog
 
 from .control_tools import ControlTool, ControlToolCall
-from .models import ActionObservation, DecisionFeedback, EffectiveCapabilities, EffectiveToolCapability, InteractionTrace, ToolCallProposal
-from .model_actions import bind_tool_call
-from .mcp_loading import MCPToolDirectory
-from .skills import PublishedSkillScripts
 from .interaction_views import ApprovalRequest
+from .mcp_loading import MCPToolDirectory
+from .model_actions import bind_tool_call, model_visible_capability_policy
+from .models import (
+    ActionObservation,
+    DecisionFeedback,
+    EffectiveCapabilities,
+    EffectiveToolCapability,
+    InteractionTrace,
+    ToolCallProposal,
+)
+from .skills import PublishedSkillScripts
 
 
 @dataclass(frozen=True, slots=True)
@@ -37,7 +45,7 @@ class ToolPresentation:
     fallback_data: dict[str, JsonValue] | None = None
     text_prefix: str | None = None
     skill_scripts: PublishedSkillScripts | None = None
-    job_output_notice: CompletionNotice | None = None
+    consumed_notice: CompletionNotice | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -62,22 +70,43 @@ class ToolStep:
     guidance: tuple[tuple[str, tuple[str, ...]], ...] = ()
     system_guidance: tuple[tuple[str, str], ...] = ()
 
+    def capability_policy(self, capabilities: EffectiveCapabilities) -> str:
+        return model_visible_capability_policy(capabilities, definitions=self.definitions, prompts=self.prompts)
+
     def bind(self, definition: ModelActionDefinition, arguments: dict[str, Any]) -> tuple[ModelToolBranch, dict[str, Any]]:
         if not any(sealed is definition for sealed in self.definitions):
             raise ValueError("Tool action does not belong to the recorded step")
         return bind_tool_call(definition, arguments, prompts=self.prompts)
 
 
+ToolGuidance = Callable[[EffectiveCapabilities, tuple[ModelActionDefinition, ...]], tuple[str, tuple[str, ...]]]
+ActionGuide = Callable[[tuple[ModelActionDefinition, ...]], tuple[tuple[str, str], ...]]
+LocalCapability = tuple[ConversationToolGroup, Callable[[InteractionTrace, str], EffectiveToolCapability | None]]
+
+
+class ToolLoader(Protocol):
+    """A loader declares directories, guides selection and rechecks current access."""
+
+    def handler(self, current: Callable[[ToolStepCall], EffectiveCapabilities]) -> ToolStepHandler: ...
+
+    def project(self, tools: Iterable[EffectiveToolCapability], observations: Iterable[ActionObservation]
+                ) -> tuple[tuple[EffectiveToolCapability, ...], tuple[MCPToolDirectory, ...]]: ...
+
+    def guidance(self, capabilities: EffectiveCapabilities, actions: tuple[ModelActionDefinition, ...]
+                 ) -> tuple[str, tuple[str, ...]]: ...
+
+
 class ToolStepHandlers:
     def __init__(self, handlers: tuple[ToolStepHandler, ...], *,
-                 guides: tuple[Callable[[EffectiveCapabilities, tuple[ModelActionDefinition, ...]],
-                                        tuple[str, tuple[str, ...]]], ...],
-                 project_loaders: Callable[[Iterable[EffectiveToolCapability], Iterable[ActionObservation]],
-                                           tuple[tuple[EffectiveToolCapability, ...], tuple[MCPToolDirectory, ...]]],
-                 local_capabilities: tuple[Callable[[InteractionTrace, str], EffectiveToolCapability | None], ...]) -> None:
+                 guides: tuple[ToolGuidance, ...], action_guides: tuple[ActionGuide, ...],
+                 loader: ToolLoader, current: Callable[[ToolStepCall], EffectiveCapabilities],
+                 local_capabilities: tuple[LocalCapability, ...]) -> None:
+        self.loader = loader.handler(current)
+        handlers = (self.loader, *handlers)
         self._handlers = {item.key: item for item in handlers}
-        self._guides = guides
-        self.project_loaders = project_loaders
+        self._guides = (*guides, loader.guidance)
+        self._action_guides = action_guides
+        self.project_loaders = loader.project
         self._local_capabilities = local_capabilities
         self._declared_tools = {name: item for item in handlers for name in item.tool_names}
         if len(self._handlers) != len(handlers):
@@ -114,10 +143,10 @@ class ToolStepHandlers:
             tool = handler.project(tool, trace, source_platform)
         return tool.model_copy(update={"handler_key": handler.key}) if tool is not None else None
 
-    def local_capabilities(self, trace: InteractionTrace, source_platform: str) -> Iterable[EffectiveToolCapability]:
-        for contribute in self._local_capabilities:
+    def local_capabilities(self, trace: InteractionTrace, source_platform: str) -> Iterable[tuple[ConversationToolGroup, EffectiveToolCapability]]:
+        for group, contribute in self._local_capabilities:
             if (tool := contribute(trace, source_platform)) is not None:
-                yield tool
+                yield group, tool
 
     def resolve(self, key: ToolStepHandlerKey | None) -> ToolStepHandler | None:
         return self._handlers.get(key) if key is not None else None
@@ -137,10 +166,11 @@ class ToolStepHandlers:
             handler.system_guidance() for handler in self._handlers.values()
             if handler.key in visible_handlers and handler.system_guidance is not None
         )
+        if visible:
+            system_guidance += tuple(item for guide in self._action_guides for item in guide(visible))
         return ToolStep(available, prompts, tuple(guide(capabilities, visible) for guide in self._guides),
                         system_guidance=system_guidance)
 
 
 CurrentToolCapabilities = Callable[[ToolStepCall], EffectiveCapabilities]
 HistoryResourceCheck = Callable[[InteractionTrace, ResourceRef], None]
-ToolStepHandlerFactory = Callable[[CurrentToolCapabilities, HistoryResourceCheck | None], ToolStepHandlers]

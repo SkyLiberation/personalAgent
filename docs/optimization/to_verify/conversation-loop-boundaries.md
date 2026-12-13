@@ -10,37 +10,7 @@
 
 主循环在历史超出预算时处理可重读回执与摘要，检查压缩后请求的实际大小。对研究实验，E3 须在自然压力下观察到原件被恢复、剩余工作继续推进并按原要求交付。LongDS 的独立压缩记录按该次工作负载解释。[当前压缩实现与阈值](../../context/context-management.md#1-历史压缩) · [E3 判据](research-experiment-acceptance.md#22-用例与证明范围)
 
-## Conversation 的 step/end 事件
-
-同一个主模型 Step 可以分别提交模型响应、工具结果和答复候选。Conversation 在完成这一步的处理后发布统一的 `step/end`，供核验、进度等受信消费者订阅。
-
-DeepSeek Harness 在处理一步及补记中断的工具结果后，于 `finally` 追加 `step/end`，负载为 `{turn, step}`。Session 先提交事件，再通过 `session/event` 通知监听器，逐个隔离异常。本项目复用 Journal 已保存的 Turn 和 Step 身份，采用同样的收尾时序和通知边界。 [DeepSeek Step 收尾](https://github.com/deepseek-ai/deepseek-harness/blob/4b399c39a6d1479cd84ca591b4d7c88e24d38a96/packages/core/agent-loop/src/agent.ts#L357-L389) · [事件类型](https://github.com/deepseek-ai/deepseek-harness/blob/4b399c39a6d1479cd84ca591b4d7c88e24d38a96/packages/core/session/src/types.ts#L314-L317) · [事件提交](https://github.com/deepseek-ai/deepseek-harness/blob/4b399c39a6d1479cd84ca591b4d7c88e24d38a96/packages/core/session/src/index.ts#L667-L683) · [监听器异常隔离](https://github.com/deepseek-ai/deepseek-harness/blob/4b399c39a6d1479cd84ca591b4d7c88e24d38a96/packages/core/session/src/index.ts#L152-L169)
-
-- **L-06a 逐步通知。** `StepEndEvent` 的 `type` 固定为 `step/end`，`scope` 提供主体、会话和 Turn 身份，`step` 沿用 Journal 的主模型 Step 编号。进入下一次循环前，以及当前轮次驱动退出时，Conversation 按已提交的 Step 消费事实顺序发布。工具批次、副模型请求、审批准备和终答沿用所属 Step 的现有行为。已消费的失败步骤也可发布，事件表达一步收尾。可恢复的未消费 Step 继续由原流程处理。轮次恢复跳过驱动前已消费的 Step。
-- **L-06b 可选订阅。** `AgentRuntime` 构造时通过 `session_event_listeners` 装配同步监听器。各监听器按装配顺序收到同一个不可变事件。异常只记诊断，其余监听器照常接收。监听器负责短时处理，返回值不参与执行或交付决策。默认订阅为空，主循环跳过派发，不增加 Journal 记录或外部调用。Journal 继续持有唯一持久事实，事件为进程内通知。核验回写、权限判断和 Completion 消费各自具名契约。
-- **实施与验收。** 用同一订阅接口移除专用 `verifier_step_hook`，沿用现有组合根和步边界。以 [DynaRev 封存](../../problems/DynaRev/cruise-steering.md) 的 9 个 Step 修订及 [Netflix Task 2 第 2 轮](../../../.tmp/longds-persistent-bash-pair-2g-20261125/personal/turn-02.trace.json) 的已交付快照回放。验收事件类型和原身份、逐步顺序、重复观察、工具结果、终态和恢复。两个订阅者中第一个抛错后，第二个仍收到该事件。以源码对照验证空订阅沿原模型、工具和提交路径执行。执行一轮离线回放及适用静态检查，外部模型请求预算为零。遇到事件漏发、重发、监听器互相阻断或默认路径语义差异即停止并修正。
-
-**验证结果。** DynaRev 的 54 个提交修订回放得到 9 个有序事件，两个监听器都收到每个 Step 一次。首个监听器在 Step 2 抛错时，另一个仍收到同一个事件。Netflix Task 2 第 2 轮的两个 Step 与工具结果通过回放。恢复已交付轮次时，空订阅和带订阅返回同一答复，旧 Step 未再次派发。源码对照确认空订阅沿原循环。验证没有调用外部模型。 [离线回放报告](../../../.tmp/step-end-20261127/report.json)
-
-## Conversation 的 turn/start 事件
-
-DeepSeek Harness 在轮次开始时追加 `turn/start`，再领取首步输入和执行 `agent/pre-step`。工作区变更插件通过 `session/event` 消费这一事件并开始记录本轮活动。这里复用已有的 Conversation 事件订阅和 Journal 的首次提交，提供同样的轮次开始通知。 [DeepSeek 主循环](https://github.com/deepseek-ai/deepseek-harness/blob/4b399c39a6d1479cd84ca591b4d7c88e24d38a96/packages/core/agent-loop/src/agent.ts#L323-L349) · [工作区变更订阅](https://github.com/deepseek-ai/deepseek-harness/blob/4b399c39a6d1479cd84ca591b4d7c88e24d38a96/packages/deliverables/workspace-changes/src/index.ts#L148-L157)
-
-**L-06c 轮次开始通知。** Conversation 成功提交新 Turn 的初始 Journal 记录后，先通过 `session_event_listeners` 同步发布 `TurnStartEvent`，再调用入口原有的 `on_registered` 并进入首步。事件携带 `type=turn/start` 和作用域 `scope`。重复提交、恢复及同轮接续复用已有 Turn，因此跳过开始事件。首步失败不改变已经提交的轮次开始事实。宿主的 `on_registered` 继续负责向调用方返回轮次标识。两个生命周期事件共用监听器派发和异常隔离，Journal 保有唯一持久事实。订阅为空时跳过事件构造和派发。
-
-**实施与验收。** 扩展既有事件类型，合并两处会话事件的派发逻辑，触发点留在首次 Journal 提交处。使用 [DynaRev 的封存自然输入](../../problems/DynaRev/cruise-steering.md)经 `ConversationService.respond` 回放到首个模型 Port，核对新轮次初始记录可读、事件先于宿主登记回调和首步、重复提交及恢复时无重复通知。一位监听器抛错后，另一位仍收到同一事件，模型请求与空订阅对照一致。复用既有 `step/end` 封存回放检查事件分发收敛后的兼容行为。各场景运行一次，外部调用预算为零。遇到顺序、身份、去重或默认行为差异即停止并修正。
-
-**验证结果。** DynaRev 原始输入在两种装配下均到达相同的首个模型请求。带监听器时，初始 Journal 记录可在 `turn/start` 回调中读取，此时首步尚未登记。首次提交、重复提交和恢复合计只发布一次。一个监听器抛错后，另一个继续收到同一事件。DynaRev 与 Netflix Task 2 的 11 个 Step 通过原有 `step/end` 回放。验证停止在离线模型 Port，外部模型请求为零。 [回放报告](../../../.tmp/turn-start-20261127/report.json)
-
-## Conversation 的 user/message 事件
-
-DeepSeek Harness 在消息进入 Session 日志后，通过 `session/event` 通知观察者。其 `UserMessage` 携带正文和来源，监听器可区分真人输入与运行时上下文。Conversation 采用相同的提交后通知模式，覆盖用户实际提交的新轮输入和同轮补充。模型请求内物化的上下文仍由各自的生产者拥有。[DeepSeek 消息提交](https://github.com/deepseek-ai/deepseek-harness/blob/4b399c39a6d1479cd84ca591b4d7c88e24d38a96/packages/core/agent-loop/src/agent.ts#L450-L469) · [消息事件契约](https://github.com/deepseek-ai/deepseek-harness/blob/4b399c39a6d1479cd84ca591b4d7c88e24d38a96/packages/core/session/src/types.ts#L319-L325)
-
-**L-06d 用户消息通知。** 不可变的 `UserMessageEvent` 携带作用域、用户原文 `content` 及来源 `source`。新轮输入在首次 Journal 提交后、`turn/start` 之后发布，`source` 为 `user`。同轮补充在 Journal 领取并提交时按接续顺序发布，`source` 为 `steering`。重复提交和轮次恢复复用已有记录。只有本次首次提交的输入和刚接续的补充产生事件。进程内通知复用 `session_event_listeners` 和现有异常隔离，日志只记录事件身份及异常类型。空订阅跳过通知分支。
-
-**实施与验收。** 复用新轮首次提交与 Journal 接续入口。正常循环和限制收尾共用补充领取协作，沿用原存储与模型输入。用 [DynaRev 封存输入与补充](../../problems/DynaRev/cruise-steering.md)离线回放 `ConversationService.respond`。核对原文、来源和顺序，首次消息在首步前发布，补充仅在入队后正式领取时发布。重复提交和恢复不重发。对照默认与带订阅的模型请求，复用原 `step/end` 回放验证既有通知。检查限制收尾复用同一领取入口。外部模型请求预算为零，发现原文、顺序、重复派发或空订阅差异即停止并修正。
-
-**验证结果。** 按 DynaRev 归档的实际预算离线回放，新轮输入和第 7 步后的已提交补充各产生一次事件。两个事件的原文、来源和作用域均与记录一致，重复提交和恢复未重发。带监听器和空订阅的首步及补充接续模型请求摘要分别一致。一位监听器抛错后，另一位仍收到原文。限制收尾通过同一领取入口，DynaRev 和 Netflix Task 2 的 11 个 `step/end` 已有回放通过。验证停止在模型 Port，未发起外部请求。 [回放报告](../../../.tmp/user-message-event-20261127/report.json)
+轮次事件、工具批次与交付的职责划分见[完成记录](../completed/conversation-lifecycle.md)。后续的[事件读取与扩展组合](../completed/session-events.md)覆盖独立观察、终答前通知和位置释放。
 
 ## 3.20 Session、Turn 与 Step 生命周期
 
@@ -61,7 +31,7 @@ DeepSeek Harness 在消息进入 Session 日志后，通过 `session/event` 通�
 
 DeepSeek Harness 固定于 `2e39e70496aa02986ca6a820c5d497e816b69d7e`。headless 指定 Session ID 时，先检查已有会话，取得写句柄并读取持久事件，重建 Session，再将新问题交给 `agent.followup`。模型请求从 Session 派生消息。LangGraph 的独立对照也由服务端根据 `thread_id` 和可选检查点身份读取持久状态及未决写入。本工程采用身份定位、有序提交和从已提交事实重建历史。[headless 恢复](https://github.com/deepseek-ai/deepseek-harness/blob/2e39e70496aa02986ca6a820c5d497e816b69d7e/packages/bundle/headless/src/index.ts#L255-L302) · [追加新输入](https://github.com/deepseek-ai/deepseek-harness/blob/2e39e70496aa02986ca6a820c5d497e816b69d7e/packages/bundle/headless/src/index.ts#L416-L421) · [模型消息派生](https://github.com/deepseek-ai/deepseek-harness/blob/2e39e70496aa02986ca6a820c5d497e816b69d7e/packages/core/agent-loop/src/agent.ts#L732-L749) · [LangGraph 检查点消费者](https://github.com/langchain-ai/langgraph/blob/7d6b5790ba84ce38c26f27a533d8419a31103c36/libs/langgraph/langgraph/pregel/main.py#L1428) · [SQLite 读取](https://github.com/langchain-ai/langgraph/blob/7d6b5790ba84ce38c26f27a533d8419a31103c36/libs/checkpoint-sqlite/langgraph/checkpoint/sqlite/__init__.py#L216-L270)
 
-DeepSeek Harness 的冷恢复会给中断尾部补结尾与缺失工具结果。本工程有待确认 Command 和按原轮次接续的契约，因此保留原 Turn 及其已提交的执行事实。遇到已派发而无回执的动作，由原执行责任主体核对，结果未知时禁止盲重派。已交付澄清问题或计划审阅提示属于可接续的轮次边界，用户自然语言回复开启下一 Turn。工作区批准和知识保存决定仍作用于原 Turn。知识删除沿既有生命周期 Command 决定入口处理，Conversation 按原 Turn 读取其结果。[DeepSeek Harness 尾部修复](https://github.com/deepseek-ai/deepseek-harness/blob/2e39e70496aa02986ca6a820c5d497e816b69d7e/packages/core/agent-loop/src/index.ts#L793-L818) · [现行原轮次接续](../../../src/personal_agent/application/conversation/service.py#L580)
+DeepSeek Harness 的冷恢复会给中断尾部补结尾与缺失工具结果。本工程有待确认 Command 和按原轮次接续的契约，因此保留原 Turn 及其已提交的执行事实。遇到已派发而无回执的动作，由原执行责任主体核对，结果未知时禁止盲重派。已交付澄清问题或计划审阅提示属于可接续的轮次边界，用户自然语言回复开启下一 Turn。工作区批准和知识保存决定仍作用于原 Turn。知识删除沿既有生命周期 Command 决定入口处理，Conversation 按原 Turn 读取其结果。[DeepSeek Harness 尾部修复](https://github.com/deepseek-ai/deepseek-harness/blob/2e39e70496aa02986ca6a820c5d497e816b69d7e/packages/core/agent-loop/src/index.ts#L793-L818) · [现行原轮次接续](../../../src/personal_agent/application/conversation/service.py)
 
 ### 事实归属与提交
 
@@ -196,7 +166,7 @@ Harness 的 LongDS 启动器在容器启动前固定每题文件和技能目录�
 | --- | --- |
 | **Conversation Journal**，现有 `journal.py` 和 `SqliteInteractionJournal` | 持有 Session、Turn、修订提交及前驱读取。提供 `get`、按指定 Turn 修订读取冻结前驱、按会话读取已提交轮次，以及以 `ExecutionScope` 绑定的 `update`。继续负责身份、修订冲突、提交顺序及补充队列的原子消费。SQLite 适配器拥有事务和编解码。业务组件提交 typed 事实，Goal、Plan、执行回执与原件的业务所有者沿各自入口写入。 |
 | **任务历史与资源投影**，扩展 `analysis_tasks.py`，新增 `resource_projection.py` | 现有任务历史模块从 `InteractionTrace` 与冻结前驱选择本任务适用的轮次。资源投影根据这份轮次集合与当前修订，生成 `ResourceRef`、`BashWorkspaceFile` 和已加载脚本引用。Conversation 的读搜、技能加载、Bash 预审及准入使用同一套规则。Artifact 服务校验并保存字节，Bash 后端执行实际挂载。 |
-| **工具准入与执行记录**，新增 `tool_admission.py` 与 `execution_records.py` | `ConversationToolAdmission` 接受当前 `ExecutionScope`、已验证的工具参数与适用的 Goal、Plan 和核验引用，在原 `update` 回调读取最新修订，冻结并提交 `AcceptedToolRequest`。`execution_records.py` 分别提供 `BashJournalPort` 与 `ExperimentJournalPort` 的实现，用原动作和请求摘要读写 Command、执行事实和 Receipt。MCP 写入登记由 Conversation 的 MCP 派发链调用其专用写入口。用量和执行额度推导迁入现有 `ConversationBudget`，按同一分析许可读取会话内已提交的消耗及未决预占。 |
+| **工具准入与执行记录**，[工具准入](../../../src/personal_agent/application/conversation/tool_admission.py)与[受理记录](../../../src/personal_agent/application/conversation/records/) | 各工具策略构造类型化请求。`accept_tool_request` 在原 `update` 回调核对作用域、原决定和接手区间，调用策略冻结输入并提交 `AcceptedToolRequest`。[装配决定](../../adr/0083-tool-contributions.md)。[各工具的独立写入口](../../adr/0086-capability-records.md)分别提供 `BashJournalPort` 与 `ExperimentJournalPort` 的实现，用原动作和请求摘要读写 Command、执行事实和 Receipt。MCP 写入登记由 Conversation 的 MCP 派发链调用其专用写入口。用量和执行额度推导迁入现有 `ConversationBudget`，按同一分析许可读取会话内已提交的消耗及未决预占。 |
 | **模型调用记录**，新增 `model_invocations.py` | `ConversationModelInvocations` 把请求与响应绑定到当前 Step，登记解码与用量，并恢复未消费响应。文件适配器沿用现有路径，Journal 提交 typed 引用。主模型入口和原轮恢复消费同一个组件，模型 Port 负责实际发送和传输重试。 |
 
 会话 Journal 提交轮次修订，资源投影从当前修订与冻结前驱中选择可见输入。Bash 和检索实验各自通过执行记录端口保存命令与回执。模型调用记录负责请求及响应原件。计划审阅与进度由各自的写入口处理。[会话事件事务](../completed/session-append.md) · [计划审阅和清单](../completed/plan-mode-and-todo.md)
@@ -222,7 +192,7 @@ flowchart LR
 
 第一阶段的 `read_frozen_history(trace)` 由现有 Journal 提供，正式 SQLite 按指定修订读取当前轮与冻结前驱。`analysis_tasks.py` 提供任务筛选和观察恢复，`resource_projection.py` 提供资源列表及脚本投影。Conversation 与历史压缩直接调用各自的组件。接纳事务仍由 Journal 提交，同一资源投影在 `update` 的最新修订上执行。
 
-J-3 和 J-4 已确认实施。先封存迁移前源码。`tool_admission.py` 接管准入与动作绑定，`execution_records.py` 实现两个工具记录 Port。共享额度继续从既有事实推导。模型调用组件通过独立原件接口读写现有目录，所有引用及用量仍经原 `update` 提交。Goal 和动作不可变校验由各自规则实现，SQLite 的每次提交仍统一调用。按同一冻结样本对照迁移结果，再删除旧方法与装配。
+J-3 和 J-4 已确认实施。先封存迁移前源码。`tool_admission.py` 接管准入与动作绑定，当时的两个记录端口已按 [ADR 0086](../../adr/0086-capability-records.md)分开维护。共享额度继续从既有事实推导。模型调用组件通过独立原件接口读写现有目录，所有引用及用量仍经原 `update` 提交。Goal 和动作不可变校验由各自规则实现，SQLite 的每次提交仍统一调用。按同一冻结样本对照迁移结果，再删除旧方法与装配。
 
 1. **J-1 和 J-2。** 暴露等价的冻结前驱读取入口，迁移任务历史和资源投影的全部消费者，再删除 Journal 中被替换的投影方法。使用 Big Data Derby t22 第 7 轮和已封存的四个技能重载样本回放，核对有序路径、资源引用、准入清单、原工作区继续及附件撤回拒绝。启用预审时，仍由同一投影生成输入并按已有绑定比对。Netflix Task 3 的 11 月 22 日归档使用已退役的 Docker Bash 字段，两版均拒绝读入。冻结历史和失败事务改用同题 11 月 28 日的 t02 第 1、31、32 轮。DynaRev 归档的两处轮次身份字段名在回放时按现行名称读取，保留原值。 [技能回放](../../../.tmp/longds-skill-reload-20261129/target/report.json) · [旧轮内修订证据](#轮内增量修订)
 2. **J-3。** 先抽出准入与预算规则，再沿正式装配替换 Bash、实验及 MCP 的执行记录写入口。基线可从组合根复核，Bash 与实验各有一处 `journal=conversation_journal`。验收要求两处直连归零，两个既有 Port 仍有实际消费者。使用 LongDS 已接纳的 Bash 命令和 Agent Durability Lab 的 `ambiguous-effect` 回放，比较原命令身份、重复接纳、绑定变更拒绝、未决额度和重复派发。检索实验保持原命令、事实及回执契约，对照迁移前后的规则与装配。原先选定的 DeepSeek E1 revision 75 恢复回放仍需检查点和原件，以核对冻结位置、结果和额度。 [Bash 记录 Port](../../../src/personal_agent/application/bash_execution/ports.py#L66) · [实验记录 Port](../../../src/personal_agent/application/retrieval_experiment/ports.py#L69) · [实验恢复记录](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/verify_results/research-experiment.md#本轮真实提交后的限定恢复回放) · [MCP 恢复回放](../../problems/Agent-Durability-Lab/ambiguous-effect.md#修复复验)

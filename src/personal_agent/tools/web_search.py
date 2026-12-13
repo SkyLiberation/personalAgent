@@ -2,13 +2,11 @@ from __future__ import annotations
 
 from langchain_core.tools import BaseTool, tool
 
-from personal_agent.application.capture.providers.web_search import WebSearchProvider
+from personal_agent.application.capture.ports import WebSearchProvider
 from personal_agent.application.capture.web_source import WebSearchArgs, WebSearchOutput
-from personal_agent.kernel.config import Settings
 from personal_agent.kernel.contracts.tool_result import ToolResultContract, ToolResultRendering, ToolResultView
 from personal_agent.kernel.evidence import EvidenceItem
 from personal_agent.kernel.prompt_registry import PromptCatalog
-from personal_agent.kernel.prompts import create_prompt_catalog
 from personal_agent.tools.base import governance_extras, tool_response, tool_success
 
 
@@ -27,10 +25,9 @@ WEB_SEARCH_RESULT = ToolResultContract(WebSearchOutput.model_validate, _render_s
 
 
 def build_web_search_tool(
-    settings: Settings, provider: WebSearchProvider,
-    *, prompts: PromptCatalog | None = None,
+    provider: WebSearchProvider,
+    *, allowed_domains: tuple[str, ...], prompts: PromptCatalog,
 ) -> BaseTool:
-    prompts = prompts if prompts is not None else create_prompt_catalog(settings.prompt_language)
     description = prompts.get("web_search.description")
 
     @tool(
@@ -44,7 +41,7 @@ def build_web_search_tool(
             side_effects=("external_network",), permission_scope="network:read",
             timeout_seconds=60.0, max_retries=1, retry_backoff_seconds=0.5,
             rate_limit_per_minute=30,
-            allowed_domains=tuple(settings.web_search.allowed_domains),
+            allowed_domains=allowed_domains,
         ),
     )
     def web_search(query: str, limit: int = 5):
