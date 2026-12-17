@@ -96,33 +96,6 @@ def read_model_attempt_wire(originals: ModelInvocationOriginals, run_ref: str, i
     return text
 
 
-class InMemoryModelInvocationOriginals:
-    def __init__(self) -> None:
-        self._model_request_originals: dict[tuple[str, str], str] = {}
-        self._model_response_originals: dict[tuple[str, str, str], str] = {}
-        self._model_wire_requests: dict[tuple[str, str, str], str] = {}
-
-    def write_request(self, run_ref: str, invocation_id: str, text: str) -> None:
-        self._model_request_originals[(run_ref, invocation_id)] = text
-
-    def read_request(self, run_ref: str, invocation_id: str) -> str:
-        return self._model_request_originals[(run_ref, invocation_id)]
-
-    def write_response(self, run_ref: str, invocation_id: str, attempt_id: str, text: str) -> None:
-        if self._model_response_originals.setdefault((run_ref, invocation_id, attempt_id), text) != text:
-            raise ConversationOperationConflict("模型尝试原件不可改写")
-
-    def read_response(self, run_ref: str, invocation_id: str, attempt_id: str) -> str | None:
-        return self._model_response_originals.get((run_ref, invocation_id, attempt_id))
-
-    def write_wire_request(self, run_ref: str, invocation_id: str, attempt_id: str, text: str) -> None:
-        if self._model_wire_requests.setdefault((run_ref, invocation_id, attempt_id), text) != text:
-            raise ConversationOperationConflict("模型实发请求原件不可改写")
-
-    def read_wire_request(self, run_ref: str, invocation_id: str, attempt_id: str) -> str | None:
-        return self._model_wire_requests.get((run_ref, invocation_id, attempt_id))
-
-
 class ConversationModelInvocations:
     def __init__(self, journal: ConversationRevisionStore, originals: ModelInvocationOriginals) -> None:
         self._journal = journal

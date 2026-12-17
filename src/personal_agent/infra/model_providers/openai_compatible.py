@@ -7,8 +7,12 @@ from typing import Any, Literal, Mapping
 
 from pydantic import BaseModel, ConfigDict
 
-from personal_agent.kernel.model_provider import ChatModelCapabilities, ModelProviderConfigurationError
+from personal_agent.kernel.model_provider import (
+    ChatModelCapabilities,
+    ModelProviderConfigurationError,
+)
 
+from . import ModelAdapter
 
 _MANAGED_FIELDS = frozenset({
     "model", "messages", "tools", "tool_choice", "response_format", "stream",
@@ -96,3 +100,7 @@ class OpenAICompatiblePolicy:
         if request.extra_body:
             kwargs["extra_body"] = request.extra_body
         return kwargs
+
+
+def openai_compatible_adapter() -> ModelAdapter:
+    return ModelAdapter("openai_compatible", OpenAICompatiblePolicy)

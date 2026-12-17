@@ -9,7 +9,7 @@ from personal_agent.kernel.contracts.resource import ResourceRef
 from personal_agent.kernel.prompt_registry import PromptCatalog
 
 from .analysis_tasks import task_traces
-from .context_materialization import FILE_READ_CAPABILITIES
+from .context_materialization import FILE_READ_CAPABILITIES, GREP_FILE_CAPABILITY, READ_FILE_CAPABILITY
 from .model_history import recorded_history_artifact_refs
 from .models import ActionObservation, DecisionFeedback, InteractionInput
 from .ports import ConversationRevisionStore, InteractionToolPort
@@ -42,8 +42,12 @@ class ArtifactReadContribution:
         self._journal = journal
         self._prompts = prompts
 
-    def handler(self, validate_history: HistoryResourceCheck | None) -> ToolStepHandler:
-        return ToolStepHandler(ARTIFACT_READ_HANDLER, tool_names=FILE_READ_CAPABILITIES,
+    def read_handler(self, validate_history: HistoryResourceCheck | None) -> ToolStepHandler:
+        return ToolStepHandler(ARTIFACT_READ_HANDLER, tool_names=frozenset({READ_FILE_CAPABILITY}),
+                               admit=partial(self.admit, validate_history), execute=self.execute)
+
+    def search_handler(self, validate_history: HistoryResourceCheck | None) -> ToolStepHandler:
+        return ToolStepHandler("artifact_search.v1", tool_names=frozenset({GREP_FILE_CAPABILITY}),
                                admit=partial(self.admit, validate_history), execute=self.execute)
 
     def admit(self, validate_history: HistoryResourceCheck | None, call: ToolStepCall) -> DecisionFeedback | None:

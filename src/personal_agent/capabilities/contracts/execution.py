@@ -8,7 +8,7 @@ capability scoping answers "what can this action consider"; gateways answer
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Any
 
 from pydantic import BaseModel, Field
 from personal_agent.kernel.contracts.resource import (
@@ -47,15 +47,10 @@ class Capability(BaseModel):
     evidence_contract: str = Field(min_length=1)
     failure_semantics: str = Field(min_length=1)
     metadata_source: CapabilityMetadataSource = "provider"
-    metadata_confidence: float = Field(default=1.0, ge=0.0, le=1.0)
-    selectable: bool = True
-    selectable_only_in_actions: tuple[str, ...] = ()
     provider_priority: int | None = None
     input_schema: dict[str, Any] = Field(default_factory=dict)
     output_schema: dict[str, Any] | None = None
     examples: tuple[dict[str, Any], ...] = ()
-    definition_revision: int = Field(default=1, ge=1)
-    lifecycle: Literal["active", "deprecated", "retired"] = "active"
 
     @classmethod
     def from_dimensions(cls, **values: Any) -> "Capability":

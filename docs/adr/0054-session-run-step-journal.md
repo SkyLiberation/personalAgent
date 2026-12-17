@@ -30,6 +30,6 @@ DynaRev 真实轨迹到达第一处里程碑后，本工程普通提交入口返
 
 Web 用户输入按[会话收件箱决定](0067-web-session-input-inbox.md)持久受理。已接入的补充由原 Turn 的 `TurnSteering` 独占原文和 `after_step` 位置。
 
-模型输入将补充原文以用户角色插入已完成的原生工具交换之后。装配 Goal 时，旧目标与其当步输入保持绑定，当前目标对新增原文重新确认后才继续业务执行。恢复先处理已保存的未消费模型响应，再消费排队输入。预算与终答验证沿用现有契约。单独回放入口拒绝、同 ID 冲突和匹配重试，并以同一真实 DynaRev 轨迹核对无额外轮次。
+模型输入将补充原文以用户角色插入已完成的原生工具交换之后。恢复先处理已保存的未消费响应，再领取排队输入。同轮补充不另开 Turn。跨轮目标及其版本校验见 [ADR 0066](0066-session-goal.md)。
 
-普通 Web 对话可由受信的 Web 进程装配一个终答提交前通知。回答通过现有核验、准备写入终态且补充队列为空时，Conversation 等待通知返回，再通过 Journal 提交终答。通知可让 DynaRev 评测器及时走既有鉴权入口送入补充。排队的原文仍由 Journal 按原轮顺序领取，通知不提交任何业务事实。默认无通知消费者。验收身份与结果见[终答提交前接续](../optimization/to_verify/conversation-loop-boundaries.md#终答提交前接续l-18)。
+DynaRev 需要在终答提交前送入补充指令。Web 可装配同步通知，Conversation 在核验通过且补充队列为空时等待通知返回，再由 Journal 仲裁补充入队和终答提交。通知本身不写业务事实。[终答提交前接续](../optimization/to_verify/conversation-loop-boundaries.md#终答提交前接续l-18) · [ADR 0081](0081-session-events.md)

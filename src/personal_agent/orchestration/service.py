@@ -12,7 +12,7 @@ from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal, Execut
 from personal_agent.orchestration.runtime import AgentRuntime
 
 if TYPE_CHECKING:
-    from personal_agent.application.conversation.skills import SkillCatalog
+    from personal_agent.application.conversation.skills import WebAccount
 
 
 class AgentService:
@@ -24,11 +24,11 @@ class AgentService:
 
     def __init__(
         self, settings: Settings | None = None,
-        *, skill_catalog: "SkillCatalog | None" = None, host_web_sessions: bool = False,
+        *, web_account: "WebAccount | None" = None, host_web_sessions: bool = False,
     ) -> None:
         self.runtime = AgentRuntime(
             settings=settings or Settings.from_env(),
-            skill_catalog=skill_catalog, host_web_sessions=host_web_sessions,
+            web_account=web_account, host_web_sessions=host_web_sessions,
         )
         self.diagnostics = self.runtime.diagnostics
         self.session_models = self.runtime.session_models

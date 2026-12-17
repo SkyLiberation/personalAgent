@@ -1,6 +1,6 @@
 # 本地工具的描述、Schema 与可见性
 
-本文汇总当前源码可注册的本地工具，包括按配置目录发现的企业 Markdown 检索工具。下文的用途是工具描述的中文摘要，参数表记录输入 Schema 的字段、默认值和关键约束。实际部署的注册结果可从 `GET /api/capabilities/inventory` 查看，其中 `local_tools` 保留 `description` 和完整 `input_schema`。Conversation 直接声明的本地动作见第 5 节，远端发现的 MCP 工具见独立契约。[工具注册](../../src/personal_agent/orchestration/runtime.py) · [能力清单](../../src/personal_agent/orchestration/capability_inventory.py) · [MCP 契约](../mcpDesign/README.md)
+本文汇总当前源码可注册的本地工具。下文的用途是工具描述的中文摘要，参数表记录输入 Schema 的字段、默认值和关键约束。实际部署的注册结果可从 `GET /api/capabilities/inventory` 查看，其中 `presets[].local_tools` 保留 `description` 和完整 `input_schema`。Conversation 直接声明的本地动作见第 5 节，远端发现的 MCP 工具见独立契约。[工具注册](../../src/personal_agent/orchestration/runtime.py) · [能力清单](../../src/personal_agent/orchestration/capability_inventory.py) · [MCP 契约](../mcpDesign/README.md)
 
 ## 1. 工具在什么场景可见
 
@@ -25,7 +25,7 @@
 
 ### Conversation 工具组配置
 
-`PERSONAL_AGENT_CONVERSATION_TOOLS` 接受 JSON，例如 `{"enabled_groups":["bash","files_and_artifacts","conversation_control"]}`。未配置时沿用已装配的默认能力。显式配置必须包含 `conversation_control`，该组提供计划、澄清和状态控制。其余组独立选择。部署配置在 Web 进程启动时固定。[会话工具](../../src/personal_agent/application/conversation/session_tools.py)逐步核对分组、精确名称、当前阶段及实时授权，用最终声明选择工具指引。普通调用额度耗尽时保留声明，停止提供调用指引并在派发前拒绝。轮次注册时绑定工具组和名称清单，恢复时核对该绑定，防止部署收窄后继续沿用旧工具声明的未决请求。[DeepSeek Harness 标准预设](https://github.com/deepseek-ai/deepseek-harness/blob/2e39e70496aa02986ca6a820c5d497e816b69d7e/packages/bundle/web-app/presets/standard.patch.yml#L20-L54)
+`PERSONAL_AGENT_CONVERSATION_TOOLS` 接受 JSON，例如 `{"enabled_groups":["bash","files_and_artifacts","conversation_control"]}`。未配置时沿用已装配的默认能力。显式配置必须包含 `conversation_control`，计划、澄清等动作还要在[预设](../env.md#按能力选择内置插件)中分别选择。其余组独立选择。部署配置在 Web 进程启动时固定。[会话工具](../../src/personal_agent/application/conversation/session_tools.py)逐步核对分组、精确名称、当前阶段及实时授权，用最终声明选择工具指引。普通调用额度耗尽时保留声明，停止提供调用指引并在派发前拒绝。受理输入及轮次注册时绑定预设标识、插件清单、配置摘要、工具组和名称清单，恢复时核对该绑定，防止部署收窄后继续沿用旧工具声明的未决请求。[DeepSeek Harness 标准预设](https://github.com/deepseek-ai/deepseek-harness/blob/2e39e70496aa02986ca6a820c5d497e816b69d7e/packages/bundle/web-app/presets/standard.patch.yml#L20-L54)
 
 | 配置组 | Conversation 能力 |
 | --- | --- |
@@ -40,28 +40,45 @@ LongDS Task 3 第 34 轮第 6 步的原始请求声明了仍使用 `resource_id`
 
 ### 本地子会话工具预设
 
-主会话和本地子会话可以各自配置 `enabled_groups` 与 `allow`。两项同时存在时取交集。`allow` 使用注册名或控制动作的目标名，省略表示不按名称缩减，空数组表示不开放操作。普通文本答复不依赖工具。MCP 按需加载目录只从当前获准的工具生成。部署选定具名预设时必须明确列出子会话允许的名称。
+主会话和本地子会话可以各自配置 `enabled_groups` 与 `allow`。两项同时存在时取交集。`allow` 使用注册名或控制动作的目标名，省略表示不按名称缩减，空数组表示不开放操作。普通文本答复不依赖工具。当前步骤没有任何动作时，主请求显式禁止调用，发往模型时省略工具和选择字段，保留流式消息与步骤恢复。MCP 按需加载目录只从当前获准的工具生成。显式选择子预设时必须列出允许的名称。
 
-例如，主会话只负责派工、收发消息和等待，本地子会话可调用已登记的库存查询工具。先为 `PERSONAL_AGENT_CONVERSATION_TOOLS` 设置以下配置。
-
-```json
-{"enabled_groups":["conversation_control","delegation","agent_teams"],"allow":["start_agent","send_to_agent","list_agents","wait_agent"]}
-```
-
-再为 `PERSONAL_AGENT_DEFERRED_WORK` 选择本地预设。
+例如，主会话只负责派工、收发消息和等待，本地子会话可调用已登记的库存查询工具。在 `PERSONAL_AGENT_DEFERRED_WORK` 中启用 `local_agents`，将以下内容写入 `PERSONAL_AGENT_PROFILE`。
 
 ```json
 {
-  "local_agents": true,
-  "agent_preset": "inventory-reader",
-  "agent_presets": [{
-    "id": "inventory-reader",
-    "tools": {"allow":["send_to_agent","list_agents","wait_agent","mcp__inventory__lookup"]}
-  }]
+  "plugins": ["agent-communication", "delegation", "mcp"],
+  "roots": ["lead"],
+  "presets": [
+    {
+      "id": "lead",
+      "children": ["inventory-reader"],
+      "plugins": ["agent-communication", "delegation"],
+      "tools": {"allow":["start_agent","send_to_agent","list_agents","wait_agent"]}
+    },
+    {
+      "id": "inventory-reader",
+      "plugins": ["agent-communication", "delegation", "mcp"],
+      "tools": {"allow":["send_to_agent","list_agents","wait_agent","mcp__inventory__lookup"]}
+    }
+  ]
 }
 ```
 
-负责人通过 `start_agent` 的说明了解本地子会话的工具上限。成员查询与通信独立于任务板操作。预设不能授予工作区、审批或资源访问权，也不能绕过父任务限制。首次派工固定选择和授权范围，续发与恢复都核对原绑定。改名、换选、移除或修改原预设后，应重新派工。[权限与恢复决定](../adr/0079-agent-tool-presets.md)
+上例只开通成员通信。需要共享任务板时，在部署的 `plugins` 加入 `agent-team` 和 `tool-agent-team`，在主预设和参与的成员预设中把 `tool-agent-team` 放在 `agent-communication` 与 `delegation` 之间。按职责给各自的 `allow` 加入 `team_task_create`、`team_task_list`、`team_task_get`、`team_task_update`。只读成员可只选查询。主预设还可开放 `await_results` 等待交付。成员预设共享时，每次调用均检查本次父任务是否开放对应能力。[任务板语义](../adr/0078-agent-teams.md)
+
+负责人通过 `start_agent.profile` 在当前主预设开放的成员中选择角色。上例填写 `inventory-reader`。声明多个成员时，动作枚举给出可选项，说明列出各自的工具上限。省略 `children` 时，`local` 继承父会话的实际绑定。空数组关闭当前主预设的本地派工。`external_agents` 单独选择启用的外部成员，省略时包含全部启用项，空数组关闭外部派工。两类均无可选成员时省略 `start_agent`。工具参数枚举与描述使用同一名单。成员查询与通信独立于任务板操作。预设不能授予工作区、审批或资源访问权，也不能绕过父任务限制。首次受理固定主预设及其成员名单。派工再固定成员和授权范围，续发与恢复都核对原绑定。改名、换选、移除或修改原预设后，应重新派工。[插件与恢复决定](../adr/0087-plugin-runtime.md)
+
+### 按需创建本地角色
+
+设置 `PERSONAL_AGENT_DEFERRED_WORK={"local_agents":true}` 和 `PERSONAL_AGENT_PROFILE={"plugins":["delegation","dynamic-role","files","tool-fs-search"]}` 即可在继承模式使用。显式配置主预设时也要在主预设选择插件，若限制工具名称则开放 `start_role_agent` 和等待入口。普通委派仍使用 `start_agent`。
+
+新工具 `tool_start_role_agent` 一次创建并启动本地子会话。模型按任务编写 `persona` 和 `task`，从工具说明给出的 `profile` 与候选工具注册名中选择。示例参数如下。
+
+```json
+{"profile":"local","persona":"负责复核原始单据，区分记录和推断。","tools":["read_file"],"task":"核对指定批次的原始标识。","input_refs":["artifacts/art_017f1b750c4e93c75d88eedae197a180"]}
+```
+
+附件路径以当轮可见值为准。需要声明工作区输出时，`output_paths` 沿用普通派工契约。空工具列表表示只用文本。工具名不得重复，不得越过选定基础预设。实际可用项还受实时权限和资源限制。回执返回 `child_ref` 和 `activation_ref`，后续向相同子会话发送消息时复用角色，重新分工需新建会话。[设计与验收](../adr/0089-dynamic-role.md)
 
 ## 2. 对话可用的注册工具
 
@@ -89,14 +106,7 @@ LongDS Task 3 第 34 轮第 6 步的原始请求声明了仍使用 `resource_id`
 
 ## 3. 专用入口工具
 
-本节工具声明为 `scoped_agent`。表中的 `user_id` 是归属参数，认证主体与作用域仍来自调用入口。
-
-| 工具 | 用途 | 必填参数 | 可选参数 |
-| --- | --- | --- | --- |
-| `enterprise_knowledge_search` | 汇总经批准的企业知识来源，返回统一证据。 | `query`（非空字符串），检索问题。 | `limit`（整数，1–20，默认 5），最大条数。 `user_id`（字符串，默认 `"default"`），兼容归属字段，执行取认证主体。 `run_id`（字符串或 `null`，默认 `null`），传给来源的运行标识。 |
-| `enterprise.raw_wiki_<目录名>` | 搜索已配置且存在的目录中的 Markdown。每个目录派生一个工具名。 | `query`（非空字符串），检索问题。 | `limit`（整数，1–20，默认 5），最大条数。 `user_id`（字符串，默认 `"default"`）和 `run_id`（字符串或 `null`，默认 `null`）保留在参数契约中，文件检索不消费二者。 |
-
-[企业知识](../../src/personal_agent/tools/enterprise_knowledge.py) · [本地 Markdown 检索](../../src/personal_agent/tools/raw_wiki.py)
+当前内置插件没有注册 `scoped_agent` 工具。若部署插件提供此类工具，可通过[部署清单](../api.md#get-apicapabilitiesinventory)核对所属预设和参数，调用范围见[注册与曝光](../topics/tools.md#注册与曝光)。
 
 ## 4. 业务交付检查
 
@@ -116,7 +126,7 @@ LongDS Task 3 第 34 轮第 6 步的原始请求声明了仍使用 `resource_id`
 | `get_goal` | 查询常驻 Web 顶层会话的目标。 | 空对象 `{}`。无目标时返回 `{"goal":null}`。 |
 | `create_goal` | 根据直接用户委托创建需要跨轮继续的目标。 | 必填 `objective`。可选正整数 `max_goal_rounds`，默认 256。 |
 | `update_goal` | 按 ID 和修订更新目标。 | 必填 `goal_id`、`revision`、`action`。动作为 `edit`、`pause`、`resume`、`complete` 或 `blocked`。编辑传 `objective` 或 `max_goal_rounds`，报告阻塞传 `blocked_reason`。 |
-| `control_restrict_execution` | 提交本轮的只读或暂停限制，或在用户明确要求时进入事前规划。 | 必填 `mode`，取 `read_only`、`plan_review` 或 `paused`。单独提交限制，派发按生效状态复核。 |
+| `control_restrict_execution` | 提交本轮的只读或暂停限制，或在用户明确要求时进入事前规划。 | 必填 `mode`，取 `read_only` 或 `paused`。同一预设启用 `plan-mode` 且允许 `exit_plan_mode` 时也可取 `plan_review`。单独提交限制，派发按生效状态复核。 |
 | `exit_plan_mode` | 活动规划的 Web 主轮提交方案给用户审阅。 | `plan` 传完整 Markdown，或传当前版本的 `plan_id` 与 `revision` 引用。批次结算后公开待审卡。 |
 | `todo_write` | 在可实施的任务中报告进度。 | `todos` 全量替换，最多 12 项及一个 `in_progress`。新项传 `content` 和 `status`，现有项用完整 `ref` 与 `status`。空列表清空，状态为 `pending`、`in_progress`、`completed`。 |
 | `control_request_clarification` | 单独提交一个后续所需的澄清问题，原轮通过 `user-questions/request` 等待具名答复。 | 必填 `question`（1–2,000 字符，含非空白字符）。 |

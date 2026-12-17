@@ -18,7 +18,7 @@ class DeferredTurnJournal(Protocol):
 
     def get(self, turn_id: str) -> InteractionTrace | None: ...
 
-    def parent_open(self, parent: ParentTaskBinding) -> bool: ...
+    def open_parent_trace(self, parent: ParentTaskBinding) -> InteractionTrace | None: ...
 
     def job_execution_allowed(self, parent: ParentTaskBinding) -> bool: ...
 
@@ -31,10 +31,14 @@ class DeferredWorkAuthorization:
         self._journal = journal
         self._entry_allowed = entry_allowed
 
+    def authorized_parent(self, binding: ParentTaskBinding) -> InteractionTrace | None:
+        trace = self._journal.open_parent_trace(binding)
+        if trace is None or not self._entry_allowed(binding.principal, trace.source_platform):
+            return None
+        return trace
+
     def parent_closed(self, binding: ParentTaskBinding) -> bool:
-        trace = self._journal.get(binding.turn_id)
-        return (trace is None or not self._journal.parent_open(binding)
-                or not self._entry_allowed(binding.principal, trace.source_platform))
+        return self.authorized_parent(binding) is None
 
     def bash_parent_closed(self, binding: ParentTaskBinding) -> bool:
         trace = self._journal.get(binding.turn_id)

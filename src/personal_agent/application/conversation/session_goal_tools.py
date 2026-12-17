@@ -1,6 +1,7 @@
 """Native goal tools bound only to the top-level Conversation driver."""
 
 import json
+from dataclasses import replace
 from functools import partial
 
 from pydantic import ValidationError
@@ -15,6 +16,7 @@ from .session_goal import (
     GOAL_UPDATE, CreateGoal, GoalToolCall, MIN_BLOCKED_ROUNDS, ReadGoal, SessionGoalError,
     SessionGoalService, UpdateGoal,
 )
+from .prompt_sections import PromptContext, PromptParts
 from .tool_step import ToolStepCall, ToolStepHandler
 
 
@@ -32,12 +34,14 @@ class SessionGoalTools:
     @property
     def handler(self) -> ToolStepHandler:
         return ToolStepHandler(SESSION_GOAL_HANDLER, tool_names=SESSION_GOAL_TOOLS,
-                               local=True, execute=self.execute, repeatable_in_batch=True,
-                               system_guidance=self.system_guidance)
+                               local=True, execute=self.execute, repeatable_in_batch=True)
 
-    def system_guidance(self) -> tuple[str, str]:
+    def system_guidance(self, context: PromptContext) -> PromptParts:
+        if SESSION_GOAL_HANDLER not in context.handlers:
+            return PromptParts()
         prompt = self._prompts.get("conversation.goal.tool_guidance")
-        return prompt.render(blocked_after=MIN_BLOCKED_ROUNDS), prompt.version
+        block = replace(prompt, template=prompt.render(blocked_after=MIN_BLOCKED_ROUNDS))
+        return PromptParts(system=(block,))
 
     @property
     def capabilities(self):

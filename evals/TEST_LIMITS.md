@@ -18,7 +18,7 @@
 | [LongMemEval-S](LongMemEval-S/README.md) | 双方每题各 500,000 | 32,768，personalAgent 从模型配置读取 | 双方 16 个步骤，工具总次数不限，单题工具并发 1 | 传输等待 1,800 秒，单次 MCP 调用 90 秒。独立评分单次输出最多 256 token |
 | [LongDS](longDS/longds_suite.py) | 套件和 Harness 对照每题各 60,000,000。单题采集可显式指定任务额度 | 对照配置 32,768 | 双方每用户轮 40 个主决策。套件中 personalAgent 每轮 256 次工具调用，Harness 由原生工具配置控制 | 每用户轮 3,600 秒。独立评分每题 2,000,000 token，单次输出 32,768，单次请求默认 480 秒。[运行说明](../docs/evals/04-running-and-release.md#公开数据集运行) |
 | [Toolathlon](Toolathlon/DEPLOYMENT.md) | 工作区与 PDF 用例读取 `--model-env`，可用 `--model-budget` 覆盖。仓库示例为 2,000,000，缺项使用 Runtime 默认 32,000。独立对照套件的 personalAgent 为 8,000,000 | 按模型配置。DeepSeek 定向配置使用 32,768 | 工作区与 PDF 用例的仓库示例为 32 步、48 次工具调用，缺项为 8 步、12 次。独立对照套件的 personalAgent 为 64 步、128 次工具调用，官方 Agent 按上游配置 | 工作区、PDF 的 HTTP 等待分别为 210、600 秒。独立对照套件用例等待 1,200 秒。批量默认并行 2 个用例。[对话预算](../docs/evals/04-running-and-release.md#对话预算) · [对照配置](Toolathlon/compare/suite.py) |
-| [MS-Eval](MS-Eval/README.md) | 两边每题各 8,000,000 | 32,768，personalAgent 从模型配置读取 | 两边各 64 个主模型步骤，工具总次数不限，工具并发 1 | HTTP 或 SDK 等待 1,200 秒，MCP 调用 90 秒。评分使用上游确定性检查 |
+| [MS-Eval](MS-Eval/README.md) | 默认每题 8,000,000，personalAgent 选择 `--no-budget` 时不限累计 token | 32,768，personalAgent 从模型配置读取 | 默认每题 160 步，最多 2 个并发子会话。personalAgent 默认最多 4 次激活，`--no-budget` 移除主任务累计步数和激活次数上限。每次子激活仍限 64 步、300 万 token。每会话工具并发 1 | 每题等待 1,800 秒。MCP 调用 90 秒。personalAgent 最多并行 4 题，DSH 最多并行 3 题 |
 | [Agent Durability Lab](Agent-Durability-Lab/agents.py) | 用例未配置双方共用的累计额度。personalAgent 读取模型环境和 Runtime 配置 | 定向对照为 32,768 | 步骤、工具额度沿用各自 Runtime 配置 | 首次与恢复阶段各等待 120 秒 |
 | [DynaRev](DynaRev/agents.py) | personalAgent 每题 1,600,000。Harness 适配器未设对应总额 | Harness 32,768，personalAgent 读取模型配置 | personalAgent 100 个模型步骤、100 次工具调用、并发 1。双方浏览步骤按原题上限，邮轮用例为 100 | 两侧等待 600 秒，单次 MCP 调用 150 秒。浏览步骤由独立计数器执行 |
 | [Marathon](marathon/README.md) | 双方整题 600,000,000，用户轮之间检查。personalAgent 另有每用户轮 10,000,000 | Harness 32,768，personalAgent 读取模型配置 | 双方每用户轮 100 个模型步骤。personalAgent 每轮另有 100 次工具调用、并发 1 | 每轮 HTTP 或 SDK 请求等待 1,500 秒，personalAgent 的 Bash 轮次授权也使用 1,500 秒 |
@@ -28,6 +28,12 @@
 | [Galileo RAGBench](galileo_ragbench/runner.py) | 纯词法检索，无模型调用 | — | 每题默认返回 10 个候选（`--limit`） | 默认从 `covidqa/test` 抽 10 题，可用 `--num-queries` 调整 |
 
 ## 先更新文档再扩大预算
+
+MS-Eval 的 personalAgent 无预算插件复测仅移除 `budget`，用来观察共享限额对动态委派的影响。原 160 步、800 万累计 token 和 4 次激活不再生效。仍按每题 1,800 秒观察，单次输出和子任务限额不变。只在独立归档中运行。[复测规格](MS-Eval/README.md#移除预算插件复测)
+
+MS-Eval 的 personalAgent 动态角色验证沿用 DSH 的 50 道题。历史 DSH 有 14 题超过 64 步。为覆盖两名本地成员各 64 步并给主会话留出 32 步，将原 personalAgent 的 64 步调整为共享 160 步，等待从 1,200 秒调至 1,800 秒。累计仍为 800 万 token，两个成员各预留 300 万后主会话仍可使用 200 万。评测显式装配预算插件，按用户指定同时运行 4 题。独立记录实际停止原因。
+
+MS-Eval 扩展到 50 道 DSH 原题。前两次定向运行的会话树均耗尽 64 步，最近一次文件评分 37/37 时只用约 104 万 token，仍缺主会话答复。按 2 个子会话各 64 步加主会话 32 步估算，将整树共享额度提高到 160 步，等待提高到 1,800 秒，不给单个角色硬分配。保留 800 万累计 token 停止阈值和 32,768 单次输出限额。[运行守卫](MS-Eval/roles.mjs)在新步骤前检查累计用量，已发请求返回后计入实耗，可能超过阈值。三个独立任务并行，结果与历史预算分列。
 
 LongDS 的大原件失败任务重跑单独使用两侧相同的较大执行预算。取值、用例与预算扩大理由由[该批运行说明](../docs/evals/04-running-and-release.md#大原件与失败任务复跑)维护。
 

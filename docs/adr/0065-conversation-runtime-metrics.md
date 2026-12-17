@@ -10,7 +10,7 @@ Conversation 在 Journal 中拥有逻辑模型调用、尝试状态和费用。�
 
 ## 会话统计与跨框架口径
 
-对照 DeepSeek Harness `841f76d3c519` 的默认 Web 装配、`sessionStats` 和 `tokenUsage`，并单列可选统计页的派生量。两轮真实压缩对话中有两个主步骤、三个计费调用。原 Web 入口只能逐轮查询，尝试耗时无法表达含重试等待的主步骤耗时。[基线](../../.tmp/metrics-parity-20261202/before.json) · [上游统计定义](../../evals/agents/deepseek-harness/packages/session/session-stats/src/projection.ts) · [上游用量定义](../../evals/agents/deepseek-harness/packages/llm/token-meter/src/usage-projection.ts)
+对照 DeepSeek Harness `841f76d3c519` 的默认 Web 装配、`sessionStats` 和 `tokenUsage`，并单列可选统计页的派生量。两轮真实压缩对话中有两个主步骤、三个计费调用。原 Web 入口只能逐轮查询，尝试耗时无法表达含重试等待的主步骤耗时。〔1〕 · [上游统计定义](../../evals/agents/deepseek-harness/packages/session/session-stats/src/projection.ts) · [上游用量定义](../../evals/agents/deepseek-harness/packages/llm/token-meter/src/usage-projection.ts)
 
 | 需求 | 边界与判据 |
 | --- | --- |
@@ -21,18 +21,28 @@ Conversation 在 Journal 中拥有逻辑模型调用、尝试状态和费用。�
 
 各项公式由只读投影拥有。采集边界只补计算必需且源事实缺失的字段。若新汇总泄露审计、改变业务派发，或同一份输入在 Web 与离线产生不同结果，撤回相应入口。[上游统计面板](../../evals/agents/deepseek-harness/packages/experimental/client-ui-stats/src/client/stats-totals.ts)
 
-归档数量题的两个主步骤都收了完整 JSON，旧面板的 798 毫秒平均首 token 等待全来自辅助核验。原生主步骤采用现有 SDK 的流式聚合器采集首个有效增量及用量，仍将组装并校验完成的消息交给业务。容量检查与实际发送使用同一传输形式。定向真实模型用例须同时验证数字答案、主步骤的首 token 样本和原件复算，非流式历史样本保留未知。[数量题基线](../../.tmp/conversation-runtime-metrics-20261202/live-20a6f6d/summary.json)
+归档数量题的两个主步骤都收了完整 JSON，旧面板的 798 毫秒平均首 token 等待全来自辅助核验。原生主步骤采用现有 SDK 的流式聚合器采集首个有效增量及用量，仍将组装并校验完成的消息交给业务。容量检查与实际发送使用同一传输形式。定向真实模型用例须同时验证数字答案、主步骤的首 token 样本和原件复算，非流式历史样本保留未知。〔2〕
 
-完整响应到达后原件写入失败，也能证明传输已结束且已收到响应。两项计数应分别为一，传输失败次数为零，缺少原件的用量继续标为未知。[归档写入失败基线](../../.tmp/metrics-parity-20261202/receipt-before.json)
+完整响应到达后原件写入失败，也能证明传输已结束且已收到响应。两项计数应分别为一，传输失败次数为零，缺少原件的用量继续标为未知。〔3〕
 
-邮件回放中有三次模型请求了未声明的工具。Runtime 已向模型交付配对的拒绝结果，原采集位置却只覆盖七次调用中的四次。工具的逻辑区间须覆盖这种已处理的拒绝，从处理开始到拒绝结果就绪。其物理执行次数为零。用同一邮件重放验收七个区间，另用缺少时钟的历史归档确认不会补造耗时。[基线回放](../../.tmp/metrics-parity-20261202/tools/email-68aade1/admin-turn.json)
+邮件回放中有三次模型请求了未声明的工具。Runtime 已向模型交付配对的拒绝结果，原采集位置却只覆盖七次调用中的四次。工具的逻辑区间须覆盖这种已处理的拒绝，从处理开始到拒绝结果就绪。其物理执行次数为零。用同一邮件重放验收七个区间，另用缺少时钟的历史归档确认不会补造耗时。〔4〕
 
 下一请求原件可读且能够确认某次工具结果未纳入时，该结果对下一请求贡献零个字符。若原件缺失或关联不明确，字符数未知。用邮件的三个并行工具分别验证原请求、已知未纳入、缺少原件三种情况。
 
 若补充输入恰好与终态提交同时到达，Runtime 会先保留原步骤再尝试提交。按调用身份重复交付同一工具区间应当幂等，未结算区间只允许在原起点上补记结算，互相冲突的已结算事实应当拒绝。用同一邮件快照的重复提交验收此边界。
 
-跨轮对照另保留主步骤自身的累计输入、输出及缓存命中率。时间同时观察受理至终答、首个主步骤至末步关闭、各主步骤之间的空档，均使用可比较的起止记录。评测读取 Harness 费用时按上游重试事件切分尝试，同一尝试的重复结算只保留一次，另列独立压缩调用。[统计页的轮次汇总](../../evals/agents/deepseek-harness/packages/experimental/client-ui-stats/src/client/stats-aggregate.ts) · [用量验收样本](../../.tmp/metrics-parity-20261202/usage/acceptance.md)
+跨轮对照另保留主步骤自身的累计输入、输出及缓存命中率。时间同时观察受理至终答、首个主步骤至末步关闭、各主步骤之间的空档，均使用可比较的起止记录。评测读取 Harness 费用时按上游重试事件切分尝试，同一尝试的重复结算只保留一次，另列独立压缩调用。[统计页的轮次汇总](../../evals/agents/deepseek-harness/packages/experimental/client-ui-stats/src/client/stats-aggregate.ts) · 〔5〕
 
 ## 部署与撤回
 
 新部署使用空数据库及新的模型原件目录。旧运行归档保留为历史证据。固定样本上发现重复计费、越权读取或查询引发业务执行，即撤回对应发布，使用原版本及对应的原存储。读端指标由公式与已封存的输入重算。[定向验收记录](../optimization/completed/conversation-runtime-metrics.md)
+
+## 历史证据位置
+
+本工作区缺少以下原件。编号对应正文中的历史记录，路径相对仓库根目录。
+
+1. 基线　`.tmp/metrics-parity-20261202/before.json`
+2. 数量题基线　`.tmp/conversation-runtime-metrics-20261202/live-20a6f6d/summary.json`
+3. 归档写入失败基线　`.tmp/metrics-parity-20261202/receipt-before.json`
+4. 基线回放　`.tmp/metrics-parity-20261202/tools/email-68aade1/admin-turn.json`
+5. 用量验收样本　`.tmp/metrics-parity-20261202/usage/acceptance.md`

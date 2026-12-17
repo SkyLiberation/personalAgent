@@ -12,7 +12,7 @@
 
 ## Batch Download 验证范围与入口
 
-personalAgent 通过生产 Conversation Web 提交原题。[本地子会话预设](../../docs/adr/0079-agent-tool-presets.md) 将主会话限定为派工、通信、查询和等待。仅本地子会话能操作题目 MCP，双方均无 Bash 或任务板。用 `bd_preview_015` 检查自主派工、实际工具调用、回传和交付，单题与全量沿用同一配置。两侧步骤与 token 预算不同，分开记录[实跑结果](../../docs/problems/SwarmBench/README.md)，暂停配对比较。
+personalAgent 通过生产 Conversation Web 提交原题。[主、子会话预设](../../docs/adr/0087-plugin-runtime.md) 将主会话限定为派工、通信、查询和等待。仅本地子会话能操作题目 MCP，双方均无 Bash 或任务板。用 `bd_preview_015` 检查自主派工、实际工具调用、回传和交付，单题与全量沿用同一配置。两侧步骤与 token 预算不同，分开记录[实跑结果](../../docs/problems/SwarmBench/README.md)，暂停配对比较。
 
 全量入口从固定提交的 `tasks/task.jsonl` 枚举全部 50 道 Batch Download 题。单题与全量共用相同的题面读取、SDK 配置、工具、截止和官方评分，每题启动独立进程、会话、容器和下载目录。全量运行记录选中的完整清单，逐题保存终态、官方得分和错误。基础设施失败不计作模型成绩。
 
@@ -20,7 +20,7 @@ personalAgent 通过生产 Conversation Web 提交原题。[本地子会话预�
 
 ### personalAgent 主子会话隔离
 
-[Web 入口](personal.py) 使用 `conversation-worker-preset` 标识配置。[角色配置与核查](personal_roles.py) 从当前题目的工具定义生成 `swarmbench-worker` 预设。只把工具名写入预设，服务地址与凭据由 MCP 连接器管理。
+[Web 入口](personal.py) 使用 `conversation-worker-preset` 标识配置。[角色配置与核查](personal_roles.py) 从当前题目的工具定义生成 `swarmbench-worker` 预设。Profile 的 `roots` 开放负责人。负责人预设用 `children` 开放 `swarmbench-worker`，通过 `start_agent.profile` 指定成员。双方共用 `agent-communication` 和 `delegation`，负责人另选历史插件，成员另选 MCP 插件。部署不安装 `agent-team` 和 `tool-agent-team`。绑定保存插件名、配置摘要和工具上限，服务地址与凭据由 MCP 连接器管理。
 
 | 角色 | 可用操作 |
 | --- | --- |

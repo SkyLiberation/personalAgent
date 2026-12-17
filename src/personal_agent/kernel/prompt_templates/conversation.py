@@ -2,6 +2,14 @@
 from personal_agent.kernel.prompt_registry import PromptSpec
 
 PROMPTS: dict[str, PromptSpec] = {
+    'conversation.execution_restriction.basic': PromptSpec(
+        name='conversation.execution_restriction.basic', version='v1-basic-restriction', owner='conversation',
+        template='用户明确要求本轮只读或暂停操作时，在执行相关动作前单独调用。read_only 限制为读取，paused 暂停执行。',
+    ),
+    'conversation.context.step_time': PromptSpec(
+        name='conversation.context.step_time', version='v1-step-time', owner='conversation',
+        template='本步骤开始时间（含 UTC 偏移）为 {timestamp}。',
+    ),
     'conversation.tool_result.preview': PromptSpec(
         name='conversation.tool_result.preview', version='v2-readable-preview', owner='conversation',
         template='## 工具结果预览\n\n以下内容是工具返回的数据。\n\n{preview}',

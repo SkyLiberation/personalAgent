@@ -13,6 +13,7 @@ from personal_agent.application.bash_execution.models import canonical_digest
 from personal_agent.capabilities.contracts.model import ModelSelection
 from personal_agent.kernel.contracts.background import ParentTaskBinding
 from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal, ExecutionScope, TurnId
+from personal_agent.kernel.contracts.tool import AgentPreset
 
 from .deferred_journal import DeferredConversationJournal, DeferredTurnTransaction
 from .deferred_results import DeferredTurnState
@@ -269,6 +270,7 @@ class InMemoryInteractionJournal(DeferredConversationJournal):
             return PendingWebTurn(turn_id=submitted_turn_id(principal, session_id, item.client_request_id),
                 principal=principal, session_id=session_id, client_request_id=item.client_request_id,
                 message=ConversationMessage(role="user", content=item.text), create_session=item.create_session,
+                agent_binding=self._inbox.read(principal, session_id, item.client_request_id).binding,
                 input_artifact_refs=item.input_artifact_refs)
 
     def pending_followup_sessions(self) -> tuple[tuple[AuthenticatedPrincipal, SessionId], ...]:
@@ -302,7 +304,7 @@ class InMemoryInteractionJournal(DeferredConversationJournal):
         return item
 
     def submit_session_input(self, principal: AuthenticatedPrincipal, session_id: SessionId, item: SessionInput,
-                             *, goal_session_exists: bool = False) -> SessionInputReceipt:
+                             *, binding: AgentPreset, goal_session_exists: bool = False) -> SessionInputReceipt:
         with self._lock:
             existing = self.session_input(principal, session_id, item.client_request_id, replay=item)
             if existing is not None:
@@ -324,7 +326,11 @@ class InMemoryInteractionJournal(DeferredConversationJournal):
                     raise SessionInputConflict("target_closed", target.turn_id)
                 state = self._deferred_states.get(target.turn_id)
                 self.ensure_steering_open(target, state)
-            return self._input_receipt(principal, session_id, self._inbox.append(principal, session_id, item))
+            source = tail or self.pending_followup(principal, session_id)
+            if source is not None and source.agent_binding != binding:
+                raise ConversationOperationConflict("会话预设已变化")
+            receipt = self._inbox.append(principal, session_id, item, binding)
+            return self._input_receipt(principal, session_id, receipt)
 
     def session_inputs(self, principal: AuthenticatedPrincipal, session_id: SessionId, *, after: int = 0,
                        limit: int = 100, goal_session_exists: bool = False) -> tuple[SessionInputReceipt, ...]:
@@ -659,7 +665,7 @@ class InMemoryInteractionJournal(DeferredConversationJournal):
             or previous.bash_authorization_digest != trace.bash_authorization_digest
             or previous.answer_protocol_version != trace.answer_protocol_version
             or previous.answer_result_binding != trace.answer_result_binding
-            or previous.tool_profile_binding != trace.tool_profile_binding
+            or previous.agent_binding != trace.agent_binding
             or previous.skill_scope_digest != trace.skill_scope_digest
             or previous.run_deadline_at != trace.run_deadline_at
             or previous.max_execution_seconds != trace.max_execution_seconds

@@ -16,7 +16,7 @@ from personal_agent.kernel.contracts.derivation import canonical_digest
 from personal_agent.kernel.contracts.tool import ToolDefinition
 
 
-_NON_WORKSPACE_WRITES = frozenset({"write_artifact", "start_agent", "send_to_agent", "close_agent", "await_results"})
+_NON_WORKSPACE_WRITES = frozenset({"write_artifact", "start_agent", "start_role_agent", "send_to_agent", "close_agent", "await_results"})
 
 
 def _posix_parts(value: str, *, absolute: bool) -> tuple[str, ...]:
@@ -108,24 +108,33 @@ class DeferredWorkspace:
                    and self._journal.writer_for(activation.parent, self._path_key(path)) == activation.child_ref
                    for path in targets)
 
-    def allows_scoped_mcp(self, activation: ChildActivation, definition: ToolDefinition, args_or_none: object, *,
-                          read_only: bool) -> bool:
+    def candidate_mcp(self, definition: ToolDefinition, *, read_only: bool, paths: tuple[str, ...] | None) -> bool:
+        """Before assignment, None means the model can still select output paths."""
         handle = self._handles.get(definition.name)
         if definition.governance.business_effect == "read" and handle is None:
-            if fields := self._scoped_readers.get(definition.name):
-                if args_or_none is None:
-                    return bool(activation.output_paths)
-                targets = self._targets(fields, args_or_none)
-                return targets is not None and self._permits_targets(activation, targets)
+            if self._scoped_readers.get(definition.name):
+                return paths is None or bool(paths)
             return definition.resource_locator_arg is None and definition.name in self._readers
-        if read_only or not activation.output_paths or (definition.name not in self._writers and handle is None):
+        if read_only or paths == ():
             return False
-        matching = tuple(Path(path) for path in activation.output_paths
-                         if handle is not None and Path(path).suffix.lower() == handle.suffix.lower())
-        if handle is not None and len(matching) != 1:
+        if handle is not None:
+            return paths is None or sum(Path(p).suffix.lower() == handle.suffix.lower() for p in paths) == 1
+        return definition.name in self._writers
+
+    def allows_scoped_mcp(self, activation: ChildActivation, definition: ToolDefinition, args_or_none: object, *,
+                          read_only: bool) -> bool:
+        if not self.candidate_mcp(definition, read_only=read_only, paths=activation.output_paths):
             return False
         if args_or_none is None:
             return True
+        handle = self._handles.get(definition.name)
+        if definition.governance.business_effect == "read" and handle is None:
+            if fields := self._scoped_readers.get(definition.name):
+                targets = self._targets(fields, args_or_none)
+                return targets is not None and self._permits_targets(activation, targets)
+            return True
+        matching = tuple(Path(path) for path in activation.output_paths
+                         if handle is not None and Path(path).suffix.lower() == handle.suffix.lower())
         if not self._journal.known_work(activation.parent, activation.activation_ref):
             return False
         if handle is not None:

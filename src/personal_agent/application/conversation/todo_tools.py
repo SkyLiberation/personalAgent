@@ -102,23 +102,25 @@ def _reading_copy(todo: TodoSnapshot, trace: InteractionTrace, artifacts: Intera
         source_artifact_refs=(), evidence_refs=())
 
 
-def todo_write_tool(prompts: PromptCatalog, artifacts: InteractionArtifactPort | None = None) -> ControlTool:
+def todo_write_tool(prompts: PromptCatalog, artifacts: InteractionArtifactPort | None, history: TaskHistorySource) -> ControlTool:
     def reject(call: ControlToolCall, reason: str) -> ControlToolResult:
         return ControlToolResult(feedback=DecisionFeedback(action_id=call.call_id, reason_code=f"todo_{reason}",
             message=prompts.get(f"conversation.todo.{reason}").template, repairable_fields=("todos",)))
 
     def settle(call: ControlToolCall, context: ControlToolContext) -> ControlToolResult:
         trace = context.trace
+        current = todo_for_turn(trace, history)
+        bound = context.composition.todo_ref if context.composition is not None else None
         try:
             todo = replace_todos(cast(TodoWriteArguments, call.arguments), task_turn_id=_todo_task_id(trace),
-                                 writer_turn_id=trace.turn_id, current=context.todo, bound=context.bound_todo)
+                                 writer_turn_id=trace.turn_id, current=current, bound=bound)
         except TodoWriteRefused as failure:
             return reject(call, failure.reason)
-        if todo is not context.todo and sum(len(item.content) for item in todo.items) > _INLINE_CONTENT_CHARS:
+        if todo is not current and sum(len(item.content) for item in todo.items) > _INLINE_CONTENT_CHARS:
             if artifacts is None:
                 return reject(call, "reading_copy_unavailable")
             todo = todo.model_copy(update={"artifact_ref": _reading_copy(todo, trace, artifacts)})
-        return ControlToolResult(todo=todo,
+        return ControlToolResult(change=todo,
             disposition=ModelCallDisposition(call_id=call.call_id, operation="todo_write", status="accepted",
                                              todo_ref=todo.ref))
 

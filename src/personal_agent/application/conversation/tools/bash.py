@@ -15,7 +15,7 @@ from personal_agent.kernel.contracts.scope import ExecutionScope
 from personal_agent.kernel.prompt_registry import PromptCatalog
 
 from ..bash_authorization import delegated_bash_parent, require_bash_authorization
-from ..budget import ConversationBudget, execution_budget
+from ..budget import execution_available, execution_budget
 from ..durable_tools import (
     DurableToolPolicy,
     admission_fields,
@@ -83,7 +83,7 @@ class BashPolicy(DurableToolPolicy):
         elif (self._authorization is not None or trace.principal != self._profile.authorized_principal
               or trace.deployment_digest != self._profile.deployment_digest):
             return False
-        return ConversationBudget.execution_available(trace, budget)
+        return execution_available(trace, budget)
 
     def dispatch_rejection(self, trace: InteractionTrace, action_id: str) -> dict[str, object] | None:
         if not self._available and not self.can_read_existing_execution(trace, action_id):
@@ -104,6 +104,8 @@ class BashPolicy(DurableToolPolicy):
         if not self._available:
             raise PermissionError(self._prompts.render("bash_execution.sandbox_unavailable"))
         args = BashArgs.model_validate(call.action.arguments, context=self._prompts)
+        if args.run_in_background and self._jobs is None:
+            raise PermissionError(self._prompts.render("bash_execution.background.denied"))
         trace = self._journal.get(call.scope.turn_id)
         if trace is None:
             raise ConversationOperationConflict("Bash action requires a current conversation run")

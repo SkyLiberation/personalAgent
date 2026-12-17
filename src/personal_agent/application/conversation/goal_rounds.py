@@ -1,0 +1,108 @@
+"""Goal-owned round preparation, freshness and terminal receipt replay."""
+
+import json
+from dataclasses import dataclass, replace
+from hashlib import sha256
+from typing import Literal
+
+from personal_agent.kernel.contracts.background import ParentTaskBinding
+from personal_agent.kernel.contracts.resource import ResourceRef
+from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal, SessionId
+from personal_agent.kernel.prompt_registry import PromptCatalog, PromptSpec
+
+from .errors import ConversationOperationConflict
+from .journal import InMemoryInteractionJournal
+from .models import DecisionFeedback, InteractionTrace, ToolCallProposal
+from .session_goal import GoalRoundSource, SessionGoalService, reports_goal_status
+from .turn_policy import StopTurn
+
+
+@dataclass(frozen=True, slots=True)
+class RoundInput:
+    source: GoalRoundSource
+    binding: ParentTaskBinding | None
+    instruction: str
+    attachments: tuple[ResourceRef, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class GoalRounds:
+    goals: SessionGoalService | None
+    prompts: PromptCatalog
+
+    @staticmethod
+    def turn_id(principal: AuthenticatedPrincipal, session_id: SessionId, source: GoalRoundSource) -> str:
+        identity = json.dumps([principal.principal_id, session_id, source.goal_id, source.round_number])
+        return f"turn_goal_{sha256(identity.encode()).hexdigest()[:24]}"
+
+    def prepare(self, principal: AuthenticatedPrincipal, session_id: SessionId, journal: InMemoryInteractionJournal,
+                tail: InteractionTrace | None, job_origin: ParentTaskBinding | None, *, jobs_enabled: bool) -> RoundInput | None:
+        if self.goals is None:
+            raise PermissionError("此会话未装配 Goal 续轮")
+        source = self.goals.next_round(principal, session_id,
+            job_origin_turn=job_origin.turn_id if job_origin is not None else None)
+        if source is None:
+            return None
+        job_source_id = self.goals.definition_turn(principal, session_id, source.goal_id)
+        binding = (ParentTaskBinding(principal=principal, session_id=session_id, turn_id=job_source_id)
+                   if job_source_id is not None and jobs_enabled else None)
+        if job_origin is not None and job_origin != binding:
+            return None
+        instruction = self.prompts.render("conversation.goal.round", goal=source.model_dump_json())
+        if binding is not None and journal.has_pending_job_work(binding):
+            instruction += "\n" + self.prompts.render("conversation.goal.job_results")
+        input_source = tail
+        if tail is not None and tail.job_result is not None:
+            input_source = next((item for item in reversed(journal.session_runs(
+                principal=principal, session_id=session_id,
+            )) if item.job_result is None), None)
+        return RoundInput(source, binding, instruction, input_source.input_artifact_refs if input_source else ())
+
+    def inheritance(self, principal: AuthenticatedPrincipal, session_id: SessionId, source: GoalRoundSource,
+                    tail: InteractionTrace | None, journal: InMemoryInteractionJournal) -> tuple[bool, str | None]:
+        if self.goals is None:
+            raise PermissionError("此会话未装配 Goal 续轮")
+        origin_id = self.goals.creation_turn(principal, session_id, source.goal_id)
+        origin = journal.get(origin_id) if origin_id is not None else None
+        read_only = any(item is not None and item.job_result is None and "read_only" in item.execution_restrictions
+                        for item in (origin, tail))
+        command = None
+        if tail is None and source.round_number == 1:
+            command = self.goals.creation_command(principal, session_id, source.goal_id)
+            if command is None:
+                raise ConversationOperationConflict("空会话的首个 Goal 轮次缺少用户创建命令")
+        return read_only, command
+
+    def check(self, trace: InteractionTrace) -> Literal["active", "wrapup"] | StopTurn:
+        source = trace.goal_round
+        if source is None:
+            return "active"
+        if self.goals is not None and trace.source_platform == "web":
+            if self.goals.round_is_current(trace.principal, trace.session_id, source):
+                return "active"
+            if self.goals.wrapup_allowed(trace.principal, trace.session_id, source, trace.turn_id):
+                return "wrapup"
+        message = self.prompts.get("conversation.goal.round_superseded").template
+        pending = next((record for record in reversed(trace.responded_steps) if not record.consumed), None)
+        feedback = None
+        if pending is not None and pending.assistant is not None and pending.assistant.call_ids:
+            feedback = DecisionFeedback(action_id="goal_round", reason_code="goal_round_superseded",
+                                        message=message, disposition="fail_closed")
+        return StopTurn(message, feedback)
+
+    def dispatch_feedback(self, trace: InteractionTrace, action: ToolCallProposal) -> DecisionFeedback | None:
+        gate = self.check(trace)
+        # A terminal update may have committed before its receipt. The owner checks exact replay.
+        if gate == "active" or (gate == "wrapup" and reports_goal_status(trace, action.tool_name)):
+            return None
+        return DecisionFeedback(action_id=action.action_id, action_name=action.tool_name,
+            reason_code="goal_round_inactive", message=self.prompts.get("conversation.goal.round_superseded").template)
+
+    def wrapup_notice(self, trace: InteractionTrace) -> PromptSpec | None:
+        if self.goals is None or trace.goal_round is None:
+            raise ValueError("目标收尾必须绑定当前目标服务和轮次")
+        goal = self.goals.get(trace.principal, trace.session_id).goal
+        if goal is None or goal.id != trace.goal_round.goal_id:
+            return None
+        spec = self.prompts.get("conversation.goal.wrapup")
+        return replace(spec, template=spec.render(goal=goal.model_dump_json(by_alias=True)))

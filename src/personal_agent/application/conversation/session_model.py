@@ -7,7 +7,7 @@ from typing import Literal, Protocol
 from pydantic import BaseModel, ConfigDict, Field
 
 from personal_agent.capabilities.contracts.model import (
-    ModelDispatchRoute, ModelRouteOption, ModelSelection, ModelSelectionUnavailable, SessionModelCatalog,
+    ModelDispatchRoute, ModelRouteOption, ModelSelection, ModelSelectionUnavailable, ModelCatalog,
 )
 from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal, SessionId
 
@@ -101,7 +101,7 @@ def _current_step(traces: Iterable[InteractionTrace]) -> CurrentStepModel | None
 
 
 class SessionModels:
-    def __init__(self, store: SessionModelPort, catalog: SessionModelCatalog,
+    def __init__(self, store: SessionModelPort, catalog: ModelCatalog,
                  authorize: Callable[[AuthenticatedPrincipal], None]) -> None:
         self._store = store
         self._catalog = catalog
@@ -119,7 +119,7 @@ class SessionModels:
         return SessionModelView(
             revision=choice.revision, selection=choice.selection,
             next_selection=choice.selection or self._catalog.default_selection(principal),
-            options=self._catalog.options(principal), current_step=_current_step(facts.trace_history),
+            options=self._catalog.list_models(principal), current_step=_current_step(facts.trace_history),
             last_dispatched=next((dispatched for trace in facts.trace_history
                                   if (dispatched := latest_model_dispatch(trace)) is not None), None),
         )
@@ -130,7 +130,7 @@ class SessionModels:
 
         def check() -> None:
             try:
-                self._catalog.validate_selection(request.selection, principal=principal)
+                self._catalog.resolve_model_info(request.selection, principal=principal)
             except ModelSelectionUnavailable as error:
                 raise SessionModelUnavailable(str(error)) from error
 

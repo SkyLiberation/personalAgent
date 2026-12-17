@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import Any, Callable, Generic
 
 from personal_agent.capabilities.contracts.model import (
@@ -13,8 +12,6 @@ from personal_agent.capabilities.contracts.model import (
     ModelInvocationGrant,
     ModelInvocationContinuation,
     ModelResponseSink,
-    SkillActivationDecision,
-    SkillContextGrant,
     StructuredModelClient,
     StructuredModelRequest,
     StructuredModelResponse,
@@ -26,14 +23,6 @@ class ModelInvocationDenied(PermissionError):
     def __init__(self, denial: ModelInvocationDenial) -> None:
         super().__init__(denial.message)
         self.denial = denial
-
-
-@dataclass(frozen=True, slots=True)
-class ModelInvocationAudit:
-    intent: ModelCallIntent
-    skill_decision: SkillActivationDecision
-    skill_context_grant: SkillContextGrant
-    invocation_grant: ModelInvocationGrant
 
 
 class ModelInvocationAdmission:
@@ -117,7 +106,6 @@ class GovernedModelClient(Generic[StructuredOutputT]):
         self.provider = provider
         self.model = model
         self._admission = admission or ModelInvocationAdmission()
-        self.last_audit: ModelInvocationAudit | None = None
 
     @property
     def transport(self) -> StructuredModelClient:
@@ -134,18 +122,10 @@ class GovernedModelClient(Generic[StructuredOutputT]):
         *,
         response_sink: ModelResponseSink | None = None,
         continuation: ModelInvocationContinuation | None = None,
-        before_send: Callable[[], None] | None = None,
+        before_send: Callable[[ModelCapacityCheck | None], None] | None = None,
     ) -> StructuredModelResponse[StructuredOutputT]:
         intent = model_call_intent(request, continuation.invocation_id if continuation else None)
-        skill_decision = SkillActivationDecision(
-            call_id=intent.call_id,
-            reason_codes=("no_contextual_skill_required",),
-        )
-        skill_grant = SkillContextGrant(call_id=intent.call_id)
         grant = self._admission.grant(intent, provider=self.provider, model=self.model)
-        self.last_audit = ModelInvocationAudit(
-            intent, skill_decision, skill_grant, grant
-        )
         response = self._delegate.generate(
             request, response_sink=response_sink, continuation=continuation,
             before_send=before_send,
@@ -158,6 +138,5 @@ class GovernedModelClient(Generic[StructuredOutputT]):
 __all__ = [
     "GovernedModelClient",
     "ModelInvocationAdmission",
-    "ModelInvocationAudit",
     "ModelInvocationDenied",
 ]

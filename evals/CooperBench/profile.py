@@ -14,7 +14,9 @@ ACTIVE_MEMBERS = 4
 ACTIVATIONS = 64
 
 
-def limits():
+def limits(*, personal: bool):
+    if not personal:
+        return {"output_tokens": OUTPUT_LIMIT, "timeout_seconds": TIMEOUT}
     return {"team": ROOT.model_dump(), "member": MEMBER.model_dump(), "active_members": ACTIVE_MEMBERS,
             "activations": ACTIVATIONS, "accounting": "reserve_member_allowance_then_charge_actual",
             "output_tokens": OUTPUT_LIMIT, "timeout_seconds": TIMEOUT}

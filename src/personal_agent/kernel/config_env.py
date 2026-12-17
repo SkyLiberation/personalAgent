@@ -17,7 +17,6 @@ from personal_agent.kernel.config_models import (
     DEFAULT_GENERATIVE_MODEL,
     DEFAULT_WEB_ORIGINS,
     DeferredWorkConfig,
-    EnterpriseKnowledgeConfig,
     FeishuConfig,
     FirecrawlConfig,
     GPTResearcherA2AConfig,
@@ -28,7 +27,7 @@ from personal_agent.kernel.config_models import (
     MCPToolConfig,
     ModelCapacityConfig,
     OpenAIConfig,
-    PluginProfile,
+    Profile,
     PolicyConfig,
     SessionModelRouteConfig,
     SkillScopesConfig,
@@ -98,11 +97,13 @@ def settings_from_env(settings_cls: type):
     openai_provider, openai_extra_body = generation_binding(
         "OPENAI_PROVIDER", "OPENAI_EXTRA_BODY", openai_base_url, openai_model)
     tool_call_limit = os.getenv("PERSONAL_AGENT_INTERACTION_MAX_TOOL_CALLS", "12").strip().lower()
+    if "PERSONAL_AGENT_PLUGINS" in os.environ:
+        raise ValueError("请使用 PERSONAL_AGENT_PROFILE 声明插件组合")
     return settings_cls(
         answer_result=AnswerResultConfig.model_validate_json(
             os.getenv("PERSONAL_AGENT_ANSWER_RESULT", '{}')
         ),
-        plugins=PluginProfile.model_validate_json(os.getenv("PERSONAL_AGENT_PLUGINS", "{}")),
+        profile=Profile.model_validate_json(os.getenv("PERSONAL_AGENT_PROFILE", "{}")),
         conversation_tools=ConversationToolProfile.model_validate_json(
             os.getenv("PERSONAL_AGENT_CONVERSATION_TOOLS", '{}')
         ),
@@ -278,25 +279,6 @@ def settings_from_env(settings_cls: type):
             sample_rate=float(os.getenv("PERSONAL_AGENT_TRACE_SAMPLE_RATE", "1.0")),
         ),
         mcp=_mcp_config_from_env(),
-        enterprise_knowledge=EnterpriseKnowledgeConfig(
-            raw_roots=tuple(
-                Path(item)
-                for item in _parse_csv(
-                    os.getenv(
-                        "PERSONAL_AGENT_ENTERPRISE_KNOWLEDGE_RAW_ROOTS",
-                        "D:/mySoft/workspace/personalWiki/raw",
-                    )
-                )
-            ),
-            raw_file_globs=_parse_csv(
-                os.getenv("PERSONAL_AGENT_ENTERPRISE_KNOWLEDGE_RAW_GLOBS", "*.md")
-            ),
-            raw_max_file_bytes=int(
-                os.getenv(
-                    "PERSONAL_AGENT_ENTERPRISE_KNOWLEDGE_RAW_MAX_FILE_BYTES", "2000000"
-                )
-            ),
-        ),
         policy=PolicyConfig(
             deny_users=_parse_csv(os.getenv("PERSONAL_AGENT_POLICY_DENY_USERS", "")),
             allow_users=_parse_csv(os.getenv("PERSONAL_AGENT_POLICY_ALLOW_USERS", "")),
@@ -506,7 +488,6 @@ def _github_mcp_tool_config(server_id: str, remote_name: str) -> MCPToolConfig:
         raise ValueError("The GitHub preset accepts only its declared read tools.")
     return MCPToolConfig(
         remote_name=remote_name,
-        business_role="enterprise_knowledge_search",
         semantic_domains=capability.get("semantic_domains", ("codebase",)),
         resource_types=capability.get("resource_types", ("repository",)),
         operations=capability.get("operations", ("search",)),
@@ -606,7 +587,6 @@ def _notion_mcp_tool_config(server_id: str, remote_name: str) -> MCPToolConfig:
         raise ValueError("The Notion preset accepts only its declared read tools.")
     return MCPToolConfig(
         remote_name=remote_name,
-        business_role="enterprise_knowledge_search",
         semantic_domains=capability.get("semantic_domains", ("personal_knowledge",)),
         resource_types=capability.get("resource_types", ("page",)),
         operations=capability.get("operations", ("search",)),

@@ -7,12 +7,15 @@ import re
 import stat
 import subprocess
 from collections.abc import Iterator
+from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
 from pydantic import BaseModel, Field, ValidationError
 
+from personal_agent.application.conversation.contributions import ParentServices
 from personal_agent.application.conversation.journal import InMemoryInteractionJournal
 from personal_agent.application.conversation.workspace_changes import (
+    WORKSPACE_CHANGES,
     Outcome,
     WorkspaceChange,
     WorkspaceChangeBinding,
@@ -20,7 +23,10 @@ from personal_agent.application.conversation.workspace_changes import (
     change_paths,
 )
 from personal_agent.application.workspace.sandbox import WorkspaceDirectoryBinding
+from personal_agent.capabilities.tool_hooks import ToolStages
 from personal_agent.governance.gateway import ToolAuditSink, ToolGateway
+from personal_agent.governance.tool_policies import ToolLimits
+from personal_agent.governance.tool_registry import ToolRegistry
 from personal_agent.kernel.config import Settings
 from personal_agent.kernel.config_models import MCPServerConfig
 from personal_agent.kernel.contracts.derivation import canonical_digest
@@ -28,7 +34,10 @@ from personal_agent.kernel.contracts.policy import PolicyEvaluator
 from personal_agent.kernel.contracts.scope import ExecutionScope
 from personal_agent.kernel.contracts.tool import ToolBindingIdentity, ToolDefinition
 from personal_agent.kernel.contracts.tool_origin import ModelToolOrigin
-from personal_agent.kernel.contracts.tool_runtime import ApprovedToolDispatch, ToolGatewayContext
+from personal_agent.kernel.contracts.tool_runtime import (
+    ApprovedToolDispatch,
+    ToolGatewayContext,
+)
 from personal_agent.kernel.mcp_names import mcp_tool_name
 from personal_agent.kernel.observability import PolicyDecisionRecorder
 from personal_agent.kernel.prompt_registry import PromptCatalog
@@ -193,16 +202,21 @@ def _host_component(part: str) -> bool:
     )
 
 
+@dataclass(frozen=True, slots=True)
+class WorkspaceOperations:
+    approval: WorkspaceChangeBinding
+    source: MCPToolSource
+    bindings: dict[str, ToolBindingIdentity]
+    directory: WorkspaceDirectoryBinding
+
+
 def workspace_changes(
     settings: Settings, mcp_sources: tuple[MCPToolSource, ...], *,
-    sandbox: WorkspaceSandbox,
-    policy: PolicyEvaluator, decisions: PolicyDecisionRecorder, audit: ToolAuditSink,
-    journal: InMemoryInteractionJournal, prompts: PromptCatalog,
-) -> Iterator[WorkspaceChangeService | None]:
+    sandbox: WorkspaceSandbox, prompts: PromptCatalog,
+) -> WorkspaceOperations | None:
     binding = sandbox.approval_binding
-    if binding is None:
-        yield None
-        return
+    if binding is None or "workspace" not in settings.root_plugins:
+        return None
     directory = binding.directory
     if directory is None or directory.access != "approval":
         raise ValueError("工作区变更要求逐项批准的部署目录")
@@ -241,17 +255,28 @@ def workspace_changes(
                            for kind, identity in bindings.items()},
         }),
     )
+    return WorkspaceOperations(approval, source, bindings, directory)
+
+
+def workspace_tools(
+    operations: WorkspaceOperations | None, sandbox: WorkspaceSandbox,
+    registry: ToolRegistry, stages: ToolStages, limits: ToolLimits,
+    policy: PolicyEvaluator, decisions: PolicyDecisionRecorder, audit: ToolAuditSink,
+    journal: InMemoryInteractionJournal, prompts: PromptCatalog,
+) -> Iterator[PluginContribution]:
+    if operations is None:
+        yield PluginContribution()
+        return
     gateway = ToolGateway(
+        stages=stages, limits=limits, current=lambda _: registry.allows(WORKSPACE_CHANGES),
         policy_engine=policy, policy_decisions=decisions, audit_sink=audit, prompts=prompts,
     )
     try:
-        port = _WorkspaceToolPort(gateway, source, bindings, prompts, directory)
-        yield WorkspaceChangeService(approval, port, journal, sandbox.policies)
+        port = _WorkspaceToolPort(gateway, operations.source, operations.bindings, prompts, operations.directory)
+        service = WorkspaceChangeService(operations.approval, port, journal, sandbox.policies)
+        yield PluginContribution(
+            local=((service.tool_handler(prompts), (("workspace_changes", service.tool_capability),)),),
+            parent=ParentServices(workspace_changes=service),
+        )
     finally:
         gateway.close()
-
-
-def workspace_tools(service: WorkspaceChangeService | None, prompts: PromptCatalog) -> PluginContribution:
-    if service is None:
-        return PluginContribution()
-    return PluginContribution(local=((service.tool_handler(prompts), (("workspace_changes", service.tool_capability),)),))

@@ -19,12 +19,14 @@ from .models import (
     InteractionTrace,
     ModelCallDisposition,
     RequestClarificationArguments,
+    BasicRestrictionArguments,
     RestrictExecutionArguments,
+    TurnContextComposition,
 )
 from .errors import ConversationOperationConflict
 from .user_questions import UserQuestion
 from .plan_mode import PlanModeState, enter_natural_plan_mode
-from .todo import TodoSnapshot, TodoVersionRef
+from .todo import TodoSnapshot
 
 CLARIFICATION_TOOL = "control_request_clarification"
 
@@ -41,8 +43,7 @@ class ControlToolCall:
 @dataclass(frozen=True, slots=True)
 class ControlToolContext:
     trace: InteractionTrace
-    todo: TodoSnapshot | None
-    bound_todo: TodoVersionRef | None
+    composition: TurnContextComposition | None
     step_no: int
     has_business_calls: bool
 
@@ -51,9 +52,29 @@ class ControlToolContext:
 class ControlToolResult:
     disposition: ModelCallDisposition | None = None
     feedback: DecisionFeedback | None = None
-    question: UserQuestion | None = None
-    plan_mode: PlanModeState | None = None
-    todo: TodoSnapshot | None = None
+    change: UserQuestion | PlanModeState | TodoSnapshot | None = None
+
+    def __post_init__(self) -> None:
+        if (self.disposition is None) == (self.feedback is None):
+            raise ValueError("控制调用必须且只能返回处置或拒绝反馈")
+        if self.change is not None and self.disposition is None:
+            raise ValueError("拒绝的控制调用不能改变会话状态")
+
+    @property
+    def suspends(self) -> bool:
+        return isinstance(self.change, UserQuestion)
+
+    def project(self, prior: InteractionTrace) -> InteractionTrace:
+        """Only declared control facts can change. The writer validates the complete revision."""
+        change = self.change
+        if isinstance(change, UserQuestion):
+            return prior.model_copy(update={"questions": (*prior.questions, change)})
+        if isinstance(change, PlanModeState):
+            return prior.model_copy(update={"plan_mode": change})
+        if isinstance(change, TodoSnapshot):
+            if change != prior.todo and change.ref.writer_turn_id == prior.turn_id:
+                return prior.model_copy(update={"todo_revisions": (*prior.todo_revisions, change)})
+        return prior
 
 
 @dataclass(frozen=True, slots=True)
@@ -61,7 +82,8 @@ class ControlTool:
     definition: ModelActionDefinition
     arguments_type: type[BaseModel]
     settle: Callable[[ControlToolCall, ControlToolContext], ControlToolResult]
-    review_in_order: Callable[[BaseModel], bool] | None = None
+    review_in_order: bool = False
+    unavailable: Callable[[ControlToolCall], DecisionFeedback] | None = None
     planning_safe: bool = True
     available_in_job: bool = False
     available_when: Callable[[InteractionTrace], bool] | None = None
@@ -82,7 +104,7 @@ class ControlTool:
         arguments = self.arguments_type.model_validate(payload)
         return ControlToolCall(
             call_id, self.definition.name, self.key, arguments,
-            self.review_in_order is not None and self.review_in_order(arguments),
+            self.review_in_order,
         )
 
 
@@ -103,19 +125,24 @@ def clarification_tool(prompts: PromptCatalog, can_ask: Callable[[InteractionTra
         arguments = cast(RequestClarificationArguments, call.arguments)
         return ControlToolResult(
             disposition=ModelCallDisposition(call_id=call.call_id, operation="request_clarification", status="accepted"),
-            question=UserQuestion(call_id=call.call_id, step_no=context.step_no, question=arguments.question),
+            change=UserQuestion(call_id=call.call_id, step_no=context.step_no, question=arguments.question),
         )
 
     return ControlTool(control_definition(
         CLARIFICATION_TOOL, "request_clarification", prompts.get("conversation.clarification.description").template,
         RequestClarificationArguments.model_json_schema(),
         failure="provider_action_clarification_payload_invalid", exclusive=True,
-    ), RequestClarificationArguments, settle, available_when=can_ask)
+    ), RequestClarificationArguments, settle, available_when=can_ask,
+        unavailable=lambda call: DecisionFeedback(action_id=call.call_id, action_name=call.name,
+            reason_code="question_channel_unavailable", message="当前渠道无法接收该问题的答复。"))
 
 
-def restriction_tool(prompts: PromptCatalog) -> ControlTool:
+def restriction_tool(prompts: PromptCatalog, *, allow_plan: bool) -> ControlTool:
+    schema = RestrictExecutionArguments if allow_plan else BasicRestrictionArguments
+    description = "conversation.execution_restriction.description" if allow_plan else "conversation.execution_restriction.basic"
+
     def settle(call: ControlToolCall, context: ControlToolContext) -> ControlToolResult:
-        arguments = cast(RestrictExecutionArguments, call.arguments)
+        arguments = cast(RestrictExecutionArguments | BasicRestrictionArguments, call.arguments)
         plan_mode = None
         if arguments.mode == "plan_review":
             try:
@@ -128,11 +155,11 @@ def restriction_tool(prompts: PromptCatalog) -> ControlTool:
                 reason_code="execution_restriction_exclusive", message=prompts.get("conversation.plan_mode.restriction_alone").template))
         return ControlToolResult(disposition=ModelCallDisposition(
             call_id=call.call_id, operation="restrict_execution", status="accepted", restriction=arguments.mode,
-        ), plan_mode=plan_mode)
+        ), change=plan_mode)
 
     return ControlTool(control_definition(
         "control_restrict_execution", "restrict_execution",
-        prompts.get("conversation.execution_restriction.description").template,
-        RestrictExecutionArguments.model_json_schema(),
+        prompts.get(description).template,
+        schema.model_json_schema(),
         failure="provider_action_restriction_payload_invalid",
-    ), RestrictExecutionArguments, settle)
+    ), schema, settle)

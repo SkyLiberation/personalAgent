@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 import logging
+import math
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, replace
@@ -11,11 +13,24 @@ from time import perf_counter
 from typing import Any
 
 from personal_agent.capabilities.events import CapabilityEvents, ToolExecution
-from personal_agent.kernel.contracts.tool import ToolArtifact, ToolCallerTimeout, ToolDefinition, ToolErrorKind
-from personal_agent.kernel.contracts.tool_runtime import ToolAuditSink, ToolGatewayContext
+from personal_agent.capabilities.tool_hooks import (
+    ToolCompletion,
+    ToolInvocation,
+    ToolStages,
+)
+from personal_agent.governance.tool_policies import ToolLimits
+from personal_agent.kernel.contracts.tool import (
+    ToolArtifact,
+    ToolCallerTimeout,
+    ToolDefinition,
+    ToolErrorKind,
+)
+from personal_agent.kernel.contracts.tool_runtime import (
+    ToolAuditSink,
+    ToolGatewayContext,
+)
 from personal_agent.kernel.prompt_registry import PromptCatalog
-from personal_agent.kernel.rate_limit import InMemoryRateLimiter
-from personal_agent.kernel.subscriptions import serial, waterfall
+from personal_agent.kernel.subscriptions import serial
 from personal_agent.tools.base import tool_failure
 
 from .tool_attempt import ToolAttempt
@@ -49,20 +64,6 @@ class Attempt:
         return ToolExecution(self.context.execution_scope, self.context.tool_call_id, self.definition.name)
 
 
-@dataclass(frozen=True, slots=True)
-class AttemptInfo:
-    operation: ToolExecution
-    number: int
-
-
-@dataclass(frozen=True, slots=True)
-class ToolPolicies:
-    """Trusted, static contributions. Runtime observers have no access to these continuations."""
-    guards: tuple[Callable[[AttemptInfo], str | None], ...] = ()
-    wrappers: tuple[Callable[[AttemptInfo, Callable[[], None]], None], ...] = ()
-    checks: tuple[Callable[[ToolExecution, ToolArtifact], str | None], ...] = ()
-
-
 def validate_result(definition: ToolDefinition, output: ToolArtifact) -> str | None:
     if output.ok or (definition.result_contract.renders_failure_data and output.data is not None):
         try:
@@ -73,24 +74,28 @@ def validate_result(definition: ToolDefinition, output: ToolArtifact) -> str | N
 
 
 class ToolPipeline:
-    def __init__(self, prompts: PromptCatalog, events: CapabilityEvents, policies: ToolPolicies) -> None:
+    def __init__(self, prompts: PromptCatalog, events: CapabilityEvents, stages: ToolStages,
+                 limits: ToolLimits, current: Callable[[ToolDefinition], bool] | None) -> None:
+        self._current = current
         self._prompts = prompts
         self._events = events
         self._guards = (self._expired, self._rate_limit)
-        self._policies = policies
-        self._wrappers = (*policies.wrappers, self._observe_attempt)
-        self._rate_limiter = InMemoryRateLimiter()
+        self._stages = stages
+        self._timeout_for = limits.timeout
+        self._allow = limits.rate() if limits.rate else None
         self._executor = ThreadPoolExecutor(max_workers=8, thread_name_prefix="tool-gateway")
         self._entry_writer = ThreadPoolExecutor(max_workers=1, thread_name_prefix="tool-audit-entry")
 
     def close(self) -> None:
-        self._executor.shutdown(wait=False, cancel_futures=True)
-        self._entry_writer.shutdown(wait=False)
+        # A caller timeout can precede physical completion and the final audit write.
+        self._executor.shutdown(wait=True, cancel_futures=True)
+        self._entry_writer.shutdown(wait=True)
 
-    @staticmethod
-    def with_deadline(definition: ToolDefinition, context: ToolGatewayContext, started: float) -> ToolGatewayContext:
-        timeout = definition.governance.timeout_seconds
+    def with_deadline(self, definition: ToolDefinition, context: ToolGatewayContext, started: float) -> ToolGatewayContext:
+        timeout = self._timeout_for(definition.governance) if self._timeout_for else None
         if timeout is not None:
+            if not math.isfinite(timeout) or timeout <= 0:
+                raise ValueError("无效的工具超时时间")
             deadline = started + timeout
             if context.deadline is not None:
                 deadline = min(deadline, context.deadline)
@@ -106,53 +111,37 @@ class ToolPipeline:
 
     def _rate_limit(self, event: Attempt) -> Dispatch | None:
         definition, context = event.definition, event.context
-        limit = definition.governance.rate_limit_per_minute
-        if limit is None or limit <= 0:
-            return None
-        subject = context.execution_scope.principal.principal_id
-        key = f"{definition.binding.operation_id}:{subject}"
-        if self._rate_limiter.allow(key, limit=limit):
-            return None
+        try:
+            if self._allow is None or self._allow(definition, context):
+                return None
+        except Exception:
+            logger.exception("工具限流策略失败")
+            return Dispatch(tool_failure("工具限流策略失败。", error_kind="not_executed"),
+                            timed_out=event.previous_timeout)
         output = tool_failure(self._prompts.render("tool_gateway.rate_limited", tool_name=definition.name),
                               error_kind="transient")
         return Dispatch(output, timed_out=event.previous_timeout, rate_limited=True)
 
-    def _observe_attempt(self, info: AttemptInfo, proceed: Callable[[], None]) -> None:
-        self._events.executing(info.operation, info.number)
-        proceed()
-
-    def execute(self, event: Attempt, arguments: Any, audit: ToolAuditSink | None, audit_id: int | None) -> Dispatch:
+    def execute(self, event: Attempt, arguments: Any, audit: ToolAuditSink | None, audit_id: int | None,
+                raw: dict[str, Any]) -> Dispatch:
         denied = serial(self._guards, event)
         if denied is not None:
             return denied
-        info = AttemptInfo(event.operation, event.completed + 1)
-        result: Dispatch | None = None
-        entered = False
 
-        def run() -> None:
-            nonlocal result, entered
-            entered = True
-            result = self._run(event, arguments, audit, audit_id)
+        def run() -> Dispatch:
+            self._events.executing(event.operation, event.completed + 1)
+            return self._run(event, arguments, audit, audit_id)
 
-        try:
-            reason = serial(self._policies.guards, info)
-            if reason is not None:
-                return Dispatch(tool_failure(reason, error_kind="not_executed"), timed_out=event.previous_timeout)
-            waterfall(self._wrappers, info, run)
-        except Exception:
-            if entered and result is None:
-                raise  # A storage/dispatch failure cannot be downgraded to a refusal.
-            logger.exception("工具执行策略失败")
-            if result is not None:
-                result = replace(result, policy_error="工具执行后的策略处理失败。")
-        if result is None:
-            if entered:
-                raise RuntimeError("工具包装器吞掉了派发异常")
-            return Dispatch(tool_failure("执行策略未委托工具。", error_kind="not_executed"),
-                            timed_out=event.previous_timeout)
-        if event.previous_timeout and not result.timed_out:
-            return replace(result, timed_out=True)
-        return result
+        result = self._stages.invoke(
+            lambda: ToolInvocation(event.operation, "gateway", json.dumps(raw, ensure_ascii=False),
+                                   event.definition.binding, event.completed + 1),
+            run,
+            lambda reason: Dispatch(tool_failure(reason, error_kind="not_executed")),
+            lambda call, item: ToolCompletion(call, "succeeded" if item.output.ok else item.output.error_kind or "failed",
+                                              item.output.model_dump_json()),
+            lambda item: replace(item, policy_error="工具执行后的策略处理失败。"),
+        )
+        return replace(result, timed_out=True) if event.previous_timeout and not result.timed_out else result
 
     def check(self, operation: ToolExecution, definition: ToolDefinition, dispatch: Dispatch) -> str | None:
         self._events.checking(operation)
@@ -162,7 +151,7 @@ class ToolPipeline:
             return error
         if dispatch.policy_error is not None:
             return dispatch.policy_error
-        for check in self._policies.checks:
+        for check in self._stages.checks:
             try:
                 failure = check(operation, output.model_copy(deep=True))
             except Exception:
@@ -174,7 +163,7 @@ class ToolPipeline:
 
     def _run(self, event: Attempt, arguments: Any, audit: ToolAuditSink | None, audit_id: int | None) -> Dispatch:
         definition, context, attempts = event.definition, event.context, event.completed
-        attempt = ToolAttempt(audit, audit_id, self._entry_writer)
+        attempt = ToolAttempt(audit, audit_id, self._entry_writer, self._current)
         if context.deadline is None:
             output = attempt.run(definition, arguments, context)
         else:

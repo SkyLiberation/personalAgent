@@ -1,12 +1,15 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
-from dataclasses import replace
-from hashlib import sha256
-import json
+from dataclasses import dataclass, replace
+from types import MappingProxyType
 from threading import RLock
 from typing import Protocol
 
+from pydantic import TypeAdapter
+
+from personal_agent.kernel.contracts.tool import PluginName
+from personal_agent.kernel.contracts.derivation import canonical_digest
 from personal_agent.kernel.contracts.policy import PolicyDecision, PolicyEvaluator, PolicyInput
 from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal
 from personal_agent.capabilities.contracts.grants import DelegationGrant
@@ -30,6 +33,8 @@ from personal_agent.kernel.contracts.agent import (
     new_agent_run_id,
 )
 
+_AGENT_ID = TypeAdapter(PluginName)
+_DEFINITION = TypeAdapter(ChildAgentRunDefinition)
 _TERMINAL_STATUSES = {"cancelled", "completed", "completed_degraded", "failed", "timed_out"}
 
 
@@ -176,33 +181,43 @@ class InMemoryAgentRunStore:
             return tuple(runs)
 
 
+@dataclass(frozen=True, slots=True)
+class ExternalAgent:
+    """A deployment declaration. Disabled providers do not construct an adapter."""
+
+    agent_id: str
+    adapter: AgentAdapter | None = None
+
+    def __post_init__(self) -> None:
+        if _AGENT_ID.validate_python(self.agent_id, strict=True) == "local":
+            raise ValueError("外部 Agent 身份无效")
+        if self.adapter is not None:
+            profile = self.adapter.profile
+            if profile.agent_id != self.agent_id or profile.protocol == "local":
+                raise ValueError("外部 Agent 声明与适配器不一致")
+
+
 class AgentGateway:
     def __init__(
         self,
         *,
         policy_engine: PolicyEvaluator,
         store: AgentRunStorePort,
+        providers: list[ExternalAgent],
     ) -> None:
         self._policy_engine = policy_engine
         self._store = store
-        self._adapters: dict[str, AgentAdapter] = {}
+        agents = {item.agent_id: item.adapter for item in providers}
+        if len(agents) != len(providers):
+            raise ValueError("重复的外部 Agent 身份")
+        self._adapters = MappingProxyType(agents)
 
-    def register(self, adapter: AgentAdapter) -> None:
-        self._adapters[adapter.profile.agent_id] = adapter
+    @property
+    def agent_ids(self) -> tuple[str, ...]:
+        return tuple(self._adapters)
 
     def profiles(self) -> tuple[SubagentProfile, ...]:
-        return tuple(adapter.profile for adapter in self._adapters.values())
-
-    def interaction_profiles(
-        self, *, principal: AuthenticatedPrincipal, source_platform: str
-    ) -> tuple[SubagentProfile, ...]:
-        return tuple(
-            profile for profile in self.profiles()
-            if self._policy_decision(
-                profile, principal=principal, source_platform=source_platform,
-                execution_mode="direct",
-            ).effect not in {"deny", "require_escalation"}
-        )
+        return tuple(adapter.profile for adapter in self._adapters.values() if adapter is not None)
 
     def profile(self, agent_id: str) -> SubagentProfile | None:
         adapter = self._adapters.get(agent_id)
@@ -229,7 +244,7 @@ class AgentGateway:
         self._authorize_grant(adapter.profile, context, grant)
         self._authorize(adapter.profile, context, execution_mode="deterministic")
         definition = self._new_definition(
-            agent_id=agent_id,
+            profile=adapter.profile,
             task=task,
             context=context,
             grant=grant,
@@ -313,7 +328,7 @@ class AgentGateway:
         self._authorize_grant(adapter.profile, context, grant)
         self._authorize(adapter.profile, context, execution_mode="deterministic")
         definition = self._new_definition(
-            agent_id=agent_id,
+            profile=adapter.profile,
             task=task,
             context=context,
             submission_key=submission_key,
@@ -395,7 +410,7 @@ class AgentGateway:
     @staticmethod
     def _new_definition(
         *,
-        agent_id: str,
+        profile: SubagentProfile,
         task: AgentTask,
         context: AgentGatewayContext,
         grant: DelegationGrant,
@@ -404,7 +419,8 @@ class AgentGateway:
     ) -> ChildAgentRunDefinition:
         return ChildAgentRunDefinition(
             agent_run_id=agent_run_id or new_agent_run_id(),
-            agent_id=agent_id,
+            agent_id=profile.agent_id,
+            agent_binding_ref=profile.binding_ref,
             task=task,
             context=context,
             submission_key=submission_key,
@@ -415,8 +431,7 @@ class AgentGateway:
     def poll(self, agent_run_id: str, context: AgentGatewayContext) -> ChildAgentRunRecord:
         stored = self._require_run(agent_run_id)
         self._authorize_context(stored, context)
-        adapter = self._adapter(stored.definition.agent_id)
-        self._authorize(adapter.profile, context, execution_mode="deterministic")
+        adapter = self._bound_adapter(stored.definition, context)
         if stored.projection.status in _TERMINAL_STATUSES:
             return stored
         run = adapter.poll(stored, context)
@@ -427,8 +442,7 @@ class AgentGateway:
         self._authorize_context(stored, context)
         if stored.projection.status in _TERMINAL_STATUSES:
             return stored
-        adapter = self._adapter(stored.definition.agent_id)
-        self._authorize(adapter.profile, context, execution_mode="deterministic")
+        adapter = self._bound_adapter(stored.definition, context)
         run = adapter.cancel(stored, context)
         run = self._append_event(
             _merge_events(stored, run),
@@ -448,8 +462,7 @@ class AgentGateway:
         self._authorize_context(stored, context)
         if stored.projection.status in _TERMINAL_STATUSES:
             return stored
-        adapter = self._adapter(stored.definition.agent_id)
-        self._authorize(adapter.profile, context, execution_mode="deterministic")
+        adapter = self._bound_adapter(stored.definition, context)
         refreshed = _merge_events(stored, adapter.cancel(stored, context))
         if refreshed.projection.status != "cancelled":
             return self._store.put(_unverified_artifacts(refreshed), expected=stored)
@@ -471,8 +484,7 @@ class AgentGateway:
     def stream(self, agent_run_id: str, context: AgentGatewayContext) -> Iterator[ChildAgentRunEvent]:
         stored = self._require_run(agent_run_id)
         self._authorize_context(stored, context)
-        adapter = self._adapter(stored.definition.agent_id)
-        self._authorize(adapter.profile, context, execution_mode="deterministic")
+        adapter = self._bound_adapter(stored.definition, context)
         for event in adapter.stream(stored, context):
             current = self._store.get(agent_run_id) or stored
             self._store.put(replace(current, events=(*current.events, event)), expected=current)
@@ -483,6 +495,13 @@ class AgentGateway:
 
     def list_runs(self, *, run_id: str | None = None, agent_id: str | None = None) -> tuple[ChildAgentRunRecord, ...]:
         return self._store.list(run_id=run_id, agent_id=agent_id)
+
+    def _bound_adapter(self, definition: ChildAgentRunDefinition, context: AgentGatewayContext) -> AgentAdapter:
+        adapter = self._adapters.get(definition.agent_id)
+        if adapter is None or adapter.profile.binding_ref != definition.agent_binding_ref:
+            raise PermissionError("原任务的外部提供方绑定已失效")
+        self._authorize(adapter.profile, context, execution_mode="deterministic")
+        return adapter
 
     def _adapter(self, agent_id: str) -> AgentAdapter:
         adapter = self._adapters.get(agent_id)
@@ -546,8 +565,7 @@ class AgentGateway:
         context: AgentGatewayContext,
         grant: DelegationGrant,
     ) -> None:
-        agent_id = profile.agent_id
-        if grant.agent_binding_ref.rsplit(":", 1)[-1] != agent_id:
+        if grant.agent_binding_ref != profile.binding_ref:
             raise PermissionError("delegation grant is bound to a different agent")
         action_id = context.execution_scope.task_id
         if action_id and grant.action_ref != action_id:
@@ -616,36 +634,15 @@ def _unverified_artifacts(run: ChildAgentRunRecord) -> ChildAgentRunRecord:
 
 
 def _definition_digest(definition: ChildAgentRunDefinition) -> str:
-    payload = {
-        "agent_id": definition.agent_id,
-        "task": {
-            "task_text": definition.task.task_text,
-            "task_type": definition.task.task_type,
-            "input": definition.task.input,
-            "metadata": definition.task.metadata,
-        },
-        "context": {
-            "execution_scope": definition.context.execution_scope.model_dump(
-                mode="json"
-            ),
-            "source_platform": definition.context.source_platform,
-        },
-        "submission_key": definition.submission_key,
-        "authorization_digest": definition.authorization_digest,
-        "execution_command_digest": definition.execution_command_digest,
-    }
-    encoded = json.dumps(
-        payload,
-        ensure_ascii=False,
-        sort_keys=True,
-        separators=(",", ":"),
-    ).encode("utf-8")
-    return sha256(encoded).hexdigest()
+    return canonical_digest(_DEFINITION.dump_python(
+        definition, mode="json", exclude={"agent_run_id": True, "context": {"confirmed"}},
+    ))
 
 
 __all__ = [
     "AgentCapacityUnavailable",
     "AgentGateway",
+    "ExternalAgent",
     "AgentRunStorePort",
     "AgentSubmissionOutcomeUnknown",
     "InMemoryAgentRunStore",

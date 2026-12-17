@@ -110,8 +110,8 @@
       "expected": "DOC"
     },
     {
-      "id": "ref_claude_context",
-      "task": "参考 Claude Code 能力参考，比较它的 Context 隔离和渐进式披露机制。",
+      "id": "ref_dsh_context",
+      "task": "参考 DeepSeek Harness，分析它如何隔离 Context 和逐步披露信息。",
       "expected": "REF"
     },
     {
@@ -136,7 +136,7 @@
     },
     {
       "id": "ref_memory_agents",
-      "task": "整理外部智能体的 Memory 能力，比较 Letta 能力参考和 Hermes Agent 能力参考。",
+      "task": "比较外部智能体的 Memory 机制，核对各自写入和召回记忆的条件。",
       "expected": "REF"
     },
     {

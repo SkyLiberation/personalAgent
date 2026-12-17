@@ -21,6 +21,7 @@ from personal_agent.kernel.contracts.agent import (
     new_agent_event_id,
     new_agent_run_id,
 )
+from personal_agent.kernel.contracts.derivation import canonical_digest
 from personal_agent.kernel.contracts.resource import ResourceRef
 from personal_agent.kernel.contracts.scope import ExecutionScope, AuthenticatedPrincipal
 
@@ -72,19 +73,24 @@ class GPTResearcherA2AProtocol(Protocol):
 
 
 class GPTResearcherA2AAdapter:
+    agent_id = "gpt_researcher"
+
     def __init__(
         self,
         config: GPTResearcherA2AConfig,
         artifact_writer: AgentArtifactWriteProtocol,
         client: GPTResearcherA2AProtocol | None = None,
     ) -> None:
-        self._config = config
-        self._client = client or GPTResearcherA2AClient(config)
+        self._config = config.model_copy()
+        self._client = client or GPTResearcherA2AClient(self._config)
         self._artifact_writer = artifact_writer
         self.profile = SubagentProfile(
-            agent_id="gpt_researcher",
+            agent_id=self.agent_id,
             provider="gpt_researcher",
             protocol="a2a_jsonrpc",
+            target_digest=canonical_digest(self._config.model_dump(
+                mode="json", exclude={"enabled", "timeout_seconds", "max_concurrent_runs"},
+            )),
             description=(
                 "Deep external research specialist. A single delegated task can generate multiple search "
                 "queries, research multiple authoritative web sources, and return one evidence-backed report "
@@ -240,6 +246,7 @@ class GPTResearcherA2AAdapter:
             definition=ChildAgentRunDefinition(
                 agent_run_id=resolved_run_id,
                 agent_id=self.profile.agent_id,
+                agent_binding_ref=self.profile.binding_ref,
                 task=task,
                 context=context,
             ),

@@ -10,6 +10,7 @@ import sys
 from time import monotonic
 
 from evals.longDS.run_longds_harness import write_record
+from evals.SwarmBench.run import HARNESS
 from .dataset import Case, REVISION, catalog
 from .harness import run_team
 from .profile import limits
@@ -45,7 +46,8 @@ def episode(case: Case, args):
                         from .personal import run_personal
                         run_personal(out, prompt, args.model_env, url, token, seal)
                     else:
-                        run_team(out, prompt, args.sdk_image, args.model_env, url, token, seal, team=team)
+                        run_team(out, prompt, args.sdk_image, args.model_env, url, token, seal,
+                                 harness=args.harness_source, team=team)
                 except Exception as exc:
                     if "finish_reason" not in result:
                         raise
@@ -80,6 +82,7 @@ def main():
     parser.add_argument("--subset", default="all")
     parser.add_argument("--collect", action="store_true")
     parser.add_argument("--model-env", type=Path, default=Path(".env"))
+    parser.add_argument("--harness-source", type=Path, default=HARNESS, help="固定版本的 DSH 源码目录")
     parser.add_argument("--sdk-image", default="personal-agent-clawarena-sdk:0.2.3-alpha.4")
     parser.add_argument("--grader-python", type=Path, default=Path(sys.executable))
     args = parser.parse_args()
@@ -94,7 +97,8 @@ def main():
     args.out.mkdir(parents=True, exist_ok=False)
     write_record(args.out / "plan.json", {
         "revision": REVISION, "subset": args.subset, "cases": [case.key for case in cases],
-        "agent": args.agent, "team": args.agent != "deepseek-subagent", "limits": limits(),
+        "agent": args.agent, "team": args.agent != "deepseek-subagent",
+        "limits": limits(personal=args.agent == "personal"),
         "adapter_sha256": {p.name: sha256(p.read_bytes()).hexdigest() for p in HERE.iterdir()
                            if p.suffix in {".py", ".mjs"}},
     })

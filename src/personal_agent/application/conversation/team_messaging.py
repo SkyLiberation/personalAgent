@@ -8,9 +8,10 @@ from time import perf_counter
 from typing import Protocol
 
 from personal_agent.application.delegation import ChildSession, activation_id
-from personal_agent.application.team_board import TeamMember
+from personal_agent.application.team_members import TeamMember
 from personal_agent.kernel.contracts.background import ParentTaskBinding
 from personal_agent.kernel.contracts.scope import ExecutionScope, SessionId, TurnId
+from personal_agent.kernel.contracts.tool_runtime import ToolGatewayContext
 
 from .deferred_results import DeferredTurnState
 from .session_inbox import submitted_turn_id
@@ -89,3 +90,9 @@ class TeamMessaging:
                 # A different worker can commit without publishing a local hint.
                 changed.wait(min(remaining, 1.0))
         raise PermissionError("成员执行授权已结束")
+
+
+@dataclass(frozen=True, slots=True)
+class TeamAccess:
+    member_for: Callable[[ToolGatewayContext], TeamMember]
+    messaging: TeamMessaging

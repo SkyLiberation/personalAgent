@@ -1,43 +1,40 @@
 # 工程架构入口
 
-personalAgent 由会话主循环推进。Agent 事件组织步骤和请求策略，Capability 事件连接能力执行与观察，Session 事件按轮次投影 Journal 的已提交事实。[三域在架构中的位置](core-architecture-current-state.md#33-会话事件在架构中的位置) · [根据用途选择入口](hooks.md#按用途选择入口)
+从[会话主循环](core-architecture-current-state.md#31-会话主循环的职责)了解一次请求怎样变成答复。从[代码地图](code-map.md#2-从功能进入代码)查找实现和直接调用方。这里记录 personalAgent 的现行装配，产品结果见[评测归档](../evals/README.md)。
 
 ## 按任务阅读
 
-| 任务 | 阅读入口 | 正文责任 |
-| --- | --- | --- |
-| 理解产品入口、分层和执行链 | [当前核心架构](core-architecture-current-state.md) | 业务事实、模型决策、执行和交付的分工 |
-| 定位会话、轮次、步骤和提交位置 | [会话坐标](core-architecture-current-state.md#32-会话运行与主决策的现状)、[恢复与观测](core-architecture-current-state.md#8-持久化恢复与观测) | 区分轮次修订、会话提交序号、模型调用与物理尝试 |
-| 理解生命周期事件和扩展 | [即时通知](hooks.md#agent-与-capability-的即时通知)、[Session 事件](hooks.md#轮次事件的当前归属)、[评测接入](hooks.md#评测-hook-接入) | 事件顺序、观察范围、同步反馈、终答前通知、失败和释放 |
-| 定位页面更新、重新连接和执行恢复 | [渠道入口](core-architecture-current-state.md#3-正式入口与对话主链)、[页面观察协议](../api.md#sse-响应) | 区分输入受理、视图续读与原轮接续 |
-| 定位代码、Port 和装配点 | [代码地图与依赖](code-map.md) | 实际包职责、功能入口、装配关系和依赖检查范围 |
-| 装配工具、委派及宿主资源 | [插件装配](code-map.md#受信任模块装配) · [决定与验证](../adr/0087-plugin-runtime.md) | 构建、会话作用域、关闭与回滚 |
-| 区分会话扩展、策略审计和模型追踪 | [横切机制](cross-cutting.md)、[模型请求准备](hooks.md#模型请求准备与历史压缩) | 指定调用边界、实现与装配顺序 |
-| 切换或扩展模型 Provider | [模型调用组合](cross-cutting.md#2-模型调用的实际组合)、[配置绑定](../env.md#provider-选择与参数绑定) | 独立 provider 策略、显式工厂注入及实际模型绑定 |
-| 调整模型失败分类、退避及发送后窗口恢复 | [模型请求恢复 ADR](../adr/0073-model-request-recovery.md)、[验收记录](../optimization/completed/model-request-recovery.md) | 失败解释、派发、会话等待及重建的责任边界 |
-| 调整会话沙箱、工作区文件或 Bash 挂载 | [工作区授权 ADR](../adr/0076-session-workspace-sandbox.md)、[代码地图](code-map.md) | 目录授权、执行锁、文件操作和进程执行的职责 |
-| 设计 MCP Server 或 Toolathlon 接入 | [MCP 客户端与 Toolathlon 评测接入 Spec](../mcpDesign/README.md) | 工具连接生命周期、映射、接入条件与评测隔离 |
-| 确定能力的详细行为 | [权威专题索引](../README.md#按主题找权威文档)、[业务链路](../workflow/README.md) | 专题维护契约，业务链路解释具体用例 |
+[Agent 插件](../adr/0090-agent-plugin.md)说明主、子会话如何取得驱动、登记活跃实例并在退出时释放。[循环插件](../adr/0091-agent-loop-plugin.md)说明工厂注册、收件箱推进和模型步骤的装配。[工具插件](../adr/0093-tools-plugin.md)说明步骤目录和会话绑定。[工具扩展](../adr/0097-tool-runtime.md)说明注册表、执行策略与批次调度。[提示与会话插件](../adr/0094-core-runtime-plugins.md)说明提示组装、会话日志、读取和恢复的边界。[模型插件](../adr/0095-llm-runtime.md)说明模型目录、调用准备和流式派发。[模型扩展](../adr/0096-llm-plugins.md)说明重试决策及提供方的独立装配。
+
+| 要解决的问题 | 阅读入口 |
+| --- | --- |
+| 如何对照不同业务，解释架构边界和演进方向？ | [personalAgent 整体架构介绍](architecture-overview.md) |
+| 插件和角色预设怎样影响模型决策？负责人如何利用成员带回的证据？ | [从能力组合到模型决策](agent-decisions.md) |
+| Web、CLI 和飞书何时启动或恢复一轮对话？ | [渠道与主链](core-architecture-current-state.md#3-正式入口与对话主链) · [后台推进](core-architecture-current-state.md#4-后台持续运行边界) |
+| 如何关联会话、步骤、调用与提交？ | [会话坐标](core-architecture-current-state.md#32-会话运行与主决策的现状) · [持久化与恢复](core-architecture-current-state.md#8-持久化恢复与观测) |
+| 修改某项功能要看哪些包和接口？ | [代码地图](code-map.md) · [依赖检查](code-map.md#4-依赖检查的权威来源与覆盖) |
+| 哪些插件、工具和成员对一个预设生效？ | [受信任模块装配](code-map.md#受信任模块装配) · [部署配置](../env.md#运行时插件) · [ADR 0087](../adr/0087-plugin-runtime.md) |
+| DeepSeek Harness 的 Agent 主循环由谁装配？标准预设与 personalAgent 有哪些差异？ | [宿主核心插件](dsh/standard-preset-comparison.md#web-宿主怎样装配核心插件) · [标准预设逐项对照](dsh/standard-preset-comparison.md#标准预设逐项对照) |
+| 新增或调整插件时，怎样发现隐式依赖、服务膨胀和恢复风险？ | [插件化维护与风险排查](plugin-maintenance.md) |
+| 怎样限制主、子会话和后台任务的用量？ | [预算插件](../adr/0088-budget-plugin.md) · [额度规则](../budge/README.md) |
+| 如何订阅事件或在决策前提供反馈？ | [事件与同步扩展](hooks.md#按用途选择入口) · [评测接入](hooks.md#评测-hook-接入) |
+| 页面重连能读到什么？ | [观察读取与恢复](hooks.md#观察读取与恢复) · [SSE 协议](../api.md#sse-响应) |
+| 模型请求由谁准备、授权、重试和记录？ | [请求准备与历史压缩](hooks.md#模型请求准备与历史压缩) · [模型调用组合](cross-cutting.md#2-模型调用的实际组合) · [失败恢复](../adr/0073-model-request-recovery.md) |
+| 工具执行如何受控？ | [工具执行策略](hooks.md#工具执行策略) · [策略审计](cross-cutting.md#4-横切实现的强制边界) · [工作区授权](../adr/0076-session-workspace-sandbox.md) · [MCP 接入](../mcpDesign/README.md) |
+
+**外部参考**可按用途查阅 [DeepSeek Harness 插件数量与能力清单](dsh/plugin-catalog.md)，或通过[插件机制](dsh/plugin-mechanism.md)了解 Cordis 如何组合这些能力。两篇文档分别注明所用的源码版本。本工程的插件边界见 [Standard 能力对照与验证](../adr/0087-plugin-runtime.md#standard-对照与本轮验证)和上表的装配代码。
 
 ## 架构、规范与证据的分工
 
-本目录维护现行架构。只读分析按 [Agent 代码设计分析](../../.agents/skills/analyze-agent-code-design/SKILL.md)核对真实调用方。调整架构按[架构设计与维护](../../.agents/skills/design-project-architecture/SKILL.md)核对事实归属、依赖方向及装配。[ARC](../devSpec/architecture-ownership.md#8-架构基线与持续演进)规定基线维护要求。
-
-| 内容 | 唯一归属 |
-| --- | --- |
-| 职责、依赖与横切约束 | [架构与事实归属](../devSpec/architecture-ownership.md)、[横切约束](../devSpec/code-structure.md#51-横切关注点与显式组合) |
-| 设计准入和验证依据 | [Spec 结构](../chinese-writing-spec.md#62-spec-结构与需求追溯)、[变更证据](../devSpec/change-evidence.md) |
-| 跨模块取舍及例外 | [架构决定](../adr/README.md)、[ADR 准入](../devSpec/migration-release.md#2-adr-准入) |
-| 待验证方案与已解决问题 | [候选索引](../optimization/to_verify/README.md)、[完成记录](../optimization/completed/README.md) |
-| 产品结果与发布限制 | [评测体系](../evals/README.md) |
+- [专题索引](../README.md#按主题找权威文档)维护详细行为契约，[业务链路](../workflow/README.md)说明具体用例。
+- [架构规范](../devSpec/architecture-ownership.md#8-架构基线与持续演进)规定责任与依赖约束。[架构决定](../adr/README.md)记录跨模块取舍，[优化索引](../optimization/README.md)区分候选和完成记录。
+- 走读代码使用 [Agent 代码设计分析](../../.agents/skills/analyze-agent-code-design/SKILL.md)，调整架构使用[架构设计与维护](../../.agents/skills/design-project-architecture/SKILL.md)。
 
 ## 维护验收
 
-按[文档规范](../AGENTS.md#5-提交前检查)核对正文归属、源码坐标、链接、表格及图示。仓库根目录的检查命令如下。
+按[文档规范](../AGENTS.md#5-提交前检查)核对正文归属、源码坐标、链接、表格及图示。从仓库根目录运行以下检查。
 
 ```powershell
 .\.venv\Scripts\python.exe scripts/check_dev_spec.py
-git diff --check
+git diff --check -- docs/architecture
 ```
-
-代码依赖变化另运行 `scripts/check_layers.py`。覆盖范围见[依赖检查](code-map.md#4-依赖检查的权威来源与覆盖)，CI 配置见 [architecture.yml](../../.github/workflows/architecture.yml)。产品变更另按 [REL 完成门禁](../devSpec/migration-release.md#3-完成检查表)验收。

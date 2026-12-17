@@ -12,21 +12,26 @@ from personal_agent.infra.storage.model_invocation_originals import (
 from personal_agent.infra.storage.sqlite_conversation_journal import (
     SqliteInteractionJournal,
 )
-from personal_agent.kernel.contracts.tool import AgentPreset, ConversationToolProfile
+from personal_agent.kernel.config_models import Preset
+from personal_agent.kernel.contracts.tool import ConversationToolProfile
 
 from .batch import WORKER_PRESET
 
 
 COMMUNICATION = ("send_to_agent", "list_agents", "wait_agent")
 GROUPS = ("conversation_control", "delegation", "agent_teams")
-LEAD = ConversationToolProfile(
-    enabled_groups=GROUPS, allow=("start_agent", *COMMUNICATION)
+LEAD = Preset(
+    id="lead",
+    children=(WORKER_PRESET,),
+    plugins=("budget", "agent-communication", "delegation", "history", "compaction-tool-result-pruner"),
+    tools=ConversationToolProfile(enabled_groups=GROUPS, allow=("start_agent", *COMMUNICATION)),
 )
 
 
-def worker_preset(business_tools: set[str]) -> AgentPreset:
-    return AgentPreset(
+def worker_preset(business_tools: set[str]) -> Preset:
+    return Preset(
         id=WORKER_PRESET,
+        plugins=("budget", "agent-communication", "delegation", "mcp"),
         tools=ConversationToolProfile(
             enabled_groups=(*GROUPS, "extensions"),
             allow=(*COMMUNICATION, *sorted(business_tools)),
@@ -57,9 +62,9 @@ def _wire_inventories(trace, originals):
             )
 
 
-def _matches_role(trace, profile: ConversationToolProfile) -> bool:
-    return trace.tool_profile_binding == profile and all(
-        profile.allows_name(item.capability_id)
+def _matches_role(trace, preset: Preset) -> bool:
+    return trace.agent_binding == preset.binding() and all(
+        preset.tools.allows_name(item.capability_id)
         for item in trace.inputs
         if item.kind == "tool_result"
     )
@@ -78,7 +83,7 @@ def role_evidence(out, principal, session, result, business_tools):
         "tool_list_agents",
     }
     worker_wire = (lead_wire - {"tool_start_agent"}) | business_tools
-    worker_profile = worker_preset(business_tools).tools
+    worker_profile = worker_preset(business_tools)
     lead_inventories = {
         names for trace in roots for names in _wire_inventories(trace, originals)
     }

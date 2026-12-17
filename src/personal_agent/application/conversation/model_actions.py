@@ -8,12 +8,12 @@ execute anything.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from functools import partial
 import json
 import re
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from jsonschema import Draft202012Validator
 from jsonschema.validators import validator_for
@@ -40,9 +40,10 @@ from .models import (
     ToolCallProposal,
 )
 from .control_tools import ControlToolCall
-from .file_tools import project_file_actions, select_file_source
-from personal_agent.application.workspace.files import WORKSPACE_EDIT, WORKSPACE_READ
-from .tool_requests import DIRECT_BRANCH, ToolRequestCompiler, project_tool_action, project_tool_branch
+from .tool_requests import ActionProjection, project_tool_action, project_tool_branch
+
+if TYPE_CHECKING:
+    from .tool_step import ToolStep
 
 _MODEL_INTEGER_MAX_DIGITS = 18
 _SAFE_FIELD_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,63}$")
@@ -66,7 +67,7 @@ def project_test_mode_tools(definitions: tuple[ModelActionDefinition, ...], *,
 def build_model_action_definitions(
     capabilities: EffectiveCapabilities,
     *,
-    experiment_run: bool = False,
+    projections: Mapping[str, ActionProjection],
     control_actions: tuple[ModelActionDefinition, ...] = (),
     answer_actions: tuple[ModelActionDefinition, ...] = (),
     prompts: PromptCatalog = DEFAULT_PROMPTS,
@@ -74,14 +75,19 @@ def build_model_action_definitions(
 ) -> tuple[ModelActionDefinition, ...]:
     """Project visible business operations and typed control actions."""
     definitions: list[ModelActionDefinition] = []
-    file_definitions, file_actions = project_file_actions(
-        capabilities.tools, prompts=prompts,
-    )
-    for capability in capabilities.tools:
-        if capability.name in {WORKSPACE_READ, WORKSPACE_EDIT}:
+    replacements = {}
+    additional = []
+    for owner in dict.fromkeys(projections.values()):
+        targets = tuple(tool for tool in capabilities.tools if projections.get(tool.name) is owner)
+        if not targets:
             continue
-        if file_action := file_definitions.get(capability.name):
-            definitions.append(file_action)
+        actions, extra = owner.checked(targets, prompts, repeatable_tools)
+        replacements.update(actions)
+        additional.extend(extra)
+    for capability in capabilities.tools:
+        if capability.name in projections:
+            if capability.name in replacements:
+                definitions.append(replacements[capability.name])
             continue
         definitions.append(
             project_tool_action(
@@ -89,7 +95,7 @@ def build_model_action_definitions(
                 branches=(project_tool_branch(capability, repeatable=capability.name in repeatable_tools),),
             ),
         )
-    definitions.extend(file_actions)
+    definitions.extend(additional)
     definitions.extend(control_actions)
     definitions.extend(answer_actions)
     names = [definition.name for definition in definitions]
@@ -380,25 +386,6 @@ def _wire_payload(
     return payload
 
 
-ToolCallBinder = Callable[[ModelActionDefinition, dict[str, Any]], tuple[ModelToolBranch, dict[str, Any]]]
-
-
-def _select_tool_branch(
-    definition: ModelActionDefinition, payload: dict[str, Any],
-) -> tuple[ModelToolBranch, ToolRequestCompiler | None]:
-    branches = definition.tool_branches
-    if len(branches) == 1 and branches[0].key == DIRECT_BRANCH and not branches[0].path_roots:
-        return branches[0], None
-    return select_file_source(definition, payload)
-
-
-def bind_tool_call(
-    definition: ModelActionDefinition, payload: dict[str, Any], *, prompts: PromptCatalog,
-) -> tuple[ModelToolBranch, dict[str, Any]]:
-    branch, compile_request = _select_tool_branch(definition, payload)
-    return branch, compile_request(payload, prompts) if compile_request is not None else payload
-
-
 ControlCallBinder = Callable[[ModelActionDefinition, str, dict[str, Any]], ControlToolCall]
 
 
@@ -455,11 +442,10 @@ class DecodedToolBatch:
 
 def decode_model_action_invocations(
     invocations: tuple[ModelActionInvocation | _InvalidNativeArguments, ...],
-    definitions: tuple[ModelActionDefinition, ...],
+    step: ToolStep,
     *,
     prompts: PromptCatalog = DEFAULT_PROMPTS,
     reveal_invalid_action_field_names: bool = False,
-    tool_binder: ToolCallBinder | None = None,
     control_binder: ControlCallBinder | None = None,
 ) -> DecodedToolBatch | AnswerResultInvocation:
     """Validate the envelope once, then bind calls against the original step."""
@@ -467,7 +453,7 @@ def decode_model_action_invocations(
         raise StructuredOutputFailure(
             "agent_interaction_turn", "model returned no action invocation", reason_code="provider_action_missing",
         )
-    by_name = _definition_map(definitions)
+    by_name = _definition_map(step.definitions)
     if len({call.call_id for call in invocations}) != len(invocations):
         raise StructuredOutputFailure(
             "agent_interaction_turn", "model action invocations contain duplicate call IDs",
@@ -487,7 +473,6 @@ def decode_model_action_invocations(
             reason_code="provider_action_multiple_controls",
         )
 
-    bind = tool_binder if tool_binder is not None else partial(bind_tool_call, prompts=prompts)
     results = []
     failures = []
     independent_reads = True
@@ -512,7 +497,7 @@ def decode_model_action_invocations(
                 return AnswerResultInvocation(call_id=invocation.call_id,
                     operation=definition.target_name, arguments=payload)
             result, independent = _bind_decoded_call(
-                invocation, definition, payload, bind=bind, bind_control=control_binder,
+                invocation, definition, payload, step=step, bind_control=control_binder,
                 reveal_invalid_action_field_names=reveal_invalid_action_field_names,
             )
             results.append(result)
@@ -520,7 +505,7 @@ def decode_model_action_invocations(
         except StructuredOutputFailure as failure:
             failures.append(failure)
             independent_reads &= (isinstance(invocation, ModelActionInvocation)
-                                  and definition is not None and _independent_read_failure(definition, invocation, failure))
+                                  and definition is not None and _independent_read_failure(step, definition, invocation, failure))
             results.append(provider_action_feedback(
                 failure, (invocation,) if isinstance(invocation, ModelActionInvocation) else (),
                 prompts=prompts, available_actions=tuple(by_name),
@@ -539,11 +524,11 @@ def _independent_read(branch: ModelToolBranch) -> bool:
     return branch.read_only and branch.safely_retryable and branch.planning_safe
 
 
-def _independent_read_failure(definition, invocation, failure: StructuredOutputFailure) -> bool:
+def _independent_read_failure(step: ToolStep, definition, invocation, failure: StructuredOutputFailure) -> bool:
     if failure.reason_code != "provider_action_tool_payload_invalid" or not definition.tool_branches:
         return False
     try:
-        branch, _ = _select_tool_branch(definition, invocation.arguments)
+        branch, _ = step.select(definition, invocation.arguments)
     except ValueError:
         return all(map(_independent_read, definition.tool_branches))
     return _independent_read(branch)
@@ -551,7 +536,7 @@ def _independent_read_failure(definition, invocation, failure: StructuredOutputF
 
 def _bind_decoded_call(
     invocation: ModelActionInvocation, definition: ModelActionDefinition, payload: dict[str, Any], *,
-    bind: ToolCallBinder, bind_control: ControlCallBinder | None, reveal_invalid_action_field_names: bool,
+    step: ToolStep, bind_control: ControlCallBinder | None, reveal_invalid_action_field_names: bool,
 ) -> tuple[ControlToolCall | ToolCallProposal, bool]:
     try:
         if definition.control is not None:
@@ -563,7 +548,7 @@ def _bind_decoded_call(
                 "agent_interaction_turn", f"unsupported model action kind {definition.kind!r}",
                 reason_code="provider_action_definition_invalid",
             )
-        branch, arguments = bind(definition, payload)
+        branch, arguments = step.bind(definition, payload)
         return ToolCallProposal(
             action_id=invocation.call_id, tool_name=branch.target_name, arguments=arguments,
             binding=branch.binding, concurrency=branch.concurrency, deduplicate=branch.deduplicate,
@@ -586,7 +571,8 @@ def _bind_decoded_call(
             ) from None
         raise _payload_failure(
             action_name=invocation.name, definition=definition, reason=str(exc),
-            field_paths=("file_path",), error_types=("binding",),
+            field_paths=(owner.binding_field,) if (owner := step.projections.get(definition.target_name)) else (),
+            error_types=("binding",),
         ) from None
 
 

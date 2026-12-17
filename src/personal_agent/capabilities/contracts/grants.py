@@ -8,6 +8,7 @@ from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from personal_agent.kernel.contracts.agent import AgentBindingRef
 from personal_agent.kernel.contracts.resource import OperationScope, ResourceSelector
 
 
@@ -27,7 +28,6 @@ class GrantDependencySet(BaseModel):
     plan_revision: int | None = Field(default=None, ge=1)
     step_fingerprint: str | None = None
     capability_definition_revision: int = Field(ge=1)
-    provider_binding_revision: int | None = Field(default=None, ge=1)
     availability_dependencies: tuple[AvailabilityDependency, ...] = ()
     authority_revision: int = Field(ge=1)
     policy_bundle_hash: str
@@ -109,7 +109,7 @@ class DelegationGrant(BaseModel):
     retry_family_id: str
     dependency_set: GrantDependencySet
     expires_at: datetime = Field(default_factory=lambda: datetime.now(UTC) + timedelta(minutes=10))
-    agent_binding_ref: str
+    agent_binding_ref: AgentBindingRef
     bounded_sub_goal: str
     context_projection_refs: tuple[str, ...] = ()
     token_budget: int = Field(ge=1)

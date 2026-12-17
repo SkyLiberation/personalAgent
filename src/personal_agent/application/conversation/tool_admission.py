@@ -6,7 +6,7 @@ from personal_agent.kernel.contracts.scope import ExecutionScope
 from personal_agent.kernel.contracts.tool_runtime import accepted_tool_request_digest
 
 from .errors import ConversationOperationConflict
-from .session_goal import GoalRoundPolicy
+from .session_goal import reports_goal_status
 from .records import AcceptedToolRequest
 from .models import InteractionTrace, ToolCallInterval
 from .ports import ConversationRevisionStore
@@ -17,7 +17,7 @@ def turn_allows_tool(trace: InteractionTrace, name: str, *, read_only: bool, pla
     restrictions = trace.execution_restrictions
     if trace.job_result is not None and (not result_reader or not read_only):
         return False
-    report_goal_status = GoalRoundPolicy.reports_status(trace, name)
+    report_goal_status = reports_goal_status(trace, name)
     return ("paused" not in restrictions and ("read_only" not in restrictions or read_only or report_goal_status)
             and ("plan_review" not in restrictions or planning_safe))
 

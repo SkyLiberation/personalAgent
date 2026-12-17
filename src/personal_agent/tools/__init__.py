@@ -11,7 +11,6 @@ from personal_agent.tools.base import (
     tool_schema,
     tool_success,
 )
-from personal_agent.tools.enterprise_knowledge import build_enterprise_knowledge_search_tool
 from personal_agent.tools.write_artifact import build_write_artifact_tool
 from personal_agent.tools.retrieval_experiment import build_retrieval_experiment_tool
 from personal_agent.tools.bash import build_bash_tool
@@ -19,20 +18,17 @@ from personal_agent.tools.mcp_capability import (
     capability_from_tool,
     mcp_capability_from_tool,
 )
-from personal_agent.tools.raw_wiki import build_raw_wiki_search_tools
 from personal_agent.tools.web_search import build_web_search_tool
 from personal_agent.tools.web_read import build_web_read_tool
 
 __all__ = [
     "ToolArtifact",
     "ToolError",
-    "build_enterprise_knowledge_search_tool",
     "build_write_artifact_tool",
     "build_retrieval_experiment_tool",
     "build_bash_tool",
     "capability_from_tool",
     "mcp_capability_from_tool",
-    "build_raw_wiki_search_tools",
     "build_web_search_tool",
     "build_web_read_tool",
     "governance_extras",

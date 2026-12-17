@@ -68,6 +68,12 @@
 - `execution/contracts/journal.py` 没有消费者，与本次删除无关。
 - 工作区 `.tmp` 目录在当前会话不可写，实现前基线未单独封存。
 
+## 2026-12-17 能力元数据字段清理
+
+旧解析器退役后，本地和 MCP 工具的元数据仍保留 `metadata_confidence`、`selectable`、`selectable_only_in_actions`、`definition_revision` 和 `lifecycle`。仓库搜索和调用链核对未发现读取方，已在[能力契约](../../../src/personal_agent/capabilities/contracts/execution.py)删除这五个字段及相应导入。
+
+通过生产工具注册与清单投影，对比本地 `web_search` 和使用 GAIA2 归档发现 Schema 的 MCP 读取工具。对无序集合排序后，两次生成的注册元数据、Web 清单和剩余字段逐字节一致。`Capability` 的字段数从 28 减为 23，`MCPCapability` 从 30 减为 25。验证覆盖本地注册与投影，未发起 MCP 调用或端到端评测。
+
 ## 重新打开条件
 
 - 后续正式入口或真实 E2E 出现与本次删除相关的导入、装配或能力清单回归时，封存证据后重新打开。

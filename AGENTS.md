@@ -2,7 +2,7 @@
 
 > 本规范适用于全仓库。`CLAUDE.md` 是本文件的逐字镜像，修改时同步。根入口维护全局门禁、任务路由和分类证据，详细规则见[开发细则索引](docs/devSpec/README.md)。
 
-personalAgent 是 Python 3.11+ 智能体 Runtime。工程围绕公开数据集接入和验证核心能力，主要参照 DeepSeek Harness，处于正式上线前迭代期。源码在 `src/personal_agent/`，正式评测在 `evals/`，工程检查在 `scripts/`，文档导航见 [docs/README.md](docs/README.md)。依赖与 CLI 入口由 [pyproject.toml](pyproject.toml)定义，现行框架统一从[工程架构入口](docs/architecture/README.md)阅读。
+personalAgent 是 Python 3.11+ 智能体 Runtime。工程围绕公开数据集接入和验证核心能力，主要参考 DeepSeek Harness，处于正式上线前迭代期。源码在 `src/personal_agent/`，正式评测在 `evals/`，工程检查在 `scripts/`，文档导航见 [docs/README.md](docs/README.md)。依赖与 CLI 入口由 [pyproject.toml](pyproject.toml)定义，现行框架统一从[工程架构入口](docs/architecture/README.md)阅读。
 
 “必须”“禁止”均为工程门禁。实施例外按 [REL](docs/devSpec/migration-release.md#2-adr-准入)记录依据、防护、验证和退出条件，兼容例外还须有删除日期。
 
@@ -83,7 +83,7 @@ personalAgent 是 Python 3.11+ 智能体 Runtime。工程围绕公开数据集�
 | 规范 | 适用任务与识别信号 | 必读细则 |
 | --- | --- | --- |
 | `EVD` | 新增功能、能力优化、缺陷修复、工程重构；制定设计项、优化项、docs-first、验收计划、baseline、消融、target E2E；处理独立阻塞、重复阻塞、方案复审、方案 critic、方案一致性；审查模型依赖链、奥卡姆剃刀与复杂度准入 | [变更证据与设计准入](docs/devSpec/change-evidence.md) |
-| `REF` | 调研优秀智能体、外部智能体或 Agent Harness 比较；同类机制、重复阻塞复审中的外部方法检索；参考 Claude Code、GPT/Codex、OpenHands、DeepSeek Harness、Gemini CLI、Hermes Agent、Letta、LangGraph 的外部能力机制 | [外部机制参考细则](docs/devSpec/external-reference.md) |
+| `REF` | 调研优秀智能体、比较外部智能体或 Agent Harness 的能力机制，主要参考 DeepSeek Harness；同类机制、重复阻塞复审中的外部方法检索 | [外部机制参考细则](docs/devSpec/external-reference.md) |
 | `ARC` | 架构定义与设计、业务适配、架构分析、调整架构分层、维护架构基线、业务事实与状态归属；设计 Schema、Model、Repository、Port、Adapter；核对 Application Capability、Product Aggregate、派生数据、缓存、物化投影和生产可达性 | [架构边界与事实归属](docs/devSpec/architecture-ownership.md) |
 | `EXE` | 修改 Proposal、Admission、ToolCall 协议；调整 Plan 审阅与 planning-safe 工具可达性；调整 Command、Approval、digest、Receipt 的执行绑定；设计 Execution、Verification、Completion、replay 与 durable execution | [智能体决策与受治理执行](docs/devSpec/agentic-execution.md) |
 | `CTX` | 审计 Context、System Prompt、模型输入、模型推理记录、中立追问和反馈执行异常；调整 Memory、RAG、Artifact、检索、权限过滤、预算物化；核对 Capability Projection 与服务提供方等价绑定 | [上下文、记忆与检索](docs/devSpec/context-memory-retrieval.md) |

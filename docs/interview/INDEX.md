@@ -1,9 +1,10 @@
 # personalAgent 面试材料
 
-先用一个公开任务解释用户要交付什么，再沿生产源码说明模型、运行时和评分器各自决定什么。项目经历见[项目故事与介绍稿](01-project-story.md)，运行条件和成绩见[公开数据集索引](../evals/README.md)。
+介绍整体架构时，先概括设计目标，再对照多类业务解释职责边界。走查具体任务时，沿生产源码说明模型、运行时和评分器各自决定什么。项目经历见[项目故事与介绍稿](01-project-story.md)，运行条件和成绩见[公开数据集索引](../evals/README.md)。
 
 | 追问 | 阅读入口 |
 | --- | --- |
+| 分析、交付、协作与采购怎样共用运行时，又能独立演进？ | [整体架构介绍](../architecture/architecture-overview.md#面试开场) |
 | 为什么对照 DeepSeek Harness，怎样定位一次失分？ | [项目故事](01-project-story.md) |
 | 会话输入、工具调用、子任务结果如何到达用户？ | [生产请求走查](02-request-walkthroughs.md) |
 | Plan、Todo、工具准入和交付各由谁负责？ | [运行时能力](03-capability-axes.md) |

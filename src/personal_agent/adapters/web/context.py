@@ -7,7 +7,7 @@ from pathlib import Path
 from fastapi import FastAPI
 
 from personal_agent.adapters.feishu import FeishuService
-from personal_agent.infra.skill_files import load_skill_catalog
+from personal_agent.application.conversation.skills import WebAccount
 from personal_agent.infra.storage.postgres_common import close_postgres_connection_pools
 from personal_agent.kernel.config import Settings
 from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal
@@ -38,9 +38,7 @@ class WebAppContext:
 def build_web_app_context(
     settings: Settings, *, owner: AuthenticatedPrincipal, skill_home: Path,
 ) -> WebAppContext:
-    catalog = (load_skill_catalog(settings.skill_root, owner=owner, user_home=skill_home, scopes=settings.skill_scopes)
-               if "skills" in settings.plugins.enabled else None)
-    service = AgentService(settings, skill_catalog=catalog, host_web_sessions=True)
+    service = AgentService(settings, web_account=WebAccount(owner, skill_home), host_web_sessions=True)
     try:
         return WebAppContext(
             settings=settings,

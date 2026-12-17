@@ -2,8 +2,12 @@
 
 from typing import Any, Mapping
 
-from personal_agent.kernel.model_provider import ChatModelCapabilities, ModelProviderConfigurationError
+from personal_agent.kernel.model_provider import (
+    ChatModelCapabilities,
+    ModelProviderConfigurationError,
+)
 
+from . import ModelAdapter
 from .openai_compatible import ChatParameters, OpenAICompatiblePolicy, ThinkingMode
 
 
@@ -32,3 +36,7 @@ class DeepSeekPolicy(OpenAICompatiblePolicy):
     def prepare_tools(self, parameters: dict[str, Any], request: ChatParameters) -> None:
         if self._thinking(request) != "disabled" and parameters.get("tool_choice") == "required":
             parameters["tool_choice"] = "auto"
+
+
+def deepseek_adapter() -> ModelAdapter:
+    return ModelAdapter("deepseek", DeepSeekPolicy)

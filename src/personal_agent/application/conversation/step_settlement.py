@@ -11,6 +11,7 @@ from .artifact_sources import (
     input_resource_refs,
     trace_resource_refs,
 )
+from .control_tools import ControlToolResult
 from .deferred_results import DeferredWait
 from .deferred_runtime import DeferredConversation, parent_task
 from .errors import (
@@ -39,10 +40,7 @@ from .models import (
     ToolCallInterval,
     TurnContextComposition,
 )
-from .plan_mode import PlanModeState
 from .ports import InteractionArtifactPort
-from .todo import TodoSnapshot
-from .user_questions import UserQuestion
 
 
 @dataclass(slots=True)
@@ -54,12 +52,11 @@ class TurnProgress:
     usage: CommittedUsage
     execution_order: list[str]
     composition: list[TurnContextComposition]
-    todo: TodoSnapshot | None
 
     @classmethod
-    def resume(cls, trace: InteractionTrace, todo: TodoSnapshot | None) -> TurnProgress:
+    def resume(cls, trace: InteractionTrace) -> TurnProgress:
         return cls(trace.turn_id, list(trace.inputs), trace.usage, list(trace.execution_order),
-                   list(trace.context_composition), todo)
+                   list(trace.context_composition))
 
 
 @dataclass(frozen=True, slots=True)
@@ -102,16 +99,14 @@ class StepSettlement:
     def commit(
         self, work: TurnProgress, *,
         final_message: FinalMessage | None = None,
-        plan_mode: PlanModeState | None = None,
-        question: UserQuestion | None = None,
-        mcp_approval: MCPApprovalOperation | None = None,
+        control: ControlToolResult | None = None,
+        approval: MCPApprovalOperation | None = None,
         model_response: StructuredModelResponse | None = None,
-        call_dispositions: tuple[ModelCallDisposition, ...] = (),
         tool_intervals: tuple[ToolCallInterval, ...] = (),
         deferred_wait: DeferredWait | None = None,
         consume_step: bool = True,
     ) -> None:
-        run_ref, inputs, usage, todo = work.turn_id, work.inputs, work.usage, work.todo
+        run_ref, inputs, usage = work.turn_id, work.inputs, work.usage
         prior = self.journal.get(run_ref)
         if prior is None:
             raise ConversationOperationNotFound("interaction run not found")
@@ -123,6 +118,7 @@ class StepSettlement:
         usage = usage.model_copy(update=updates)
         self.append_artifact_sources(run_ref, inputs)
         step_no = prior.current_step_no
+        call_dispositions = (control.disposition,) if control is not None and control.disposition is not None else ()
         if model_response is None:
             main = next((record for record in reversed(prior.model_decisions)
                          if record.step_no == step_no and record.assistant is not None), None)
@@ -144,8 +140,11 @@ class StepSettlement:
                 )
         decisions = _update_decisions(
             prior, inputs=inputs, step_no=step_no, dispositions=call_dispositions, tool_intervals=tool_intervals)
+        projected = control.project(prior) if control is not None else prior
+        if approval is not None:
+            projected = approval.project(projected)
         next_trace = InteractionTrace.model_validate({
-            **dict(prior),
+            **dict(projected),
             "revision": prior.revision + 1,
             "inputs": tuple(inputs),
             "usage": usage,
@@ -159,13 +158,8 @@ class StepSettlement:
                         and len(record.assistant.call_ids) == len(record.dispositions)))
                 else record for record in decisions),
             "final_message": final_message,
-            "questions": (*prior.questions, question) if question is not None else prior.questions,
-            "mcp_approvals": (*prior.mcp_approvals, mcp_approval) if mcp_approval else prior.mcp_approvals,
             "preparing_model_step": None if final_message is not None else prior.preparing_model_step,
             "timing": prior.timing.finish() if final_message is not None and prior.timing else prior.timing,
-            "todo_revisions": (*prior.todo_revisions, todo) if todo is not None and todo != prior.todo
-                and todo.ref.writer_turn_id == run_ref else prior.todo_revisions,
-            "plan_mode": plan_mode if plan_mode is not None else prior.plan_mode,
         })
         try:
             if deferred_wait is not None:
@@ -182,7 +176,6 @@ class StepSettlement:
             self.journal.put(next_trace.model_copy(update={
                 "final_message": None,
                 "timing": prior.timing,
-                "todo_revisions": prior.todo_revisions,
             }))
             raise
 

@@ -1,46 +1,37 @@
 from __future__ import annotations
 
 from copy import deepcopy
-from collections.abc import Callable
-from dataclasses import dataclass
-from typing import Any, Protocol
+from typing import Any
 
-from langchain_core.tools import BaseTool
-
-from personal_agent.capabilities.events import CapabilityEvents
-from personal_agent.governance.tool_pipeline import ToolPolicies
 from personal_agent.capabilities.contracts.interaction import (
     InteractionToolCallValidation,
     InteractionToolDefinition,
 )
 from personal_agent.governance.gateway import ToolGateway
-from personal_agent.kernel.contracts.policy import EntryPolicyDenied, PolicyEvaluator
+from personal_agent.governance.tool_registry import RegisteredTool, ToolRegistry
+from personal_agent.kernel.contracts.policy import EntryPolicyDenied
 from personal_agent.kernel.contracts.resource import ResourceRef
 from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal, ExecutionScope
 from personal_agent.kernel.contracts.tool import (
-    ConversationToolGroup,
     ToolBindingIdentity,
     ToolDefinition,
     ToolErrorKind,
     ToolExposure,
 )
-from personal_agent.kernel.contracts.tool_origin import ModelToolOrigin, RuntimeToolOrigin
-from personal_agent.kernel.contracts.tool_result import JSON_TOOL_RESULT, ToolResultContract
-from personal_agent.kernel.contracts.tool_runtime import ApprovedToolDispatch, ToolAuditSink, ToolGatewayContext
-from personal_agent.kernel.observability import PolicyDecisionRecorder
+from personal_agent.kernel.contracts.tool_origin import (
+    ModelToolOrigin,
+    RuntimeToolOrigin,
+)
+from personal_agent.kernel.contracts.tool_result import (
+    JSON_TOOL_RESULT,
+    ToolResultContract,
+)
+from personal_agent.kernel.contracts.tool_runtime import (
+    ApprovedToolDispatch,
+    ToolGatewayContext,
+)
 from personal_agent.kernel.prompt_registry import PromptCatalog
-from personal_agent.kernel.prompts import DEFAULT_PROMPTS
-from personal_agent.tools.base import tool_definition, tool_failure
-
-
-class ToolDefinitionSource(Protocol):
-    @property
-    def reserved_names(self) -> frozenset[str]: ...
-
-    @property
-    def reserved_operations(self) -> frozenset[str]: ...
-
-    def list_tools(self) -> tuple[BaseTool, ...]: ...
+from personal_agent.tools.base import tool_failure
 
 
 def _browser_json_preserves_numbers(value: object) -> bool:
@@ -51,145 +42,33 @@ def _browser_json_preserves_numbers(value: object) -> bool:
     return not isinstance(value, int) or abs(value) <= (1 << 53) - 1
 
 
-@dataclass(frozen=True, slots=True)
-class _RegisteredTool:
-    definition: ToolDefinition
-    adapter: BaseTool | None = None
-
-    @property
-    def names(self) -> frozenset[str]:
-        return frozenset((self.definition.name, self.definition.binding.operation_id, *self.definition.aliases))
-
-
-@dataclass(frozen=True, slots=True)
-class ToolInventorySnapshot:
-    definitions: tuple[ToolDefinition, ...]
-    adapters: tuple[BaseTool, ...]
-
-
 class ToolExecutor:
-    """Own static tool registration and resolve live tools from their catalog owners."""
+    """Resolve operations from the selected root, then enter the governed gateway."""
 
-    def __init__(
-        self,
-        audit_sink: ToolAuditSink | None = None,
-        *,
-        policy_engine: PolicyEvaluator | None = None,
-        policy_decisions: PolicyDecisionRecorder | None = None,
-        capability_events: CapabilityEvents | None = None,
-        policies: ToolPolicies = ToolPolicies(),
-        prompts: PromptCatalog = DEFAULT_PROMPTS,
-        authorize_dispatch: Callable[[ToolDefinition, dict[str, Any], ToolGatewayContext], bool] | None = None,
-    ) -> None:
+    def __init__(self, registry: ToolRegistry, gateway: ToolGateway, prompts: PromptCatalog) -> None:
+        self._registry = registry
+        self._gateway = gateway
         self._prompts = prompts
-        self._gateway = ToolGateway(
-            capability_events=capability_events, policies=policies,
-            prompts=prompts, audit_sink=audit_sink, policy_engine=policy_engine,
-            policy_decisions=policy_decisions,
-            authorize_dispatch=authorize_dispatch,
-        )
-        self._registered: dict[str, _RegisteredTool] = {}
-        self._sources: list[ToolDefinitionSource] = []
-        self._sealed = False
 
-    def seal(self, local_names: frozenset[str]) -> None:
-        """Stop accepting mounts. Registered sources still own their live catalog."""
-        self.require_building()
-        self._check_name_collisions(local_names, self._reserved_names())
-        self._sealed = True
-
-    def require_building(self) -> None:
-        if self._sealed:
-            raise RuntimeError("工具装配已结束")
+    def stop_accepting(self) -> None:
+        self._gateway.stop_accepting()
 
     def close(self) -> None:
         self._gateway.close()
 
-    def register(self, tool: BaseTool | ToolDefinition, *, group: ConversationToolGroup | None = None) -> None:
-        self.require_building()
-        entry = self._entry(tool, group=group)
-        if len(set(entry.definition.aliases)) != len(entry.definition.aliases):
-            raise ValueError(f"{entry.definition.name!r} has duplicate aliases")
-        for alias in entry.definition.aliases:
-            if alias == entry.definition.name or alias == entry.definition.binding.operation_id:
-                raise ValueError(f"{entry.definition.name!r} uses its own name as an alias")
-        self._check_name_collisions(entry.names, self._reserved_names())
-        self._registered[entry.definition.name] = entry
-
-    def register_source(self, source: ToolDefinitionSource) -> None:
-        self.require_building()
-        self._check_name_collisions(source.reserved_names | source.reserved_operations, self._reserved_names())
-        self._source_entries(source)
-        self._sources.append(source)
-
-    def _entry(self, tool: BaseTool | ToolDefinition, *, group: ConversationToolGroup | None = None) -> _RegisteredTool:
-        if isinstance(tool, ToolDefinition):
-            return _RegisteredTool(tool)
-        definition = tool_definition(tool, prompts=self._prompts, group=group)
-        return _RegisteredTool(definition, adapter=tool)
-
-    def _reserved_names(self) -> frozenset[str]:
-        return frozenset(
-            name for entry in self._registered.values() for name in entry.names
-        ).union(*(source.reserved_names | source.reserved_operations for source in self._sources))
-
-    @staticmethod
-    def _check_name_collisions(names: frozenset[str], occupied: frozenset[str]) -> None:
-        collisions = names & occupied
-        if collisions:
-            labels = ", ".join(sorted(collisions))
-            raise ValueError(f"Tool binding names or identifiers already registered: {labels}")
-
-    def _source_entries(self, source: ToolDefinitionSource) -> tuple[_RegisteredTool, ...]:
-        entries = tuple(self._entry(tool) for tool in source.list_tools())
-        reserved_names = source.reserved_names
-        reserved_ids = reserved_names | source.reserved_operations
-        names: set[str] = set()
-        for entry in entries:
-            definition = entry.definition
-            if not {definition.name, *definition.aliases} <= reserved_names:
-                raise ValueError(f"Tool {definition.name!r} publishes an unreserved name or alias")
-            if definition.binding.operation_id not in reserved_ids:
-                raise ValueError(f"Tool {definition.name!r} publishes an unreserved operation identifier")
-            self._check_name_collisions(entry.names, names)
-            names.update(entry.names)
-        return entries
-
-    def _entries(self) -> tuple[_RegisteredTool, ...]:
-        return (*self._registered.values(), *(
-            entry for source in self._sources for entry in self._source_entries(source)
-        ))
-
-    def _resolve(self, name: str) -> _RegisteredTool | None:
-        direct = self._registered.get(name)
-        if direct is not None:
-            return direct
-        for entry in self._registered.values():
-            if name in entry.names:
-                return entry
-        for source in self._sources:
-            if name in source.reserved_names or name in source.reserved_operations:
-                return next((entry for entry in self._source_entries(source) if name in entry.names), None)
-        return None
-
     def get_definition(self, name: str) -> ToolDefinition | None:
-        entry = self._resolve(name)
-        return entry.definition if entry else None
+        return self._registry.get_definition(name)
 
     def list_definitions(
         self, *, exposures: set[ToolExposure] | None = None,
     ) -> tuple[ToolDefinition, ...]:
         return tuple(
-            entry.definition for entry in self._entries()
+            entry.definition for entry in self._registry.entries()
             if exposures is None or entry.definition.governance.exposure in exposures
         )
 
-    def inventory_snapshot(self) -> ToolInventorySnapshot:
-        entries = self._entries()
-        return ToolInventorySnapshot(
-            definitions=tuple(entry.definition for entry in entries),
-            adapters=tuple(entry.adapter for entry in entries if entry.adapter is not None),
-        )
+    def inventory_snapshot(self) -> tuple[RegisteredTool, ...]:
+        return self._registry.entries()
 
     def _interaction_tool(
         self, name: str, *, expected_binding: ToolBindingIdentity | None = None,
@@ -355,7 +234,7 @@ class ToolExecutor:
         ).model_dump(mode="json")
 
     def __len__(self) -> int:
-        return len(self._entries())
+        return len(self._registry.entries())
 
     def __contains__(self, name: str) -> bool:
-        return self._resolve(name) is not None
+        return self.get_definition(name) is not None

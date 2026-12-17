@@ -5,10 +5,11 @@ from hashlib import sha256
 from dataclasses import dataclass
 import json
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from personal_agent.kernel.contracts.resource import ResourceRef
 from personal_agent.kernel.contracts.derivation import canonical_digest
+from personal_agent.kernel.contracts.tool import AgentPreset, PluginName
 from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal, SessionId, TurnId
 
 from .models import ConversationMessage, InteractionTrace, WebFollowupSource
@@ -39,6 +40,13 @@ class FollowupInput(_UserInput):
     input_artifact_refs: tuple[ResourceRef, ...] = ()
     create_session: bool = False
     plan_mode: bool = False
+    preset: PluginName | None = None
+
+    @model_validator(mode="after")
+    def creation_only(self):
+        if self.preset is not None and not self.create_session:
+            raise ValueError("只允许创建会话时选择预设")
+        return self
 
 
 class SteerInput(_UserInput):
@@ -83,6 +91,7 @@ class PendingWebTurn(BaseModel):
     client_request_id: str
     message: ConversationMessage
     create_session: bool
+    agent_binding: AgentPreset
     input_artifact_refs: tuple[ResourceRef, ...] = ()
 
     def response_args(self) -> dict:
@@ -107,7 +116,8 @@ def check_followup_claim(trace: InteractionTrace, first: PendingWebTurn | None) 
     if (not isinstance(trace.input_source, WebFollowupSource)
             or trace.input_source.client_request_id != first.client_request_id
             or trace.messages[-1] != first.message or trace.input_artifact_refs != first.input_artifact_refs
-            or trace.requested_session_creation != first.create_session):
+            or trace.requested_session_creation != first.create_session
+            or first.agent_binding != trace.agent_binding):
         raise SessionInputConflict("request_conflict", trace.turn_id)
 
 
@@ -116,6 +126,7 @@ class _MemoryInput:
     receipt: SessionInputReceipt
     digest: str
     pending: SessionInput | None
+    binding: AgentPreset
 
 
 class MemorySessionInbox:
@@ -134,12 +145,13 @@ class MemorySessionInbox:
         return tuple(item for (principal, session_id, _), item in self._items.items()
                      if (principal, session_id) == (owner, session))
 
-    def append(self, owner: AuthenticatedPrincipal, session: SessionId, item: SessionInput) -> SessionInputReceipt:
+    def append(self, owner: AuthenticatedPrincipal, session: SessionId, item: SessionInput,
+               binding: AgentPreset) -> SessionInputReceipt:
         follow = isinstance(item, FollowupInput)
         receipt = SessionInputReceipt(client_request_id=item.client_request_id, session_id=session,
             sequence=len(self._items) + 1, mode=item.mode, state="queued", text=item.text,
             target_turn_id=None if follow else item.target_turn_id, input_artifact_refs=item.input_artifact_refs if follow else ())
-        self._items[owner, session, item.client_request_id] = _MemoryInput(receipt, canonical_digest(item), item)
+        self._items[owner, session, item.client_request_id] = _MemoryInput(receipt, canonical_digest(item), item, binding)
         return receipt
 
     def settle(self, owner: AuthenticatedPrincipal, session: SessionId, key: str, state: DeliveryStatus,
@@ -155,7 +167,7 @@ class MemorySessionInbox:
                                        previous.bound_turn_id or previous.target_turn_id)
         receipt = previous.model_copy(update={"state": state, "bound_turn_id": turn_id, "after_step": step,
             "reason": reason, "text": None, "input_artifact_refs": ()})
-        self._items[owner, session, key] = _MemoryInput(receipt, existing.digest, None)
+        self._items[owner, session, key] = _MemoryInput(receipt, existing.digest, None, existing.binding)
         return receipt
 
     def sessions(self) -> tuple[tuple[AuthenticatedPrincipal, SessionId], ...]:

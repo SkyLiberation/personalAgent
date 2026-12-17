@@ -70,6 +70,16 @@ class PostgresContinuableAgentStore(PostgresStoreBase):
             )
         self._initialized = True
 
+    def has_pending_work(self) -> bool:
+        """A disabled provider can leave admissions, activations or deliveries behind."""
+        with self._connect() as conn:
+            if conn.execute("SELECT to_regclass('child_agent_activations')").fetchone()[0] is None:
+                return False
+            return conn.execute(
+                "SELECT EXISTS (SELECT 1 FROM child_agent_activations "
+                "WHERE admitted IS DISTINCT FROM FALSE AND delivered_at IS NULL)"
+            ).fetchone()[0]
+
     def admit(
         self, activation: ChildActivation, *, start: bool, intent_digest: str,
         reserve: Callable[[ChildActivation], None] | None,

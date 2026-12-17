@@ -1,20 +1,20 @@
 """Turn integration for deferred results, independent from their producing execution systems."""
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 
 from personal_agent.kernel.config_models import DeferredWorkConfig
 from personal_agent.kernel.contracts.background import CompletionNotice, DeferredWorkRef, ParentTaskBinding
 from personal_agent.kernel.contracts.scope import ExecutionScope
-
+from personal_agent.kernel.contracts.tool import AgentPreset
 from personal_agent.kernel.prompt_registry import PromptCatalog
 
 from .deferred_controls import AwaitResults, pending_results_feedback
 from .model_invocations import ConversationModelInvocations
-from .budget import ConversationBudget
+from .resource_policy import ResourcePolicy
 from .deferred_results import AWAIT_RESULTS, can_finish_with_jobs
-from .deferred_results import DeferredBudgetLimits, DeferredWait, parent_task, result_owner
+from .deferred_results import DeferredUsage, DeferredWait, parent_task, result_owner
 from .models import ActionObservation, CommittedUsage, DecisionFeedback, InteractionInput, InteractionTrace
 
 
@@ -26,10 +26,10 @@ class DeferredStep:
 
 
 class DeferredConversation:
-    def __init__(self, journal, config: DeferredWorkConfig, budget: ConversationBudget) -> None:
+    def __init__(self, journal, config: DeferredWorkConfig, resolve: Callable[[AgentPreset], ResourcePolicy]) -> None:
         self.journal = journal
         self.config = config
-        self.budget = budget
+        self._resolve = resolve
 
     def parent_for(self, scope: ExecutionScope) -> ParentTaskBinding:
         trace = self.journal.get(scope.turn_id)
@@ -55,33 +55,32 @@ class DeferredConversation:
             evidence_eligible=notice.status == "succeeded") for notice in notices)
         return DeferredStep(parent, notices, inputs)
 
-    def limits(self, parent: ParentTaskBinding) -> DeferredBudgetLimits:
-        trace = self.journal.get(parent.turn_id)
-        deadline = trace.deferred_deadline_at or datetime.now(UTC) + timedelta(seconds=self.config.deadline_seconds)
-        if trace.run_deadline_at is not None:
-            deadline = min(deadline, trace.run_deadline_at)
-        parent_limits = self.budget.limits
-        # Freeze the available session allowance at the first reservation. The Journal
-        # subsequently subtracts all sibling reservations and the parent's own usage.
-        token_limit = min(parent_limits.max_total_tokens, trace.usage.total_tokens +
-                          self.budget.remaining_model_tokens(trace, trace.usage))
-        return DeferredBudgetLimits(max_total_tokens=token_limit,
-            max_steps=parent_limits.max_model_turns, max_activations=self.config.max_active_agents,
-            max_total_activations=parent_limits.max_agent_calls,
-            max_jobs=self.config.max_active_jobs, deadline_at=deadline, max_tool_calls=parent_limits.max_tool_calls,
-            job_result_delivery=self.config.job_result_delivery if self.config.max_result_wakeups else "quiet")
+    def deadline_for(self, parent: ParentTaskBinding) -> datetime:
+        if (limits := self.journal.budget_limits(parent)) is not None:
+            return limits.deadline_at
+        trace = self.parent_trace(parent)
+        return self._resolve(trace.agent_binding).shared_limits(trace).deadline_at
 
-    def reserve(self, parent: ParentTaskBinding, work: DeferredWorkRef, *, tokens: int = 0, steps: int = 0,
+    def reserve(self, parent: ParentTaskBinding, work: DeferredWorkRef, *,
                 child_ref: str | None = None, output_paths: tuple[str, ...] = ()) -> bool:
-        return self.journal.reserve_work(parent, work=work, limits=self.limits(parent), tokens=tokens, steps=steps,
-                                         child_ref=child_ref, output_paths=output_paths)
+        trace = self.parent_trace(parent)
+        policy = self._resolve(trace.agent_binding)
+        allowance = policy.child_allowance() if work.kind == "activation" else DeferredUsage()
+        return self.journal.reserve_work(
+            parent, work=work, limits=policy.shared_limits(trace), allowance=allowance,
+            admit=policy.admits_reservation, child_ref=child_ref, output_paths=output_paths,
+        )
+
+    def settle_child(self, parent: ParentTaskBinding, work: DeferredWorkRef, actual: DeferredUsage | None) -> None:
+        policy = self._resolve(self.parent_trace(parent).agent_binding)
+        self.journal.settle_work(parent, work, charge=lambda reserved: policy.child_charge(reserved, actual))
 
     def delivery_feedback(self, trace: InteractionTrace, usage: CommittedUsage,
                           invocations: ConversationModelInvocations, prompts: PromptCatalog) -> DecisionFeedback | None:
         if not self._blocks_delivery(trace):
             return None
         actions = ()
-        if not self.budget.tool_calls_exhausted(usage, trace):
+        if self._resolve(trace.agent_binding).tools_available(trace, usage):
             record = next((item for item in reversed(trace.responded_steps)
                            if item.step_no == trace.current_step_no), None)
             if record is not None:

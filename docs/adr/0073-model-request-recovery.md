@@ -6,7 +6,7 @@
 
 套餐拒绝、普通限流和窗口超限需要不同的处置。原调用的重试标志同时驱动传输、会话结算和 Web 提示，MiniMax 套餐用尽时因此重复派发。归档、反事实和采用 DeepSeek Harness 的比较见[模型请求恢复](../optimization/completed/model-request-recovery.md)。
 
-Provider 适配器解释服务响应，写入关联尝试 ID、上游状态和可用等待提示的 `ProviderFailure`。`ModelDispatchExecutor` 在单次 SDK 派发边界执行普通重试。路由目录提供固定选择下的每次发送句柄，校验当前配置与授权。原协议解析器处理有界输出修复，修复请求的物理发送同样经过执行器。
+提供方适配器解释响应，用 `ProviderFailure` 记录尝试身份、上游状态和等待提示。[ADR 0096](0096-llm-plugins.md) 将重试决定交给有序的失败处理器。无人处理时停止，已有计划不能单独授权重发。[`ModelDispatch`](../../src/personal_agent/infra/model_dispatch.py) 负责单次派发与重试计划执行。每次实际发送仍要核对路由、配置与授权。协议解析器负责有界输出修复，修复请求也经过同一派发入口。
 
 Web 主会话在等待时将 `ModelRetryPlan` 写入当前调用，释放运行租约。Journal 在同一事务发布会话修订及到期发现索引。停止和实际派发资格在同一轮次修订裁决。异步提交后订阅或读取原轮；同步恢复遇到等待返回 202。终态、历史和 REST 错误使用同一个安全失败投影。
 

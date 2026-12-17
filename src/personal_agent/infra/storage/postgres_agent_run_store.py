@@ -2,26 +2,19 @@
 
 from __future__ import annotations
 
-from dataclasses import asdict
-
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
+from pydantic import TypeAdapter
 
 from personal_agent.infra.storage.postgres_common import PostgresStoreBase
 from personal_agent.kernel.contracts.agent import (
-    AgentArtifact,
-    AgentGatewayContext,
-    AgentTask,
     CAPACITY_OCCUPYING_AGENT_RUN_STATUSES,
     ChildAgentArtifactIndex,
     ChildAgentRunDefinition,
-    ChildAgentRunEvent,
     ChildAgentRunProjection,
     ChildAgentRunRecord,
     ReservedAgentSubmission,
 )
-from personal_agent.kernel.contracts.scope import ExecutionScope
-from personal_agent.kernel.contracts.resource import ResourceRef
 
 
 class AgentSubmissionConflict(RuntimeError):
@@ -305,83 +298,15 @@ def _reserved_record(
     )
 
 
+_RUN = TypeAdapter(ChildAgentRunRecord)
+
+
 def _record_payload(run: ChildAgentRunRecord) -> dict[str, object]:
-    payload = asdict(run)
-    payload["definition"]["context"]["execution_scope"] = (
-        run.definition.context.execution_scope.model_dump(mode="json")
-    )
-    for index, artifact in enumerate(run.artifact_index.artifacts):
-        payload["artifact_index"]["artifacts"][index]["artifact_ref"] = (
-            artifact.artifact_ref.model_dump(mode="json")
-        )
-    return payload
+    return _RUN.dump_python(run, mode="json")
 
 
 def _record_from_payload(payload: dict) -> ChildAgentRunRecord:
-    definition_payload = payload["definition"]
-    task_payload = definition_payload["task"]
-    context_payload = definition_payload["context"]
-    definition = ChildAgentRunDefinition(
-        agent_run_id=definition_payload["agent_run_id"],
-        agent_id=definition_payload["agent_id"],
-        task=AgentTask(
-            task_text=task_payload["task_text"],
-            task_type=task_payload.get("task_type", "research"),
-            input=dict(task_payload.get("input") or {}),
-            metadata=dict(task_payload.get("metadata") or {}),
-        ),
-        context=AgentGatewayContext(
-            execution_scope=ExecutionScope.model_validate(
-                context_payload["execution_scope"]
-            ),
-            source_platform=context_payload.get("source_platform", ""),
-            confirmed=bool(context_payload.get("confirmed", False)),
-        ),
-        submission_key=definition_payload.get("submission_key", ""),
-        authorization_digest=definition_payload.get("authorization_digest", ""),
-        execution_command_digest=definition_payload.get(
-            "execution_command_digest",
-            "",
-        ),
-    )
-    projection_payload = payload["projection"]
-    projection = ChildAgentRunProjection(
-        agent_run_id=definition.agent_run_id,
-        status=projection_payload["status"],
-        external_task_id=projection_payload.get("external_task_id"),
-        result=dict(projection_payload.get("result") or {}),
-        error=projection_payload.get("error"),
-    )
-    artifacts = tuple(
-        AgentArtifact(
-            agent_run_id=item["agent_run_id"],
-            kind=item["kind"],
-            artifact_ref=ResourceRef.model_validate(item["artifact_ref"]),
-            producer_verification_status=item.get(
-                "producer_verification_status",
-                "unverified",
-            ),
-        )
-        for item in payload.get("artifact_index", {}).get("artifacts", ())
-    )
-    events = tuple(
-        ChildAgentRunEvent(
-            event_id=item["event_id"],
-            agent_run_id=definition.agent_run_id,
-            type=item["type"],
-            payload=dict(item.get("payload") or {}),
-        )
-        for item in payload.get("events", ())
-    )
-    return ChildAgentRunRecord(
-        definition=definition,
-        projection=projection,
-        artifact_index=ChildAgentArtifactIndex(
-            agent_run_id=definition.agent_run_id,
-            artifacts=artifacts,
-        ),
-        events=events,
-    )
+    return _RUN.validate_python(payload)
 
 
 __all__ = ["AgentSubmissionConflict", "PostgresAgentRunStore"]

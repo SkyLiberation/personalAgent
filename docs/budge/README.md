@@ -2,22 +2,26 @@
 
 对话运行按单次用户请求累计主模型决策、工具调用、子智能体委派和 token 用量。单次模型请求另受上下文窗口和输出额度约束。启用 Python 分析或检索实验时，还会叠加对应的任务预算。本文根据当前运行实现与配置整理。
 
+## 共享任务额度
+
+[后台调度](../../src/personal_agent/application/conversation/deferred_runtime.py)按原轮绑定选择资源策略。首次成功预留时，[Journal](../../src/personal_agent/application/conversation/deferred_journal.py)冻结上限。后续申请在同一写事务内按最新余额、并发名额和写入授权检查。子会话使用自己预设的策略，token 和步数进一步受实际预留约束。本地按实际用量结算，远端按原预留结算。设有累计上限时，结果轮从原轮额度扣除已用、子任务和此前回调的消耗。[架构决定](../adr/0088-budget-plugin.md)
+
 ## 对话主循环
 
-一次用户请求建立一个 Turn（`turn_id`），其中可以执行多个模型决策 Step。`AgentRuntime` 装配预算组件 `ConversationBudget`。Journal 记录实际用量，预算组件据此计算余额并判断准入。[运行系统](../topics/runtime.md#conversation-loop) · [预算实现](../../src/personal_agent/application/conversation/budget.py) · [运行装配](../../src/personal_agent/orchestration/runtime.py)
+一次用户请求建立一个 Turn（`turn_id`），其中可以执行多个模型决策 Step。默认只记录累计用量，保留[执行约束](../../src/personal_agent/application/conversation/execution_resources.py)与批内并发。需要限制累计用量时，预设可通过[插件清单](../env.md#运行时插件)提供一个 [`ResourcePolicy`](../../src/personal_agent/application/conversation/resource_policy.py)。显式启用的 `BudgetPlugin` 从 Journal 读取实际用量与预留，决定额度和准入。[运行系统](../topics/runtime.md#conversation-loop) · [预算实现](../../src/personal_agent/application/conversation/budget_plugin.py) · [运行装配](../../src/personal_agent/orchestration/runtime.py)
 
-| 预算 | 代码默认 | `.env.example` | 环境变量 | 计量口径 |
+| 预算 | 启用后的默认值 | `.env.example` | 环境变量 | 计量口径 |
 | --- | ---: | ---: | --- | --- |
 | 累计 token | 32,000 | 2,000,000 | `PERSONAL_AGENT_INTERACTION_MAX_TOTAL_TOKENS` | 已提交的模型输入和输出用量，包括同一运行内计入日志的意图识别、摘要、核验和修复调用 |
 | 模型决策轮次 | 8 | 32 | `PERSONAL_AGENT_INTERACTION_MAX_MODEL_TURNS` | 每次主模型决策占一轮。该轮的内部结构化调用按实际 token 记账 |
 | 工具调用 | 12 | 48 | `PERSONAL_AGENT_INTERACTION_MAX_TOOL_CALLS` | 每个进入执行的工具动作占一次，包括执行失败的动作。运行时另对工作区执行、目标维护和适用的核验活动计数 |
-| 子智能体委派 | 4 | 沿用默认值 | `PERSONAL_AGENT_INTERACTION_MAX_AGENT_CALLS` | 每个进入执行的委派动作占一次，使用独立额度 |
+| 子智能体委派 | 4 | 沿用默认值 | `PERSONAL_AGENT_INTERACTION_MAX_AGENT_CALLS` | 按任务树的激活预留限制总次数。成功激活还会计入本轮委派用量 |
 | 批内并发 | 4 | 沿用默认值 | `PERSONAL_AGENT_INTERACTION_MAX_CONCURRENCY` | 安全批次中同时执行的动作数。每个动作仍分别占用调用额度 |
 
-本地 `.env` 的累计 token、模型轮次和工具次数与示例值一致。已启动进程在重启后重新读取配置。[环境变量读取](../../src/personal_agent/kernel/config_env.py) · [示例配置](../../.env.example) · [对话运行预算](../env.md#对话运行预算)
+前四项仅在选择 `budget` 时生效。委派预留、后台截止和 Bash 授权各自独立。已启动进程在重启后重新读取配置。[环境变量读取](../../src/personal_agent/kernel/config_env.py) · [示例配置](../../.env.example) · [对话运行预算](../env.md#对话运行预算)
 
 - **累计 token 按已知消费准入。** 每次新增模型实发前检查余额和适用的截止时间。响应原件提交时优先采用服务提供方报告的总量，否则累加已知输入和输出。用量缺失时，累计值只表示已知下界。在途请求可以把累计用量推过阈值。已付费原件按原调用身份恢复解码并去重记账。[运行日志](../../src/personal_agent/application/conversation/journal.py) · [模型重试与记账](../topics/runtime.md#model-retry)
-- **工具和委派先准入再分配。** 配置整数工具上限时，批次按动作顺序分配余额，超额动作收到 `budget_exhausted`。普通工具保留声明，次数额度在派发前检查。设为 `0` 时，从首步起拒绝执行普通工具。选择 `unlimited` 时，工具执行仍逐项记账，独立工具次数不限。主决策、累计 token、截止时间、委派、核验与权限按各自契约判定。[主循环实现](../../src/personal_agent/application/conversation/turn_loop.py) · [预算实现](../../src/personal_agent/application/conversation/budget.py)
+- **工具和委派先准入再分配。** 配置整数工具上限时，批次按动作顺序分配余额，超额动作收到 `budget_exhausted`。普通工具保留声明，次数额度在派发前检查。设为 `0` 时，从首步起拒绝执行普通工具。选择 `unlimited` 时，工具执行仍逐项记账，独立工具次数不限。主决策、累计 token、截止时间、委派、核验与权限按各自契约判定。[主循环实现](../../src/personal_agent/application/conversation/turn_loop.py) · [预算实现](../../src/personal_agent/application/conversation/budget_plugin.py)
 - **预算耗尽时保留已有结果。** 新主决策在步数、累计 token 或截止时间达到上限时停止。运行可恢复已付费的响应，也可在满足交付条件时交付已有稿件。受阻且无法完成交付时返回 `limitation`。[运行系统](../topics/runtime.md#conversation-loop) · [主请求构造](../context/agent-loop.md)
 
 ### 主决策与工具额度独立
@@ -28,17 +32,17 @@ DeepSeek Harness 核心在 `agent/pre-step` 返回拒绝时停止开下一步。
 
 已接入。
 
-`ConversationBudget` 判断能否发起新主决策，`ConversationService` 先检查已付费原件和待交付旧稿，再在能力物化前检查主决策、累计 token 和截止时间。工具批次在派发边界逐项分配额度。普通工具额度用尽后，下一主决策保留普通工具声明，并收到基于已取得结果直接作答的反馈。已计入正数额度的目标更新、目标读取及新增核验也不能越过该边界。状态报告、澄清、计划控制和独立委派按各自契约处理。未就绪的目标及必须新增核验的答案仍经过原交付检查。[反馈的上下文位置](../context/agent-loop.md)
+[步骤扩展](../../src/personal_agent/application/conversation/agent_events.py)在领取补充和启动新决策前调用策略。待处理调用、已付费响应和待交付终答优先恢复。每次物理发送前复核可用额度，工具派发前按顺序分配剩余次数。普通工具额度用尽后仍保留声明，模型收到依据已有结果作答的反馈。[反馈的上下文位置](../context/agent-loop.md)
 
 早期验收使用两个原始 Task 2 首轮阶段。对早先成功运行重放第 17 步之前已提交状态，分别使用原 48 次工具额度及与已提交用量相同的 15 次额度，核对当时的工具声明策略、正文出口和已提交工具结果。对复跑第 40 步之后的状态核对完成的工具回执保留，第 41 步没有模型调用。结果属于固定真实阶段的 Offline Eval，完整任务分数独立。
 
 离线回放通过四项。48 次配置下沿原路径交付；15 次配置下保留原来的 15 次工具调用用量和 15 组历史交互，复用第 17 步实际正文完成交付；40 步耗尽时未再物化能力或调用模型，保留已执行动作。已记账的第 17 步回复在决策与工具额度均耗尽时可恢复并交付，本次恢复无新增模型请求。另以第 17 步的完整请求回放 MiniMax，将工具列表缩减为当步仍可用的三个控制工具，并以当前 System Prompt 和末尾预算发出。一次实发用量 23,435 tokens，返回正常 Markdown 正文，无工具调用。两次 Task 2 的整题结果保持原归档。[离线回放](../../.tmp/dsh-budget-20261119/replay-result.json) · [模型回放](../../.tmp/dsh-budget-20261119/model-replay.json)
 
-工具额度收尾反馈复用 BrowseComp-Plus `773` 首批搜索已提交的真实阶段。该次实发的第二步继续提出新搜索。预算 owner 继续从 Journal 计算次数，Conversation 主请求构造增加一条版本化的中英文反馈，移除按普通工具次数撤下声明的逻辑。直接准备确认的知识保存、知识删除及工作区变更也受同一普通工具次数边界。回放采用该阶段的已提交通具次数作为正数上限，并对照仍有额度、零额度和 `unlimited`。核对原工具声明和结果仍可见，零余额反馈在原生工具回执之后。回放该阶段模型实际提出的搜索，核对超额调用已拦截且用量不增加。用耗尽场景的完整候选请求实发一次原 MiniMax 模型，以直接正文或明确说明具体限制为有效收尾。此处只验收收尾阶段，整题结果按原归档。[原实发请求](../../.tmp/browsecomp-plus-2026-11-26/personal-10m-773-r1/capture/773/personal/sdk/19ca3f0018fd42f3a2f36cecd4d57c15.http.request.json)
+工具额度收尾反馈复用 BrowseComp-Plus `773` 首批搜索已提交的真实阶段。该次实发的第二步继续提出新搜索。预算 owner 继续从 Journal 计算次数，Conversation 主请求构造增加一条版本化的中英文反馈，移除按普通工具次数撤下声明的逻辑。当时的确认动作也受同一普通工具次数边界。回放采用该阶段的已提交通具次数作为正数上限，并对照仍有额度、零额度和 `unlimited`。核对原工具声明和结果仍可见，零余额反馈在原生工具回执之后。回放该阶段模型实际提出的搜索，核对超额调用已拦截且用量不增加。用耗尽场景的完整候选请求实发一次原 MiniMax 模型，以直接正文或明确说明具体限制为有效收尾。此处只验收收尾阶段，整题结果按原归档。[原实发请求](../../.tmp/browsecomp-plus-2026-11-26/personal-10m-773-r1/capture/773/personal/sdk/19ca3f0018fd42f3a2f36cecd4d57c15.http.request.json)
 
 中英文阶段回放均保留两项检索工具声明与两个已提交回执。普通工具上限为零或两次时，原模型随后提出的两次搜索均被拦截，用量仍为两次。还有余额或配置 `unlimited` 时不发送收尾反馈。额度用尽场景的实发请求保留检索工具声明，MiniMax 返回普通正文，交付状态为 `answer`，正文说明同一人时间线无法核实，工具次数仍为两次。实发用量 12,526 token。[回放入口](../../.tmp/tool-call-exhausted-feedback/replay-browsecomp.py) · [实发与交付记录](../../.tmp/tool-call-exhausted-feedback/live/report.json)
 
-**确认动作的预算拒绝。** 知识保存、知识删除和工作区变更的工具声明来自 Conversation。三个动作共用一次确认准备筛选。普通工具额度耗尽时，Conversation 在查询通用工具注册表前使用 `ConversationBudget` 为原调用生成 `budget_exhausted`。同批其他动作沿各自准入处理。
+**确认动作的预算拒绝。** 普通工具额度耗尽时，工具执行器跳过新审批请求。资源策略为受限调用返回 `budget_exhausted`。同批其他动作沿各自准入处理。
 
 正式 Web 入口产生了一次知识保存待确认调用。使用该调用的原始模型响应和已提交 Journal，从响应尚未消费的修订恢复。零额度下，基线返回 `capability_missing`，修复后同一调用返回 `budget_exhausted`，工具用量为零且没有创建待确认操作。额度为 8 次时返回原待确认状态。三次回放均无新增模型请求。普通搜索另以 BrowseComp-Plus `773` 的中英文历史各回放零额度和正数耗尽边界，四组均阻止两次超额调用，保留已提交用量。该历史副本只转换了会话和轮次的字段名。知识删除和工作区变更共用本次已核对的分支，未独立实发。[原始调用](../../.tmp/conversation-confirmation-skill-20261127/before-save/report.json) · [零额度基线](../../.tmp/conversation-confirmation-skill-20261127/before-budget-replay/report.json) · [零额度修复](../../.tmp/conversation-confirmation-skill-20261127/after-budget-replay/report.json) · [有额度对照](../../.tmp/conversation-confirmation-skill-20261127/after-budget-headroom/report.json)
 
@@ -46,7 +50,7 @@ DeepSeek Harness 核心在 `agent/pre-step` 返回拒绝时停止开下一步。
 
 **BCP-BUDGET-1** 允许对话配置显式取消独立的工具总次数限制。BrowseComp-Plus 原配置把 40 步与 40 次工具调用绑定，`773` 在第 23 个模型请求后以 `limitation` 结束，已发生 40 次工具调用。对照方在同一题的 38 步内完成 69 次工具调用，其核心在每步完成后派发本步的工具批次，评测插件在下一步超过 40 时拒绝进入。固定数值如 80 仍会额外截断合法批次。[原始结果](../problems/BrowseComp-Plus/2026-11-26-five-questions.md) · [DeepSeek Harness 固定源码](https://github.com/deepseek-ai/deepseek-harness/blob/4b399c39a6d1479cd84ca591b4d7c88e24d38a96/packages/core/agent-loop/src/agent.ts)
 
-配置加载将 `unlimited` 映射为可空的 `max_tool_calls`，运行装配沿用现有 `LoopBudgetPolicy` 和 `ConversationBudget`。Journal 持续持有已提交用量，预算组件负责决定工具是否因次数耗尽而不可见或拒绝派发。正整数与零保留各自原语义。BrowseComp-Plus 运行配置采用该值，主决策、token 及运行权限沿用该评测的既定设置。无需新增策略、状态、计数或执行入口。
+配置加载将 `unlimited` 映射为可空的 `max_tool_calls`，`budget` 插件将预设配置与 `InteractionLoopConfig` 合并。Journal 持续持有已提交用量，预算插件在次数耗尽时拒绝新派发。正整数与零保留各自原语义。BrowseComp-Plus 运行配置采用该值，主决策、token 及运行权限沿用该评测的既定设置。无需新增策略、状态、计数或执行入口。
 
 先用原 `773` 的封存用量回放 40 次边界，核对有限额度、零额度和取消计数限制的决策。再从独立新会话复跑一次 `773` 双方，保持原题、索引、模型、Goal 配置与评分。检查实际配置、请求工具声明及超出旧边界的调用，分别记录正式答复和上游评分。达到既定预算或正式终态结束，不追加语义重跑。[复跑入口](../../evals/BrowseComp-Plus/README.md)
 
@@ -75,7 +79,7 @@ DeepSeek Harness 核心在 `agent/pre-step` 返回拒绝时停止开下一步。
 
 | 任务 | 独立额度与适用范围 | 依据 |
 | --- | --- | --- |
-| Bash 分析 | 部署授权必填任务总 token 和总执行秒数，跨同一授权对话的多个运行累计。有效 token 余量取单次运行与任务余量的较小值。单次运行截止为该轮开始时间加 `turn_timeout_seconds`（默认 3,600 秒），恢复沿用原截止。单条命令另受自身时限和执行余额约束 | [Bash 授权配置](../env.md#通用-bash-执行许可) · [预算实现](../../src/personal_agent/application/conversation/budget.py) |
+| Bash 分析 | 部署授权必填任务总 token 和总执行秒数，跨同一授权对话的多个运行累计。启用预算插件时，有效 token 余量取单次运行与任务余量的较小值。单次运行截止为该轮开始时间加 `turn_timeout_seconds`（默认 3,600 秒），恢复沿用原截止。单条命令另受自身时限和执行余额约束 | [Bash 授权配置](../env.md#通用-bash-执行许可) · [执行约束](../../src/personal_agent/application/conversation/execution_resources.py) |
 | Bash 沙箱 | 单次默认 60 秒、512 MB 内存、1 个 CPU 和 64 个进程，另有临时盘及输出配额。命令限 128 KiB，工作区输入合计限 64 MiB | [沙箱与授权契约](../../src/personal_agent/application/bash_execution/models.py) |
 | 检索实验 | 部署声明单次运行时限与累计执行秒数。外层实验进程默认 1,200 秒，候选程序默认 60 秒，两者各有 CPU、内存、进程和输出限制 | [实验额度契约](../../src/personal_agent/application/retrieval_experiment/models.py) · [执行准入](../../src/personal_agent/application/retrieval_experiment/service.py) |
 | 外部 GPT Researcher 委派 | 单次委派时限默认 240 秒，并受子智能体配置的运行时长上限约束。父级等待到子任务终态或委派时限耗尽。远端在途任务默认最多 4 个，可单独配置。父级授权记录还保存 `token_budget` 和 `cost_budget`，默认分别为 4,000 和 1.0。远端提交参数中的额度为可选搜索结果上限 `max_search_results` | [委派提交、预算与恢复](../workflow/gpt-researcher-a2a-workflow.md#提交预算与恢复) · [委派提议](../../src/personal_agent/application/conversation/models.py) · [远端适配](../../src/personal_agent/agents/gpt_researcher_a2a.py) · [委派网关](../../src/personal_agent/agents/gateway.py) |

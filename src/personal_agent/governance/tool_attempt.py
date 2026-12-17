@@ -1,5 +1,6 @@
 """Measure the selected executor on its own thread, including a late exit."""
 
+from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import replace
 from datetime import UTC, datetime
@@ -9,9 +10,17 @@ from typing import Any
 from uuid import uuid4
 
 from personal_agent.kernel.contracts.tool import (
-    ToolArtifact, ToolCallerTimeout, ToolDefinition, ToolError, ToolErrorKind, ToolExecutionAttempt,
+    ToolArtifact,
+    ToolCallerTimeout,
+    ToolDefinition,
+    ToolError,
+    ToolErrorKind,
+    ToolExecutionAttempt,
 )
-from personal_agent.kernel.contracts.tool_runtime import ToolAuditSink, ToolGatewayContext
+from personal_agent.kernel.contracts.tool_runtime import (
+    ToolAuditSink,
+    ToolGatewayContext,
+)
 from personal_agent.tools.base import tool_failure
 
 
@@ -28,7 +37,9 @@ def _classify_exception(exc: Exception) -> ToolErrorKind:
 
 
 class ToolAttempt:
-    def __init__(self, sink: ToolAuditSink | None, audit_id: int | None, entry_writer: ThreadPoolExecutor) -> None:
+    def __init__(self, sink: ToolAuditSink | None, audit_id: int | None, entry_writer: ThreadPoolExecutor,
+                 current: Callable[[ToolDefinition], bool] | None) -> None:
+        self._current = current
         self._sink = sink
         self._audit_id = audit_id
         self._entry_writer = entry_writer
@@ -59,6 +70,8 @@ class ToolAttempt:
             self._entry_commit.result()
 
     def run(self, definition: ToolDefinition, arguments: Any, context: ToolGatewayContext) -> ToolArtifact | None:
+        if self._current is not None and not self._current(definition):
+            return tool_failure("工具已撤销或绑定已变更。", error_kind="not_executed")
         with self._lock:
             if self._expired or (context.deadline is not None and perf_counter() >= context.deadline):
                 return None

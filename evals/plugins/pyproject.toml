@@ -4,10 +4,10 @@ version = "0.1.0"
 requires-python = ">=3.11"
 
 [project.entry-points."personal_agent.plugins"]
-cooperbench = "pa_eval_plugins.cooper:contribute"
-clawarena = "pa_eval_plugins.claw:contribute"
-dynarev = "pa_eval_plugins.dynarev:contribute"
-analysis-feedback = "evals.data_analysis_loop_hook:contribute"
+cooperbench = "pa_eval_plugins.cooper:plugin"
+clawarena = "pa_eval_plugins.claw:plugin"
+dynarev = "pa_eval_plugins.dynarev:plugin"
+analysis-feedback = "evals.data_analysis_loop_hook:plugin"
 
 [build-system]
 requires = ["setuptools>=68"]

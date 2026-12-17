@@ -2,16 +2,22 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Sequence
+from datetime import datetime, timedelta
 
+from personal_agent.application.artifacts.models import ContentDigest
 from personal_agent.application.bash_execution.models import BashInputManifest
 from personal_agent.application.retrieval_experiment.delivery import (
     DeliveryGap, DeliveryIncomplete, RetrievalExperimentCompletionService,
 )
-from personal_agent.kernel.contracts.scope import ExecutionScope
-from personal_agent.kernel.prompt_registry import PromptCatalog
+from personal_agent.application.retrieval_experiment.models import RetrievalDeployment
+from personal_agent.kernel.contracts.resource import ResourceRef
+from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal, ExecutionScope
+from personal_agent.kernel.prompt_registry import PromptCatalog, PromptSpec
 from personal_agent.kernel.prompts import DEFAULT_PROMPTS
 
+from .execution_profile import ExecutionLimits
 from .records.experiment import experiment_records
 from .models import (
     ActionObservation, DecisionFeedback, InteractionInput, InteractionTrace,
@@ -42,13 +48,45 @@ def experiment_submission(
     return submission
 
 
-class ResearchExperimentCompletionUseCase:
-    def __init__(self, *, experiments: RetrievalExperimentCompletionService,
+class ExperimentDeployment:
+    def __init__(self, *, deployment: RetrievalDeployment, experiments: RetrievalExperimentCompletionService,
                  artifacts: InteractionArtifactPort,
                  prompts: PromptCatalog = DEFAULT_PROMPTS) -> None:
+        self.deployment = deployment
         self.experiments = experiments
         self.artifacts = artifacts
         self.prompts = prompts
+
+    @property
+    def digest(self) -> ContentDigest:
+        return self.deployment.deployment_digest
+
+    @property
+    def instruction(self) -> PromptSpec:
+        return self.prompts.get("conversation.research_entry.explicit")
+
+    def bind(self, principal: AuthenticatedPrincipal, attachments: tuple[ResourceRef, ...],
+             now: datetime) -> ExecutionLimits | None:
+        if self.deployment.authorized_principal != principal or any(
+            item.resource_ref not in attachments for item in self.deployment.materials if item.role != "test_qrels"
+        ):
+            return None
+        limits = self.deployment.limits
+        return ExecutionLimits(now + timedelta(seconds=limits.run_timeout_seconds),
+                               limits.max_execution_seconds, deployment_digest=self.digest)
+
+    def verify(self, trace: InteractionTrace, *, restoring: bool) -> DecisionFeedback | None:
+        try:
+            self.validate(trace)
+        except DeliveryIncomplete as error:
+            if restoring:
+                raise
+            return DecisionFeedback(
+                action_id="experiment-delivery", reason_code="experiment_delivery_incomplete",
+                message=json.dumps([gap.model_dump(mode="json") for gap in error.gaps], ensure_ascii=False),
+                required_repair=self.prompts.render("conversation.service.experiment_completion_repair"),
+            )
+        return None
 
     @staticmethod
     def scope(trace: InteractionTrace) -> ExecutionScope:

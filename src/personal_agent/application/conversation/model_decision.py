@@ -5,25 +5,19 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
-from functools import partial
-
-from pydantic import BaseModel
 
 from personal_agent.capabilities.contracts.model import (
     ModelCapacityRefused,
     ModelInvocationUnavailable,
-    ModelSelectionUnavailable,
     PreparedModelCall,
     StructuredOutputFailure,
 )
 from personal_agent.kernel.contracts.derivation import canonical_digest
-from personal_agent.kernel.contracts.scope import ExecutionScope
 from personal_agent.kernel.contracts.tool_origin import ModelToolOrigin
 from personal_agent.kernel.logging_utils import log_event
 from personal_agent.kernel.prompt_registry import PromptCatalog
 
 from .answer_results import DirectAnswerResult
-from .control_tools import ControlToolCall
 from .decision_request import DecisionRequestBuilder
 from .deferred_results import result_owner
 from .deferred_runtime import DeferredConversation, DeferredStep
@@ -61,7 +55,6 @@ from .request_hooks import (
 from .session_tools import SessionTools
 from .step_settlement import StepSettlement, TurnProgress
 from .task_context import TaskContext
-from .todo_tools import todo_for_turn
 from .tool_step import ToolStep
 
 _LOGGER = logging.getLogger(__name__)
@@ -145,23 +138,14 @@ class ModelDecisions:
                          if failure is not None and attempt.attempt_id == failure.attempt_id), None)
         if capacity is None:
             return None
-        catalog = self.calls.session_model_catalog
-        binding = original.step_binding
-        prepared = None
-        if catalog is not None and binding is not None and binding.selection is not None:
-            try:
-                prepared = catalog.prepare(binding.selection, principal=trace.principal,
-                                           expected_transport_id=binding.transport_id)
-            except ModelSelectionUnavailable as error:
-                raise self.calls.model_selection_failure(error) from error
-        client = prepared if prepared is not None else self.calls.model_client
-        frozen = self.calls.model_journal_call(original.operation, self.calls.model_invocations.model_request, run_ref, original).restore(BaseModel)
+        prepared = self.calls.prepare(trace, original.step_binding)
+        frozen = self.calls.restore_request(run_ref, original)
 
         def build(*, history_reader=None, refresh_inputs=False):
             current = self.journal.get(run_ref)
             request, composition, sources, history, prunes = self.decision_requests.build_decision_request(
                 run_ref=run_ref, messages=trace.messages, inputs=current.inputs[:original.input_start],
-                usage=current.usage, turn_index=work.usage.model_turns, todo=work.todo,
+                usage=current.usage, turn_index=work.usage.model_turns,
                 capabilities=self.task.effective_capabilities(run_ref=run_ref, source_platform=source_platform),
                 history_reader=history_reader)
             if request.action_definitions != frozen.action_definitions:
@@ -172,7 +156,7 @@ class ModelDecisions:
 
         try:
             projected = self.agent_events.recover(OverflowRecovery(
-                run_ref, build, client.measure_capacity, capacity.estimated_input_tokens, original.history.activation_digest))
+                run_ref, build, prepared.measure_capacity, capacity.estimated_input_tokens, original.history.activation_digest))
         except (OSError, ValueError, ModelCapacityRefused, ConversationOperationConflict, ConversationFailure) as error:
             if isinstance(error, ConversationFailure) and error.failure_stage == "application_persistence":
                 raise
@@ -194,32 +178,16 @@ class ModelDecisions:
                                           component="conversation_interaction_loop")
             if pending.history is None or pending.prepared_composition is None:
                 raise ConversationOperationConflict("已登记主模型调用缺少冻结上下文")
-            original = self.calls.model_journal_call(pending.operation, self.calls.model_invocations.model_request, run_ref, pending)
-            return self._decide_once(original.restore(BaseModel), pending.prepared_composition, history=pending.history,
+            request = self.calls.restore_request(run_ref, pending)
+            return self._decide_once(request, pending.prepared_composition, history=pending.history,
                 run_ref=run_ref, usage=work.usage, rejected_intervals=rejected_intervals)
-        catalog = self.calls.session_model_catalog
-        prepared = None
-        try:
-            if trace.preparing_model_step is None:
-                scope = ExecutionScope(principal=trace.principal, session_id=trace.session_id, turn_id=run_ref)
-                default = catalog.default_selection(trace.principal) if catalog is not None else None
-                identify = partial(catalog.transport_identity, principal=trace.principal) if catalog is not None else None
-                trace = self.calls.model_journal_call("agent_interaction_turn", self.journal.begin_main_step,
-                                                 scope, default, identify)
-            if trace.final_message is not None:
-                return self.delivery.recorded_turn_view(trace, todo_for_turn(trace, self.journal))
-            step = trace.preparing_model_step
-            if step is None:
-                raise ConversationOperationConflict("模型准备没有已持久化的步骤身份")
-            if catalog is not None and step.binding.selection is not None:
-                prepared = catalog.prepare(step.binding.selection, principal=trace.principal,
-                                           expected_transport_id=step.binding.transport_id)
-        except ModelSelectionUnavailable as error:
-            raise self.calls.model_selection_failure(error) from error
-        client = prepared if prepared is not None else self.calls.model_client
-        if client is None:
-            raise ConversationFailure("当前步骤没有配置模型。", reason_code="model_not_configured",
-                                      failure_stage="model_selection", operation="agent_interaction_turn")
+        trace = self.calls.begin_step(trace)
+        if trace.final_message is not None:
+            return self.delivery.recorded_turn_view(trace)
+        step = trace.preparing_model_step
+        if step is None:
+            raise ConversationOperationConflict("模型准备没有已持久化的步骤身份")
+        prepared = self.calls.prepare(trace, step.binding)
         deferred = self.deferred.step(trace) if self.deferred is not None else None
         facts = self.journal.pending_context(trace)
         if facts:
@@ -246,11 +214,11 @@ class ModelDecisions:
             inputs = (*work.inputs, *deferred.inputs) if deferred is not None else tuple(work.inputs)
             return LoopDecisionProjection(*self.decision_requests.build_decision_request(
                 run_ref=run_ref, messages=trace.messages, capabilities=tools, inputs=inputs, usage=cost,
-                turn_index=work.usage.model_turns, todo=work.todo, history_reader=history_reader,
+                turn_index=work.usage.model_turns, history_reader=history_reader,
             ))
 
         try:
-            projected = self.agent_events.request(trace, RequestPreparation(run_ref, build, refresh, client.measure_capacity))
+            projected = self.agent_events.request(trace, RequestPreparation(run_ref, build, refresh, prepared.measure_capacity))
         except ModelCapacityRefused as error:
             raise self.calls.capacity_failure(error) from error
         return self._decide_once(projected.request, projected.composition, history=projected.history,
@@ -264,7 +232,7 @@ class ModelDecisions:
         try:
             response = self.calls.generate_model(
                 request, run_ref=run_ref, usage=usage, deferred=deferred, history=history, composition=composition,
-                prepared=prepared, replaces=replaces, agent_events=self.agent_events)
+                prepared=prepared, replaces=replaces, open_stream=self.agent_events.model_stream)
         except StructuredOutputFailure as error:
             if error.response is None:
                 raise
@@ -279,7 +247,7 @@ class ModelDecisions:
             "turn_index": responded_steps.index(response_record) if response_record is not None else composition.turn_index,
             "input_tokens": response.input_tokens})
         bound_request = self.calls.model_invocations.model_request(run_ref, response_record) if response_record is not None else request
-        step = ToolStep(bound_request.action_definitions, self.prompts)
+        step = ToolStep(bound_request.action_definitions, self.prompts, self.tools.handlers.projections)
         decode_started = datetime.now(UTC)
         try:
             assistant = response.assistant_message
@@ -296,16 +264,13 @@ class ModelDecisions:
             if has_calls:
                 if response_record is None:
                     raise ConversationOperationConflict("模型调用缺少已封存的主模型响应")
-                accepted = {item.call_id: item for item in response_record.dispositions}
+                accepted = {item.call_id for item in response_record.dispositions}
 
                 def bind_control(definition, call_id, payload):
-                    if (effect := accepted.get(call_id)) is not None:
-                        return ControlToolCall(call_id, definition.name, definition.control.handler_key,
-                                               None, effect.operation == "exit_plan_mode")
-                    return self.tools.handlers.bind_control(definition, call_id, payload)
+                    return self.tools.handlers.bind_control(definition, call_id, payload, settled=call_id in accepted)
 
-                decision = decode_model_action_invocations(invocations, step.definitions,
-                    tool_binder=step.bind, control_binder=bind_control,
+                decision = decode_model_action_invocations(invocations, step,
+                    control_binder=bind_control,
                     prompts=self.prompts,
                     reveal_invalid_action_field_names=self.action_diagnostics_reveal_field_names)
             else:

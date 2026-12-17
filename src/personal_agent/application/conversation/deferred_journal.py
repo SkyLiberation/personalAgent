@@ -15,7 +15,7 @@ from .deferred_results import (
     DeferredWait, DeferredWaiting, can_finish_with_jobs, parent_task,
 )
 from .errors import ConversationDeferredPending, ConversationOperationConflict, ConversationOperationNotFound
-from .models import ActionObservation, DecisionFeedback, DelegatedTurnSource, InteractionTrace
+from .models import ActionObservation, CommittedUsage, DecisionFeedback, DelegatedTurnSource, InteractionTrace
 
 
 @dataclass(slots=True)
@@ -416,9 +416,11 @@ class DeferredConversationJournal:
 
     def reserve_work(
         self, parent: ParentTaskBinding, *, work: DeferredWorkRef, limits: DeferredBudgetLimits,
-        tokens: int, steps: int, child_ref: str | None = None, output_paths: tuple[str, ...] = (),
+        allowance: DeferredUsage,
+        admit: Callable[[CommittedUsage, DeferredTurnState, DeferredBudgetLimits, DeferredReservation], bool],
+        child_ref: str | None = None, output_paths: tuple[str, ...] = (),
     ) -> bool:
-        candidate = DeferredReservation(parent=parent, work=work, allowance=DeferredUsage(tokens=tokens, steps=steps),
+        candidate = DeferredReservation(parent=parent, work=work, allowance=allowance,
                                         child_ref=child_ref, output_paths=output_paths)
         with self._deferred_turn(parent.turn_id, write=True) as turn:
             trace = turn.require_turn(parent)
@@ -431,16 +433,7 @@ class DeferredConversationJournal:
                     raise ConversationOperationConflict("后台工作预留标识已绑定其他输入")
                 return True
             limits = state.limits or limits
-            charge = state.budget_charge()
-            active_slots = {item.child_ref or item.work.id for item in state.reservations
-                            if item.actual is None and item.work.kind == work.kind}
-            active_slots.add(child_ref or work.id)
-            max_slots = limits.max_activations if work.kind == "activation" else limits.max_jobs
-            max_activations_reached = work.kind == "activation" and sum(
-                item.work.kind == "activation" for item in state.reservations) >= limits.max_total_activations
-            if (len(active_slots) > max_slots or max_activations_reached or limits.deadline_at <= datetime.now(UTC)
-                    or trace.usage.total_tokens + charge.tokens + tokens + limits.parent_tokens > limits.max_total_tokens
-                    or trace.usage.model_turns + charge.steps + steps + limits.parent_steps > limits.max_steps
+            if (not admit(trace.usage, state, limits, candidate)
                     or any(state.writer_for(path) not in (None, child_ref) for path in output_paths)
                     or (turn.workspace_writer is not None and any(
                         turn.workspace_writer(path) not in (None, child_ref) for path in output_paths))):
@@ -448,14 +441,23 @@ class DeferredConversationJournal:
             turn.state = state.model_copy(update={"limits": limits, "reservations": (*state.reservations, candidate)})
             return True
 
-    def settle_work(self, parent: ParentTaskBinding, work: DeferredWorkRef, *, tokens: int, steps: int) -> None:
-        actual = DeferredUsage(tokens=tokens, steps=steps)
+    def reserved_allowance(self, parent: ParentTaskBinding, work: DeferredWorkRef) -> DeferredUsage:
+        with self._deferred_turn(parent.turn_id) as turn:
+            turn.require_turn(parent)
+            for item in turn.state.reservations:
+                if item.parent == parent and item.work == work and item.actual is None:
+                    return item.allowance
+        raise ConversationOperationNotFound("子任务缺少有效的额度预留")
+
+    def settle_work(self, parent: ParentTaskBinding, work: DeferredWorkRef, *,
+                    charge: Callable[[DeferredUsage], DeferredUsage]) -> None:
         with self._deferred_turn(parent.turn_id, write=True) as turn:
             turn.require_turn(parent)
             state = turn.state
             existing = next((item for item in state.reservations if item.work == work and item.parent == parent), None)
             if existing is None:
                 raise ConversationOperationNotFound("后台工作额度预留不存在")
+            actual = charge(existing.allowance)
             if existing.actual is not None:
                 if existing.actual != actual:
                     raise ConversationOperationConflict("已结算的后台额度不可改写")
@@ -494,11 +496,14 @@ class DeferredConversationJournal:
             turn.require_turn(parent)
             turn.state = turn.state.close(parent)
 
-    def parent_open(self, parent: ParentTaskBinding) -> bool:
+    def open_parent_trace(self, parent: ParentTaskBinding) -> InteractionTrace | None:
+        """Return the same revision whose binding and open state were checked."""
         with self._deferred_turn(parent.turn_id) as turn:
             trace = turn.trace
-            return (trace is not None and trace.final_message is None and parent_task(trace) == parent
-                    and parent not in turn.state.closed_parents)
+            if (trace is None or trace.final_message is not None or parent_task(trace) != parent
+                    or parent in turn.state.closed_parents):
+                return None
+            return trace
 
     def deferred_closed(self, parent: ParentTaskBinding) -> bool:
         with self._deferred_turn(parent.turn_id) as turn:

@@ -6,7 +6,6 @@ from personal_agent.application.conversation.models import (
     EffectiveCapabilities,
     FinalMessage,
     InteractionTrace,
-    LoopBudgetPolicy,
     ToolCallProposal,
 )
 from personal_agent.application.conversation.journal import (
@@ -34,6 +33,5 @@ __all__ = [
     "FinalMessage",
     "InMemoryInteractionJournal",
     "InteractionTrace",
-    "LoopBudgetPolicy",
     "ToolCallProposal",
 ]

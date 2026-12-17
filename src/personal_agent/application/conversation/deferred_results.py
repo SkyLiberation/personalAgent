@@ -45,10 +45,10 @@ class DeferredUsage(_DeferredRecord):
 
 
 class DeferredBudgetLimits(_DeferredRecord):
-    max_total_tokens: int = Field(ge=0)
-    max_steps: int = Field(ge=1)
+    max_total_tokens: int | None = Field(ge=0)
+    max_steps: int | None = Field(ge=1)
     max_activations: int = Field(ge=0)
-    max_total_activations: int = Field(ge=0)
+    max_total_activations: int | None = Field(ge=0)
     max_jobs: int = Field(ge=0)
     deadline_at: AwareDatetime
     max_tool_calls: int | None = Field(default=None, ge=0)
@@ -86,8 +86,8 @@ class JobResultSource(_DeferredRecord):
     origin: ParentTaskBinding
     delivery_ids: tuple[str, ...] = Field(min_length=1)
     works: tuple[DeferredWorkRef, ...] = Field(min_length=1)
-    remaining_tokens: int = Field(gt=0)
-    remaining_steps: int = Field(gt=0)
+    remaining_tokens: int | None = Field(gt=0)
+    remaining_steps: int | None = Field(gt=0)
     remaining_tool_calls: int | None = Field(default=None, ge=0)
 
 

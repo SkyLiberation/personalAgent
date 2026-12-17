@@ -9,6 +9,8 @@ import json
 import os
 import sys
 from collections import defaultdict
+from importlib.util import resolve_name
+from pathlib import Path
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PKG_ROOT = os.path.join(REPO_ROOT, "src", "personal_agent")
@@ -37,6 +39,87 @@ ALLOWED_DEPENDENCIES: dict[str, frozenset[str]] = {
         "application", "domain", "infra", "kernel", "orchestration", "tools"
     }),
 }
+
+
+# Package boundaries alone cannot catch a driver importing a concrete plugin.
+_TURN_OWNERS = frozenset({
+    "goal_rounds", "session_goal", "session_goal_tools", "todo", "todo_tools", "plan_mode", "plan_mode_tools",
+    "skill_tool", "file_tools", "research_delivery", "workspace_changes", "mcp_approvals", "bash_authorization",
+})
+_FORBIDDEN_IMPORTS = {
+    "service": frozenset({"turn_loop", "tool_batch", "tool_execution", "model_decision", "decision_request"}),
+    "model_decision": frozenset({"model_invocations", "system_prompt"}),
+    "turn_loop": _TURN_OWNERS | {"system_prompt", "model_invocations", "budget", "resource_policy", "tool_batch", "tool_execution"},
+    "agent_events": _TURN_OWNERS,
+    "agent_registry": _TURN_OWNERS | {"service", "turn_loop", "agent_events"},
+    "model_actions": frozenset({"file_tools", "workspace.files"}),
+    "model_calls": frozenset({"bash_authorization", "research_delivery", "bash_execution.models"}),
+    "tool_batch": frozenset({"model_calls", "todo", "todo_tools", "plan_mode", "user_questions", "mcp_approvals", "deferred_controls"}),
+    "step_settlement": frozenset({"todo", "todo_tools", "plan_mode", "user_questions"}),
+    "final_delivery": frozenset({"research_delivery", "plan_mode_tools", "retrieval_experiment.delivery"}),
+}
+
+for _consumer in ("turn_loop", "agent_events", "agent_registry", "service", "decision_request", "model_calls", "tool_batch",
+                  "tool_execution", "deferred_runtime", "deferred_journal", "job_result_turns", "final_delivery"):
+    _FORBIDDEN_IMPORTS[_consumer] = _FORBIDDEN_IMPORTS.get(_consumer, frozenset()) | {"budget_plugin", "execution_resources"}
+
+
+def forbidden_module_edges(root: Path) -> list[dict[str, object]]:
+    """Apply the same import rule to absolute, relative and package-member imports."""
+    conversation = "personal_agent.application.conversation"
+    rules = {
+        f"{conversation}.{source}": {
+            f"personal_agent.application.{target}" if "." in target else f"{conversation}.{target}"
+            for target in forbidden
+        }
+        for source, forbidden in _FORBIDDEN_IMPORTS.items()
+    }
+    # Model transport and invocation storage belong to llm and session-data.
+    for source in ("agent_loop", "runtime", "providers", "plugins"):
+        rules[f"personal_agent.orchestration.{source}"] = {
+            "personal_agent.infra.structured_model",
+            "personal_agent.infra.session_model_catalog",
+            "personal_agent.infra.prepared_model_call",
+            "personal_agent.infra.storage.model_invocation_originals",
+        }
+    # The LLM runtime consumes registered factories and the request recovery port only.
+    model_plugins = {
+        "personal_agent.infra.model_retry",
+        "personal_agent.orchestration.provider_plugins",
+        *(f"personal_agent.infra.model_providers.{name}"
+          for name in ("openai_compatible", "deepseek", "minimax", "mimo")),
+    }
+    for module in ("orchestration.llm_plugin", "orchestration.agent_loop", "infra.structured_model",
+                   "infra.session_model_catalog", "infra.model_dispatch", "infra.prepared_model_call"):
+        rules.setdefault(f"personal_agent.{module}", set()).update(model_plugins)
+    rules["personal_agent.orchestration.tools_plugin"] = {
+        f"{conversation}.model_calls", f"{conversation}.goal_rounds", f"{conversation}.mcp_loading",
+        f"{conversation}.deferred_runtime", f"{conversation}.tool_result_spill",
+        "personal_agent.orchestration.goal_host", "personal_agent.orchestration.deferred_tool_access",
+        "personal_agent.orchestration.agent_plugin", "personal_agent.governance.native_registry",
+    }
+    rules[f"{conversation}.tool_step"] = {f"{conversation}.mcp_loading"}
+    for module in ("registry", "tool_registry", "gateway", "tool_pipeline", "tool_policies"):
+        rules[f"personal_agent.governance.{module}"] = {
+            "personal_agent.governance.native_registry", "personal_agent.governance.default_tool_policies",
+        }
+    rules["personal_agent.infra.session_model_catalog"].update({f"{conversation}.model_calls", f"{conversation}.journal"})
+    violations = []
+    for source, forbidden in rules.items():
+        package = source.rpartition(".")[0]
+        filename = source.removeprefix("personal_agent.").replace(".", "/") + ".py"
+        tree = ast.parse((root / filename).read_text(encoding="utf-8"), filename=filename)
+        imports = set()
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                imports.update(alias.name for alias in node.names)
+            if isinstance(node, ast.ImportFrom):
+                module = resolve_name("." * node.level + (node.module or ""), package)
+                imports.add(module)
+                imports.update(f"{module}.{alias.name}" for alias in node.names)
+        for module in sorted(forbidden & imports):
+            violations.append({"src": source, "dst": module, "files": [filename]})
+    return violations
 
 
 def contains_module(directory: str) -> bool:
@@ -166,6 +249,7 @@ def main() -> int:
         for (source, destination), files in sorted(edge_files.items())
         if destination not in ALLOWED_DEPENDENCIES.get(source, frozenset())
     ]
+    forbidden_edges.extend(forbidden_module_edges(Path(PKG_ROOT)))
     report = {
         "unknown_packages": unknown_packages,
         "missing_packages": missing_packages,

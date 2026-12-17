@@ -18,7 +18,7 @@ from personal_agent.kernel.contracts.resource import ResourceRef
 from personal_agent.kernel.contracts.background import ParentTaskBinding
 from personal_agent.kernel.contracts.answer_result import AnswerProtocolVersion, AnswerResultConfig
 from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal, ExecutionScope, SessionId, TurnId
-from personal_agent.kernel.contracts.tool import ConversationToolProfile, ToolBindingIdentity
+from personal_agent.kernel.contracts.tool import AgentPreset, ToolBindingIdentity
 from personal_agent.kernel.contracts.tool_origin import ModelToolOrigin
 from personal_agent.kernel.timing import ProcessInstant
 from .turn_timing import TurnTiming
@@ -133,6 +133,10 @@ ExecutionRestriction = Literal["read_only", "plan_review", "paused"]
 
 class RestrictExecutionArguments(_StrictModel):
     mode: ExecutionRestriction
+
+
+class BasicRestrictionArguments(_StrictModel):
+    mode: Literal["read_only", "paused"]
 
 
 class RequestClarificationArguments(_StrictModel):
@@ -277,15 +281,6 @@ InteractionInput = (
 )
 
 
-class LoopBudgetPolicy(_StrictModel):
-    policy_revision: str = "interaction-loop-v1"
-    max_model_turns: int = Field(default=8, ge=1)
-    max_tool_calls: int | None = Field(default=12, ge=0)
-    max_agent_calls: int = Field(default=4, ge=0)
-    max_total_tokens: int = Field(default=32_000, ge=1)
-    max_concurrency: int = Field(default=4, ge=1)
-
-
 class CommittedUsage(_StrictModel):
     provider_usage_complete: bool = False
     model_calls: int | None = None
@@ -295,6 +290,10 @@ class CommittedUsage(_StrictModel):
     input_tokens: int | None = None
     output_tokens: int | None = None
     total_tokens: int = 0
+
+    def after_tool(self, *, activation: bool = False) -> "CommittedUsage":
+        return self.model_copy(update={"tool_calls": self.tool_calls + 1,
+                                       "agent_calls": self.agent_calls + int(activation)})
 
 
 class TurnContextComposition(_StrictModel):
@@ -514,6 +513,7 @@ class PreparingModelStep(_StrictModel):
     invocation_id: str = Field(pattern=r"^[0-9a-f]{32}$")
     step_no: int = Field(ge=1)
     started_at: ProcessInstant
+    reserved_at: AwareDatetime
     binding: StepModelBinding
 
 
@@ -625,11 +625,24 @@ class WebFollowupSource(_StrictModel):
     client_request_id: str = Field(min_length=1)
 
 
+class ChildToolPreview(_StrictModel):
+    """Candidate selection before a child session or activation exists."""
+
+    parent: ParentTaskBinding
+
+
 class DelegatedTurnSource(_StrictModel):
     kind: Literal["delegated"] = "delegated"
     activation_id: str = Field(min_length=1)
     child_session_id: SessionId
     parent: ParentTaskBinding
+
+
+class ChildToolScope(_StrictModel):
+    """Plugin input for one projection or dispatch, never persisted with the turn."""
+
+    source: ChildToolPreview | DelegatedTurnSource
+    parent_preset: AgentPreset
 
 
 TurnInputSource = Annotated[WebFollowupSource | DelegatedTurnSource, Field(discriminator="kind")]
@@ -648,7 +661,7 @@ class InteractionTrace(_StrictModel):
     deferred_deadline_at: AwareDatetime | None = None
     answer_protocol_version: AnswerProtocolVersion | None = None
     answer_result_binding: AnswerResultConfig | None = None
-    tool_profile_binding: ConversationToolProfile
+    agent_binding: AgentPreset
     skill_scope_digest: ContentDigest | None = None
     history_activations: tuple[HistoryActivation, ...] = ()
     revision: int = Field(default=1, ge=1)
@@ -755,7 +768,7 @@ class InteractionTrace(_StrictModel):
         step = PreparingModelStep(
             invocation_id=uuid4().hex,
             step_no=max((item.step_no or 0 for item in self.model_decisions), default=0) + 1,
-            started_at=ProcessInstant.now(), binding=binding,
+            started_at=ProcessInstant.now(), reserved_at=datetime.now(UTC), binding=binding,
         )
         return self.model_copy(update={"revision": self.revision + 1, "preparing_model_step": step})
 
@@ -975,7 +988,6 @@ __all__ = [
     "EffectiveToolCapability",
     "FinalMessage",
     "InteractionTrace",
-    "LoopBudgetPolicy",
     "ToolCallProposal",
     "TurnContextComposition",
 ]

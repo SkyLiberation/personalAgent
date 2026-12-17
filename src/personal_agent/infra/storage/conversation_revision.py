@@ -115,12 +115,6 @@ def decode_revision(
 
 
 def _project_current_trace_metadata(facts: dict[str, JsonValue]) -> None:
-    profile = facts.get("tool_profile_binding")
-    if isinstance(profile, dict) and isinstance(groups := profile.get("enabled_groups"), list):
-        profile["enabled_groups"] = [
-            group for group in groups if group not in ("knowledge", "research_and_operations")
-        ]
-
     # Previous snapshots serialized the optional knowledge fields for ordinary turns too.
     for field in ("knowledge_save_operation", "knowledge_delete_command_ref"):
         if facts.pop(field, None) is not None:

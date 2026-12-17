@@ -42,6 +42,7 @@ from personal_agent.application.conversation.session_model import (
 )
 from personal_agent.capabilities.contracts.model import ModelSelection
 from personal_agent.kernel.contracts.background import ParentTaskBinding
+from personal_agent.kernel.contracts.tool import AgentPreset
 from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal, ExecutionScope, TurnId
 
 from .conversation_revision import decode_revision, encode_revision
@@ -436,7 +437,7 @@ class SqliteInteractionJournal(InMemoryInteractionJournal):
             return sqlite_context_inbox.pending(db, trace)
 
     def submit_session_input(self, principal: AuthenticatedPrincipal, session_id: SessionId, item: SessionInput,
-                             *, goal_session_exists: bool = False) -> SessionInputReceipt:
+                             *, binding: AgentPreset, goal_session_exists: bool = False) -> SessionInputReceipt:
         scope = sqlite_session_inbox.scope_key(principal, session_id)
         with self.observation.transaction(write=True) as tx:
             db = tx.db
@@ -460,7 +461,14 @@ class SqliteInteractionJournal(InMemoryInteractionJournal):
                     raise SessionInputConflict("target_closed", item.target_turn_id)
                 state = self._deferred_state(db, item.target_turn_id)
                 self.ensure_steering_open(trace, state)
-            row = sqlite_session_inbox.enqueue(db, principal, session_id, item)
+            if tail_row is not None:
+                recorded = self._latest(db, tail_row[0]).agent_binding
+            else:
+                first = sqlite_session_inbox.head(db, principal, session_id)
+                recorded = sqlite_session_inbox.agent_binding(first) if first is not None else None
+            if recorded is not None and recorded != binding:
+                raise ConversationOperationConflict("会话预设已变化")
+            row = sqlite_session_inbox.enqueue(db, principal, session_id, item, binding)
             tx.session(scope).append(observation.input_change(row))
             return self._input_receipt(db, principal, session_id, row, tail_row)
 

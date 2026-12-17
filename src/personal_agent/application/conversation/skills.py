@@ -7,12 +7,12 @@ import json
 from pathlib import Path
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 from personal_agent.application.bash_execution.models import BashWorkspaceFile
 from personal_agent.application.bash_execution.ports import BashArtifactPort
 from personal_agent.kernel.contracts.derivation import canonical_digest
-from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal, ExecutionScope
+from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal, ExecutionScope, SessionId
 
 
 SkillName = Annotated[str, StringConstraints(pattern=r"^[a-z0-9]+(?:-[a-z0-9]+)*$", max_length=64)]
@@ -92,51 +92,66 @@ def render_skill_summaries(skills: Mapping[str, InstalledSkill]) -> str:
     )
 
 
-@dataclass(frozen=True)
-class SkillLibrary:
-    root_digest: str
-    skills: tuple[InstalledSkill, ...]
+@dataclass(frozen=True, slots=True)
+class WebAccount:
+    owner: AuthenticatedPrincipal
+    home: Path
 
-    def find(self, name: str) -> InstalledSkill | None:
-        return next((skill for skill in self.skills if skill.name == name), None)
+
+class SkillLibrary(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid", strict=True)
+
+    source: SkillSource
+    root_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
+    skills: tuple[InstalledSkill, ...]
+    owner: AuthenticatedPrincipal | None = None
+    session_id: SessionId | None = None
+
+    @model_validator(mode="after")
+    def validate_scope(self) -> "SkillLibrary":
+        if (self.source == "bundled") != (self.owner is None):
+            raise ValueError("Only bundled skills are shared across principals")
+        if (self.source == "project") != (self.session_id is not None):
+            raise ValueError("Only project skills require a session")
+        if any(skill.source != self.source for skill in self.skills):
+            raise ValueError("Skill source does not match library scope")
+        if len({skill.name for skill in self.skills}) != len(self.skills):
+            raise ValueError("Duplicate skill name in library")
+        return self
+
+
+@dataclass(frozen=True, slots=True)
+class SkillProvider:
+    libraries: tuple[SkillLibrary, ...]
 
 
 class SkillCatalog:
-    """Resolve the same precedence for model discovery and actual tool execution."""
+    """Immutable startup snapshot. Preserve provider order within each visibility tier."""
 
-    def __init__(
-        self,
-        *,
-        bundled: SkillLibrary | None,
-        owner: AuthenticatedPrincipal | None,
-        user: SkillLibrary | None,
-        projects: Mapping[str, SkillLibrary | None],
-    ) -> None:
-        self._bundled = bundled
-        self._owner = owner
-        self._user = user
-        self._projects = dict(projects)
+    def __init__(self, providers: list[SkillProvider]) -> None:
+        self._libraries = tuple(
+            library
+            for source in ("project", "user", "bundled")
+            for provider in providers
+            for library in provider.libraries
+            if library.source == source
+        )
 
     @property
     def available(self) -> bool:
-        return any(
-            skill.model_invocable
-            for library in (self._bundled, self._user, *self._projects.values())
-            if library is not None
-            for skill in library.skills
-        )
+        return any(skill.model_invocable for library in self._libraries for skill in library.skills)
 
     def scope_digest(self, principal: AuthenticatedPrincipal, session_id: str, *, source_platform: str) -> str | None:
         libraries = self._visible_libraries(principal, session_id, source_platform=source_platform)
-        if all(source == "bundled" for source, _ in libraries):
+        if all(library.source == "bundled" for library in libraries):
             return None
-        return canonical_digest({source: library.root_digest for source, library in libraries})
+        return canonical_digest([(library.source, library.root_digest) for library in libraries])
 
     def visible(
         self, principal: AuthenticatedPrincipal, session_id: str | None, *, source_platform: str | None,
     ) -> dict[str, InstalledSkill]:
         visible = {}
-        for _, library in self._visible_libraries(principal, session_id, source_platform=source_platform):
+        for library in self._visible_libraries(principal, session_id, source_platform=source_platform):
             for skill in library.skills:
                 visible.setdefault(skill.name, skill)
         return {name: skill for name, skill in visible.items() if skill.model_invocable}
@@ -144,31 +159,24 @@ class SkillCatalog:
     def load(
         self, name: str, scope: ExecutionScope, *, source_platform: str | None,
     ) -> LoadedSkill | None:
-        for _, library in self._visible_libraries(scope.principal, scope.session_id, source_platform=source_platform):
-            skill = library.find(name)
-            if skill is not None:
-                return skill.loaded() if skill.model_invocable else None
-        return None
+        skill = self.visible(scope.principal, scope.session_id, source_platform=source_platform).get(name)
+        return skill.loaded() if skill else None
 
     def resolve_loaded(
         self, loaded: LoadedSkill, scope: ExecutionScope, *, source_platform: str | None,
     ) -> InstalledSkill:
-        for source, library in self._visible_libraries(scope.principal, scope.session_id, source_platform=source_platform):
-            if source == loaded.source:
-                skill = library.find(loaded.name)
-                if skill is not None and skill.model_invocable and skill.loaded() == loaded:
-                    return skill
-                break
-        raise ValueError("The loaded skill definition cannot be resolved in its authorised source")
+        skill = self.visible(scope.principal, scope.session_id, source_platform=source_platform).get(loaded.name)
+        if skill is None or skill.loaded() != loaded:
+            raise ValueError("The loaded skill definition cannot be resolved in its authorised source")
+        return skill
 
     def _visible_libraries(
         self, principal: AuthenticatedPrincipal, session_id: str | None, *, source_platform: str | None,
-    ) -> tuple[tuple[SkillSource, SkillLibrary], ...]:
-        if source_platform != "web" or principal != self._owner:
-            return (("bundled", self._bundled),) if self._bundled is not None else ()
-        ordered: tuple[tuple[SkillSource, SkillLibrary | None], ...] = (
-            ("project", self._projects.get(session_id) if session_id is not None else None),
-            ("user", self._user),
-            ("bundled", self._bundled),
+    ) -> tuple[SkillLibrary, ...]:
+        return tuple(
+            library for library in self._libraries
+            if library.source == "bundled" or (
+                source_platform == "web" and library.owner == principal
+                and (library.session_id is None or library.session_id == session_id)
+            )
         )
-        return tuple((source, library) for source, library in ordered if library is not None)

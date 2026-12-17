@@ -7,8 +7,11 @@ from contextlib import ExitStack
 from dataclasses import dataclass
 from threading import Condition
 
+from personal_agent.application.conversation.agent_events import PromptExtension
 from personal_agent.application.conversation.errors import ConversationWriterBusy
 from personal_agent.application.conversation.models import InteractionTrace
+from personal_agent.application.conversation.goal_rounds import GoalRounds
+from personal_agent.application.conversation.contributions import ParentServices
 from personal_agent.application.conversation.session_goal import GoalScope, SessionGoalService
 from personal_agent.application.conversation.session_goal_tools import SESSION_GOAL_TOOLS, SessionGoalTools
 from personal_agent.infra.storage.sqlite_conversation_journal import SqliteInteractionJournal
@@ -99,4 +102,11 @@ def goal_tools(goal: InstalledGoal, journal: SqliteInteractionJournal, prompts: 
         return PluginContribution()
     goals = SessionGoalTools(goal.service, journal, prompts)
     capabilities = tuple(("conversation_control", op) for op in goals.capabilities)
-    return PluginContribution(local=((goals.handler, capabilities),))
+    return PluginContribution(
+        local=((goals.handler, capabilities),), hooks=(PromptExtension(goals.system_guidance),),
+        parent=ParentServices(rounds=GoalRounds(goal.service, prompts)),
+    )
+
+
+def goal_commands(goal: InstalledGoal) -> PluginContribution:
+    return PluginContribution(parent=ParentServices(goal_commands=goal.service))

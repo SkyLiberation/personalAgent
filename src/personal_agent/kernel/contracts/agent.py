@@ -1,11 +1,18 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Iterator, Literal, Protocol
+from typing import Annotated, Any, Iterator, Literal, Protocol
 from uuid import uuid4
 
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from personal_agent.kernel.contracts.derivation import canonical_digest
 from personal_agent.kernel.contracts.scope import ExecutionScope
 from personal_agent.kernel.contracts.resource import ResourceRef
+from personal_agent.kernel.contracts.tool import PluginName
+
+
+AgentBindingRef = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
 AgentProtocol = Literal["a2a_jsonrpc", "local", "http"]
 ChildAgentRunStatus = Literal[
     "created", "queued", "running", "waiting", "blocked_approval",
@@ -58,11 +65,13 @@ class AgentGovernance:
             raise ValueError("max_concurrent_runs must be positive when configured")
 
 
-@dataclass(frozen=True, slots=True)
-class SubagentProfile:
-    agent_id: str
-    provider: str
+class SubagentProfile(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid", strict=True)
+
+    agent_id: PluginName
+    provider: str = Field(min_length=1)
     protocol: AgentProtocol
+    target_digest: AgentBindingRef | None = None
     description: str = ""
     semantic_domains: tuple[str, ...] = ()
     task_types: tuple[str, ...] = ()
@@ -73,7 +82,19 @@ class SubagentProfile:
     max_turns: int = 12
     max_runtime_seconds: int = 120
     can_delegate: bool = False
-    governance: AgentGovernance = field(default_factory=AgentGovernance)
+    governance: AgentGovernance = Field(default_factory=AgentGovernance)
+
+    @model_validator(mode="after")
+    def validate_target(self) -> "SubagentProfile":
+        if (self.protocol == "local") != (self.target_digest is None):
+            raise ValueError("只有外部 Agent 需要声明稳定的提供方目标摘要")
+        return self
+
+    @property
+    def binding_ref(self) -> AgentBindingRef:
+        if self.target_digest is None:
+            raise ValueError("外部 Agent 必须声明稳定的提供方目标摘要")
+        return canonical_digest((self.agent_id, self.provider, self.protocol, self.target_digest))
 
 
 @dataclass(frozen=True, slots=True)
@@ -111,6 +132,7 @@ class ChildAgentRunEvent:
 class ChildAgentRunDefinition:
     agent_run_id: str
     agent_id: str
+    agent_binding_ref: AgentBindingRef
     task: AgentTask
     context: AgentGatewayContext
     submission_key: str = ""
@@ -191,6 +213,7 @@ def new_agent_event_id() -> str:
 
 __all__ = [
     "AgentAdapter",
+    "AgentBindingRef",
     "AgentArtifact",
     "AgentCapacityUnavailable",
     "AgentSubmissionOutcomeUnknown",

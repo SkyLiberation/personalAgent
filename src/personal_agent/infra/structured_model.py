@@ -14,13 +14,13 @@ before decoding. Optional trace export wraps the client.
 """
 
 from __future__ import annotations
-from copy import deepcopy
-from concurrent.futures import Future
-from contextlib import contextmanager
 
 import json
 import logging
 import os
+from concurrent.futures import Future
+from contextlib import contextmanager
+from copy import deepcopy
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from hashlib import sha256
@@ -34,67 +34,85 @@ from openai import APIError, OpenAI
 from openai.lib.streaming.chat import ChatCompletionStreamState
 from openai.types.chat import ChatCompletionChunk
 from pydantic import BaseModel, ValidationError
-from personal_agent.kernel.llm_schemas import native_output_parameters
 
 from personal_agent.capabilities.contracts.model import (
     ModelActionDefinition,
     ModelActionInvocation,
-    ModelInvocationContinuation,
     ModelAttemptRecord,
     ModelCallIntent,
+    ModelCapacityCheck,
+    ModelCapacityRefused,
     ModelDecodeStatus,
+    ModelDelta,
     ModelDispatchRoute,
     ModelHistoryRefused,
+    ModelInvocationContinuation,
     ModelInvocationRecorder,
+    ModelInvocationUnavailable,
     ModelResponseRecord,
     ModelResponseSink,
-    ModelStreamProtocolFailure,
     ModelRuntimeFeedback,
-    ModelUserHistoryMessage,
+    ModelStreamProtocolFailure,
     ModelToolExchange,
     ModelToolResult,
-    ModelCapacityRefused,
-    ModelCapacityCheck,
-    ModelInvocationUnavailable,
+    ModelUserHistoryMessage,
     ProviderFailureDiagnostics,
+    StreamUsage,
     StructuredModelClient,
     StructuredModelRequest,
     StructuredModelResponse,
     StructuredOutputFailure,
     StructuredOutputT,
 )
-from personal_agent.capabilities.contracts.model_failure import ProviderFailure
-from personal_agent.capabilities.contracts.model_usage import ModelUsageSample, summarize_model_usage
+from personal_agent.capabilities.contracts.model_failure import (
+    ProviderFailure,
+    RequestRecovery,
+)
+from personal_agent.capabilities.contracts.model_usage import (
+    ModelUsageSample,
+    summarize_model_usage,
+)
 from personal_agent.capabilities.model_resolution import model_call_intent
-from personal_agent.infra.model_history_wire import encode_runtime_feedback, encode_tool_exchange
+from personal_agent.infra.model_capacity import check_model_capacity
+from personal_agent.infra.model_dispatch import (
+    ModelDispatch,
+    ModelDispatchRequired,
+    replay_terminal_provider_failure,
+)
+from personal_agent.infra.model_history_wire import (
+    encode_runtime_feedback,
+    encode_tool_exchange,
+)
+from personal_agent.infra.model_providers import AdapterBinding, ModelAdapter
+from personal_agent.infra.model_providers.failure import (
+    classify_provider_failure,
+    provider_error_detail,
+)
 from personal_agent.infra.model_response import (
-    _restore_provider_response,
     _extract_action_invocations,
     _require_chat_choices,
+    _restore_provider_response,
     _structured_chat_message,
 )
-from personal_agent.infra.model_capacity import check_model_capacity
-from personal_agent.infra.model_retry import ModelDispatchExecutor, ModelDispatchRequired, replay_terminal_provider_failure
 from personal_agent.infra.model_transport import (
     ModelTransportAttempt,
+    canonical_wire_request_json,
     clean_provider_diagnostic,
     model_http_client,
     model_transport_snapshot,
     provider_exception_chain,
-    canonical_wire_request_json,
 )
 from personal_agent.kernel.config_models import (
-    LangSmithConfig,
-    OpenAIConfig,
     StructuredConfig,
 )
-from personal_agent.kernel.llm_schemas import structured_response_format
+from personal_agent.kernel.llm_schemas import (
+    native_output_parameters,
+    structured_response_format,
+)
 from personal_agent.kernel.logging_utils import log_event
 from personal_agent.kernel.model_provider import ModelProviderPolicy
-from personal_agent.infra.model_providers import resolve_provider_factory
-from personal_agent.infra.model_providers.failure import classify_provider_failure, provider_error_detail
-from personal_agent.kernel.prompts import DEFAULT_PROMPTS
 from personal_agent.kernel.prompt_registry import PromptCatalog
+from personal_agent.kernel.prompts import DEFAULT_PROMPTS
 from personal_agent.kernel.structured_parse import parse_structured
 
 logger = logging.getLogger(__name__)
@@ -142,20 +160,28 @@ class _ProviderCompletion:
     stream_protocol_failures: tuple[ModelStreamProtocolFailure, ...] = ()
 
 
-def _meaningful_delta(delta: Any) -> bool:
-    if any(isinstance(value, str) and value for value in (
-        delta.content, getattr(delta, "reasoning_content", None), getattr(delta, "reasoning", None),
-    )):
-        return True
-    calls = [call.function for call in delta.tool_calls or () if call.function is not None]
-    if delta.function_call:
-        calls.append(delta.function_call)
-    return any(call.name or call.arguments for call in calls)
+def _deltas(chunk: ChatCompletionChunk, attempt_id: str, ordinal: int) -> Iterable[ModelDelta]:
+    for choice in chunk.choices:
+        delta = choice.delta
+        if delta.content:
+            yield ModelDelta(attempt_id, ordinal, choice.index, "text", delta.content)
+        reasoning = getattr(delta, "reasoning_content", None) or getattr(delta, "reasoning", None)
+        if isinstance(reasoning, str) and reasoning:
+            yield ModelDelta(attempt_id, ordinal, choice.index, "reasoning", reasoning)
+        for call in delta.tool_calls or ():
+            function = call.function
+            if call.id or (function and (function.name or function.arguments)):
+                yield ModelDelta(attempt_id, ordinal, choice.index, "tool_call",
+                                 (function.arguments or "") if function else "", call.index, call.id,
+                                 function.name if function else None)
+        if function := delta.function_call:
+            yield ModelDelta(attempt_id, ordinal, choice.index, "tool_call", function.arguments or "",
+                             tool_index=0, tool_name=function.name)
 
 
 def _aggregate_chat_chunks(
     chunks: Iterable[ChatCompletionChunk], attempt: ModelTransportAttempt,
-    first_delta: Callable[[str, int], None] | None,
+    emit: Callable[[ModelDelta | StreamUsage], None] | None,
 ) -> _ProviderCompletion:
     """Keep role structural on SDK consumption copies and retain sticky errors."""
     state = ChatCompletionStreamState(response_format={"type": "text"}, input_tools=[])
@@ -166,11 +192,15 @@ def _aggregate_chat_chunks(
     for ordinal, chunk in enumerate(chunks, start=1):
         if chunk.object != "chat.completion.chunk":
             continue
-        if any(_meaningful_delta(choice.delta) for choice in chunk.choices):
-            attempt.observe_delta()
-            if first_delta is not None:
-                first_delta(attempt.attempt_id, ordinal)
-                first_delta = None
+        observed = False
+        for delta in _deltas(chunk, attempt.attempt_id, ordinal):
+            if not observed and delta.meaningful:
+                attempt.observe_delta()
+                observed = True
+            if emit is not None:
+                emit(delta)
+        if emit is not None and (usage := chunk.usage) is not None:
+            emit(StreamUsage(attempt.attempt_id, usage.prompt_tokens, usage.completion_tokens, usage.total_tokens))
         if any(choice.finish_reason for choice in chunk.choices):
             attempt.terminal_frame_ms = attempt.elapsed_ms()
         choices = []
@@ -348,11 +378,12 @@ class OpenAIModelClient:
 
     def __init__(
         self,
-        config: OpenAIConfig | StructuredConfig,
+        config: StructuredConfig,
         *,
-        model_override: str | None = None,
-        provider_policy: ModelProviderPolicy | None = None,
+        provider_policy: ModelProviderPolicy | None,
         prompts: PromptCatalog = DEFAULT_PROMPTS,
+        adapter: ModelAdapter | None,
+        recovery: RequestRecovery,
         route: ModelDispatchRoute | None = None,
         authorize_dispatch: Callable[[ModelCallIntent], None] | None = None,
         replay_record: ModelResponseRecord | None = None,
@@ -360,23 +391,22 @@ class OpenAIModelClient:
     ) -> None:
         self._config = config
         self._prompts = prompts
-        self._model_override = model_override
         self._route = route
         self._authorize_dispatch = authorize_dispatch
         self._replay_record = replay_record
         self._trust_environment = trust_environment
-        factory = resolve_provider_factory(
-            base_url=f"https://{self._provider_host}",
-            provider=config.provider,
-        )
-        self._provider_policy = provider_policy if provider_policy is not None else factory.parameters()
-        self._provider_failure_rule = factory.failure
+        if (adapter is None) != (provider_policy is None) or (adapter is None) != (replay_record is not None):
+            raise ValueError("实际模型派发必须绑定已注册的适配器及参数策略")
+        self._adapter = adapter
+        self._provider_policy = provider_policy
+        self._provider_failure_rule = adapter.failure if adapter is not None else None
+        self._recovery = recovery
 
     # -- shared helpers --------------------------------------------------
 
     @property
     def _resolved_model(self) -> str:
-        return self._model_override or self._config.model
+        return self._config.model
 
     @property
     def _provider_host(self) -> str:
@@ -452,7 +482,7 @@ class OpenAIModelClient:
                 declaration = response_format["json_schema"]
                 declaration["schema"] = self._prompts.localize_schema(declaration["schema"])
             kwargs["response_format"] = response_format
-        if request.kind == "tool_calling":
+        if request.kind == "tool_calling" and request.action_definitions:
             kwargs["tools"] = [
                 {
                     "type": "function",
@@ -479,6 +509,8 @@ class OpenAIModelClient:
                 raise ValueError("session model effort and thinking mode must come from the prepared route")
             kwargs["extra_body"] = request.extra_body
         defaults = self._config.extra_body if model == self._config.model else {}
+        if self._provider_policy is None:
+            raise ModelDispatchRequired
         kwargs = self._provider_policy.prepare_chat_parameters(kwargs, defaults=defaults)
         if (self._route is not None and self._provider_policy.requires_reasoning_history(kwargs)
                 and any(message.get("role") == "assistant" and not isinstance(message.get("reasoning_content"), str)
@@ -599,8 +631,9 @@ class OpenAIModelClient:
         *,
         response_sink: ModelResponseSink | None = None,
         continuation: ModelInvocationContinuation | None = None,
-        before_send: Callable[[], None] | None = None,
+        before_send: Callable[[ModelCapacityCheck | None], None] | None = None,
         dispatch_adapter: Callable[[], OpenAIModelClient] | None = None,
+        emit: Callable[[ModelDelta | StreamUsage], None] | None = None,
     ) -> StructuredModelResponse[StructuredOutputT]:
         invocation = continuation or ModelInvocationContinuation.for_request(
             request, invocation_id=uuid4().hex
@@ -616,28 +649,34 @@ class OpenAIModelClient:
         records = list(invocation.response_records)
         errors: list[str] = []
         exchanges: list[ModelToolExchange] = []
-        executor = ModelDispatchExecutor(invocation, retry_limit=self.transport_retry_limit,
-                                         timeout_seconds=self._config.timeout_seconds,
-                                         max_repairs=request.max_output_repairs)
+        executor = None if self._adapter is None else ModelDispatch(
+            invocation, policy=self._adapter.retry, retry_limit=self.transport_retry_limit,
+            provider=self._adapter.provider, recovery=self._recovery, timeout_seconds=self._config.timeout_seconds,
+            max_repairs=request.max_output_repairs,
+        )
 
         def send(chat_request: StructuredModelRequest[Any], repair: int) -> Any:
+            if executor is None:
+                replay_terminal_provider_failure(invocation)
+                raise ModelDispatchRequired
+
             def prepare():
                 adapter = dispatch_adapter() if dispatch_adapter is not None else self
 
                 def dispatch(predecessor, remaining_seconds):
                     return adapter._receive_response(
                         request, chat_request, invocation, records, response_sink, before_send,
-                        structured=request.kind == "structured", protocol_repair_no=repair,
+                        structured=request.kind == "structured", protocol_repair_no=repair, emit=emit,
                         retry_of_attempt_id=predecessor, retry_deadline_at=executor.deadline_at,
                         remaining_seconds=remaining_seconds,
                     )
 
                 return adapter.transport_retry_limit, dispatch
 
-            return executor.send(repair, prepare=prepare, replay_only=self._replay_record is not None)
+            return executor.send(repair, prepare=prepare)
 
         def with_transport_retries(response: StructuredModelResponse[StructuredOutputT]):
-            if not executor.retry_count:
+            if executor is None or not executor.retry_count:
                 return response
             return replace(response, retry_attempts=response.retry_attempts + executor.retry_count,
                            retry_errors=[*executor.retry_errors, *response.retry_errors])
@@ -649,7 +688,7 @@ class OpenAIModelClient:
             else:
                 response = self._generate_chat(request, invocation, records, errors, exchanges, response_sink,
                                                send, include_repair_payload=(
-                                                   dispatch_adapter is None and self._replay_record is None))
+                                                   self._route is None and self._replay_record is None))
             return with_transport_retries(response)
         except Exception as exc:
             # Recording failures are local errors and keep their original type.
@@ -663,12 +702,12 @@ class OpenAIModelClient:
 
     def _sdk_completion(
         self, client: OpenAI, operation: str, kwargs: dict[str, Any], attempt: ModelTransportAttempt,
-        first_delta: Callable[[str, int], None] | None,
+        emit: Callable[[ModelDelta | StreamUsage], None] | None,
     ) -> _ProviderCompletion:
         try:
             if kwargs.get("stream"):
                 with client.chat.completions.create(**kwargs) as stream:
-                    return _aggregate_chat_chunks(stream, attempt, first_delta)
+                    return _aggregate_chat_chunks(stream, attempt, emit)
             return _ProviderCompletion(payload=client.chat.completions.create(**kwargs))
         except (APIError, httpx.TransportError) as exc:
             raise self._provider_unavailable(operation, exc, attempt.attempt_id) from exc
@@ -680,19 +719,20 @@ class OpenAIModelClient:
         invocation: ModelInvocationContinuation,
         records: list[ModelResponseRecord],
         response_sink: ModelResponseSink | None,
-        before_send: Callable[[], None] | None,
+        before_send: Callable[[ModelCapacityCheck | None], None] | None,
         *,
         structured: bool,
         protocol_repair_no: int,
+        emit: Callable[[ModelDelta | StreamUsage], None] | None,
         retry_of_attempt_id: str | None,
         retry_deadline_at: datetime,
         remaining_seconds: float,
     ) -> Any:
-        kwargs = self._chat_kwargs(chat_request, stream=structured or request.kind == "tool_calling")
+        kwargs = self._chat_kwargs(chat_request, stream=emit is not None or structured or request.kind == "tool_calling")
         capacity = self._check_send_capacity(request.operation, kwargs)
         if before_send is not None:
             try:
-                before_send()
+                before_send(capacity)
             except Exception as exc:
                 exc.model_before_send_failed = True
                 raise
@@ -720,8 +760,7 @@ class OpenAIModelClient:
                 _record_fact(response_sink, record)
 
         def invoke() -> ModelResponseRecord:
-            first_delta = response_sink.first_delta if isinstance(response_sink, ModelInvocationRecorder) else None
-            completion = self._sdk_completion(client, request.operation, kwargs, attempt, first_delta)
+            completion = self._sdk_completion(client, request.operation, kwargs, attempt, emit)
             elapsed = attempt.elapsed_ms()
             attempt.finish()  # Archival is required local IO, outside the provider deadline.
             response = completion.payload
@@ -1180,7 +1219,8 @@ def recover_chat_model_response(
     if request.kind != "tool_calling":
         raise ValueError("session model recovery requires a native action request")
     record = continuation.response_records[0]
-    client = OpenAIModelClient(StructuredConfig(model=record.requested_model), replay_record=record, prompts=prompts)
+    client = OpenAIModelClient(StructuredConfig(model=record.requested_model), replay_record=record, prompts=prompts,
+                               adapter=None, provider_policy=None, recovery=RequestRecovery(()))
 
     try:
         return client.generate(request, continuation=continuation, response_sink=response_sink)
@@ -1430,7 +1470,7 @@ class ObservedStructuredModelClient:
         *,
         response_sink: ModelResponseSink | None = None,
         continuation: ModelInvocationContinuation | None = None,
-        before_send: Callable[[], None] | None = None,
+        before_send: Callable[[ModelCapacityCheck | None], None] | None = None,
     ) -> StructuredModelResponse[StructuredOutputT]:
         trace_options: dict[str, Any] = {}
         try:
@@ -1490,57 +1530,9 @@ class ObservedStructuredModelClient:
             raise
 
 
-def build_structured_model_client(
-    config: StructuredConfig,
-    observability: LangSmithConfig,
-    *,
-    provider_policy: ModelProviderPolicy | None = None,
-    prompts: PromptCatalog = DEFAULT_PROMPTS,
-) -> StructuredModelClient | None:
-    """Select the configured provider/model structured-output capability."""
-    if not (config.api_key and config.base_url and config.model):
-        return None
-    client: StructuredModelClient
-    if config.output_transport == "json_object":
-        client = JsonObjectStructuredAdapter(config, provider_policy=provider_policy, prompts=prompts)
-    else:
-        client = StrictJsonSchemaAdapter(config, provider_policy=provider_policy, prompts=prompts)
-    if observability.enabled:
-        policy: TracePayloadPolicy = (
-            FullTracePayloadPolicy()
-            if observability.upload_inputs
-            else RedactedTracePayloadPolicy()
-        )
-        client = ObservedStructuredModelClient(client, policy)
-    from personal_agent.capabilities.model_resolution import GovernedModelClient
-
-    return GovernedModelClient(client, provider="openai_compatible", model=config.model)
-
-
-def build_chat_model_client(
-    config: OpenAIConfig,
-    observability: LangSmithConfig,
-    *,
-    model_override: str | None = None,
-    provider_policy: ModelProviderPolicy | None = None,
-    prompts: PromptCatalog = DEFAULT_PROMPTS,
-) -> StructuredModelClient | None:
-    """Composition helper for Chat Completions (``tool_calling`` / ``text``)."""
-    if not (config.api_key and config.base_url):
-        return None
-    client: StructuredModelClient = OpenAIModelClient(config, model_override=model_override,
-                                                       provider_policy=provider_policy, prompts=prompts)
-    if observability.enabled:
-        policy: TracePayloadPolicy = (
-            FullTracePayloadPolicy()
-            if observability.upload_inputs
-            else RedactedTracePayloadPolicy()
-        )
-        client = ObservedStructuredModelClient(client, policy)
-    from personal_agent.capabilities.model_resolution import GovernedModelClient
-
-    return GovernedModelClient(
-        client,
-        provider="openai_compatible",
-        model=model_override or config.model,
+def connect_chat_adapter(adapter: ModelAdapter, binding: AdapterBinding) -> OpenAIModelClient:
+    client = JsonObjectStructuredAdapter if binding.config.output_transport == "json_object" else StrictJsonSchemaAdapter
+    return client(
+        binding.config, adapter=adapter, provider_policy=binding.policy, prompts=binding.prompts,
+        route=binding.route, authorize_dispatch=binding.authorize, recovery=binding.recovery, trust_environment=binding.trust_environment,
     )

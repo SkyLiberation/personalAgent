@@ -49,6 +49,9 @@ from .models import (
 from .todo import TodoSnapshot, TodoVersionRef
 from .todo_tools import render_todo_receipt
 
+# One reader per projection and visible turn. A gap starts a fresh sequence.
+HistoryFeedback = Callable[[ActionObservation | None], str | None]
+HistoryReaders = tuple[tuple[frozenset[str], Callable[[], HistoryFeedback]], ...]
 StepFeedback = Callable[[ExecutionScope, int], tuple[str, ...]]
 
 
@@ -63,6 +66,7 @@ class LoopHistoryInput:
     prompts: PromptCatalog
     message_sources: tuple[HistoryNode | None, ...] = ()
     feedback: StepFeedback | None = None
+    readers: HistoryReaders = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -96,7 +100,7 @@ def read_loop_history(
     trace, previous = context.trace, context.previous_turns
     if surface is None:
         surface = fold_history((*previous, trace))
-    rendering = _HistoryRendering(surface, prune_eligible, trace.revision + 1, [], [], context.feedback)
+    rendering = _HistoryRendering(surface, prune_eligible, trace.revision + 1, [], [], context.feedback, context.readers)
     exchanges, unpaired, todo_visible = project_conversation_history(
         trace, previous, context.observations, prompts=context.prompts,
         todo=context.todo, rendering=rendering,
@@ -123,6 +127,7 @@ class _HistoryRendering:
     blocks: list[HistoryBlockBinding]
     prunes: list[HistoryPrune]
     feedback: StepFeedback | None
+    readers: HistoryReaders
 
     def bind(self, index: int, node: HistoryNode, part: str | None = None, *, role: HistoryBlockRole = "source") -> None:
         self.blocks.append(HistoryBlockBinding(section="model_history", index=index, part=part, sources=(node,), role=role))
@@ -309,12 +314,6 @@ def _paired_rejection_content(
         prompts=prompts, submitted_arguments=_submitted_arguments(assistant, call_id, rejection.action_name))
 
 
-def _successful_skill_name(item: ProjectedInteractionInput | None) -> str | None:
-    observation = item.observation if item is not None else None
-    skill = observation.loaded_skill if isinstance(observation, ActionObservation) else None
-    return skill.name if skill is not None else None
-
-
 def project_model_history(
     trace: InteractionTrace, visible: Sequence[ProjectedInteractionInput],
     *, prompts: PromptCatalog, rendering: _HistoryRendering, offset: int,
@@ -335,16 +334,14 @@ def project_model_history(
     current_todo_visible = False
     steering = iter(trace.steering)
     supplement = next(steering, None)
-    last_skill_name: str | None = None
-    consecutive_skill_loads = 0
+    readers = [(names, create()) for names, create in rendering.readers]
     for record in trace.main_steps:
         while supplement is not None and supplement.after_step < record.step_no:
             rendering.bind(offset + len(exchanges), HistoryNode(turn_id=trace.turn_id, kind="steer",
                 step_no=supplement.after_step, call_id=supplement.client_request_id))
             exchanges.append(ModelUserHistoryMessage(user_text=supplement.text))
             supplement = next(steering, None)
-            last_skill_name = None
-            consecutive_skill_loads = 0
+            readers = [(names, create()) for names, create in rendering.readers]
         if not record.consumed:
             continue
         if record.assistant is None:
@@ -357,28 +354,23 @@ def project_model_history(
         if not set(indices) <= keyed.keys():
             # A visibility/selection boundary removes the whole exchange, never
             # recovers its hidden result from the raw Journal.
-            last_skill_name = None
-            consecutive_skill_loads = 0
+            readers = [(names, create()) for names, create in rendering.readers]
             continue
         dispositions = {item.call_id: item for item in record.dispositions}
         results = []
         rendered_results: list[tuple[HistoryNode, HistoryBlockRole]] = []
-        skill_notices = []
+        notices = []
         for call_id, result_node in zip(record.assistant.call_ids, result_nodes, strict=True):
             effective_result = result_node
             role: HistoryBlockRole = "tool_result"
             selected = next((index for index in reversed(indices)
                              if (key := input_identity(trace.inputs[index])) is not None and key.action_id == call_id), None)
             item = keyed[selected] if selected is not None else None
-            skill_name = _successful_skill_name(item)
-            if skill_name != last_skill_name:
-                last_skill_name = skill_name
-                consecutive_skill_loads = 0
-            if skill_name is not None:
-                consecutive_skill_loads += 1
-                if consecutive_skill_loads in (3, 5, 8):
-                    skill_notices.append(prompts.render("skills.repeat_notice", skill_name=skill_name,
-                                                       count=consecutive_skill_loads))
+            observation = item.observation if item is not None else None
+            for names, read in readers:
+                owned = isinstance(observation, ActionObservation) and observation.capability_id in names
+                if (notice := read(observation if owned else None)) is not None:
+                    notices.append(notice)
             if item is not None:
                 content = (_paired_rejection_content(item.observation, record.assistant, call_id, prompts)
                            if isinstance(item.observation, DecisionFeedback)
@@ -440,7 +432,7 @@ def project_model_history(
         advice = (rendering.feedback(trace.turn_scope, record.step_no)
                   if results and rendering.feedback is not None and record.step_no is not None else ())
         exchanges.append(ModelToolExchange(assistant=record.assistant, results=tuple(results),
-            runtime_feedback=(*(render_interaction_input(keyed[index], prompts=prompts) for index in feedback), *skill_notices, *advice)))
+            runtime_feedback=(*(render_interaction_input(keyed[index], prompts=prompts) for index in feedback), *notices, *advice)))
         answer = next((item for item in trace.questions if item.step_no == record.step_no and item.answer is not None), None)
         if answer is not None:
             node = HistoryNode(turn_id=trace.turn_id, kind="question_answer", step_no=record.step_no, call_id=answer.call_id)

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
@@ -35,55 +35,66 @@ class ActionResult:
 def dispatch_action_batches(
     actions: list[ToolCallProposal], *, limit: int, prompts: PromptCatalog,
     execute: Callable[[ToolCallProposal], ActionResult],
-    accept_group: Callable[[list[ToolCallProposal]], dict[str, ToolCallInterval]],
+    accept_group: Callable[[list[ToolCallProposal], tuple[str, ...]], dict[str, ToolCallInterval]],
     settle: Callable[[ToolCallProposal, ActionResult, ToolCallInterval], None],
     reject: Callable[[DecisionFeedback, datetime], None],
 ) -> None:
-    remaining = iter(actions)
-    action = next(remaining, None)
-    while action is not None:
-        group = [action]
-        if limit > 1 and action.concurrency == "parallel":
-            action = next(remaining, None)
-            while action is not None and len(group) < limit and action.concurrency == "parallel":
-                group.append(action)
-                action = next(remaining, None)
-        else:
-            action = next(remaining, None)
+    if limit < 1:
+        raise ValueError("工具并发上限必须为正数")
 
-        intervals = accept_group(group)
-        group = [item for item in group if item.action_id in intervals]
-        results: list[ActionResult] = []
-        if not group:
+    def commit(item: ToolCallProposal, result: ActionResult, interval: ToolCallInterval) -> bool:
+        settle(item, result, interval)
+        observation = result.interaction_input
+        return isinstance(observation, ActionObservation) and observation.payload.get("dispatch_settled") is False
+
+    index = 0
+    unsettled = False
+    while index < len(actions) and not unsettled:
+        first = actions[index]
+        if (limit == 1 or first.concurrency != "parallel" or index + 1 == len(actions)
+                or actions[index + 1].concurrency != "parallel"):
+            index += 1
+            accepted = accept_group([first], ())
+            if first.action_id in accepted:
+                unsettled = commit(first, execute(first), accepted[first.action_id])
             continue
-        if len(group) == 1:
-            item = group[0]
-            result = execute(item)
-            settle(item, result, intervals[item.action_id])
-            results.append(result)
-        else:
-            with ThreadPoolExecutor(max_workers=len(group)) as pool:
-                futures = {pool.submit(execute, item): item for item in group}
-                failure: Exception | None = None
-                for future in as_completed(futures):
-                    item = futures[future]
+
+        end = index + 1
+        while end < len(actions) and actions[end].concurrency == "parallel":
+            end += 1
+        running: dict[Future[ActionResult], tuple[ToolCallProposal, ToolCallInterval]] = {}
+        failure: BaseException | None = None
+        with ThreadPoolExecutor(max_workers=min(limit, end - index)) as pool:
+            while running or (index < end and not unsettled and failure is None):
+                # Drain completions that arrived while an earlier receipt was being persisted.
+                if index < end and not unsettled and failure is None and not any(f.done() for f in running):
+                    group = actions[index:min(end, index + limit - len(running))]
+                    index += len(group)
                     try:
-                        result = future.result()
-                    except Exception as error:
-                        failure = failure or error
-                        continue
-                    settle(item, result, intervals[item.action_id])
-                    results.append(result)
-                if failure is not None:
-                    raise failure
-        if action is not None and any(
-            isinstance(result.interaction_input, ActionObservation)
-            and result.interaction_input.payload.get("dispatch_settled") is False
-            for result in results
-        ):
-            skip_started = datetime.now(UTC)
-            for item in (action, *remaining):
-                reject(DecisionFeedback(action_id=item.action_id, reason_code="prior_dispatch_unsettled",
-                    message=prompts.get("conversation.dispatch.unsettled").template,
-                    immutable_fields=("action_id",)), skip_started)
-            break
+                        active = tuple(item.action_id for item, _ in running.values())
+                        accepted = accept_group(group, active)
+                        for item in group:
+                            if item.action_id in accepted:
+                                running[pool.submit(execute, item)] = (item, accepted[item.action_id])
+                    except BaseException as error:
+                        failure = error
+                if not running:
+                    continue
+                # An exception stops admission. Every submitted call still gets a settlement attempt.
+                done, _ = wait(running, return_when=FIRST_COMPLETED)
+                for future in done:
+                    item, interval = running.pop(future)
+                    try:
+                        unsettled |= commit(item, future.result(), interval)
+                    except BaseException as error:
+                        if failure is None:
+                            failure = error
+        if failure is not None:
+            raise failure
+
+    if unsettled:
+        skip_started = datetime.now(UTC)
+        for item in actions[index:]:
+            reject(DecisionFeedback(action_id=item.action_id, reason_code="prior_dispatch_unsettled",
+                message=prompts.get("conversation.dispatch.unsettled").template,
+                immutable_fields=("action_id",)), skip_started)

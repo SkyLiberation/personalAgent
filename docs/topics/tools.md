@@ -7,7 +7,7 @@
 ```text
 Application Service
   -> 工具来源声明 ToolDefinition、业务入参和结果契约
-  -> ToolExecutor 注册
+  -> ToolRegistry 注册，ToolExecutor 读取当前定义
   -> Conversation 冻结本步可见动作及绑定
   -> 模型提出工具调用
   -> Application 校验本步声明、参数与预算
@@ -36,7 +36,11 @@ Application Service
 
 组合根注册本地工具定义和每个启用的 MCP 来源。MCP 客户端握手后完整读取分页目录，来源校验全部候选后发布允许列表。收到目录变更时，暂停该来源的新派发，刷新成功后恢复。断线后重新握手。必需来源首次失败停止装配，可选来源先撤下自身目录。默认直接曝光。按需配置将简短目录放入 Step Context，已提交流水中的选择从下一步生效。[连接与目录决定](../adr/0060-tool-binding-and-mcp-source.md) · [部署配置](../env.md#mcp-工具接入)
 
-`ToolExecutor` 在 [governance/registry.py](../../src/personal_agent/governance/registry.py)维护已注册工具，按调用入口生成只读定义。`ToolGovernance.exposure` 区分四种声明：
+[原生注册表](../../src/personal_agent/governance/native_registry.py)为每个预设单独维护定义、动态来源和限制。可信宿主使用 `AgentRuntime.tool_registry(preset_id)` 获取[契约](../../src/personal_agent/governance/tool_registry.py)。`register`、`register_source` 和 `restrict` 返回只撤销本次操作的函数，可交给 `ExitStack.callback`。多条允许清单取交集，拒绝项优先。静态名称在装配后保留，动态重挂产生新绑定。`subscribe` 通知本预设的注册、挂载和限制变动。来源内部刷新仍按实时目录读取，实际发给模型的声明变化见[即时通知](../architecture/hooks.md#agent-与-capability-的即时通知)。
+
+[执行器](../../src/personal_agent/governance/registry.py)按入口生成定义。网关进入执行前再次核对当前绑定。[结果投影](../../src/personal_agent/application/conversation/tool_results.py)按工具契约控制内联大小，超限时由[原文保存插件](../../src/personal_agent/application/conversation/tool_result_spill.py)按原调用作用域写入。关闭保存或写入失败时保留截断提示和不可读取原因。`dispatch_settled=false` 必须保留，供批次决定是否停止补位。
+
+`ToolGovernance.exposure` 区分四种声明：
 
 | 声明 | 当前消费边界 |
 | --- | --- |
@@ -47,7 +51,7 @@ Application Service
 
 `list_interaction_tools()` 和 `validate_interaction_call()` 都只接受 `public_agent`，`validate_workflow_call()` 和 `invoke_workflow()` 都只接受 `workflow_activity`。工具注册、模型可见与获准执行是三个不同事实。资源可见性与能力投影的现行实现边界见 [Context](context-engineering.md#visibility-的定义与分层)。
 
-`GET /api/capabilities/inventory` 由 Web 经 `AgentService` 读取运行时清单。本地工具和 MCP 操作来自注册定义。MCP 操作按服务标识和远端原名归类，清单还包括未发现的部署映射。会话专用工具标记 `conversation_only`。`mcp_sources` 显示各服务的连接状态、映射数量、刷新方式、脱敏诊断和回收状态。业务工具的实际可用性仍以每次执行为准。[清单投影](../../src/personal_agent/orchestration/capability_inventory.py)
+[部署清单](../api.md#get-apicapabilitiesinventory)由 Web 经 `AgentService` 按预设读取各自执行器的注册定义。MCP 操作按服务标识和远端原名归类，清单还包括未发现的部署映射。会话专用工具标记 `conversation_only`。`mcp_sources` 显示各服务的连接状态、映射数量、刷新方式、脱敏诊断和回收状态。业务工具的实际可用性仍以每次执行为准。[清单投影](../../src/personal_agent/orchestration/capability_inventory.py)
 
 HTTP 直接执行通过 `invoke_direct()` 复用 Gateway；它有独立的身份及作用域入口，接口见 [API](../api.md#post-apitoolsnameexecute)。注册工具清单不等于普通模型可选工具清单。
 

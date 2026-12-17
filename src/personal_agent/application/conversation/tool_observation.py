@@ -10,7 +10,7 @@ from pydantic import (
     model_validator,
 )
 
-from personal_agent.kernel.contracts.background import CompletionNotice
+from personal_agent.kernel.contracts.background import CompletionNotice, DeferredWorkRef
 from personal_agent.kernel.contracts.resource import ResourceRef
 from personal_agent.kernel.contracts.tool_result import ToolResultView
 
@@ -18,6 +18,9 @@ from .injected_context import InjectedContext
 from .mcp_loading import MCPLoadReceipt
 from .skills import LOAD_SKILL_CAPABILITY, LoadedSkillIdentity, PublishedSkillScripts
 from .todo import TodoItemRef
+
+
+AGENT_ACTIVATION_TOOLS = frozenset({"start_agent", "start_role_agent", "send_to_agent"})
 
 
 class ToolRejection(BaseModel):
@@ -91,6 +94,19 @@ class ActionObservation(BaseModel):
             "Digest of the tool arguments, or of the exact accepted request for a pre-dispatch cancellation."
         ),
     )
+
+    @property
+    def activation(self) -> DeferredWorkRef | None:
+        if self.status != "succeeded" or self.capability_id not in AGENT_ACTIVATION_TOOLS:
+            return None
+        data = self.payload.get("data")
+        if not isinstance(data, dict) or "activation_ref" not in data:
+            # A message can be delivered directly to an active member.
+            return None
+        ref = DeferredWorkRef.model_validate(data["activation_ref"])
+        if ref.kind != "activation":
+            raise ValueError("委派回执必须引用子任务激活")
+        return ref
 
     @property
     def loaded_skill(self) -> LoadedSkillIdentity | None:

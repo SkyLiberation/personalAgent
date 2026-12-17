@@ -4,7 +4,7 @@
 flowchart LR
     Service["Application / 领域服务"] --> Factory["工具工厂：BaseTool / ArgsSchema"]
     Governance["ToolGovernance"] --> Factory
-    Factory --> Registry["ToolExecutor 注册表"]
+    Factory --> Registry["ToolRegistry 注册表"]
     Registry --> Projection["Conversation 模型可见动作"]
     Projection --> Model["模型提出工具调用"]
     Model --> Admission["Application：曝光、参数、预算准入"]

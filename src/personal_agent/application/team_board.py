@@ -4,9 +4,9 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Annotated, Literal, Protocol, Self
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from pydantic import AfterValidator, Field, StringConstraints, model_validator
 
-from personal_agent.kernel.contracts.background import ParentTaskBinding
+from personal_agent.application.team_members import BoardRecord, TeamMember
 from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal, SessionId
 
 
@@ -23,10 +23,6 @@ def _relative_scope(value: str) -> str:
 
 
 WriteScope = Annotated[str, Field(max_length=512), AfterValidator(_relative_scope)]
-
-
-class BoardRecord(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
 
 
 class CreateTask(BoardRecord):
@@ -79,20 +75,6 @@ class TaskView(TeamTask):
 class TeamScope:
     principal: AuthenticatedPrincipal
     session_id: SessionId
-
-
-@dataclass(frozen=True)
-class TeamMember:
-    root: ParentTaskBinding
-    session_id: SessionId
-
-    @property
-    def lead(self) -> bool:
-        return self.session_id == self.root.session_id
-
-    @property
-    def board_scope(self) -> TeamScope:
-        return TeamScope(self.root.principal, self.root.session_id)
 
 
 class TeamBoard:

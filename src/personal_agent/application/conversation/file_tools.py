@@ -23,7 +23,7 @@ from personal_agent.kernel.prompt_registry import PromptCatalog
 from .context_materialization import GREP_FILE_CAPABILITY, READ_FILE_CAPABILITY
 from .file_reading import ReadFileArguments
 from .models import EffectiveToolCapability
-from .tool_requests import ToolRequestCompiler, WriteArtifactArgs, project_tool_action, project_tool_branch
+from .tool_requests import ActionProjection, ToolRequestCompiler, WriteArtifactArgs, project_tool_action, project_tool_branch
 
 
 _CREATE_ACTION = "tool_create_artifact"
@@ -145,7 +145,7 @@ def _edit_definition(
 
 
 def project_file_actions(
-    capabilities: tuple[EffectiveToolCapability, ...], *, prompts: PromptCatalog,
+    capabilities: tuple[EffectiveToolCapability, ...], prompts: PromptCatalog,
 ) -> tuple[dict[str, ModelActionDefinition], tuple[ModelActionDefinition, ...]]:
     """Replace physical file declarations in place and append facade-only actions."""
     targets = {capability.name: capability for capability in capabilities}
@@ -208,3 +208,6 @@ def select_file_source(
     if len(selected) != 1:
         raise ValueError(_BRANCH_NOT_DECLARED)
     return selected[0]
+
+
+FILE_ACTIONS = ActionProjection(project_file_actions, select_file_source, "file_path")

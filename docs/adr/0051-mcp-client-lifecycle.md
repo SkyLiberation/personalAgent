@@ -1,6 +1,6 @@
 # ADR 0051 由组合根持有 MCP 客户端
 
-本页保留原连接所有权决定与验证记录。[ADR 0060](0060-tool-binding-and-mcp-source.md)拥有现行目录刷新和断线恢复决定，延续组合根资源所有权。
+组合根负责 MCP 资源的生命周期。目录发布、断线重连和业务重试的分工见 [ADR 0060](0060-tool-binding-and-mcp-source.md)。
 
 ## 背景
 
@@ -8,10 +8,8 @@
 
 ## 决定
 
-组合根通过资源栈持有已装配的 MCP 来源。装配失败时回收此前取得的资源，Web、CLI 和 worker 在关停时关闭服务。[来源装配](../../src/personal_agent/orchestration/mcp_bindings.py)
+组合根通过资源栈持有已装配的 MCP 来源。装配失败时回收此前取得的资源，宿主关停时关闭服务。[来源装配](../../src/personal_agent/orchestration/mcp_bindings.py)
 
-来源断线时由连接层创建新客户端并重新握手。来源目录的发布、有界重连和业务重试边界见[MCP 来源决定](0060-tool-binding-and-mcp-source.md)。
+## 历史验证
 
-## 取舍与验证
-
-资源随宿主一起关闭，装配中途失败时回收已创建的客户端。最初的 V1、V2 检查分别覆盖真实调用、装配回收和断线报告。
+最初的 V1、V2 检查覆盖真实调用、装配回收和断线报告。

@@ -8,7 +8,7 @@ from urllib.parse import urlsplit
 from uuid import uuid4
 
 from evals.conversation_http import (
-    EvalTurnRequest, WebSettingsSnapshot, await_interaction_result, interaction_path, product, request, submit_turn,
+    EVAL_PROFILE, EvalTurnRequest, WebProfile, WebSettingsSnapshot, await_interaction_result, interaction_path, product, request, submit_turn,
     turn_path, wait_for_product,
 )
 from evals.deepseek_runtime import native_runtime
@@ -65,7 +65,7 @@ def personal(out: Path, config: MCPServerConfig, model_env: Path, model: ModelSe
             budget = settings.budget
             if ((budget.max_model_turns, budget.max_total_tokens, budget.max_concurrency, budget.max_tool_calls)
                     != (BUDGET.max_model_steps, BUDGET.max_total_tokens, 1, None)
-                    or settings.session_goal_enabled or settings.observers or settings.plugins.extensions or settings.structured.model != model.model
+                    or settings.session_goal_enabled or settings.observers or settings.profile != WebProfile.capture(EVAL_PROFILE) or settings.structured.model != model.model
                     or settings.structured.provider_host != urlsplit(model.base_url).hostname):
                 raise ValueError("Unexpected Web model, budget, session Goal or verification hooks")
             expected = {mcp_tool_name(config.server_id, tool.remote_name) for tool in config.tools}

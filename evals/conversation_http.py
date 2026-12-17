@@ -40,9 +40,9 @@ from personal_agent.application.conversation.session_inbox import (
     SessionInputReceipt,
     SteerInput,
 )
-from personal_agent.kernel.config_models import InteractionLoopConfig, PluginProfile
+from personal_agent.kernel.config_models import DEFAULT_PLUGINS, InteractionLoopConfig, Profile
 from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal, TurnId
-from personal_agent.kernel.contracts.tool import ConversationToolProfile
+from personal_agent.kernel.contracts.tool import AgentPreset, ConversationToolProfile
 
 from .session_observers import SessionObservers
 from .web_process import ActualWebProcess, record_server_process
@@ -55,6 +55,8 @@ if TYPE_CHECKING:
 
 
 ROOT = Path(__file__).resolve().parents[1]
+# Benchmark quotas are independent of the product defaults.
+EVAL_PROFILE = Profile(plugins=("budget", *DEFAULT_PLUGINS))
 UNVERIFIED_FLOW = "unverified_flow_capture"
 TURNS_PATH = "/api/conversation/turns"
 
@@ -299,13 +301,26 @@ class WebModelSettings(BaseModel):
 ObserverName = Literal["timeline", "analysis"]
 
 
+class WebProfile(BaseModel):
+    """Record the selected declarations without serializing private plugin options."""
+
+    plugins: tuple[str, ...]
+    roots: tuple[str, ...]
+    presets: tuple[AgentPreset, ...]
+
+    @classmethod
+    def capture(cls, profile: Profile) -> "WebProfile":
+        return cls(plugins=profile.plugins, roots=profile.root_ids,
+                   presets=tuple(preset.binding() for preset in profile.compositions))
+
+
 class WebSettingsSnapshot(BaseModel):
     structured: WebModelSettings
     openai: WebModelSettings
     budget: InteractionLoopConfig
     session_goal_enabled: bool
     conversation_tools: ConversationToolProfile = ConversationToolProfile()
-    plugins: PluginProfile
+    profile: WebProfile
     observers: tuple[ObserverName, ...] = ()
     owner: AuthenticatedPrincipal | None = None
     skill_home: Path | None = None
@@ -344,7 +359,7 @@ def _record_web_settings(
         budget=settings.interaction_loop,
         session_goal_enabled=session_goal_enabled,
         conversation_tools=settings.conversation_tools,
-        plugins=settings.plugins, observers=observers,
+        profile=WebProfile.capture(settings.profile), observers=observers,
         owner=WEB_OWNER_PRINCIPAL,
         skill_home=skill_home,
         bundled_skill_root=settings.skill_root,
@@ -394,14 +409,17 @@ def product(
         command.extend(("--sdk-directory", str(sdk_directory)))
     for name in observers:
         command.extend(("--observer", name))
-    profile = PluginProfile(extensions=plugins)
-    if plugins or observers:
+    if plugins and "PERSONAL_AGENT_PROFILE" in env:
+        raise ValueError("指定完整 Profile 后请直接在 Profile 中声明评测插件")
+    profile = (Profile.model_validate_json(env["PERSONAL_AGENT_PROFILE"]) if "PERSONAL_AGENT_PROFILE" in env
+               else Profile(plugins=(*EVAL_PROFILE.plugins, *plugins)))
+    if set(profile.plugins).difference(EVAL_PROFILE.plugins) or observers:
         hashes = {path.relative_to(ROOT).as_posix(): sha256(path.read_bytes()).hexdigest()
                   for path in extension_sources()}
         (output / "extension-sources.json").write_text(json.dumps(hashes, indent=2) + "\n", encoding="utf-8")
     environment = {
         **env,
-        "PERSONAL_AGENT_PLUGINS": profile.model_dump_json(),
+        "PERSONAL_AGENT_PROFILE": profile.model_dump_json(),
         "PERSONAL_AGENT_EVAL_OUTPUT": str(output.resolve()),
         "PERSONAL_AGENT_WEB_SESSION_GOAL": "enabled" if session_goal_enabled else "disabled",
         "PYTHONUTF8": "1",
@@ -458,6 +476,8 @@ def main() -> None:
     parser.add_argument("--listen-port", type=int, default=0)
     parser.add_argument("--public-origin")
     args = parser.parse_args()
+    # The Linux container enters main directly, without the host product() launcher.
+    os.environ.setdefault("PERSONAL_AGENT_PROFILE", EVAL_PROFILE.model_dump_json())
     record_server_process(args.output / "server-process.json")
 
     with socket.socket() as listener, ExitStack() as stack:

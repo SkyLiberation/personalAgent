@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-import json
 from collections import defaultdict
 from typing import TYPE_CHECKING, Annotated, Iterable
 from collections.abc import Callable
+from dataclasses import replace
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
@@ -14,8 +14,9 @@ from personal_agent.kernel.contracts.tool import ToolBindingIdentity
 from personal_agent.kernel.mcp_names import mcp_loader_name
 from personal_agent.kernel.prompt_registry import PromptCatalog
 
+from .prompt_sections import PromptContext, PromptParts
+
 if TYPE_CHECKING:
-    from personal_agent.capabilities.contracts.model import ModelActionDefinition
     from .models import ActionObservation, DecisionFeedback, EffectiveCapabilities, EffectiveToolCapability
     from .tool_step import ToolStepCall, ToolStepHandler
 
@@ -73,7 +74,7 @@ def _directory_description(description: str) -> str:
 
 def project_on_demand_tools(
     tools: Iterable[EffectiveToolCapability], observations: Iterable[ActionObservation],
-    *, prompts: PromptCatalog,
+    *, prompts: PromptCatalog, allows: Callable[[str], bool],
 ) -> tuple[tuple[EffectiveToolCapability, ...], tuple[MCPToolDirectory, ...]]:
     from .models import EffectiveToolCapability
 
@@ -103,12 +104,21 @@ def project_on_demand_tools(
         if not pending:
             continue
         name = mcp_loader_name(server_id)
+        if not allows(name):
+            continue
         selectable = tuple(entry.binding for entry in entries)
+        directory = MCPToolDirectory(loader_name=name, tools=tuple(
+            MCPToolDirectoryEntry(name=entry.binding.remote_name,
+                                  description=_directory_description(entry.description))
+            for entry in pending
+        ), selectable_bindings=selectable)
+        directories.append(directory)
         available.append(EffectiveToolCapability(
             name=name, description=prompts.get("mcp.load.description").template,
             input_schema=MCPLoadArguments.model_json_schema(), strict=False,
             read_only=True, planning_safe=True, safely_retryable=True,
             handler_key=MCP_LOAD_HANDLER,
+            step_note=directory.model_dump_json().replace("<", "\\u003c"),
             binding=ToolBindingIdentity(
                 operation_id=name, branch_id=MCP_LOAD_BRANCH, server_id=server_id,
                 definition_digest=canonical_digest([
@@ -118,19 +128,7 @@ def project_on_demand_tools(
                 source_instance=selectable[0].source_instance,
             ),
         ))
-        directories.append(MCPToolDirectory(loader_name=name, tools=tuple(
-            MCPToolDirectoryEntry(name=entry.binding.remote_name,
-                                  description=_directory_description(entry.description))
-            for entry in pending
-        ), selectable_bindings=selectable))
     return tuple(available), tuple(directories)
-
-
-def render_mcp_directories(directories: Iterable[MCPToolDirectory]) -> str:
-    return json.dumps(
-        [directory.model_dump(mode="json") for directory in directories],
-        ensure_ascii=False, separators=(",", ":"),
-    ).replace("<", "\\u003c")
 
 
 def select_mcp_tools(
@@ -165,17 +163,20 @@ class MCPToolLoading:
 
         return ToolStepHandler(MCP_LOAD_HANDLER, admit=admit, execute=execute, local=True)
 
-    def project(self, tools: Iterable[EffectiveToolCapability], observations: Iterable[ActionObservation]):
-        return project_on_demand_tools(tools, observations, prompts=self._prompts)
+    def project(self, tools: Iterable[EffectiveToolCapability], observations: Iterable[ActionObservation],
+                allows: Callable[[str], bool]) -> EffectiveCapabilities:
+        from .models import EffectiveCapabilities
 
-    def guidance(self, capabilities: EffectiveCapabilities, actions: tuple[ModelActionDefinition, ...]) -> tuple[str, tuple[str, ...]]:
-        visible_loaders = {action.target_name for action in actions
-                           if any(branch.handler_key == MCP_LOAD_HANDLER for branch in action.tool_branches)}
-        visible_directories = tuple(item for item in capabilities.mcp_directories if item.loader_name in visible_loaders)
-        if not visible_directories:
-            return "", ()
+        exposed, directories = project_on_demand_tools(tools, observations, prompts=self._prompts, allows=allows)
+        return EffectiveCapabilities(tools=exposed, mcp_directories=directories)
+
+    def guidance(self, context: PromptContext) -> PromptParts:
+        directories = context.notes_for(MCP_LOAD_HANDLER)
+        if not directories:
+            return PromptParts()
         prompt = self._prompts.get("mcp.load.catalog")
-        return prompt.render(catalog=render_mcp_directories(visible_directories)), (prompt.version,)
+        catalog = "[" + ",".join(directories) + "]"
+        return PromptParts(context=(replace(prompt, template=prompt.render(catalog=catalog)),))
 
     @staticmethod
     def _receipt(call: ToolStepCall, capabilities: EffectiveCapabilities) -> MCPLoadReceipt | None:

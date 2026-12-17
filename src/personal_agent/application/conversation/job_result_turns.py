@@ -1,51 +1,31 @@
 """Admit a result turn against its original task's authority and remaining budget."""
 
-from datetime import UTC, datetime
-
 from personal_agent.kernel.prompt_registry import PromptCatalog
 
 from .deferred_results import JobResultSource, parent_task
 from .journal import InMemoryInteractionJournal
 from .models import CommittedUsage, ConversationMessage, InteractionTrace
+from .resource_policy import ResourcePolicy
 from .turn_timing import TurnTiming
 
 
 class JobResultTurns:
-    def __init__(self, journal: InMemoryInteractionJournal, prompts: PromptCatalog, max_wakeups: int):
+    def __init__(self, journal: InMemoryInteractionJournal, prompts: PromptCatalog, resources: ResourcePolicy):
         self._journal = journal
         self._prompts = prompts
-        self._max_wakeups = max_wakeups
+        self._resources = resources
 
     def prepare(
         self, origin: InteractionTrace, tail: InteractionTrace, tail_reply: ConversationMessage,
-        *, remaining_model_tokens: int,
     ) -> InteractionTrace | None:
         parent = parent_task(origin)
         notices = self._journal.job_result_candidates(parent)
-        limits = self._journal.budget_limits(parent)
-        if not notices or limits is None or limits.deadline_at <= datetime.now(UTC):
+        if not notices or (allowance := self._resources.result_allowance(origin)) is None:
             return None
-        history = self._journal.session_runs(principal=origin.principal, session_id=origin.session_id)
-        wakeups = 0
-        for turn in reversed(history):
-            if turn.messages[-1].role == "user" and turn.usage.model_turns:
-                break
-            wakeups += turn.job_result is not None
-        if wakeups >= self._max_wakeups:
-            return None
-        related = tuple(turn for turn in history if turn.job_result is not None and turn.job_result.origin == parent)
-        consumed = tuple(turn.usage for turn in (origin, *related))
-        charge = self._journal.budget_charge(parent)
-        tokens = min(remaining_model_tokens,
-                     limits.max_total_tokens - charge.tokens - sum(usage.total_tokens for usage in consumed))
-        steps = limits.max_steps - charge.steps - sum(usage.model_turns for usage in consumed)
-        if tokens <= 0 or steps <= 0:
-            return None
-        tools = (None if limits.max_tool_calls is None else
-                 max(0, limits.max_tool_calls - sum(usage.tool_calls for usage in consumed)))
         source = JobResultSource(origin=parent, delivery_ids=tuple(item.delivery_id for item in notices),
                                 works=tuple(dict.fromkeys(item.work for item in notices)),
-                                remaining_tokens=tokens, remaining_steps=steps, remaining_tool_calls=tools)
+                                remaining_tokens=allowance.tokens, remaining_steps=allowance.steps,
+                                remaining_tool_calls=allowance.tools)
         instruction = self._prompts.render("conversation.job_result", origin_turn_id=origin.turn_id)
         return InteractionTrace(
             turn_id=f"turn_result_{notices[0].delivery_id[:24]}",
@@ -53,8 +33,8 @@ class JobResultTurns:
             messages=(*tail.messages, tail_reply, ConversationMessage(role="system", content=instruction)),
             timing=TurnTiming.start(), job_result=source, inherited_read_only=True,
             answer_protocol_version=origin.answer_protocol_version, answer_result_binding=origin.answer_result_binding,
-            tool_profile_binding=origin.tool_profile_binding, skill_scope_digest=origin.skill_scope_digest,
-            run_deadline_at=limits.deadline_at,
+            agent_binding=origin.agent_binding, skill_scope_digest=origin.skill_scope_digest,
+            run_deadline_at=allowance.deadline,
             usage=CommittedUsage(provider_usage_complete=True, model_calls=0, input_tokens=0, output_tokens=0),
         )
 

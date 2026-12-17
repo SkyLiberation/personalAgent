@@ -5,14 +5,15 @@ from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field, replace
 from threading import Lock
 from typing import ClassVar, Literal
-from uuid import uuid4
 
 from pluggy import PluginManager
 
 from personal_agent.kernel.contracts.scope import ExecutionScope
 from personal_agent.kernel.prompt_registry import PromptCatalog
+from personal_agent.kernel.contracts.derivation import canonical_digest
 from personal_agent.kernel.subscriptions import Bindings, EventSelection, notify
 
+from .agent_registry import AgentRegistry
 from .errors import (
     ConversationFailureReason,
     ConversationSteeringPending,
@@ -20,7 +21,8 @@ from .errors import (
     ConversationTurnPending,
 )
 from .model_history import StepFeedback
-from .models import ConversationTurnDisposition, ConversationTurnView, InteractionTrace, TurnSteering
+from .resource_policy import ResourcePolicy
+from .models import CommittedUsage, ConversationTurnDisposition, ConversationTurnView, InteractionTrace, TurnSteering
 from .request_hooks import (
     PROJECT,
     ContextPlugin,
@@ -31,8 +33,11 @@ from .request_hooks import (
     hookimpl,
     hookspec,
 )
+from personal_agent.capabilities.contracts.model import ModelActionDefinition, ModelDelta, StreamChunk, StreamConsumer
+from personal_agent.capabilities.events import CapabilityEvents, ToolCatalog
 from .session_events import SessionConsumer, TurnLifecycle, TurnSubscriptions
-from .session_goal import GoalRoundPolicy
+from .turn_policy import StopTurn, TurnPolicy
+from .prompt_sections import PromptContext, PromptParts
 
 
 @dataclass(frozen=True, slots=True)
@@ -121,6 +126,9 @@ class StepProposal:
 
 class _AgentHooks:
     @hookspec
+    def prompt_sections(self, scope: ExecutionScope, context: PromptContext) -> PromptParts | None: ...
+
+    @hookspec
     def activate(self, event: AgentCreated, resources: ExitStack) -> None: ...
 
     @hookspec(firstresult=True)
@@ -204,20 +212,30 @@ class TurnStopping(_Selected):
         return None
 
 
-AgentExtension = DecisionExtension | TurnStopping | StepGuard | Activation
+@dataclass(frozen=True, slots=True, eq=False)
+class PromptExtension(_Selected):
+    """Contribute literal blocks or derive them from this step's read-only facts."""
+
+    provide: PromptParts | Callable[[PromptContext], PromptParts]
+
+    @hookimpl(trylast=True)
+    def prompt_sections(self, scope: ExecutionScope, context: PromptContext) -> PromptParts | None:
+        if not self.selection.includes(scope, AgentRequest.type):
+            return None
+        parts = self.provide(context) if callable(self.provide) else self.provide
+        if not isinstance(parts, PromptParts):
+            raise TypeError("提示扩展必须返回 PromptParts")
+        return parts
 
 
-@dataclass(slots=True)
-class _Active:
-    platform: str
-    tools: tuple[tuple[str, str], ...] | None = None
+AgentExtension = DecisionExtension | TurnStopping | StepGuard | Activation | PromptExtension
 
 
 class AgentEvents:
     """Per-service controls. One activation owns all temporary driver resources."""
 
     def __init__(self, prompts: PromptCatalog, subscriptions: TurnSubscriptions, *,
-                 context: ConversationContextHooks, goal: GoalRoundPolicy) -> None:
+                 registry: AgentRegistry, context: ConversationContextHooks, policy: TurnPolicy, resources: ResourcePolicy) -> None:
         self._manager = PluginManager(PROJECT)
         self._manager.add_hookspecs(_AgentHooks)
         self._manager.add_hookspecs(ContextPlugin)
@@ -226,8 +244,9 @@ class AgentEvents:
         self._manager.check_pending()
         self._hooks = self._manager.hook
         self.read_history = context.read_history
-        self.goal = goal
-        self._active: dict[ExecutionScope, _Active] = {}
+        self.policy = policy
+        self._resources = resources
+        self._registry = registry
         self._lock = Lock()
         self._subscriptions = subscriptions
         self._prompts = prompts
@@ -235,7 +254,7 @@ class AgentEvents:
 
     @contextmanager
     def bind(self, extension: AgentExtension, *, selection: EventSelection = EventSelection()) -> Iterator[None]:
-        if not isinstance(extension, (DecisionExtension, TurnStopping, StepGuard, Activation)):
+        if not isinstance(extension, (DecisionExtension, TurnStopping, StepGuard, Activation, PromptExtension)):
             raise TypeError("未知 Agent 扩展")
         if extension.selection != EventSelection():
             if selection != EventSelection():
@@ -256,20 +275,12 @@ class AgentEvents:
                 with self._lock:
                     self._manager.unregister(bound)
 
-    def visible(self, scope: ExecutionScope) -> bool:
-        if scope.turn_id is None or scope.session_id is None or scope.session_id.startswith("child_"):
-            return False
-        turn = ExecutionScope(principal=scope.principal, session_id=scope.session_id, turn_id=scope.turn_id)
-        with self._lock:
-            return (active := self._active.get(turn)) is not None and active.platform == "web"
-
     def drive(self, trace: InteractionTrace, advance: Callable[[], ConversationTurnView]) -> ConversationTurnView:
-        scope = trace.turn_scope
-        created = AgentCreated(scope, uuid4().hex)
-        with self._lock:
-            if scope in self._active:
-                raise ConversationTurnBlocked(trace.turn_id)
-            self._active[scope] = _Active(trace.source_platform)
+        with self._registry.enter(trace) as handle:
+            return self._drive(AgentCreated(handle.scope, handle.activation_id), advance)
+
+    def _drive(self, created: AgentCreated, advance: Callable[[], ConversationTurnView]) -> ConversationTurnView:
+        scope = created.scope
         try:
             notify(self.observers, created)
             with ExitStack() as resources:
@@ -293,23 +304,29 @@ class AgentEvents:
             notify(self.observers, AgentStatus(scope, view.disposition))
         finally:
             notify(self.observers, AgentDisposed(scope, created.activation_id))
-            with self._lock:
-                del self._active[scope]
         return view
 
     def claimed(self, trace: InteractionTrace, previous: int) -> None:
         for item in trace.steering[previous:]:
             notify(self.observers, InboxClaimed(trace.turn_scope, item.after_step))
 
-    def pre_step(self, trace: InteractionTrace) -> bool:
+    def before_claim(self, trace: InteractionTrace) -> StopTurn | None:
+        return self._resources.pre_step(trace, trace.usage, claiming=True)
+
+    def pre_step(self, trace: InteractionTrace, usage: CommittedUsage) -> StopTurn | None:
+        if (stop := self._resources.pre_step(trace, usage)) is not None:
+            return stop
         event = AgentPreStep(trace.turn_scope, trace.revision, trace.last_settled_step)
         notify(self.observers, event)
-        if self.goal(trace) == "superseded":
-            return False
+        if isinstance(result := self.policy.check(trace), StopTurn):
+            return result
         proposal = StepProposal(event, tuple(x for x in trace.steering if x.after_step == event.after_step))
         if self._hooks.guard(proposal=proposal) is not None:
             raise ConversationTurnBlocked(trace.turn_id)
-        return True
+        return None
+
+    def prompt_sections(self, scope: ExecutionScope, context: PromptContext) -> list[PromptParts]:
+        return self._hooks.prompt_sections(scope=scope, context=context)
 
     def request(self, trace: InteractionTrace, preparation: RequestPreparation) -> LoopDecisionProjection:
         step = trace.preparing_model_step
@@ -331,25 +348,27 @@ class AgentEvents:
     def recover(self, event: OverflowRecovery) -> LoopDecisionProjection | None:
         return self._hooks.recover_overflow(event=event)
 
-    def catalog_changed(self, scope: ExecutionScope, tools: tuple[tuple[str, str], ...]) -> bool:
-        with self._lock:
-            active = self._active.get(scope)
-            if active is None or active.tools == tools:
-                return False
-            active.tools = tools
-            return True
-
-    def stream(self, scope: ExecutionScope, invocation_id: str) -> Callable[[str, int], None] | None:
+    def model_stream(
+        self, scope: ExecutionScope, invocation_id: str, definitions: tuple[ModelActionDefinition, ...],
+        events: CapabilityEvents,
+    ) -> StreamConsumer | None:
+        tools = [item.model_dump(mode="json") for item in definitions if item.kind == "tool"]
+        if self._registry.catalog_changed(scope, canonical_digest(tools)):
+            events.changed(ToolCatalog(scope, invocation_id, len(tools)))
         if not self.observers:
             return None
-        with self._lock:
-            active = self._active.get(scope)
+        initiator = self._registry.current_initiator()
+        if initiator is None or initiator.scope != scope:
+            return None
+        announced: set[str] = set()
 
-        def received(attempt_id: str, chunk: int) -> None:
-            with self._lock:
-                if active is None or self._active.get(scope) is not active:
-                    return
-            notify(self.observers, AssistantStream(scope, invocation_id, attempt_id, chunk))
+        def received(chunk: StreamChunk) -> None:
+            if not isinstance(chunk, ModelDelta) or not chunk.meaningful or chunk.attempt_id in announced:
+                return
+            if self._registry.get(scope) is not initiator:
+                return
+            announced.add(chunk.attempt_id)
+            notify(self.observers, AssistantStream(scope, invocation_id, chunk.attempt_id, chunk.ordinal))
         return received
 
     def consume_committed(self, trace: InteractionTrace) -> None:

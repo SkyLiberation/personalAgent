@@ -17,10 +17,8 @@ from personal_agent.kernel.prompt_registry import PromptCatalog
 
 from .analysis_tasks import history_input_sources, task_message_indices
 from .answer_results import DirectAnswerResult
-from .budget import ConversationBudget
+from .resource_policy import ResourcePolicy
 from .context_materialization import materialize_interaction_inputs
-from .deferred_results import parent_task
-from .deferred_runtime import DeferredConversation
 from .history_models import (
     HistoryBlockBinding,
     HistoryNode,
@@ -32,7 +30,6 @@ from .interaction_projection import (
     render_interaction_input,
     user_turn_attachments,
 )
-from .interaction_prompt import build_interaction_system_prompt
 from .job_result_turns import JobResultTurns
 from .journal import InMemoryInteractionJournal
 from .agent_events import AgentEvents
@@ -44,16 +41,14 @@ from .model_history import (
 from .model_invocations import ConversationModelInvocations
 from .models import (
     ArtifactSourceInput,
-    CommittedUsage,
     InteractionTrace,
     SubmittedFinal,
     TurnContextComposition,
 )
-from .plan_mode import direct_user_task
 from .resource_projection import readable_resource_refs
-from .session_goal import SessionGoalService
 from .session_tools import SessionTools
-from .todo_tools import render_todo_recovery, todo_history_node
+from .system_prompt import PromptSources, SystemPrompt
+from .todo_tools import todo_for_turn
 
 
 class DecisionRequestBuilder:
@@ -63,38 +58,28 @@ class DecisionRequestBuilder:
         self,
         *,
         journal: InMemoryInteractionJournal,
-        budget: ConversationBudget,
+        resources: ResourcePolicy,
         tools: SessionTools,
         answer_result: DirectAnswerResult,
         prompts: PromptCatalog,
         model_invocations: ConversationModelInvocations,
-        deferred: DeferredConversation | None,
         job_results: JobResultTurns | None,
-        session_goals: SessionGoalService | None,
-        runtime_checkpoint: Callable[[InteractionTrace], None] | None,
+        system_prompt: SystemPrompt,
+        prompt_sources: PromptSources,
         task_turns: Callable[[str], tuple[InteractionTrace, ...]],
         agent_events: AgentEvents,
     ) -> None:
         self._journal = journal
-        self._budget = budget
+        self._resources = resources
         self._tools = tools
         self._answer_result = answer_result
         self._prompts = prompts
         self._model_invocations = model_invocations
-        self._deferred = deferred
         self._job_results = job_results
-        self._session_goals = session_goals
-        self._runtime_checkpoint = runtime_checkpoint
+        self._system_prompt = system_prompt
+        self._prompt_sources = prompt_sources
         self._task_turns = task_turns
         self._agent_events = agent_events
-
-    def _decision_output_budget(self, trace: InteractionTrace, usage: CommittedUsage) -> int:
-        if self._runtime_checkpoint is not None or trace.job_result is not None:
-            return max(1, min(32_768, self._budget.remaining_model_tokens(trace, usage)))
-        if self._deferred is not None and (limits := self._journal.budget_limits(parent_task(trace))) is not None:
-            charge = self._journal.budget_charge(parent_task(trace))
-            return max(1, min(32_768, limits.max_total_tokens - usage.total_tokens - charge.tokens))
-        return 32_768
 
     def build_decision_request(
         self,
@@ -105,39 +90,25 @@ class DecisionRequestBuilder:
         inputs,
         usage,
         turn_index,
-        todo,
         history_reader: LoopHistoryReader | None = None,
     ):
         """Build the same pure projection for candidate checks and actual model calls."""
         decision_trace = self._journal.get(run_ref)
+        todo = todo_for_turn(decision_trace, self._journal)
         previous_turns = self._task_turns(run_ref)
         message_indices = task_message_indices(decision_trace, previous_turns)
         sourced_inputs = history_input_sources(decision_trace, previous_turns, inputs)
-        tool_calls_exhausted = self._budget.tool_calls_exhausted(usage, decision_trace)
-        wrapup = self._agent_events.goal(decision_trace) == "wrapup"
+        tool_calls_exhausted = not self._resources.tools_available(decision_trace, usage)
+        wrapup = self._agent_events.policy.check(decision_trace) == "wrapup"
         test_mode = self._answer_result.config.test_mode
-        tool_step = self._tools.capture(decision_trace, capabilities, self._answer_result,
-                                        wrapup=wrapup, guidance_enabled=not tool_calls_exhausted)
+        tool_step = self._tools.capture(decision_trace, capabilities, self._answer_result, wrapup=wrapup)
         action_definitions = tool_step.definitions
-        guidance_actions = () if tool_calls_exhausted else action_definitions
-        capability_projection = tool_step.capability_policy(capabilities)
-        prompt_name = "conversation.action"
-        prompt_version = self._prompts.get(prompt_name).version
-        system_content = build_interaction_system_prompt(
-            capability_projection=capability_projection,
-            explicit_research_entry=decision_trace.deployment_digest is not None,
-            prompts=self._prompts,
+        assembly = self._system_prompt.assemble(
+            self._prompt_sources, decision_trace, capabilities, action_definitions,
+            test_mode=test_mode, wrapup=wrapup, exhausted=tool_calls_exhausted,
         )
-        task_prompt = self._prompts.get("conversation.analysis.direct_task")
-        system_content += task_prompt.template
-        prompt_version += "+" + task_prompt.version
-        for policy, version in tool_step.system_guidance:
-            system_content += "\n\n" + policy
-            prompt_version += "+" + version
-        if test_mode:
-            note = self._prompts.get("conversation.test_mode")
-            system_content += "\n\n" + note.template
-            prompt_version += "+" + note.version
+        guidance_actions = assembly.guidance_actions
+        prompt_version = assembly.version
         sources = (*previous_turns, decision_trace)
         attachments = user_turn_attachments(
             sources, readable_resource_refs(decision_trace, self._journal), actions=guidance_actions, prompts=self._prompts,
@@ -145,7 +116,7 @@ class DecisionRequestBuilder:
         if attachments:
             prompt_version += "+" + self._prompts.get("conversation.context.attachment.text").version
             prompt_version += "+" + self._prompts.get("conversation.context.attachment.metadata").version
-        visible_messages = [{"role": "system", "content": system_content}]
+        visible_messages = [{"role": "system", "content": assembly.content}]
         message_sources: list[HistoryNode | None] = [None]
         context_origins = ()
         if decision_trace.job_result is not None:
@@ -172,7 +143,8 @@ class DecisionRequestBuilder:
                                zip(decision_inputs, rendered, strict=True))
         reader = self._agent_events.read_history if history_reader is None else history_reader
         history = reader(LoopHistoryInput(decision_trace, previous_turns, visible_messages, visible_inputs,
-            guidance_actions, todo, self._prompts, tuple(message_sources), feedback=self._agent_events.feedback))
+            guidance_actions, todo, self._prompts, tuple(message_sources), feedback=self._agent_events.feedback,
+            readers=self._tools.handlers.history_readers))
         visible_messages, model_history = history.messages, history.exchanges
         blocks = list(history.blocks)
         conversation_content = visible_messages[1:]
@@ -196,87 +168,43 @@ class DecisionRequestBuilder:
             unpaired.append(ModelRuntimeFeedback(feedback=render_interaction_input(item, prompts=self._prompts),
                                                  rejected_output=output))
         model_history = (*model_history, *unpaired)
-        runtime_notices: list[str] = []
-        plan_source = None
-        if wrapup:
-            goal = self._session_goals.get(decision_trace.principal, decision_trace.session_id).goal
-            if goal is not None and goal.id == decision_trace.goal_round.goal_id:
-                spec = self._prompts.get("conversation.goal.wrapup")
-                runtime_notices.append(spec.render(goal=goal.model_dump_json(by_alias=True)))
-                prompt_version += "+" + spec.version
-        if decision_trace.execution_restrictions:
-            spec = self._prompts.get("conversation.execution_restriction.active")
-            runtime_notices.append(spec.render(mode=", ".join(sorted(decision_trace.execution_restrictions))))
-            prompt_version += "+" + spec.version
-        plan_mode = decision_trace.plan_mode
-        if plan_mode is not None and plan_mode.active:
-            name = "conversation.plan_mode.active" if direct_user_task(decision_trace) and not test_mode else "conversation.plan_mode.no_channel"
-            spec = self._prompts.get(name)
-            runtime_notices.append(spec.template)
-            prompt_version += "+" + spec.version
-        if plan_mode is not None and plan_mode.reviews and not history.plan_review_visible:
-            review = plan_mode.reviews[-1]
-            decision = plan_mode.decisions[-1] if plan_mode.decisions else None
-            current_decision = decision if decision is not None and decision.revision == review.revision else None
-            plan_context = {"plan": review.model_dump(mode="json"),
-                "decision": current_decision.model_dump(mode="json") if current_decision is not None else None}
-            spec = self._prompts.get("conversation.plan_mode.review_context")
-            runtime_notices.append(spec.render(review=json.dumps(plan_context, ensure_ascii=False)))
-            prompt_version += "+" + spec.version
-            plan_source = HistoryNode(turn_id=decision_trace.turn_id, kind="result", step_no=review.step_no,
-                                      call_id=review.call_id)
-        step_sections: list[str] = []
-        todo_source = None
-        if todo is not None and not history.todo_visible and not test_mode:
-            step_sections.append(render_todo_recovery(todo, prompts=self._prompts))
-            prompt_version += "+" + self._prompts.get("conversation.todo.recovery").version
-            todo_source = todo_history_node(todo, decision_trace, self._journal)
-        for content, versions in tool_step.guidance:
-            if content:
-                step_sections.append(content)
-            for version in versions:
-                prompt_version += "+" + version
-        if tool_calls_exhausted:
-            feedback = self._prompts.get("conversation.context.tool_calls_exhausted")
-            step_sections.append(feedback.template)
-            prompt_version += "+" + feedback.version
-        step_context = "\n\n".join(step_sections)
-        if step_context or runtime_notices:
-            # End-position exchanges still precede the new step message.
+        step_messages, step_versions = self._system_prompt.step_messages(
+            self._prompt_sources, assembly, decision_trace, todo=None if history.todo_visible else todo,
+            history=self._journal, plan_review_visible=history.plan_review_visible,
+        )
+        prompt_version = "+".join((prompt_version, *step_versions))
+        if step_messages:
+            # End-position exchanges still precede the new step messages.
             step_position = len(visible_messages)
             model_history = tuple(
                 exchange.model_copy(update={"before_message_index": step_position})
                 if exchange.before_message_index is None else exchange
                 for exchange in model_history
             )
-            if step_context:
-                if todo_source is not None:
+            for message in step_messages:
+                if message.source is not None:
                     blocks.append(HistoryBlockBinding(section="messages", index=len(visible_messages),
-                                                      sources=(todo_source,), role="source"))
-                visible_messages.append({"role": "user", "content": step_context})
-            if runtime_notices:
-                if plan_source is not None:
-                    blocks.append(HistoryBlockBinding(section="messages", index=len(visible_messages),
-                                                      sources=(plan_source,), role="source"))
-                visible_messages.append({"role": "system", "content": "\n\n".join(runtime_notices)})
+                                                      sources=(message.source,), role="source"))
+                visible_messages.append({"role": message.role, "content": message.content})
         request = StructuredModelRequest(
-        operation="agent_interaction_turn",
-        consumer_key="conversation:decision",
-        version=prompt_version,
-        messages=visible_messages,
-        model_history=model_history,
-        output_type=BaseModel,
-        context_projection_ref=sealed_context_projection_ref(
-            purpose="agent_interaction_turn",
+            operation="agent_interaction_turn",
+            consumer_key="conversation:decision",
+            version=prompt_version,
             messages=visible_messages,
             model_history=model_history,
-        ),
-        temperature=0,
-        max_tokens=self._decision_output_budget(decision_trace, usage),
-        kind="tool_calling",
-        action_definitions=action_definitions,
-        max_output_repairs=0,
-        metadata={"component": "conversation_interaction_loop", "prompt_name": prompt_name},
+            output_type=BaseModel,
+            context_projection_ref=sealed_context_projection_ref(
+                purpose="agent_interaction_turn",
+                messages=visible_messages,
+                model_history=model_history,
+            ),
+            temperature=0,
+            max_tokens=self._resources.output_limit(decision_trace, usage),
+            kind="tool_calling",
+            action_definitions=action_definitions,
+            action_choice=None if action_definitions else "none",
+            max_output_repairs=0,
+            metadata={"component": "conversation_interaction_loop", "prompt_name": assembly.primary.name},
         )
         action_definition_chars = len(
             json.dumps(
@@ -287,16 +215,16 @@ class DecisionRequestBuilder:
         )
         composition = TurnContextComposition(
             turn_index=turn_index,
-            capability_projection_chars=len(capability_projection),
+            capability_projection_chars=assembly.policy_chars,
             model_action_definition_chars=action_definition_chars,
             # By subtraction, so the two segments are disjoint by construction and
             # always sum to the prompt that was sent.
-            system_prompt_other_chars=len(system_content) - len(capability_projection),
+            system_prompt_other_chars=len(assembly.content) - assembly.policy_chars,
             conversation_messages_chars=sum(
                 len(item["content"]) for item in conversation_content
             ),
             typed_inputs_chars=sum(len(addition.content) for addition in history.prompt_additions)
-                              + len(step_context) + len("\n\n".join(runtime_notices)),
+                              + sum(len(message.content) for message in step_messages),
             native_history_chars=sum(
                 sum(map(len, exchange.context_before)) +
                 (len(exchange.feedback) + (len(exchange.rejected_output.public_json()) if exchange.rejected_output else 0)
@@ -306,7 +234,7 @@ class DecisionRequestBuilder:
                  + sum(len(result.content) for result in exchange.results)
                  + sum(map(len, exchange.runtime_feedback)))
                 for exchange in model_history),
-            prompt_version=self._prompts.get(prompt_name).version,
+            prompt_version=assembly.primary.version,
             input_tokens=None,
             todo_ref=todo.ref if todo is not None and not test_mode else None,
         )

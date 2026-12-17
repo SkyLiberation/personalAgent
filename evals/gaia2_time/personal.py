@@ -13,7 +13,7 @@ from uuid import uuid4
 from pydantic import TypeAdapter
 
 from evals.conversation_http import (
-    EvalTurnRequest, WebSettingsSnapshot, product, request, submit_input, turn_path, wait_for_product,
+    EVAL_PROFILE, EvalTurnRequest, WebProfile, WebSettingsSnapshot, product, request, submit_input, turn_path, wait_for_product,
 )
 from evals.longDS.run_longds_harness import write_record
 from evals.mcp_harness_profile import OUTPUT_LIMIT, ModelSettings, RunBudget
@@ -197,7 +197,7 @@ def personal_session(output: Path, endpoint: str, model_env: Path) -> Iterator[P
             actual = frozenset(tool.local_tool_name for tool in inventory.mcp_connectors if tool.discovery_state == "discovered")
             settings = WebSettingsSnapshot.model_validate_json((output / "web-settings.json").read_bytes())
             budget = settings.budget
-            if (actual != expected or not settings.session_goal_enabled or settings.observers or settings.plugins.extensions
+            if (actual != expected or not settings.session_goal_enabled or settings.observers or settings.profile != WebProfile.capture(EVAL_PROFILE)
                     or settings.conversation_tools.enabled_groups != PROFILE or settings.structured.model != model.model
                     or settings.structured.provider_host != urlsplit(model.base_url).hostname
                     or (budget.max_model_turns, budget.max_total_tokens, budget.max_concurrency, budget.max_tool_calls)

@@ -62,29 +62,33 @@ def _read_definition(
     )
 
 
-def artifact_read_definitions(
-    artifacts: InteractionArtifactPort, matcher: ArtifactSearchPort, *, prompts: PromptCatalog,
-) -> tuple[ToolDefinition, ...]:
-    def snapshot(path: str, context: ToolGatewayContext) -> ArtifactTextSnapshot:
-        principal = context.execution_scope.principal
-        ref = resolve_artifact_file(path, context.allowed_resource_refs, principal=principal, prompts=prompts)
-        return artifacts.read_snapshot(ref, principal=principal, owner=principal)
+def _snapshot(
+    artifacts: InteractionArtifactPort, path: str, context: ToolGatewayContext, prompts: PromptCatalog,
+) -> ArtifactTextSnapshot:
+    principal = context.execution_scope.principal
+    ref = resolve_artifact_file(path, context.allowed_resource_refs, principal=principal, prompts=prompts)
+    return artifacts.read_snapshot(ref, principal=principal, owner=principal)
 
+
+def artifact_reader(artifacts: InteractionArtifactPort, prompts: PromptCatalog) -> ToolDefinition:
     def read(arguments: ReadFileArguments, context: ToolGatewayContext) -> ArtifactReadResult:
-        return read_file_text(snapshot(arguments.file_path, context), arguments=arguments, prompts=prompts)
+        snapshot = _snapshot(artifacts, arguments.file_path, context, prompts)
+        return read_file_text(snapshot, arguments=arguments, prompts=prompts)
 
-    reader = _read_definition(
+    return _read_definition(
         READ_FILE_CAPABILITY, ReadFileArguments, ArtifactReadResult, read,
         description=prompts.get("conversation.read_file.description").template,
     )
 
-    def grep(arguments: GrepFileArguments, context: ToolGatewayContext) -> SourceSearchResult:
-        return grep_file_text(
-            snapshot(arguments.file_path, context), arguments=arguments, matcher=matcher, prompts=prompts,
-        )
 
-    searcher = _read_definition(
+def artifact_searcher(
+    artifacts: InteractionArtifactPort, matcher: ArtifactSearchPort, prompts: PromptCatalog,
+) -> ToolDefinition:
+    def grep(arguments: GrepFileArguments, context: ToolGatewayContext) -> SourceSearchResult:
+        snapshot = _snapshot(artifacts, arguments.file_path, context, prompts)
+        return grep_file_text(snapshot, arguments=arguments, matcher=matcher, prompts=prompts)
+
+    return _read_definition(
         GREP_FILE_CAPABILITY, GrepFileArguments, SourceSearchResult, grep,
         description=prompts.get("conversation.grep_file.description").template,
     )
-    return (reader, searcher)

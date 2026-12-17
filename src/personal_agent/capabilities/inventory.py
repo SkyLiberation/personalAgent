@@ -12,6 +12,8 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from personal_agent.kernel.contracts.tool import ConversationToolProfile
+
 
 ConfigurationState = Literal["enabled", "disabled"]
 DiscoveryState = Literal["discovered", "registered_profile", "not_observed"]
@@ -69,12 +71,6 @@ class MCPSourceStatus:
     in_flight: int
 
 
-class A2AAssemblyDefinition(_InventoryModel):
-    agent_id: str
-    implementation_present: bool
-    configuration_state: ConfigurationState
-
-
 class A2AAgentInventoryItem(_InventoryModel):
     agent_id: str
     description: str = ""
@@ -91,8 +87,33 @@ class A2AAgentInventoryItem(_InventoryModel):
     profile_owner: Literal["agent_gateway_profile"] = "agent_gateway_profile"
 
 
-class RuntimeCapabilityInventory(_InventoryModel):
+class PluginInventory(_InventoryModel):
+    name: str
+    state: Literal["services_only", "empty", "contributed"]
+    tools: tuple[str, ...] = ()
+    local_operations: tuple[str, ...] = ()
+    controls: int = 0
+    hooks: int = 0
+    prompt_providers: int = 0
+    dynamic_sources: int = 0
+    parent_services: bool = False
+
+
+class PresetInventory(_InventoryModel):
+    id: str
+    role: Literal["default", "root", "child"]
+    plugins: tuple[str, ...]
+    contributions: tuple[PluginInventory, ...]
+    external_agents: tuple[str, ...]
+    children: tuple[str, ...] | None
+    tools: ConversationToolProfile
     local_tools: tuple[LocalToolInventoryItem, ...]
+    mcp_tools: tuple[str, ...]
+
+
+class RuntimeCapabilityInventory(_InventoryModel):
+    installed_plugins: tuple[str, ...]
+    presets: tuple[PresetInventory, ...]
     mcp_connectors: tuple[MCPConnectorInventoryItem, ...]
     mcp_sources: tuple[MCPSourceStatus, ...]
     a2a_agents: tuple[A2AAgentInventoryItem, ...]
@@ -100,7 +121,8 @@ class RuntimeCapabilityInventory(_InventoryModel):
 
 __all__ = [
     "A2AAgentInventoryItem",
-    "A2AAssemblyDefinition",
+    "PresetInventory",
+    "PluginInventory",
     "LocalToolInventoryItem",
     "MCPConnectorInventoryItem",
     "MCPSourceStatus",

@@ -48,7 +48,7 @@
 
 分数归一化和加权融合的机制参考 [Elasticsearch 官方线性融合说明](https://www.elastic.co/docs/reference/elasticsearch/rest-apis/retrievers/linear-retriever)及 [混合检索融合函数研究](https://arxiv.org/abs/2210.11934)。这里只参考公式和比较思路，在现有候选程序中实现，不引入 Elasticsearch 新版 API、升级现有引擎或据外部结论宣称本例提升。
 
-2026-10-20 对既有 809 条 train 产物的[描述性分析](../../../.tmp/retrieval-experiment-tool-20261020/decision-potential-audit.json)显示：BM25 的逐查询 nDCG@10 在 215 条上高于向量，向量在 150 条上更高，其余相等；现有 RRF 相对 BM25 改善 162 条、退化 101 条、相等 546 条。两份 top100 并集内正标的宏平均可达 Recall 上界为 0.97054，现有 RRF Recall@100 为 0.95035，18 条查询存在输入已有正标却被 RRF 排出前 100 的情况；另有 22 条查询全部正标均不在这两份输入中。该上界使用 gold，只定位输入可达性和遗漏，既不是新算法得分，也不证明模型能识别这些正标、提升约 2 个百分点或改善 nDCG；本轮未读取 test 或运行新候选。
+2026-10-20 对既有 809 条 train 产物的描述性分析（本地原件待恢复，`.tmp/retrieval-experiment-tool-20261020/decision-potential-audit.json`）显示：BM25 的逐查询 nDCG@10 在 215 条上高于向量，向量在 150 条上更高，其余相等；现有 RRF 相对 BM25 改善 162 条、退化 101 条、相等 546 条。两份 top100 并集内正标的宏平均可达 Recall 上界为 0.97054，现有 RRF Recall@100 为 0.95035，18 条查询存在输入已有正标却被 RRF 排出前 100 的情况；另有 22 条查询全部正标均不在这两份输入中。该上界使用 gold，只定位输入可达性和遗漏，既不是新算法得分，也不证明模型能识别这些正标、提升约 2 个百分点或改善 nDCG；本轮未读取 test 或运行新候选。
 
 下一步应验证“实际开发差异 → 模型判断 → 确切程序修订 → 真实执行反馈 → 继续或停止”的连续链。固定流程跑完再让模型写报告、机械遍历预设权重后复述最大值，均不能替代 P1 的研究决策证据。效果只由事先确定的开发验收及冻结独立评测确认，不能以改过代码、迭代更多或上述可达上界宣称提升。
 
@@ -58,7 +58,7 @@
 
 本轮属于已有工程检索产物上的候选算法实验，不是 Product E2E、研究模型自主调整或生产优化验收；这些 train 查询此前已用于整体诊断，本轮留出只隔离参数选择，不能冒充此前完全未见的独立测试。未读取或重跑 test，原 test 已有历史身份也不作为新候选的独立提升依据。
 
-实际运行命令为 `.\.venv\Scripts\python.exe .tmp/retrieval-experiment-tool-20261020/weighted-rrf/run_experiment.py`。11 份候选均经现有隔离 runner 执行及独立 worker 评分，控制端累计耗时 24.406 秒；`α=0.5` 的完整排名及逐查询指标与原参考精确一致，两个端点的逐查询指标分别与原向量、BM25 一致。[执行前计划](../../../.tmp/retrieval-experiment-tool-20261020/weighted-rrf/plan.json)、[候选源码](../../../.tmp/retrieval-experiment-tool-20261020/weighted-rrf/weighted_rrf.py)、[调参选择](../../../.tmp/retrieval-experiment-tool-20261020/weighted-rrf/selection.json)及[完整结果](../../../.tmp/retrieval-experiment-tool-20261020/weighted-rrf/summary.json)保留确切身份。
+实际运行命令为 `.\.venv\Scripts\python.exe .tmp/retrieval-experiment-tool-20261020/weighted-rrf/run_experiment.py`。11 份候选均经现有隔离 runner 执行及独立 worker 评分，控制端累计耗时 24.406 秒；`α=0.5` 的完整排名及逐查询指标与原参考精确一致，两个端点的逐查询指标分别与原向量、BM25 一致。执行前计划（本地原件待恢复，`.tmp/retrieval-experiment-tool-20261020/weighted-rrf/plan.json`）、候选源码（本地原件待恢复，`.tmp/retrieval-experiment-tool-20261020/weighted-rrf/weighted_rrf.py`）、调参选择（本地原件待恢复，`.tmp/retrieval-experiment-tool-20261020/weighted-rrf/selection.json`）及完整结果（本地原件待恢复，`.tmp/retrieval-experiment-tool-20261020/weighted-rrf/summary.json`）保留确切身份。
 
 仅由 647 条调参区选出 `α=0.6`。以下列出其与等权的对照，指标取五位小数；完整 11 组及未舍入值见结果原件：
 
@@ -288,7 +288,7 @@ BEIR BM25 示例会删除并重建指定索引，适配器须绑定实验专用�
 
 **一次调用执行一个配置在一个 split 上的完整实验，不是一条查询，也不是整套研究。** 首例 BM25／dense 使用同一份 5,183 篇文档的获准 corpus；train 完整处理 809 条查询，test 完整处理 300 条查询。程序内部可按执行资源分批索引／编码／检索，批大小不改变本次覆盖范围，不要求模型逐批调度。融合分支消费同 split 已提交排名，不重新编码 corpus。
 
-以下保留设计初期 `retrieve_k=100` 候选的静态规模估算，不是当前生产统一上限或本轮实测。现行typed Depth允许100—1000，实际深度由模型在范围内选择并绑定配置；本轮新E1实际选择1000，不能套用本表记录数或旧深度的融合指标。计算及源码身份见[规模核查](../../../.tmp/experiment-volume-context-20261020/volume-analysis.json)和[源码清单](../../../.tmp/experiment-volume-context-20261020/source-manifest.json)：
+以下保留设计初期 `retrieve_k=100` 候选的静态规模估算，不是当前生产统一上限或本轮实测。现行typed Depth允许100—1000，实际深度由模型在范围内选择并绑定配置；本轮新E1实际选择1000，不能套用本表记录数或旧深度的融合指标。计算及源码身份见规模核查（本地原件待恢复，`.tmp/experiment-volume-context-20261020/volume-analysis.json`）和源码清单（本地原件待恢复，`.tmp/experiment-volume-context-20261020/source-manifest.json`）：
 
 | 单个配置／split | 查询数 | 最多排名记录数 | 逐查询状态／指标记录数 |
 | --- | ---: | ---: | ---: |
@@ -369,6 +369,6 @@ SDK 不提供控制端宕机后的自动任务 TTL 或本工程 durable executio
 
 ## 4. 推进、结束与恢复
 
-模型根据返回的指标和错例决定是否修订候选，在完成必要实验后提交正文。`ResearchExperimentCompletionUseCase` 核对该提交属于当前主体和 Turn、已保存的最终正文与提交一致，并检查实际 Bash 与检索实验记录。新的工具观察或修复反馈到达后，模型需重新作出提交决定。执行状态与报告语义分别验收。[交付检查](../../../src/personal_agent/application/conversation/research_delivery.py) · [实验结果校验](../../../src/personal_agent/application/retrieval_experiment/delivery.py)
+模型根据返回的指标和错例决定是否修订候选，在完成必要实验后提交正文。`ExperimentDeployment` 核对该提交属于当前主体和 Turn、已保存的最终正文与提交一致，并检查实际 Bash 与检索实验记录。新的工具观察或修复反馈到达后，模型需重新作出提交决定。执行状态与报告语义分别验收。[交付检查](../../../src/personal_agent/application/conversation/research_delivery.py) · [实验结果校验](../../../src/personal_agent/application/retrieval_experiment/delivery.py)
 
 E2 使用真实的无在途写入检查点恢复原任务，要求消费已有成果、保留原用量并交付。正式结果与授权、原生执行故障及恢复反事实各自登记。[用例判据](research-experiment-acceptance.md#22-用例与证明范围) · [执行与恢复证据](verify_results/research-evaluation-and-delivery.md)

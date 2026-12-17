@@ -1,10 +1,8 @@
 # ADR 0042：保留原生模型工具会话
 
-决定采用原生模型工具会话。下列验证限定于记录中的协议和运行。
-
 ## 问题与依据
 
-MiniMax 真实首轮在反馈后重复非法参数，当前消息仅为状态快照。官方工具循环要求完整 assistant 消息、思考字段和按 ID 配对的工具结果。此前 Python 参数变更没有保存该协议，不能把旧局部通过外推为本模型可靠。具体事实及唯一方案见[原生续接规格](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/model-provider-transport.md#L27)。
+MiniMax 真实首轮在反馈后重复非法参数，当时传入的消息仅为状态快照。官方工具循环要求完整 assistant 消息、思考字段和按 ID 配对的工具结果。此前 Python 参数变更没有保存该协议，不能把旧局部通过外推为本模型可靠。具体事实及唯一方案见[原生续接规格](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/model-provider-transport.md#L27)。
 
 ## 决定与责任
 

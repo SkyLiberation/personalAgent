@@ -1,6 +1,6 @@
 # Skill 的发现、加载与上下文
 
-Runtime 在启动时读取部署配置的技能目录。主模型先在 Step Context 看到当前会话可用的名称和描述，再按任务需要调用 `tool_load_skill`。加载回执随原调用进入工具历史，后续请求按历史可见性和容量重建。下文描述运行时行为，仓库维护任务使用的上下文管理方法见[上下文索引](README.md)。
+预设通过 `skill-bundled` 选择部署内置包，通过 `skill-filesystem` 选择 Web 账号及项目目录。`tool-skill` 汇集所选来源，目录为空时不提供加载工具。主模型先在 Step Context 看到当前会话可用的名称和描述，再按任务需要调用 `tool_load_skill`。加载回执随原调用进入工具历史，后续请求按历史可见性和容量重建。下文描述运行时行为，仓库维护任务使用的上下文管理方法见[上下文索引](README.md)。
 
 ## 1. 部署与可见范围
 
@@ -10,9 +10,9 @@ Runtime 在启动时读取部署配置的技能目录。主模型先在 Step Con
 | 用户级 `user` | 使用 Web 后端进程运行账号的主目录，供固定 owner 跨会话使用。 |
 | 部署打包 `bundled` | `PERSONAL_AGENT_SKILL_ROOT` 指定实例级只读目录。仓库随包目录为 `src/personal_agent/bundled_skills`，启用时显式配置。 |
 
-部署须启用 [`skills` 插件](../env.md#运行时插件)才会读取技能目录。Web 组合根将工程级与用户级目录绑定到固定 owner。已认证的 Web 会话依次查工程级、用户级、部署打包。其他入口只查部署打包。工程根和用户主目录内部依次查 `.dsh/skills`、`.agents/skills`。同名项以优先级最高的定义为准，再检查 `disable-model-invocation: true`。若胜出项禁止模型调用，该名称从目录移除，下级同名项不会递补。[部署配置](../env.md) · [作用域 ADR](../adr/0057-conversation-skill-scope.md) · [目录合并实现](../../src/personal_agent/application/conversation/skills.py#L135-L164)
+[所选技能来源](../env.md#按能力选择内置插件)须与加载器在同一预设内。Web 入口只传递身份和主目录。技能来源工厂将工程级与用户级目录绑定到固定 owner。[技能服务](../../src/personal_agent/orchestration/skills.py)通过 Dishka 收集本预设内的 `SkillProvider` 启动快照，同层按提供方声明顺序选择。已认证的 Web 会话依次查工程级、用户级、部署打包。其他入口只查部署打包。工程根和用户主目录内部依次查 `.dsh/skills`、`.agents/skills`。同名项以优先级最高的定义为准，再检查 `disable-model-invocation: true`。若胜出项禁止模型调用，该名称从目录移除，下级同名项不会递补。[部署配置](../env.md) · [作用域 ADR](../adr/0057-conversation-skill-scope.md) · [目录合并实现](../../src/personal_agent/application/conversation/skills.py#L128)
 
-每个技能安装为 `<name>/SKILL.md`。扫描读取根目录的直接子目录中的 `SKILL.md`，文件采用 UTF-8，最大 64 KiB。YAML frontmatter 的 `name` 必须与目录名相同，`description` 及其后的 Markdown 正文均需非空。加载器校验目录和技能文件的链接限制。Runtime 启动时为每个安装包固定来源、宿主目录和正文。清单及正文变更在重启后生效。存在工程级或用户级绑定时，Journal 保存作用域目录摘要。恢复或继续已有会话时若摘要变化，Runtime 要求新建会话。该摘要记录目录作用域，正文更新仍遵循启动快照。[文件加载](../../src/personal_agent/infra/skill_files.py) · [会话作用域校验](../../src/personal_agent/application/conversation/service.py)
+每个技能安装为 `<name>/SKILL.md`。扫描读取根目录的直接子目录中的 `SKILL.md`，文件采用 UTF-8，最大 64 KiB。YAML frontmatter 的 `name` 必须与目录名相同，`description` 及其后的 Markdown 正文均需非空。加载器校验目录和技能文件的链接限制。Runtime 启动时为每个安装包固定来源、宿主目录和正文。清单及正文变更在重启后生效。存在工程级或用户级绑定时，Journal 保存作用域目录摘要。恢复或继续已有会话时若摘要变化，Runtime 要求新建会话。该摘要记录可见目录的来源、顺序和根目录摘要，正文更新仍遵循启动快照。[文件加载](../../src/personal_agent/infra/skill_files.py) · [会话作用域校验](../../src/personal_agent/application/conversation/service.py)
 
 ## 2. 模型请求与工具回执
 

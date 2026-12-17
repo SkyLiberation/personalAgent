@@ -2,33 +2,27 @@
 
 from __future__ import annotations
 
-import json
 from dataclasses import dataclass
 from functools import partial
 
 from personal_agent.application.artifacts.models import ArtifactResourceItem
-from personal_agent.application.retrieval_experiment.delivery import DeliveryIncomplete
 from personal_agent.kernel.contracts.answer_result import ConversationAnswerSegment
 from personal_agent.kernel.contracts.resource import ResourceRef
 from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal
 from personal_agent.kernel.prompt_registry import PromptCatalog
 
-from .answer_results import DirectAnswerResult
+from .delivery_policy import DeliveryPolicy
 from .artifact_sources import delivery_resource_items
 from .deferred_results import (
     DEFERRED_CLOSED_TEXT,
     WAITING_TEXT,
     result_owner,
 )
-from .deferred_runtime import DeferredConversation, parent_task
-from .errors import (
-    ConversationDeferredPending,
-    ConversationFailure,
-)
+from .deferred_runtime import parent_task
+from .errors import ConversationDeferredPending
 from .agent_events import AgentEvents
 from .interaction_views import PendingInteraction, pending_interaction
 from .journal import InMemoryInteractionJournal
-from .model_invocations import ConversationModelInvocations
 from .models import (
     ActionObservation,
     ConversationMessage,
@@ -39,14 +33,11 @@ from .models import (
     InteractionTrace,
     SubmittedFinal,
     ToolCallInterval,
-    ToolCallProposal,
 )
 from .plan_mode import direct_user_task
-from .plan_mode_tools import required_plan_review_feedback
 from .ports import InteractionArtifactPort
-from .research_delivery import ResearchExperimentCompletionUseCase
 from .step_settlement import StepSettlement, TurnProgress
-from .todo import TodoSnapshot
+from .todo_tools import todo_for_turn
 from .workspace_changes import WORKSPACE_RECEIPT_TEXT
 
 
@@ -55,20 +46,18 @@ class FinalDelivery:
     agent_events: AgentEvents
     journal: InMemoryInteractionJournal
     settlement: StepSettlement
-    deferred: DeferredConversation | None
-    answer_result: DirectAnswerResult
+    policy: DeliveryPolicy
     prompts: PromptCatalog
-    experiment_completion: ResearchExperimentCompletionUseCase | None
     artifact_port: InteractionArtifactPort | None
-    model_invocations: ConversationModelInvocations
 
     def recorded_turn_view(
-        self, prior: InteractionTrace, todo: TodoSnapshot | None,
+        self, prior: InteractionTrace,
         *, validate_delivery: bool = True,
     ) -> ConversationTurnView | None:
         session_id, run_ref = prior.session_id, prior.turn_id
+        todo = todo_for_turn(prior, self.journal)
         if (request := pending_interaction(prior)) is not None:
-            return self.interaction_view(prior, request, todo)
+            return self.interaction_view(prior, request)
         if prior.workspace_changes and prior.final_message is None:
             receipt = prior.workspace_changes[-1].receipt
             if receipt is not None and receipt.status != "applied":
@@ -79,10 +68,8 @@ class FinalDelivery:
                 )
         if prior.final_message is not None:
             resources = self._deferred_delivery_resources(prior)
-            if validate_delivery and prior.deployment_digest is not None and prior.final_message.disposition == "answer":
-                if self.experiment_completion is None:
-                    raise ConversationFailure(self.prompts.render('conversation.service.experiment_restore_validation_unavailable'))
-                self.experiment_completion.validate(prior)
+            if validate_delivery and prior.final_message.disposition == "answer":
+                self.policy.verify(prior, restoring=True)
             return ConversationTurnView(
                 resources=resources,
                 turn_id=run_ref,
@@ -94,7 +81,7 @@ class FinalDelivery:
                 todo=todo, plan_mode=prior.plan_mode,
                 failure=prior.failure,
             )
-        if self.deferred is not None and prior.job_result is None:
+        if self.policy.deferred is not None and prior.job_result is None:
             parent = parent_task(prior)
             if self.journal.deferred_closed(parent):
                 return ConversationTurnView(turn_id=run_ref, session_id=session_id, disposition="limitation",
@@ -107,7 +94,7 @@ class FinalDelivery:
         return None
 
     def _deferred_delivery_resources(self, trace: InteractionTrace) -> tuple[ArtifactResourceItem, ...]:
-        if self.artifact_port is None or self.deferred is None:
+        if self.artifact_port is None or self.policy.deferred is None:
             return ()
         parent = result_owner(trace)
         owners = (parent, trace.goal_job_origin) if trace.goal_job_origin is not None else (parent,)
@@ -118,18 +105,10 @@ class FinalDelivery:
         return delivery_resource_items(trace.principal, (*notices, *explicit),
             partial(self.artifact_port.resource_item, principal=trace.principal, owner=trace.principal))
 
-    def interaction_view(self, trace: InteractionTrace, request: PendingInteraction,
-                          todo: TodoSnapshot | None) -> ConversationTurnView:
+    def interaction_view(self, trace: InteractionTrace, request: PendingInteraction) -> ConversationTurnView:
         return ConversationTurnView(session_id=trace.session_id, turn_id=trace.turn_id,
-            disposition=request.disposition, pending_interaction=request, todo=todo, plan_mode=trace.plan_mode,
+            disposition=request.disposition, pending_interaction=request, todo=todo_for_turn(trace, self.journal), plan_mode=trace.plan_mode,
             message=ConversationMessage(role="assistant", content=request.notice(self.prompts)))
-
-    def _experiment_completion_feedback(self, error: DeliveryIncomplete) -> DecisionFeedback:
-        return DecisionFeedback(
-            action_id="experiment-delivery", reason_code="experiment_delivery_incomplete",
-            message=json.dumps([gap.model_dump(mode="json") for gap in error.gaps], ensure_ascii=False),
-            required_repair=self.prompts.render('conversation.service.experiment_completion_repair'),
-        )
 
     @staticmethod
     def _answer_submission(
@@ -157,34 +136,21 @@ class FinalDelivery:
         self, work: TurnProgress, trace: InteractionTrace, decision: FinalMessage,
     ) -> ConversationTurnView | None:
         run_ref, session_id, principal = trace.turn_id, trace.session_id, trace.principal
-        inputs, usage, todo = work.inputs, work.usage, work.todo
+        inputs, usage = work.inputs, work.usage
         step_no = trace.current_step_no
-        if (self.deferred is not None and decision.disposition == "answer"
-                and (feedback := self.deferred.delivery_feedback(
-                    trace, usage, self.model_invocations, self.prompts)) is not None):
-            inputs.append(feedback)
+        prepared = self.policy.prepare(trace, usage, decision)
+        if isinstance(prepared, DecisionFeedback):
+            inputs.append(prepared)
             self.settlement.commit(work)
             return None
-        if (trace.plan_mode is not None and trace.plan_mode.active
-                and direct_user_task(trace) and not self.answer_result.config.test_mode
-                and decision.disposition == "answer"):
-            inputs.append(required_plan_review_feedback(self.prompts))
-            self.settlement.commit(work)
-            return None
-        if (trace.plan_mode is not None and trace.plan_mode.active and decision.disposition == "answer"
-                and (not direct_user_task(trace) or self.answer_result.config.test_mode)):
-            decision = FinalMessage(disposition="limitation", segments=(*decision.segments,
-                ConversationAnswerSegment(text=self.prompts.get("conversation.plan_mode.channel_required").template)))
+        decision = prepared
         if self.pending_final_candidate(inputs, trace) != decision:
             inputs.append(self._answer_submission(decision, run_ref=run_ref, principal=principal, turn=step_no))
             self.settlement.commit(work)
-        if trace.deployment_digest is not None and decision.disposition == "answer":
-            if self.experiment_completion is None:
-                raise ConversationFailure(self.prompts.render('conversation.service.experiment_delivery_check_unavailable'))
-            try:
-                self.experiment_completion.validate(self.journal.get(run_ref))
-            except DeliveryIncomplete as error:
-                inputs.append(self._experiment_completion_feedback(error))
+        if decision.disposition == "answer":
+            feedback = self.policy.verify(self.journal.get(run_ref), restoring=False)
+            if feedback is not None:
+                inputs.append(feedback)
                 self.settlement.commit(work)
                 return None
         if decision.disposition == "answer" and direct_user_task(trace):
@@ -202,20 +168,8 @@ class FinalDelivery:
             message=ConversationMessage(
                 role="assistant", content=decision.message
             ),
-            todo=todo, plan_mode=self.journal.get(run_ref).plan_mode,
+            todo=todo_for_turn(trace, self.journal), plan_mode=self.journal.get(run_ref).plan_mode,
         )
-
-    def budget_exhausted(
-        self, work: TurnProgress, *,
-        actions: tuple[ToolCallProposal, ...] = (),
-        rejected_intervals: tuple[ToolCallInterval, ...] = (),
-    ) -> ConversationTurnView:
-        inputs = work.inputs
-        message = self.prompts.render("conversation.service.execution_budget_limitation")
-        inputs.extend(DecisionFeedback(action_id=action.action_id, action_name=action.tool_name,
-                                       reason_code="budget_exhausted", message=message, disposition="fail_closed").before_dispatch()
-                      for action in actions)
-        return self.limitation(work, message, tool_intervals=rejected_intervals)
 
     def limitation(
         self, work: TurnProgress, message: str, *,
@@ -233,5 +187,5 @@ class FinalDelivery:
                 role="assistant",
                 content=final.message,
             ),
-            todo=work.todo,
+            todo=todo_for_turn(trace, self.journal),
         )

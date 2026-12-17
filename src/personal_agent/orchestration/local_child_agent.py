@@ -16,6 +16,8 @@ from personal_agent.kernel.contracts.background import DeferredOutput, ParentTas
 from personal_agent.kernel.contracts.derivation import canonical_digest
 from personal_agent.kernel.contracts.scope import ExecutionScope
 
+from .agent_plugin import Agents
+
 
 logger = logging.getLogger(__name__)
 
@@ -25,19 +27,20 @@ class _ChildLeaseLost(RuntimeError):
 
 
 class LocalChildAgent:
-    def __init__(self, *, journal, workspace, tool_access, artifacts, build_conversation: Callable,
-                 is_closed: Callable[[str], bool], parent_closed: Callable[[ParentTaskBinding], bool]) -> None:
+    def __init__(self, *, journal, workspace, tool_access, artifacts, agents: Agents,
+                 is_closed: Callable[[str], bool],
+                 authorized_parent: Callable[[ParentTaskBinding], InteractionTrace | None]) -> None:
         self._journal = journal
         self._tool_access = tool_access
         self._workspace = workspace
         self._artifacts = artifacts
-        self._build_conversation = build_conversation
+        self._agents = agents
         self._is_closed = is_closed
-        self._parent_closed = parent_closed
+        self._authorized_parent = authorized_parent
 
     def _checkpoint(self, activation: ChildActivation) -> InteractionTrace:
-        parent = self._journal.get(activation.parent.turn_id)
-        if parent is None or self._parent_closed(activation.parent):
+        parent = self._authorized_parent(activation.parent)
+        if parent is None:
             raise PermissionError("The original parent task is no longer active")
         if self._is_closed(activation.child_ref):
             raise PermissionError("The child session has been closed")
@@ -50,27 +53,27 @@ class LocalChildAgent:
         session_id = activation.child_ref
         turn_id = submitted_turn_id(principal, session_id, activation.id)
 
-        def checkpoint(_trace: InteractionTrace | None = None):
+        def checkpoint() -> InteractionTrace:
             if not current_lease():
                 raise _ChildLeaseLost
             parent = self._checkpoint(activation)
-            allowed = set(readable_resource_refs(parent, self._journal))
-            inherited = {ref for turn in self._journal.session_runs(principal=principal, session_id=session_id)
-                         for ref in turn.input_artifact_refs}
-            if not set(activation.input_refs).union(inherited) <= allowed:
+            required = set(activation.input_refs)
+            for turn in self._journal.session_runs(principal=principal, session_id=session_id):
+                required.update(turn.input_artifact_refs)
+            if required and not required.issubset(readable_resource_refs(parent, self._journal)):
                 raise PermissionError("The child task's input resources are no longer authorized")
+            return parent
 
-        def can_dispatch() -> bool:
+        def dispatch_parent() -> InteractionTrace | None:
             try:
-                checkpoint()
+                return checkpoint()
             except (PermissionError, TimeoutError, _ChildLeaseLost):
-                return False
-            return True
+                return None
 
         try:
             checkpoint()
-            with (self._build_conversation(activation, checkpoint) as service,
-                  self._tool_access.activate(activation, can_dispatch)):
+            with (self._agents.child(activation, checkpoint) as service,
+                  self._tool_access.activate(activation, dispatch_parent)):
                 view = service.run_delegated_turn(
                     DelegatedTurnSource(activation_id=activation.id, child_session_id=session_id, parent=activation.parent),
                     source_platform=activation.source_platform, task=activation.message + self._workspace.instructions(activation),
@@ -86,7 +89,7 @@ class LocalChildAgent:
         except TimeoutError:
             return self._stopped(activation, turn_id, "timed_out")
         except PermissionError:
-            closed = self._is_closed(session_id) or self._parent_closed(activation.parent)
+            closed = self._is_closed(session_id) or self._authorized_parent(activation.parent) is None
             return self._stopped(activation, turn_id, "cancelled" if closed else "blocked")
         except Exception:
             logger.exception("Child Conversation %s failed", turn_id)

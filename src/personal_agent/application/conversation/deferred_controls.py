@@ -1,13 +1,14 @@
 """Conversation tool adapters for deferred work and continuable child sessions."""
 
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from personal_agent.capabilities.contracts.model import ModelActionDefinition
 from personal_agent.application.artifacts.models import artifact_file_path
-from personal_agent.application.delegation import AcceptedActivation, ChildAdmissionUnknown, ContinuableAgents
+from personal_agent.application.delegation import AcceptedActivation, ChildAdmissionUnknown, ChildRole, ContinuableAgents
 from personal_agent.kernel.contracts.agent import SubagentProfile
 from personal_agent.kernel.contracts.background import DeferredWorkRef, ParentTaskBinding
 from personal_agent.kernel.contracts.derivation import canonical_digest
@@ -18,20 +19,28 @@ from personal_agent.kernel.prompt_registry import PromptCatalog
 from personal_agent.kernel.prompts import DEFAULT_PROMPTS
 
 from .deferred_results import AWAIT_RESULTS
+from .prompt_sections import PromptContext, PromptParts
 from .models import DecisionFeedback, ToolCallProposal
-from .team_messaging import TeamMessage
-from .team_tools import TeamAccess
+from .team_messaging import TeamAccess, TeamMessage
 
 
-def collaboration_guidance(actions: tuple[ModelActionDefinition, ...], prompts: PromptCatalog) -> tuple[tuple[str, str], ...]:
-    visible = {action.target_name for action in actions}
+@dataclass(frozen=True, slots=True)
+class MemberPolicy:
+    required: frozenset[str]
+    prompt: str
+
+
+def collaboration_guidance(
+    context: PromptContext, prompts: PromptCatalog, policies: tuple[MemberPolicy, ...], *, jobs: bool,
+) -> PromptParts:
+    visible = context.actions
     guidance = []
     if AWAIT_RESULTS in visible:
-        guidance.append(prompts.get("conversation.deferred_work" if "bash" in visible else "conversation.deferred.wait"))
+        guidance.append(prompts.get("conversation.deferred_work" if jobs and "bash" in visible else "conversation.deferred.wait"))
     if "list_agents" in visible:
-        board = {"team_task_list", "team_task_create", "team_task_update", AWAIT_RESULTS, "wait_agent"} <= visible
-        guidance.append(prompts.get("conversation.team.policy" if board else "conversation.team.communication"))
-    return tuple((item.template, item.version) for item in guidance)
+        policy = next((item.prompt for item in policies if item.required <= visible), "conversation.team.communication")
+        guidance.append(prompts.get(policy))
+    return PromptParts(system=tuple(guidance))
 
 
 def pending_results_feedback(actions: tuple[ModelActionDefinition, ...], prompts: PromptCatalog) -> DecisionFeedback:
@@ -42,13 +51,13 @@ def pending_results_feedback(actions: tuple[ModelActionDefinition, ...], prompts
     return DecisionFeedback(action_id="deferred_results", reason_code="deferred_results_pending", message=message)
 
 
-def deferred_batch_rejections(actions: tuple[ToolCallProposal, ...], prompts: PromptCatalog) -> dict[str, DecisionFeedback]:
+def deferred_batch_rejections(actions: tuple[ToolCallProposal, ...], *, prompts: PromptCatalog) -> tuple[DecisionFeedback, ...]:
     waits = [action for action in actions if action.tool_name == AWAIT_RESULTS]
     if len(waits) < 2:
-        return {}
-    return {action.action_id: DecisionFeedback(action_id=action.action_id, action_name=action.tool_name,
+        return ()
+    return tuple(DecisionFeedback(action_id=action.action_id, action_name=action.tool_name,
             reason_code="duplicate_await_results", message=prompts.get("conversation.deferred.duplicate_wait").template)
-            for action in waits}
+            for action in waits)
 
 
 class _Arguments(BaseModel):
@@ -85,13 +94,14 @@ class CloseAgent(_Arguments):
     child_ref: str = Field(min_length=1)
 
 
-def _definition(name: str, args: type[BaseModel], description: str, invoke: Callable,
-                *, group: str, profile_names: tuple[str, ...] = ()) -> ToolDefinition:
+def deferred_tool_definition(name: str, args: type[BaseModel], description: str, invoke: Callable,
+                             *, group: str, profiles: tuple[SubagentProfile, ...] = ()) -> ToolDefinition:
     schema = args.model_json_schema()
-    if profile_names:
-        schema["properties"]["profile"]["enum"] = list(profile_names)
+    if profiles:
+        schema["properties"]["profile"]["enum"] = [p.agent_id for p in profiles]
+    targets = tuple(p.binding_ref for p in profiles if p.protocol != "local")
     binding = ToolBindingIdentity(operation_id=name, branch_id="conversation",
-                                  definition_digest=canonical_digest((name, schema, description)))
+                                  definition_digest=canonical_digest((name, schema, description, *targets)))
     return ToolDefinition(
         name=name, description=description, input_schema=schema, binding=binding,
         governance=ToolGovernance(business_effect="write", concurrency="exclusive", retry_safe=True,
@@ -103,6 +113,36 @@ def _definition(name: str, args: type[BaseModel], description: str, invoke: Call
 def _accepted(value: AcceptedActivation) -> ToolArtifact:
     return ToolArtifact(ok=True, data={"status": "accepted", "child_ref": value.child_ref,
         "activation_ref": value.activation_ref.model_dump(mode="json")})
+
+
+def authorized_inputs(paths: tuple[str, ...], context: ToolGatewayContext) -> tuple[ResourceRef, ...]:
+    visible: dict[str, set[ResourceRef]] = {}
+    for ref in context.allowed_resource_refs:
+        if ref.resource_type == "artifact":
+            visible.setdefault(artifact_file_path(ref), set()).add(ref)
+    if len(set(paths)) != len(paths) or any(len(visible.get(path, ())) != 1 for path in paths):
+        raise PermissionError("input_refs must use distinct, exact file_path values visible to this task")
+    return tuple(next(iter(visible[path])) for path in paths)
+
+
+def start_child(
+    args: StartAgent, context: ToolGatewayContext, *, parent: ParentTaskBinding,
+    agents: ContinuableAgents, profiles: tuple[SubagentProfile, ...],
+    read_only_for: Callable[[ParentTaskBinding], bool], deadline_for: Callable[[ParentTaskBinding], datetime],
+    output_paths_for: Callable[[tuple[str, ...]], tuple[str, ...]], role: ChildRole | None = None,
+) -> ToolArtifact:
+    paths = args.output_paths if isinstance(args, ScopedStartAgent) else ()
+    if read_only_for(parent) and (paths or not any(
+        profile.agent_id == args.profile and profile.protocol == "local" for profile in profiles
+    )):
+        raise PermissionError("只读任务只能启动无文件写入授权的本地子会话。")
+    try:
+        return _accepted(agents.start(parent=parent, action_id=context.tool_call_id,
+            profile=args.profile, task=args.task, input_refs=authorized_inputs(args.input_refs, context),
+            output_paths=output_paths_for(paths), source_platform=context.source_platform or "web",
+            deadline=deadline_for(parent), role=role))
+    except ChildAdmissionUnknown as error:
+        raise ToolError(str(error), kind="unknown") from error
 
 
 def deferred_control_definitions(*, parent_for: Callable[[ToolGatewayContext], ParentTaskBinding],
@@ -120,32 +160,14 @@ def deferred_control_definitions(*, parent_for: Callable[[ToolGatewayContext], P
             raise PermissionError("Wait requires distinct work references from this task")
         return ToolArtifact(ok=True, data=args.model_dump(mode="json"))
 
-    definitions = [_definition(AWAIT_RESULTS, AwaitResults, prompts.render("conversation.deferred_wait.description"),
+    definitions = [deferred_tool_definition(AWAIT_RESULTS, AwaitResults, prompts.render("conversation.deferred_wait.description"),
                                wait, group="conversation_control")]
-    if agents is None or not profiles:
+    if agents is None:
         return tuple(definitions)
 
-    def authorized_inputs(paths: tuple[str, ...], context: ToolGatewayContext) -> tuple[ResourceRef, ...]:
-        visible: dict[str, set[ResourceRef]] = {}
-        for ref in context.allowed_resource_refs:
-            if ref.resource_type == "artifact":
-                visible.setdefault(artifact_file_path(ref), set()).add(ref)
-        if len(set(paths)) != len(paths) or any(len(visible.get(path, ())) != 1 for path in paths):
-            raise PermissionError("input_refs must use distinct, exact file_path values visible to this task")
-        return tuple(next(iter(visible[path])) for path in paths)
-
     def start(args: StartAgent, context: ToolGatewayContext) -> ToolArtifact:
-        parent = parent_for(context)
-        paths = args.output_paths if isinstance(args, ScopedStartAgent) else ()
-        if read_only_for(parent) and (args.profile != "local" or paths):
-            raise PermissionError("只读任务只能启动无文件写入授权的本地子会话。")
-        try:
-            return _accepted(agents.start(parent=parent, action_id=context.tool_call_id,
-                profile=args.profile, task=args.task, input_refs=authorized_inputs(args.input_refs, context),
-                output_paths=output_paths_for(paths), source_platform=context.source_platform or "web",
-                deadline=deadline_for(parent)))
-        except ChildAdmissionUnknown as error:
-            raise ToolError(str(error), kind="unknown") from error
+        return start_child(args, context, parent=parent_for(context), agents=agents, profiles=profiles,
+                           read_only_for=read_only_for, deadline_for=deadline_for, output_paths_for=output_paths_for)
 
     def send(args: SendAgent, context: ToolGatewayContext) -> ToolArtifact:
         member = team.member_for(context) if team else None
@@ -179,6 +201,13 @@ def deferred_control_definitions(*, parent_for: Callable[[ToolGatewayContext], P
         agents.close(parent=parent_for(context), child_ref=args.child_ref)
         return ToolArtifact(ok=True, data={"status": "closed", "child_ref": args.child_ref})
 
+    if not profiles:
+        if team is not None:
+            definitions.append(deferred_tool_definition(
+                "send_to_agent", SendAgent, prompts.render("conversation.team.peer_send"), send, group="delegation",
+            ))
+        return tuple(definitions)
+
     description = "Start bounded work and receive a handle immediately. Put attachment file_path values in input_refs. "
     if requires_workspace_scope:
         description += ("To assign file writing to a child, put every exact destination in output_paths. "
@@ -189,13 +218,13 @@ def deferred_control_definitions(*, parent_for: Callable[[ToolGatewayContext], P
         for profile in profiles
     )
     definitions.extend((
-        _definition("start_agent", ScopedStartAgent if requires_workspace_scope else StartAgent,
+        deferred_tool_definition("start_agent", ScopedStartAgent if requires_workspace_scope else StartAgent,
                     description, start, group="delegation",
-                    profile_names=tuple(profile.agent_id for profile in profiles)),
-        _definition("send_to_agent", SendAgent, prompts.render("conversation.team.peer_send") if team
+                    profiles=profiles),
+        deferred_tool_definition("send_to_agent", SendAgent, prompts.render("conversation.team.peer_send") if team
                     else "Queue follow-up work for the same direct local child session.",
                     send, group="delegation"),
-        _definition("close_agent", CloseAgent, "Close a direct child for future work and request cancellation of active work.",
+        deferred_tool_definition("close_agent", CloseAgent, "Close a direct child for future work and request cancellation of active work.",
                     close, group="delegation"),
     ))
     return tuple(definitions)

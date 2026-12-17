@@ -10,10 +10,11 @@ import logging
 from threading import Lock
 from typing import Literal, Protocol
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from personal_agent.capabilities.contracts.grants import DelegationGrant, GrantDependencySet
 from personal_agent.kernel.contracts.agent import (
+    AgentBindingRef,
     AgentCapacityUnavailable,
     AgentGatewayContext,
     AgentProtocol,
@@ -25,7 +26,7 @@ from personal_agent.kernel.contracts.agent import (
 from personal_agent.kernel.contracts.background import CompletionNotice, DeferredOutput, DeferredWorkRef, ParentTaskBinding
 from personal_agent.kernel.contracts.derivation import canonical_digest
 from personal_agent.kernel.contracts.resource import OperationScope, ResourceRef, ResourceSelector
-from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal, ExecutionScope
+from personal_agent.kernel.contracts.scope import ExecutionScope
 from personal_agent.kernel.contracts.tool import AgentPreset
 
 
@@ -44,17 +45,46 @@ class _Record(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
 
+class ChildRole(_Record):
+    """The parent's proposed specialization, immutable for this local child."""
+
+    persona: str = Field(pattern=r"\S", max_length=2000)
+    tools: tuple[str, ...]
+
+    @field_validator("tools")
+    @classmethod
+    def validate_tools(cls, names: tuple[str, ...]) -> tuple[str, ...]:
+        if len(set(names)) != len(names) or any(not name or name.strip() != name for name in names):
+            raise ValueError("角色工具必须使用不重复的非空注册名")
+        return names
+
+
 class ChildSession(_Record):
     child_ref: str
     parent: ParentTaskBinding
     profile: str
     protocol: AgentProtocol
     agent_preset: AgentPreset | None
+    agent_binding_ref: AgentBindingRef | None
+    role: ChildRole | None = None
     output_paths: tuple[str, ...] = ()
 
-    def require_current_preset(self, selected: AgentPreset | None) -> None:
-        if self.protocol == "local" and self.agent_preset != selected:
-            raise PermissionError("子会话的工具预设已改变，请重新派工。")
+    @model_validator(mode="after")
+    def validate_binding(self) -> "ChildSession":
+        if self.protocol == "local":
+            if self.agent_preset is None or self.agent_binding_ref is not None:
+                raise ValueError("本地子会话须绑定预设")
+            if self.role and any(not self.agent_preset.tools.allows_name(name) for name in self.role.tools):
+                raise ValueError("角色工具超出基础预设范围")
+        elif self.role is not None or self.agent_binding_ref is None or self.agent_preset is not None:
+            raise ValueError("外部子会话须绑定提供方")
+        return self
+
+    def require_current(self, profile: SubagentProfile, preset: AgentPreset | None) -> None:
+        if self.profile != profile.agent_id or self.protocol != profile.protocol or self.agent_preset != preset:
+            raise PermissionError("子会话的预设或协议已改变，请重新派工。")
+        if self.protocol != "local" and self.agent_binding_ref != profile.binding_ref:
+            raise PermissionError("外部成员的提供方绑定已变化。")
 
 
 class ChildActivation(_Record):
@@ -160,12 +190,6 @@ class ContinuableAgentStore(Protocol):
 
 
 class DeferredAgentGateway(Protocol):
-    def interaction_profiles(
-        self, *, principal: AuthenticatedPrincipal, source_platform: str,
-    ) -> tuple[SubagentProfile, ...]: ...
-
-    def profile(self, agent_id: str) -> SubagentProfile | None: ...
-
     def authorize_profile(self, profile: SubagentProfile, context: AgentGatewayContext) -> None: ...
 
     def find_submission(self, submission_key: str) -> ChildAgentRunRecord | None: ...
@@ -188,8 +212,7 @@ class ContinuableAgents:
         *,
         gateway: DeferredAgentGateway,
         store: ContinuableAgentStore,
-        local_profile: SubagentProfile | None,
-        local_preset: AgentPreset | None,
+        resolve_member: Callable[[ParentTaskBinding, str], tuple[SubagentProfile, AgentPreset | None]],
         run_local: Callable[[ChildActivation, Callable[[], bool]], LocalAgentResult | None],
         enqueue: Callable[[CompletionNotice], object],
         reserve: Callable[[ChildActivation], None] | None = None,
@@ -201,14 +224,11 @@ class ContinuableAgents:
         lease_seconds: float = 10.0,
         poll_seconds: float = 0.5,
     ) -> None:
-        if local_profile is not None and local_profile.protocol != "local":
-            raise ValueError("continuable child profile must use local execution")
         if lease_seconds <= 0 or poll_seconds <= 0:
             raise ValueError("child execution lease and poll intervals must be positive")
         self._gateway = gateway
         self._store = store
-        self._local_profile = local_profile
-        self._local_preset = local_preset
+        self._resolve_member = resolve_member
         self._run_local = run_local
         self._cancel_local = cancel_local
         self._is_parent_closed = is_parent_closed
@@ -224,36 +244,20 @@ class ContinuableAgents:
         self._lock = Lock()
         self._stopping = False
 
-    def profiles(
-        self, *, principal: AuthenticatedPrincipal, source_platform: str,
-    ) -> tuple[SubagentProfile, ...]:
-        profiles = self._gateway.interaction_profiles(principal=principal, source_platform=source_platform)
-        if self._local_profile is None:
-            return profiles
-        context = AgentGatewayContext(
-            ExecutionScope(principal=principal, run_id="local-profile-projection"),
-            source_platform=source_platform,
-        )
-        try:
-            self._gateway.authorize_profile(self._local_profile, context)
-        except PermissionError:
-            return profiles
-        return (self._local_profile, *profiles)
-
     def start(
         self, *, parent: ParentTaskBinding, action_id: str, profile: str, task: str,
         input_refs: tuple[ResourceRef, ...] = (), output_paths: tuple[str, ...] = (),
         source_platform: str = "", time_budget_seconds: int | None = None,
-        deadline: datetime | None = None,
+        deadline: datetime | None = None, role: ChildRole | None = None,
     ) -> AcceptedActivation:
-        selected = self._require_profile(profile)
+        selected, preset = self._resolve_member(parent, profile)
         if selected.protocol != "local" and (input_refs or output_paths):
             raise PermissionError("该外部 Agent 只能接收任务文本。")
         action_key = _action_key(parent, action_id)
         child = ChildSession(
             child_ref=f"child_{action_key[:32]}", parent=parent, profile=profile,
-            protocol=selected.protocol, output_paths=output_paths,
-            agent_preset=self._local_preset if selected.protocol == "local" else None,
+            protocol=selected.protocol, output_paths=output_paths, role=role,
+            agent_preset=preset, agent_binding_ref=None if preset is not None else selected.binding_ref,
         )
         return self._admit(
             child, selected, action_id, task, input_refs, source_platform,
@@ -268,10 +272,10 @@ class ContinuableAgents:
         child = self._store.require_child(parent, child_ref)
         if child.protocol != "local":
             raise PermissionError("该 Agent 的执行协议只支持单次任务。")
-        child.require_current_preset(self._local_preset)
+        selected, preset = self._resolve_member(parent, child.profile)
+        child.require_current(selected, preset)
         if read_only and child.output_paths:
             raise PermissionError("只读任务不能续发给拥有文件写入授权的子会话。")
-        selected = self._require_profile(child.profile)
         return self._admit(
             child, selected, action_id, message, input_refs, source_platform,
             time_budget_seconds, deadline, start=False,
@@ -313,13 +317,6 @@ class ContinuableAgents:
         })
         return self._store.admit(activation, start=start, intent_digest=intent_digest, reserve=self._reserve)
 
-    def _require_profile(self, name: str) -> SubagentProfile:
-        local_profile = self._local_profile
-        selected = local_profile if local_profile is not None and local_profile.agent_id == name else self._gateway.profile(name)
-        if selected is None:
-            raise ValueError(f"未启用子 Agent 配置 {name!r}。")
-        return selected
-
     def pump(self) -> int:
         """Renew active leases, dispatch available work, and replay result deliveries."""
         with self._lock:
@@ -357,18 +354,19 @@ class ContinuableAgents:
         )
         expired = self._clock() >= activation.deadline
         try:
-            activation.session.require_current_preset(self._local_preset)
-            profile = self._require_profile(activation.profile)
+            profile, preset = self._resolve_member(activation.parent, activation.profile)
+            activation.session.require_current(profile, preset)
             self._gateway.authorize_profile(profile, _gateway_context(activation))
-            if profile.protocol != activation.session.protocol:
-                raise PermissionError("子 Agent 执行协议已变更。")
             result = (
                 self._advance_local(lease, closed=closed, expired=expired)
                 if profile.protocol == "local"
                 else self._advance_provider(activation, closed=closed, expired=expired)
             )
         except PermissionError as exc:
-            result = LocalAgentResult(status="blocked", summary=str(exc))
+            if activation.session.protocol != "local" and self._gateway.find_submission(activation.id) is not None:
+                result = LocalAgentResult(status="unknown", summary=f"{exc} 无法确认原外部任务的最终状态。")
+            else:
+                result = LocalAgentResult(status="blocked", summary=str(exc))
         except AgentSubmissionOutcomeUnknown:
             result = LocalAgentResult(status="unknown", summary="外部任务提交结果未确认，未取得提供方任务标识。")
         except AgentCapacityUnavailable:
@@ -464,6 +462,8 @@ def _gateway_context(activation: ChildActivation) -> AgentGatewayContext:
 
 
 def _delegation_grant(activation: ChildActivation) -> DelegationGrant:
+    if activation.session.agent_binding_ref is None:
+        raise PermissionError("未绑定外部成员。")
     digest = canonical_digest(activation)
     return DelegationGrant(
         request_id=activation.parent.turn_id,
@@ -479,11 +479,11 @@ def _delegation_grant(activation: ChildActivation) -> DelegationGrant:
         retry_family_id=activation.id,
         dependency_set=GrantDependencySet(
             task_revision=1, goal_definition_fingerprint=digest, action_fingerprint=digest,
-            capability_definition_revision=1, provider_binding_revision=1,
+            capability_definition_revision=1,
             authority_revision=1, policy_bundle_hash="deferred-agent-v1",
         ),
         expires_at=activation.deadline,
-        agent_binding_ref=f"agent:{activation.profile}",
+        agent_binding_ref=activation.session.agent_binding_ref,
         bounded_sub_goal=activation.message,
         token_budget=1,
         cost_budget=0,

@@ -15,8 +15,8 @@ from pydantic import BaseModel, ConfigDict
 from evals.deepseek_runtime import native_runtime
 from evals.longDS.run_longds_harness import write_record
 from evals.mcp_harness_profile import ModelSettings, OUTPUT_LIMIT, model_provider
-from evals.SwarmBench.run import DSH, HARNESS, SDK_VERSION
-from .profile import TIMEOUT, limits
+from evals.SwarmBench.run import DSH, SDK_VERSION
+from .profile import TIMEOUT
 
 HERE = Path(__file__).parent
 
@@ -82,8 +82,9 @@ def team_trace(stream: Path, root: str):
             "task_history": updates, "final_tasks": list(latest.values())}
 
 
-def run_team(out: Path, prompt: str, image: str, env_file: Path, url: str, token: str, seal, team: bool = True):
-    revision = subprocess.check_output(["git", "-C", HARNESS, "rev-parse", "HEAD"], text=True).strip()
+def run_team(out: Path, prompt: str, image: str, env_file: Path, url: str, token: str, seal,
+             *, harness: Path, team: bool):
+    revision = subprocess.check_output(["git", "-C", harness, "rev-parse", "HEAD"], text=True).strip()
     if revision != DSH:
         raise ValueError(f"SDK 源码版本不匹配 {revision}")
     values = dotenv_values(env_file)
@@ -91,15 +92,11 @@ def run_team(out: Path, prompt: str, image: str, env_file: Path, url: str, token
     profile = out / "profile"
     profile.mkdir()
     shutil.copy(HERE / "environment.mjs", profile)
-    shutil.copy(HERE / "team-budget.mjs", profile)
     config = profile / "cordis.json"
     write_record(config, [
         {"id": "llm-pi-ai", "config": {"providers": {"cooper": model_provider(model)}}},
         {"insert": [
             {"id": "cooper-work", "name": "/dsh-config/environment.mjs", "config": {"url": url, "team": team}},
-            {"id": "cooper-budget", "name": "/dsh-config/team-budget.mjs", "config": {
-                **limits(),
-                "receipt": "/dsh-records/budget.json"}},
         ]},
     ])
     root = "cooper-" + uuid4().hex
@@ -107,7 +104,7 @@ def run_team(out: Path, prompt: str, image: str, env_file: Path, url: str, token
     secret = profile / "bridge.secret"
     secret.write_text(token, encoding="ascii")
     try:
-        with native_runtime(out, config, HARNESS / "python/sdk/src", image=image,
+        with native_runtime(out, config, harness / "python/sdk/src", image=image,
                             workspace="/workspace", mounts=(), provider="cooper", model=model.model,
                             provider_key=values["STRUCTURED_API_KEY"], output_limit=OUTPUT_LIMIT,
                             timeout=TIMEOUT, memory_mb=2048, profile_name="sdk",

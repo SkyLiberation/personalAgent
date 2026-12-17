@@ -9,9 +9,10 @@ from typing import Annotated, Any, Callable, Generic, Literal, Protocol, TypedDi
 from uuid import uuid4
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationError, model_serializer, model_validator
-from personal_agent.capabilities.contracts.model_failure import ModelRetryPlan, ModelRetryStop, ProviderFailure
+from personal_agent.capabilities.contracts.model_failure import ModelRetryPlan, ModelRetryPolicy, ModelRetryStop, ProviderFailure
 
 from personal_agent.capabilities.contracts.model_usage import ModelUsageSample, summarize_model_usage
+from personal_agent.kernel.config_models import ModelCapacityConfig
 from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal
 from personal_agent.kernel.contracts.tool import ToolBindingIdentity
 from personal_agent.kernel.timing import ProcessInstant
@@ -603,8 +604,8 @@ class StructuredModelRequest(Generic[StructuredOutputT]):
         action_names = [item.name for item in self.action_definitions]
         if len(action_names) != len(set(action_names)):
             raise ValueError("model action definitions require unique wire names")
-        if self.kind == "tool_calling" and not self.action_definitions:
-            raise ValueError("action-capable request requires model action definitions")
+        if self.kind == "tool_calling" and not self.action_definitions and self.action_choice != "none":
+            raise ValueError("a native step without actions must explicitly disable tool calls")
         if self.kind != "tool_calling" and (
             self.action_definitions or self.action_choice is not None
         ):
@@ -855,7 +856,6 @@ class ModelInvocationRecorder:
     receive: Callable[[ModelResponseRecord], None]
     observe: Callable[[ModelAttemptRecord], None]
     archive_wire: Callable[[str, str], None] | None = None
-    first_delta: Callable[[str, int], None] | None = None
 
     def __call__(self, record: ModelResponseRecord) -> None:
         self.receive(record)
@@ -1018,24 +1018,91 @@ class StructuredModelClient(Protocol):
         *,
         response_sink: ModelResponseSink | None = None,
         continuation: ModelInvocationContinuation | None = None,
-        before_send: Callable[[], None] | None = None,
+        before_send: Callable[[ModelCapacityCheck | None], None] | None = None,
     ) -> StructuredModelResponse[StructuredOutputT]: ...
+
+
+@dataclass(frozen=True, slots=True)
+class ModelInfo:
+    """Public capabilities and resolved controls for a single adapter generation."""
+
+    provider: str
+    option: ModelRouteOption
+    route: ModelDispatchRoute
+    capacity: ModelCapacityConfig | None
+    retry_policy: ModelRetryPolicy
+    output_transport: Literal["json_schema", "json_object"]
+    fixed: bool
+
+
+@dataclass(frozen=True, slots=True)
+class ModelDelta:
+    attempt_id: str
+    ordinal: int
+    choice: int
+    kind: Literal["text", "reasoning", "tool_call"]
+    content: str = field(repr=False)
+    tool_index: int | None = None
+    tool_id: str | None = None
+    tool_name: str | None = None
+
+    @property
+    def meaningful(self) -> bool:
+        return bool(self.content or self.tool_name)
+
+
+@dataclass(frozen=True, slots=True)
+class StreamUsage:
+    attempt_id: str
+    input_tokens: int | None
+    output_tokens: int | None
+    total_tokens: int | None
+
+
+@dataclass(frozen=True, slots=True)
+class StreamFinish:
+    outcome: Literal["completed", "retry_pending", "failed", "aborted"]
+
+
+StreamChunk = ModelDelta | StreamUsage | StreamFinish
+StreamConsumer = Callable[[StreamChunk], None]
 
 
 class PreparedModelCall(StructuredModelClient, Protocol):
     """Measure candidates locally and submit one logical invocation."""
 
+    @property
+    def info(self) -> ModelInfo: ...
 
-class SessionModelCatalog(Protocol):
+    def stream(
+        self, request: StructuredModelRequest[StructuredOutputT], *, consume: StreamConsumer,
+        response_sink: ModelResponseSink | None = None,
+        continuation: ModelInvocationContinuation | None = None,
+        before_send: Callable[[ModelCapacityCheck | None], None] | None = None,
+    ) -> StructuredModelResponse[StructuredOutputT]: ...
+
+
+class ModelCatalog(Protocol):
     def default_selection(self, principal: AuthenticatedPrincipal) -> ModelSelection: ...
 
-    def options(self, principal: AuthenticatedPrincipal) -> tuple[ModelRouteOption, ...]: ...
+    def list_models(self, principal: AuthenticatedPrincipal) -> tuple[ModelRouteOption, ...]: ...
 
-    def validate_selection(self, selection: ModelSelection, *, principal: AuthenticatedPrincipal) -> None: ...
+    def resolve_model_info(self, selection: ModelSelection, *, principal: AuthenticatedPrincipal) -> ModelInfo: ...
+
+
+class ModelRuntime(ModelCatalog, Protocol):
+    def list_providers(self, principal: AuthenticatedPrincipal) -> tuple[str, ...]: ...
+
+    def refresh(self) -> None: ...
+
+    @property
+    def has_fixed_model(self) -> bool: ...
+
+    def prepare_fixed(self) -> PreparedModelCall: ...
 
     def transport_identity(self, selection: ModelSelection, *, principal: AuthenticatedPrincipal) -> str: ...
 
-    def prepare(self, selection: ModelSelection, *, principal: AuthenticatedPrincipal,
+    def prepare_call(self, selection: ModelSelection, *, principal: AuthenticatedPrincipal,
                 expected_transport_id: str | None = None) -> PreparedModelCall: ...
 
     def recover(
@@ -1066,21 +1133,6 @@ class ModelEgressDestination(BaseModel):
     trust: Literal["external", "local"]
 
 
-class SkillActivationDecision(BaseModel):
-    call_id: str
-    activated_skill_refs: tuple[str, ...] = ()
-    reason_codes: tuple[str, ...] = ()
-    policy_revision: str = "v1"
-
-
-class SkillContextGrant(BaseModel):
-    grant_id: str = Field(default_factory=lambda: uuid4().hex[:12])
-    call_id: str
-    skill_refs: tuple[str, ...] = ()
-    context_item_refs: tuple[str, ...] = ()
-    expires_after_call: bool = True
-
-
 class ModelInvocationGrant(BaseModel):
     grant_id: str = Field(default_factory=lambda: uuid4().hex[:12])
     call_id: str
@@ -1108,7 +1160,14 @@ __all__ = [
     "ModelSelection",
     "ModelSelectionUnavailable",
     "PreparedModelCall",
-    "SessionModelCatalog",
+    "ModelCatalog",
+    "ModelRuntime",
+    "ModelInfo",
+    "ModelDelta",
+    "StreamChunk",
+    "StreamConsumer",
+    "StreamFinish",
+    "StreamUsage",
     "ModelAssistantMessage",
     "ModelToolResult",
     "ModelToolExchange",
@@ -1140,8 +1199,6 @@ __all__ = [
     "StructuredOutputFailure",
     "StructuredOutputFailureCode",
     "ModelRequestKind",
-    "SkillActivationDecision",
-    "SkillContextGrant",
     "StructuredModelClient",
     "StructuredModelRequest",
     "StructuredModelResponse",

@@ -1,13 +1,17 @@
 """MiMo thinking, native tool streaming and outbound object-reference projection."""
 
-from copy import deepcopy
 import re
+from copy import deepcopy
 from typing import Any
 
 from langchain_core.utils.json_schema import dereference_refs
 
-from personal_agent.kernel.model_provider import ChatModelCapabilities, ModelProviderConfigurationError
+from personal_agent.kernel.model_provider import (
+    ChatModelCapabilities,
+    ModelProviderConfigurationError,
+)
 
+from . import ModelAdapter
 from .openai_compatible import ChatParameters, OpenAICompatiblePolicy
 
 _LOCAL_DEFINITION = re.compile(r"#/(?:\$defs|definitions)/[A-Za-z0-9_.-]+\Z")
@@ -88,3 +92,7 @@ class MiMoPolicy(OpenAICompatiblePolicy):
                 raise ModelProviderConfigurationError("MiMo only supports tool_choice=auto; omit tools to forbid calls")
             parameters.update(stream=True, stream_options={"include_usage": True}, tool_choice="auto")
             parameters["tools"] = _project_tools(parameters["tools"])
+
+
+def mimo_adapter() -> ModelAdapter:
+    return ModelAdapter("mimo", MiMoPolicy)

@@ -5,7 +5,7 @@ import re
 from typing import Any, Literal
 from urllib.parse import urlsplit
 
-from pydantic import BaseModel, ConfigDict, Field, SecretStr, model_validator
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, SecretStr, model_validator
 from personal_agent.kernel.model_provider import ModelProvider, resolve_model_provider
 
 from personal_agent.kernel.contracts.capability_values import (
@@ -16,8 +16,9 @@ from personal_agent.kernel.contracts.capability_values import (
     DataEgressClass,
     FreshnessProfile,
 )
+from personal_agent.kernel.contracts.derivation import canonical_digest
 from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal
-from personal_agent.kernel.contracts.tool import AgentPreset, RiskLevel, SideEffectType, ToolExposure
+from personal_agent.kernel.contracts.tool import AgentPreset, ConversationToolProfile, PluginName, RiskLevel, SideEffectType, ToolExposure
 
 DEFAULT_GENERATIVE_MODEL = "mimo-v2.6-flash"
 
@@ -26,21 +27,128 @@ class _StrictBase(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
-class PluginProfile(_StrictBase):
-    """Deployment choices only. Session permissions are checked separately."""
+CORE_PLUGINS = (
+    "agent", "agent-loop", "tools", "llm", "system-prompt", "session-data", "session-projection", "session-store",
+)
+DEFAULT_TOOL_PLUGINS = (
+    "tool-registry-native", "tool-timeout-policy", "tool-retry", "tool-rate-limit", "tool-result-spill",
+)
+DEFAULT_MODEL_PLUGINS = (
+    "llm-retry", "llm-openai-compatible", "llm-deepseek", "llm-minimax", "llm-mimo",
+)
+DEFAULT_PLUGINS = (
+    "web-read", "artifacts", "web-search", "tool-goal", "command-goal", "experiment",
+    "bash", "tool-jobs", "skill-bundled", "skill-filesystem", "tool-skill",
+    "workspace", "files", "tool-fs-search",
+    "tool-todo", "plan-mode", "tool-ask-user", "tool-restrict-execution",
+    "agent-communication", "agent-team", "tool-agent-team", "delegation", "gpt-researcher", "mcp",
+    "history", "compaction-tool-result-pruner",
+)
+
+
+class PluginSpec(_StrictBase):
+    """Raw configuration belongs to the installed package and is validated at composition."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
-    enabled: tuple[Literal["web", "knowledge", "skills"], ...] = ("web", "knowledge", "skills")
-    extensions: tuple[str, ...] = ()
+    name: PluginName
+    config: dict[str, JsonValue] = Field(default_factory=dict, repr=False)
+
+    @model_validator(mode="before")
+    @classmethod
+    def short_name(cls, value: object) -> object:
+        return {"name": value} if isinstance(value, str) else value
+
+
+class Preset(_StrictBase):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    id: PluginName
+    plugins: tuple[PluginSpec, ...]
+    children: tuple[PluginName, ...] | None = None
+    external_agents: tuple[PluginName, ...] | None = None
+    tools: ConversationToolProfile = Field(default_factory=ConversationToolProfile)
 
     @model_validator(mode="after")
-    def unique_names(self):
-        names = self.enabled + self.extensions
-        if len(set(names)) != len(names) or any(
-            not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", name) for name in names
-        ):
-            raise ValueError("插件名须有效且不能重复")
+    def validate_members(self):
+        AgentPreset.unique_plugins(self.names)
+        if "agent-communication" in self.names and "delegation" not in self.names:
+            raise ValueError("成员通信需要同一预设提供 delegation")
+        if "tool-agent-team" in self.names and "agent-communication" not in self.names:
+            raise ValueError("任务板工具需要同一预设提供 agent-communication")
+        if self.external_agents is not None:
+            if "delegation" not in self.names or len(set(self.external_agents)) != len(self.external_agents):
+                raise ValueError("外部成员须由委派预设选择且不得重复")
+        if self.children is not None:
+            if "delegation" not in self.names:
+                raise ValueError("只有装配 delegation 的主预设可以声明 children")
+            if len(set(self.children)) != len(self.children):
+                raise ValueError("同一主预设不能重复声明成员")
         return self
+
+    @property
+    def names(self) -> tuple[str, ...]:
+        return tuple(item.name for item in self.plugins)
+
+    def binding(self, limit: ConversationToolProfile | None = None) -> AgentPreset:
+        digest = canonical_digest([item.model_dump(mode="json") for item in self.plugins])
+        return AgentPreset(id=self.id, plugins=self.names, children=self.children, config_digest=digest,
+                           external_agents=self.external_agents,
+                           tools=self.tools if limit is None else limit.restrict(self.tools))
+
+
+class Profile(_StrictBase):
+    """Installed packages and trusted role allow-lists, in declaration order."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True, hide_input_in_errors=True)
+    tool_plugins: tuple[PluginName, ...] = DEFAULT_TOOL_PLUGINS
+    model_plugins: tuple[PluginName, ...] = DEFAULT_MODEL_PLUGINS
+    plugins: tuple[PluginName, ...] = DEFAULT_PLUGINS
+    presets: tuple[Preset, ...] = ()
+    roots: tuple[PluginName, ...] = ()
+
+    @model_validator(mode="after")
+    def validate_selections(self):
+        AgentPreset.unique_plugins(self.tool_plugins)
+        if set(self.tool_plugins).intersection((*CORE_PLUGINS, *self.model_plugins, *self.plugins)):
+            raise ValueError("工具基础插件必须独立装配")
+        AgentPreset.unique_plugins(self.model_plugins)
+        if set(self.model_plugins).intersection((*CORE_PLUGINS, *self.plugins)):
+            raise ValueError("模型插件须独立装配，不能重复声明为核心或角色插件")
+        AgentPreset.unique_plugins(self.plugins)
+        if "tool-agent-team" in self.plugins and "agent-team" not in self.plugins:
+            raise ValueError("tool-agent-team 需要部署安装 agent-team")
+        if "agent-team" in self.plugins and "agent-communication" not in self.plugins:
+            raise ValueError("agent-team 需要部署安装 agent-communication")
+        if "agent-communication" in self.plugins and "delegation" not in self.plugins:
+            raise ValueError("agent-communication 需要部署安装 delegation")
+        if not self.presets and not self.roots:
+            return self
+        ids = {preset.id for preset in self.presets}
+        roots = set(self.roots)
+        if not roots or len(roots) != len(self.roots) or len(ids) != len(self.presets) or not roots <= ids:
+            raise ValueError("预设名和主预设名单各自不得重复，至少开放一个已定义的主预设")
+        members = {name for p in self.presets if p.id in roots for name in p.children or ()}
+        if members != ids - roots or "local" in members:
+            raise ValueError("主预设的成员名单必须恰好覆盖所有非主预设，local 保留给继承模式")
+        for preset in self.presets:
+            if unknown := set(preset.names).difference(self.plugins):
+                raise ValueError(f"预设 {preset.id} 包含未安装的插件 {sorted(unknown)}")
+            if preset.id in members and (preset.children is not None or preset.external_agents is not None
+                                         or preset.tools.allow is None):
+                raise ValueError("具名成员必须显式指定 tools.allow，且不能再指定成员")
+        return self
+
+    @property
+    def installed_plugins(self) -> tuple[PluginName, ...]:
+        """Host infrastructure is always installed, independent of preset grants."""
+        return tuple(dict.fromkeys((*CORE_PLUGINS, *self.model_plugins, *self.tool_plugins, *self.plugins)))
+
+    @property
+    def compositions(self) -> tuple[Preset, ...]:
+        return self.presets or (Preset(id="profile", plugins=tuple(PluginSpec(name=n) for n in self.plugins)),)
+
+    @property
+    def root_ids(self) -> tuple[str, ...]:
+        return self.roots or ("profile",)
 
 
 class ModelCapacityConfig(_StrictBase):
@@ -286,12 +394,6 @@ class SkillScopesConfig(_StrictBase):
         return self
 
 
-class EnterpriseKnowledgeConfig(_StrictBase):
-    raw_roots: tuple[Path, ...] = (Path("D:/mySoft/workspace/personalWiki/raw"),)
-    raw_file_globs: tuple[str, ...] = ("*.md",)
-    raw_max_file_bytes: int = 2_000_000
-
-
 class FeishuConfig(_StrictBase):
     enabled: bool = False
     app_id: str | None = None
@@ -320,8 +422,6 @@ class DeferredWorkspaceHandleConfig(_StrictBase):
 
 class DeferredWorkConfig(_StrictBase):
     local_agents: bool = False
-    agent_presets: tuple[AgentPreset, ...] = ()
-    agent_preset: str | None = None
     job_result_delivery: Literal["wakeup", "quiet"] = "wakeup"
     max_result_wakeups: int = Field(default=4, ge=0)
     max_job_workers: int = Field(default=2, ge=1)
@@ -337,21 +437,6 @@ class DeferredWorkConfig(_StrictBase):
     workspace_readers: dict[str, tuple[str, ...]] = Field(default_factory=dict)
     workspace_handles: dict[str, DeferredWorkspaceHandleConfig] = Field(default_factory=dict)
     child_read_tools: tuple[str, ...] | None = None
-
-    @model_validator(mode="after")
-    def validate_agent_presets(self):
-        ids = {preset.id for preset in self.agent_presets}
-        if len(ids) != len(self.agent_presets):
-            raise ValueError("agent preset ids must be unique")
-        if ids or self.agent_preset is not None:
-            if not self.local_agents or self.agent_preset not in ids:
-                raise ValueError("local delegation requires a registered agent_preset selection")
-        return self
-
-    def selected_preset(self) -> AgentPreset | None:
-        if self.agent_preset is None:
-            return None
-        return next(preset for preset in self.agent_presets if preset.id == self.agent_preset)
 
     @model_validator(mode="after")
     def require_workspace_binding(self):

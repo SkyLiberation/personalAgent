@@ -28,7 +28,7 @@
 | [Marathon 对照](../problems/marathon/marathon-0.md) | [CTXAgent 公开用例 `marathon:0`](https://github.com/MatthiasHBusch/CTXAgent/blob/77ec7a9e9127e3258b035af32dc7f13730979902/bench/tasks_mix.py) |
 | [Skill-Use-Bench 对照](../problems/Skill-Use-Bench/SF03_t1_merge_unordered.md) | [公开 PDF 合并用例 `SF03_t1_merge_unordered`](https://github.com/JinyiHan99/Skill-Use-Bench/blob/1a80e93479e1a9f5ce4be2e27550edaf7f9d6ffc/benchmark/pdftk-server/tasks/t1_merge_unordered.yaml) |
 | [BrowseComp-Plus 对照](../../evals/BrowseComp-Plus/README.md) | [公开检索问答、语料及预计算向量](https://huggingface.co/collections/Tevatron/browsecomp-plus) |
-| [MS-Eval 单题验证](../../evals/MS-Eval/README.md) | [Toolathlon-Gym `arxiv-survey-presentation` 原题和评分器](https://github.com/Danield21/toolathlon_gym/tree/872ebef73f170a565136d4521ddb02b41872362e/tasks/finalpool/arxiv-survey-presentation) |
+| [MS-Eval 50 题、动态角色、DSH 七种预设和 Deep Agents 单题诊断](../../evals/MS-Eval/README.md) | [Toolathlon-Gym 原题和评分器](https://github.com/Danield21/toolathlon_gym/tree/872ebef73f170a565136d4521ddb02b41872362e/tasks/finalpool) · [覆盖与成绩](../problems/MS-Eval/README.md) |
 
 [Toolathlon MCP 接线、文件隔离与 PDF 交付](04-running-and-release.md#toolathlon-mcp-验证)使用上游工具配置和镜像，按实际边界记录支持证据。工作区和 PDF 用例共享[对话预算配置](04-running-and-release.md#对话预算)，可通过[并行入口](04-running-and-release.md#多用例并行执行)批量调度。
 
@@ -50,13 +50,15 @@ Toolathlon 配对运行使用[共用 MCP 工具清单](04-running-and-release.md
 
 LongDS 和 Toolathlon 从同一[正式 HTTP 流程](04-running-and-release.md#conversation-评测共用入口)准备原件并提交对话，各自保留数据集材料清单、环境和评分。接入公开数据集的 Conversation 评测沿用这条链路。[公开数据集与运行适配](../devSpec/evaluation.md#2-公开数据集与运行适配)
 
-从仓库根执行 `uv sync --extra dev` 安装[评测插件包](../../evals/plugins/pyproject.toml)。[CooperBench](../../evals/plugins/pa_eval_plugins/cooper.py) 和 [ClawArena-Team](../../evals/plugins/pa_eval_plugins/claw.py) 各自提供工具贡献。[启动器](../../evals/conversation_http.py) 只传插件名，正式宿主负责依赖校验、冲突检查与生命周期。
+从仓库根执行 `uv sync --extra dev` 安装[评测插件包](../../evals/plugins/pyproject.toml)。[CooperBench](../../evals/plugins/pa_eval_plugins/cooper.py) 和 [ClawArena-Team](../../evals/plugins/pa_eval_plugins/claw.py) 各自提供工具贡献。[启动器](../../evals/conversation_http.py) 在产品默认清单上显式启用 `budget` 并追加评测插件，或直接使用调用方指定的完整 Profile。两者互斥。正式宿主负责依赖校验、冲突检查与生命周期。
 
 LongDS 可通过[评测 Hook](04-running-and-release.md#评测-hook-装配)采集工具步骤，随后独立运行[数据分析核验](../context/data-analysis-verifier.md)。
 
 ### 插件接入验证
 
-验证对象是 personalAgent 的正式会话入口。旧启动器把 Python 文件路径、工具定义和同步回调分别传给 Web 或 Runtime，绕开了部署插件的依赖校验和统一清理。改用 [ADR 0087](../adr/0087-plugin-runtime.md) 的命名贡献工厂。工具和同步扩展只在单题宿主启用，独立观察者由采集器按名称订阅。业务 MCP、技能目录和外部评分继续使用原契约。单题、批量和复跑共用各套件原有入口。单端运行按已选 Agent 归档，不生成配对分。
+当前多预设隔离与会话恢复见 [独立预设验证](../adr/0087-plugin-runtime.md#独立预设验证)。`web-settings.json` 保存各预设的声明摘要、成员名单与工具上限，主会话还受部署工具配置约束。上一轮 Profile、Preset 与空工具请求的结果见 [ADR 0087](../adr/0087-plugin-runtime.md#本次实施与验证)，包括未通过的 [DynaRev 记录](../problems/DynaRev/README.md)。
+
+验证对象是 personalAgent 的正式会话入口。旧启动器把 Python 文件路径、工具定义和同步回调分别传给 Web 或 Runtime，绕开了部署插件的依赖校验和统一清理。改用 [ADR 0087](../adr/0087-plugin-runtime.md) 的命名插件声明。当前入口以 Profile 选择 `Plugin` 对象，下列 15 套历史运行使用上一版工厂入口。工具和同步扩展只在单题宿主启用，独立观察者由采集器按名称订阅。业务 MCP、技能目录和外部评分继续使用原契约。单题、批量和复跑共用各套件原有入口。单端运行按已选 Agent 归档，不生成配对分。
 
 本轮按目录排除 Open RAGBench、Galileo RAGBench 和 MultiHopRAG。其余 15 套各选一例。只运行 personalAgent，使用 MiniMax-M3.1-Flash 和各套件[既有预算](../../evals/TEST_LIMITS.md)。修正接入故障后另存复跑，评分接线修正后复用原轨迹。保留未答和失败，不按成绩取优。
 

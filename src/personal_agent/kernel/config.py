@@ -3,7 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, model_validator
 from personal_agent.kernel.contracts.answer_result import AnswerResultConfig
 from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal, UnqualifiedUserId
 from personal_agent.kernel.contracts.tool import ConversationToolProfile
@@ -11,7 +11,6 @@ from personal_agent.kernel.contracts.tool import ConversationToolProfile
 from personal_agent.kernel.config_models import (
     _StrictBase,
     DeferredWorkConfig,
-    EnterpriseKnowledgeConfig,
     FeishuConfig,
     FirecrawlConfig,
     GPTResearcherA2AConfig,
@@ -20,7 +19,7 @@ from personal_agent.kernel.config_models import (
     MCPConfig,
     OpenAIConfig,
     PolicyConfig,
-    PluginProfile,
+    Profile,
     SessionModelRouteConfig,
     SkillScopesConfig,
     StructuredConfig,
@@ -42,7 +41,7 @@ class Settings(_StrictBase):
     skill_root: Path | None = None
     skill_scopes: SkillScopesConfig = Field(default_factory=SkillScopesConfig)
     answer_result: AnswerResultConfig = Field(default_factory=AnswerResultConfig)
-    plugins: PluginProfile = Field(default_factory=PluginProfile)
+    profile: Profile = Field(default_factory=Profile)
     conversation_tools: ConversationToolProfile = Field(default_factory=ConversationToolProfile)
 
     openai: OpenAIConfig = Field(default_factory=OpenAIConfig)
@@ -57,9 +56,23 @@ class Settings(_StrictBase):
     web: WebApiConfig = Field(default_factory=WebApiConfig)
     langsmith: LangSmithConfig = Field(default_factory=LangSmithConfig)
     mcp: MCPConfig = Field(default_factory=MCPConfig)
-    enterprise_knowledge: EnterpriseKnowledgeConfig = Field(default_factory=EnterpriseKnowledgeConfig)
     policy: PolicyConfig = Field(default_factory=PolicyConfig)
     deferred_work: DeferredWorkConfig = Field(default_factory=DeferredWorkConfig)
+
+    @model_validator(mode="after")
+    def validate_child_selection(self):
+        if not self.deferred_work.local_agents and any(p.children for p in self.profile.presets):
+            raise ValueError("子预设需要启用本地委派")
+        return self
+
+    @property
+    def root_plugins(self) -> frozenset[str]:
+        return frozenset(name for preset in self.profile.compositions if preset.id in self.profile.root_ids
+                         for name in preset.names)
+
+    @property
+    def active_plugins(self) -> frozenset[str]:
+        return frozenset(name for preset in self.profile.compositions for name in preset.names)
 
     @property
     def web_search_available(self) -> bool:

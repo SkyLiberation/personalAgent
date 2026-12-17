@@ -80,6 +80,9 @@ class MCPApprovalOperation(BaseModel):
             details=MCPApprovalDetails(server_id=command.binding.server_id, tool_name=command.binding.remote_name,
                                        arguments=command.arguments))
 
+    def project(self, trace: InteractionTrace) -> InteractionTrace:
+        return trace.model_copy(update={"mcp_approvals": (*trace.mcp_approvals, self)})
+
     def dispatch_grant(self, call: ToolStepCall) -> ApprovedToolDispatch:
         command = self.command
         if self.decision != "approve" or command != MCPApprovalCommand.freeze(call, command.policy_digest):

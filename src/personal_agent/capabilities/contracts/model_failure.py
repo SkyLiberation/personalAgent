@@ -1,10 +1,11 @@
 """Facts reported for one provider attempt and the execution decision that follows."""
 
+from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Literal
+from typing import Literal, get_args
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
-
 
 ProviderFailureReason = Literal[
     "quota_exhausted", "authentication", "rate_limit", "timeout", "connection",
@@ -28,6 +29,19 @@ class ProviderFailure(BaseModel):
     retry_after_seconds: float | None = Field(default=None, ge=0, allow_inf_nan=False)
 
 
+TransientFailure = Literal["rate_limit", "timeout", "connection", "temporarily_unavailable", "unknown_result"]
+TRANSIENT_FAILURES: tuple[TransientFailure, ...] = get_args(TransientFailure)
+
+
+class ModelRetryPolicy(BaseModel):
+    """Provider-specific backoff. Permanent refusals cannot be made retryable."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    retryable: tuple[TransientFailure, ...] = TRANSIENT_FAILURES
+    initial_seconds: float = Field(default=2.0, gt=0, allow_inf_nan=False)
+    maximum_seconds: float = Field(default=30.0, gt=0, allow_inf_nan=False)
+
+
 class ModelRetryPlan(BaseModel):
     """Resume the same protocol request no earlier than the persisted instant."""
 
@@ -48,3 +62,34 @@ class ModelRetryPending(RuntimeError):
     def __init__(self, plan: ModelRetryPlan) -> None:
         self.plan = plan
         super().__init__(f"model retry for {plan.failure.attempt_id} after {plan.retry_at.isoformat()}")
+
+
+@dataclass(frozen=True, slots=True)
+class ModelRequestError:
+    invocation_id: str
+    operation: str
+    provider: str
+    failure: ProviderFailure
+    policy: ModelRetryPolicy
+    consumed: int
+    limit: int
+    deadline_at: datetime
+    pending: ModelRetryPlan | None
+
+
+@dataclass(frozen=True, slots=True)
+class RequestErrorHandler:
+    """Return None to delegate to the next deployment handler."""
+    decide: Callable[[ModelRequestError], ModelRetryPlan | ModelRetryStop | None]
+
+
+@dataclass(frozen=True, slots=True)
+class RequestRecovery:
+    handlers: tuple[RequestErrorHandler, ...]
+
+    def decide(self, event: ModelRequestError) -> ModelRetryPlan | ModelRetryStop:
+        for handler in self.handlers:
+            decision = handler.decide(event)
+            if decision is not None:
+                return decision
+        return "terminal_failure"

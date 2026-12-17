@@ -6,7 +6,7 @@ import httpx
 from pydantic import BaseModel, ConfigDict
 
 from personal_agent.kernel.contracts.derivation import canonical_digest
-from personal_agent.orchestration.conversation_tools import PluginContribution, ToolGroup
+from personal_agent.orchestration.conversation_tools import Plugin, PluginContribution, ToolGroup
 from personal_agent.kernel.contracts.tool import ToolArtifact, ToolBindingIdentity, ToolDefinition, ToolGovernance
 
 
@@ -33,3 +33,6 @@ def contribute() -> PluginContribution:
                                     remote_name="repo_shell", definition_digest=canonical_digest(schema)),
         validate_arguments=ShellCommand.model_validate, execute=execute, conversation_only=True)
     return PluginContribution(tools=(ToolGroup((tool,)),))
+
+
+plugin = Plugin(contribute)

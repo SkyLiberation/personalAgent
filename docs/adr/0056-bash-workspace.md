@@ -22,23 +22,23 @@ Bash 采用 DeepSeek Harness 的 Linux `bwrap` 执行方式。普通命令各自
 
 任务盘上的 `tool_read_file` 和 `tool_edit` 由工作区文件端口直接执行。编辑必须在写入前核对已观察的版本，任务盘释放时一并清除观察记录。共享目录的直接精确编辑另要求部署声明 `single_writer: true`。[部署配置](../env.md#会话工作区沙箱) · [编辑契约和验收](../optimization/to_verify/program-artifact-contract.md#模型编辑工具)
 
-WSL2 上的 `bwrap` 探针验证了三轮任务之间的文件保留及后台命令收尾，并覆盖退出码、双流、限时、输出上限、回执重读、单次临时盘和共享目录的读写边界。历史 Docker 运行保持原证据身份。[原生执行探针](../../.tmp/native-bash-migration-20261125/probe-result.json)
+WSL2 上的 `bwrap` 探针验证了三轮任务之间的文件保留及后台命令收尾，并覆盖退出码、双流、限时、输出上限、回执重读、单次临时盘和共享目录的读写边界。历史 Docker 运行保持原证据身份。〔1〕
 
-在同一 WSL2 环境离线回放了 LongDS 附件验收封存的两条 Bash 命令。两条命令的退出码、文件清单、附件摘要和字节数符合原记录，stderr 精确匹配。目录列表仅忽略宿主相关的时间和属主等元数据。[LongDS 原生命令回放](../../.tmp/native-bash-migration-20261125/longds-replay-result.json)
+在同一 WSL2 环境离线回放了 LongDS 附件验收封存的两条 Bash 命令。两条命令的退出码、文件清单、附件摘要和字节数符合原记录，stderr 精确匹配。目录列表仅忽略宿主相关的时间和属主等元数据。〔2〕
 
 ### LongDS 任务级持久 Bash
 
-LongDS 的 `longds-bench` 要求同一任务的 Python 语句使用同一个 IPython 内核。原生逐次 `bwrap` 在命令返回时结束进程，只有文件跨轮保留。DeepSeek 的 `persistent-bash` 则给同一 Agent 会话复用一个被沙箱保护的 Bash。独立三轮探针在禁网配置下验证了原版 `pysession.py` 的同 PID 接续。证据用于采用进程生命周期，历史评测得分仍归原路径。[DeepSeek 持久 Bash](https://github.com/deepseek-ai/deepseek-harness/blob/4b399c39a6d1479cd84ca591b4d7c88e24d38a96/packages/shell/tool-bash-persistent/src/index.ts#L225-L299) · [三轮探针](../../.tmp/longds-ipython-persistent-bash-20261125/run-075232-ef2a5421/result.json)
+LongDS 的 `longds-bench` 要求同一任务的 Python 语句使用同一个 IPython 内核。原生逐次 `bwrap` 在命令返回时结束进程，只有文件跨轮保留。DeepSeek 的 `persistent-bash` 则给同一 Agent 会话复用一个被沙箱保护的 Bash。独立三轮探针在禁网配置下验证了原版 `pysession.py` 的同 PID 接续。证据用于采用进程生命周期，历史评测得分仍归原路径。[DeepSeek 持久 Bash](https://github.com/deepseek-ai/deepseek-harness/blob/4b399c39a6d1479cd84ca591b4d7c88e24d38a96/packages/shell/tool-bash-persistent/src/index.ts#L225-L299) · 〔3〕
 
 部署为独立分析绑定 `task_workspace: true`，并在可选的 `bash` 配置启用 `persistent_bash: true`。原生执行器向同一任务的 Bash 串行发送冻结命令，每条命令仍返回独立退出码和双流。输入按 Artifact 身份冻结并发布到只读挂载，任务来源集合缩小时停止复用。超时、输出超限和终端退出会结束该 Bash。已有回执恢复沿用保存的命令结果。[通用 Bash 执行许可](../env.md#通用-bash-执行许可)
 
 ### Bash 许可随部署生效
 
-2026-11-26 决定。LongDS 旧授权在服务保持装配时也会因独立到期时钟被恢复准入拒绝。上一轮以真实轮次回放了两种 Goal 模式的绑定校验。相同 LongDS 的 DeepSeek Harness `0.2.2-rc.5` 在单题运行实例内持续装配 Bash，任务终端和沙箱限制执行，命令采用 60 秒时限。本工程采用装配生命周期和单条命令限制，删除独立授权到期时间、工作区到期扫描与进程到期定时器。沿用受信部署文件、主体和会话绑定、许可摘要及工作区前驱约束。[旧边界回放](../../.tmp/dynarev-goal-decouple-20261126-180637-151/bash-expiry-replay.json) · [Harness 实跑配置](../../.tmp/longds-persistent-bash-pair-2g-20261125/harness/profile/cordis.json) · [Harness 运行报告](../../.tmp/longds-persistent-bash-pair-2g-20261125/harness/report.json)
+2026-11-26 决定。LongDS 旧授权在服务保持装配时也会因独立到期时钟被恢复准入拒绝。上一轮以真实轮次回放了两种 Goal 模式的绑定校验。相同 LongDS 的 DeepSeek Harness `0.2.2-rc.5` 在单题运行实例内持续装配 Bash，任务终端和沙箱限制执行，命令采用 60 秒时限。本工程采用装配生命周期和单条命令限制，删除独立授权到期时间、工作区到期扫描与进程到期定时器。沿用受信部署文件、主体和会话绑定、许可摘要及工作区前驱约束。〔4、5、6〕
 
-Runtime 在启动时从工作区部署 JSON 装配许可。Conversation 以轮次开始时间和 `turn_timeout_seconds` 冻结单轮截止，预算模块从已提交轮次计算任务累计执行时间和 token 用量。恢复沿用原截止、许可摘要和既有消耗。执行器负责单条命令时限和持久进程。服务关停结束持久进程并保留其任务盘。经认证的 `DELETE /api/conversation/sessions/{session_id}/workspace` 显式结束该任务盘的生命周期。旧部署和封存检查点沿原版本读取。[部署与任务盘关闭](../env.md#会话工作区沙箱)
+Runtime 在启动时从工作区部署 JSON 装配许可。Conversation 以轮次开始时间和 `turn_timeout_seconds` 冻结单轮截止，[资源策略](0088-budget-plugin.md)依据已提交轮次核对任务消耗与适用上限。恢复沿用原截止、许可摘要和既有消耗。执行器负责单条命令时限和持久进程。服务关停结束持久进程并保留其任务盘。经认证的 `DELETE /api/conversation/sessions/{session_id}/workspace` 显式结束该任务盘的生命周期。旧部署和封存检查点沿原版本读取。[部署与任务盘关闭](../env.md#会话工作区沙箱)
 
-2026-11-26 的两种 Goal 模式离线回放均在旧到期时刻取回原答复并接纳下一轮，沿用已发生的消耗。缺许可、摘要变化及跨主体、跨会话恢复均被拒绝。单轮过期时返回限制终态，未新增模型调用。当时的 Linux 探针确认合法前驱跨轮保留同一 Bash、环境变量和文件，旁支拒绝复用。命令超时结束进程，下一条合法命令可读同一任务的暂存文件。当时的关停探针同时核对了进程结束和旧工作区清理。普通及共享目录模式的定向探针也通过。[离线回放](../../.tmp/bash-deployment-lifetime-20261126-191116-395/replay-result.json) · [原生探针](../../.tmp/bash-deployment-lifetime-20261126-191116-395/native-result.json)
+2026-11-26 的两种 Goal 模式离线回放均在旧到期时刻取回原答复并接纳下一轮，沿用已发生的消耗。缺许可、摘要变化及跨主体、跨会话恢复均被拒绝。单轮过期时返回限制终态，未新增模型调用。当时的 Linux 探针确认合法前驱跨轮保留同一 Bash、环境变量和文件，旁支拒绝复用。命令超时结束进程，下一条合法命令可读同一任务的暂存文件。当时的关停探针同时核对了进程结束和旧工作区清理。普通及共享目录模式的定向探针也通过。〔7、8〕
 
 ### 大原件的只读挂载
 
@@ -49,3 +49,16 @@ DeepSeek Harness 固定检出 `4b399c39a6d1479cd84ca591b4d7c88e24d38a96` 的 `bw
 Artifact 上传从二进制流分块写入受信目录，计算字节数和 SHA-256，先安装不可变内容再提交原格式侧车。同一主体、文件名、媒体类型和内容保持原资源 ID。Bash 通过 Artifact 端口取得与冻结身份匹配的本机文件。Linux 执行器把它硬链接进现有的只读挂载目录，首次映入前流式校验摘要。同一任务在本进程内可复用已校验的同一文件身份，文件版本、inode、写入时间或大小变化后重验。任务关闭清除已授权输入的链接和缓存，不删除已提交的 Artifact。每次命令仍绑定输入的名称、资源版本、摘要及字节数。命令脚本及技能包继续保留各自的体积约束，删除 Bash 原件的 64 MiB 内存总量限制及整文件字节传递。
 
 评测部署将 HTTP 暂存和任务工作区放到独立磁盘目录。小文件重复提交仍返回原 ID。采用上传流、文件链接两处改动共同消除已证实的入链阻塞，同时避免每次调用复制大原件。仅扩大 tmpfs 会保留 Bash 拒绝及内存峰值，直接把原件预置到个人 Agent 容器会绕过正式上传和授权。使用原批次的 Kiva 大 CSV 和 March Madness ZIP 验证上传摘要、沙箱只读挂载、跨轮复用、未授权原件不可见和无网络。任一校验、权限或输入完整性失败时停止依赖评测。失败任务和预算由[运行说明](../evals/04-running-and-release.md#大原件与失败任务复跑)维护。
+
+## 历史证据位置
+
+本工作区缺少以下原件。编号对应正文中的历史记录，路径相对仓库根目录。
+
+1. 原生执行探针　`.tmp/native-bash-migration-20261125/probe-result.json`
+2. LongDS 原生命令回放　`.tmp/native-bash-migration-20261125/longds-replay-result.json`
+3. 三轮探针　`.tmp/longds-ipython-persistent-bash-20261125/run-075232-ef2a5421/result.json`
+4. 旧边界回放　`.tmp/dynarev-goal-decouple-20261126-180637-151/bash-expiry-replay.json`
+5. Harness 实跑配置　`.tmp/longds-persistent-bash-pair-2g-20261125/harness/profile/cordis.json`
+6. Harness 运行报告　`.tmp/longds-persistent-bash-pair-2g-20261125/harness/report.json`
+7. 离线回放　`.tmp/bash-deployment-lifetime-20261126-191116-395/replay-result.json`
+8. 原生探针　`.tmp/bash-deployment-lifetime-20261126-191116-395/native-result.json`

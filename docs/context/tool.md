@@ -6,7 +6,7 @@
 
 本地子会话从与父级相同的 MCP 注册表投影工具。普通委托继承的执行限制、共享工作区的路径授权和显式只读名单先于按需目录投影生效。子会话自行选择待加载的工具，加载回执记入本轮 Journal。[委托授权契约](../adr/0064-continuable-agents-and-background-results.md)
 
-组合根为已启用能力注册本地工具。已配置且实际存在的企业 Markdown 目录可生成 `enterprise.raw_wiki_<目录名>`。实际部署查看 `GET /api/capabilities/inventory` 的 `local_tools`，其中包含注册名、曝光级别、描述和完整输入 Schema。远端 MCP 和子 Agent 在能力清单中单列。[组合根注册](../../src/personal_agent/orchestration/runtime.py) · [能力清单投影](../../src/personal_agent/orchestration/capability_inventory.py) · [工具参数明细](local-tools.md)
+组合根为已启用能力注册本地工具。实际部署查看 `GET /api/capabilities/inventory` 的 `presets[].local_tools`，其中包含注册名、曝光级别、描述和完整输入 Schema。各预设的 MCP 名称见 `mcp_tools`，远端映射和外部成员在[部署清单](../api.md#get-apicapabilitiesinventory)中单列。[组合根注册](../../src/personal_agent/orchestration/runtime.py) · [能力清单投影](../../src/personal_agent/orchestration/capability_inventory.py) · [工具参数明细](local-tools.md)
 
 ### Conversation 的本地工具
 
@@ -21,6 +21,7 @@
 | `network` | `tool_web_search`、`tool_web_read` | 发现网页来源，或读取指定 URL 的正文。搜索依赖可用搜索配置，读取依赖网页抓取服务。 |
 | `workspace_changes` | `tool_prepare_workspace_changes` | 在绑定了获准工作区的入口，提交建目录和移动文件的清单供确认。 |
 | `retrieval_experiment` | `tool_retrieval_experiment` | 运行开发实验、冻结结果或执行最终评测。本轮须绑定实验部署。 |
+| `delegation` | `tool_start_role_agent` | 启用 [动态角色插件](local-tools.md#按需创建本地角色)且有本地候选成员时，按任务指定角色与工具列表并启动子会话。 |
 | `conversation_control` | `get_goal`、`create_goal`、`update_goal`、`control_restrict_execution`、`exit_plan_mode`、`todo_write`、`control_request_clarification`、`control_report_turn_status` | 三个 Goal 工具只对常驻 Web 顶层会话可用。方案送审受规划状态和渠道约束，Todo 用于报告当前任务的进度。[本地控制的可见性](local-tools.md) |
 
 ### 会话附件
@@ -32,10 +33,6 @@ Runtime 将可见附件的文件名与大小附在原上传轮的 `user` 消息�
 ### 专用入口和内部工作流工具
 
 这里使用注册名。专用入口按自身授权调用 `scoped_agent` 工具，固定工作流调用 `workflow_activity` 工具。[注册与曝光](../topics/tools.md#注册与曝光)
-
-| 曝光级别 | 用途 | 注册名 |
-| --- | --- | --- |
-| `scoped_agent` | 企业资料检索 | `enterprise_knowledge_search`、按目录注册的 `enterprise.raw_wiki_<目录名>` |
 
 ## 会话文件替换决定
 

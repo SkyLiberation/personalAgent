@@ -1,6 +1,6 @@
 """How much of one action observation may enter the model context.
 
-The loop's token ceiling cannot own this. ``LoopBudgetPolicy.max_total_tokens``
+The loop's token ceiling cannot own this. ``InteractionLoopConfig.max_total_tokens``
 is consulted against *committed* usage at the top of a turn, so a single
 oversized tool return inside a turn has already been sent by the time the
 ceiling is next read. E21 measured one read at 1,940,197 payload characters and
@@ -45,7 +45,7 @@ def fit_observation_preview(
     """Fill the receipt's remaining byte budget with a verbatim prefix."""
     if serialized_utf8_size(payload) > max_bytes:
         payload = {key: value for key, value in payload.items()
-                   if key in {"ok", "error_kind", "status", "retrieval", "observation_excerpt_removed"}}
+                   if key in {"ok", "error_kind", "status", "dispatch_settled", "retrieval", "observation_excerpt_removed"}}
     fitted = {**payload, "observation_excerpt": ""}
     fitted.pop("observation_excerpt_removed", None)
     total_chars = len(text) + previously_omitted if previously_omitted is not None else None

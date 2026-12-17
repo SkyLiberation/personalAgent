@@ -1,33 +1,37 @@
-"""Build one deployment's definitions and bind scoped behavior per conversation."""
+"""Typed declarations and ordered contributions from trusted preset plugins."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
-from functools import partial
+from types import MappingProxyType
 
 from langchain_core.tools import BaseTool
+from pydantic import BaseModel
 
-from personal_agent.application.conversation.agent_events import AgentExtension
+from personal_agent.application.conversation.agent_events import (
+    AgentEvents,
+    AgentExtension,
+)
+from personal_agent.application.conversation.contributions import ParentServices
 from personal_agent.application.conversation.control_tools import ControlTool
-from personal_agent.application.conversation.durable_tools import DurableToolPolicy, DurableTools
-from personal_agent.application.conversation.models import DelegatedTurnSource, InteractionTrace
-from personal_agent.application.conversation.ports import ConversationRevisionStore, InteractionToolPort
-from personal_agent.application.conversation.session_tools import SessionTools, SessionToolsFactory, ToolAccess
+from personal_agent.application.conversation.durable_tools import DurableToolPolicy
+from personal_agent.application.conversation.models import (
+    ChildToolScope,
+    InteractionTrace,
+)
+from personal_agent.application.conversation.session_tools import BatchGuard
+from personal_agent.application.conversation.tool_requests import ActionProjection
 from personal_agent.application.conversation.tool_step import (
-    ActionGuide,
-    CurrentToolCapabilities,
     HistoryResourceCheck,
     LocalCapability,
-    ToolGuidance,
-    ToolLoader,
+    ToolDirectory,
     ToolStepHandler,
-    ToolStepHandlers,
 )
-from personal_agent.governance import ToolExecutor
-from personal_agent.governance.registry import ToolDefinitionSource
-from personal_agent.kernel.contracts.tool import ConversationToolProfile, ToolDefinition
+from personal_agent.governance.tool_registry import ToolDefinitionSource, ToolRegistry
+from personal_agent.kernel.contracts.tool import AgentPreset, ToolDefinition
 from personal_agent.kernel.prompt_registry import PromptCatalog
 
-ChildGrant = Callable[[DelegatedTurnSource, str, object], bool]
+ChildGrant = Callable[[ChildToolScope, str, object], bool]
 StepFactory = Callable[[HistoryResourceCheck | None], ToolStepHandler]
 CanAsk = Callable[[InteractionTrace], bool]
 ControlFactory = Callable[[CanAsk], ControlTool]
@@ -38,22 +42,23 @@ class ToolGroup:
     definitions: tuple[BaseTool | ToolDefinition, ...]
     step: ToolStepHandler | StepFactory | None = None
     durable: DurableToolPolicy | None = None
-    guidance: ToolGuidance | None = None
     child_grant: ChildGrant | None = None
     result_reader: bool = False
     inherits_read_only: bool = False
+    actions: ActionProjection | None = None
+    check_batch: BatchGuard | None = None
 
     @property
     def names(self) -> frozenset[str]:
         return frozenset(tool.name for tool in self.definitions)
 
-    def register(self, executor: ToolExecutor) -> None:
+    def register(self, registry: ToolRegistry) -> None:
         if self.durable is not None and self.durable.name not in self.names:
             raise ValueError("持久策略缺少对应的工具定义")
         for definition in self.definitions:
-            executor.register(definition)
+            registry.register(definition)
             if self.result_reader:
-                registered = executor.get_definition(definition.name)
+                registered = registry.get_definition(definition.name)
                 if registered is None or registered.governance.business_effect != "read":
                     raise ValueError("结果轮只允许登记只读操作")
 
@@ -74,94 +79,75 @@ class PluginContribution:
     tools: tuple[ToolGroup, ...] = ()
     local: tuple[LocalOperations, ...] = ()
     controls: tuple[ControlTool | ControlFactory, ...] = ()
-    action_guides: tuple[ActionGuide, ...] = ()
-    extensions: tuple[AgentExtension, ...] = ()
+    hooks: tuple[AgentExtension, ...] = ()
     sources: tuple[ToolDefinitionSource, ...] = ()
+    directory: ToolDirectory | None = None
+    parent: ParentServices = ParentServices()
+
+
+@dataclass(frozen=True, slots=True)
+class InstalledContribution:
+    name: str
+    value: PluginContribution
+
+
+@dataclass(frozen=True, slots=True)
+class Plugin:
+    """Trusted entry point. Dishka resolves typed service and contribution factories."""
+
+    contribute: Callable[..., PluginContribution | Iterator[PluginContribution]] | None = None
+    services: tuple[Callable[..., object], ...] = ()
+    host_services: tuple[Callable[..., object], ...] = ()
+    config: type[BaseModel] | None = None
+    collects: tuple[type, ...] = ()
+    requires: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        if self.config is not None and not (isinstance(self.config, type) and issubclass(self.config, BaseModel)):
+            raise TypeError("插件配置必须声明 Pydantic 模型类型")
+        if not isinstance(self.requires, tuple) or any(not isinstance(name, str) or not name for name in self.requires):
+            raise TypeError("预设依赖须声明为插件名元组")
+        AgentPreset.unique_plugins(self.requires)
+        if any(not isinstance(service, type) for service in self.collects):
+            raise TypeError("插件收集项必须是服务类型")
+        if self.contribute is None and not self.services and not self.host_services:
+            raise ValueError("插件至少需要声明服务或会话贡献")
+        if (self.contribute is not None and not callable(self.contribute)) or not all(
+            map(callable, (*self.services, *self.host_services))
+        ):
+            raise TypeError("插件必须提供可调用的工厂")
 
 
 @dataclass(frozen=True, slots=True)
 class SessionContributions:
-    """Immutable bindings. Dynamic catalogs and caller grants are read again on each step."""
+    """Contributions shared by the loop, tool service and inventory for one preset."""
 
-    tools: InteractionToolPort
-    journal: ConversationRevisionStore
+    binding: AgentPreset
+    installed: Mapping[str, PluginContribution]
     prompts: PromptCatalog
-    behaviors: tuple[ToolGroup, ...]
-    local: tuple[LocalOperations, ...]
-    controls: tuple[ControlTool | ControlFactory, ...]
-    loader: ToolLoader
-    action_guides: tuple[ActionGuide, ...]
+    directory: ToolDirectory | None
+    hooks: tuple[AgentExtension, ...]
+    parent: ParentServices
 
     @classmethod
-    def assemble(cls, plugins: list[PluginContribution], executor: ToolExecutor,
-                 journal: ConversationRevisionStore, prompts: PromptCatalog, loader: ToolLoader) -> "SessionContributions":
-        if any(not isinstance(plugin, PluginContribution) for plugin in plugins):
+    def combine(cls, binding: AgentPreset, contributions: list[InstalledContribution],
+                prompts: PromptCatalog) -> "SessionContributions":
+        installed = {item.name: item.value for item in contributions}
+        plugins = installed.values()
+        if not all(isinstance(plugin, PluginContribution) for plugin in plugins):
             raise TypeError("插件工厂必须返回 PluginContribution")
-        groups = tuple(group for plugin in plugins for group in plugin.tools)
-        local = tuple(item for plugin in plugins for item in plugin.local)
-        if any(not handler.local or not capabilities for handler, capabilities in local):
-            raise ValueError("会话本地操作需要本地处理器和能力声明")
-        for group in groups:
-            group.register(executor)
-        for plugin in plugins:
-            for source in plugin.sources:
-                executor.register_source(source)
-        executor.seal(frozenset(name for handler, _ in local for name in handler.tool_names))
-        return cls(executor, journal, prompts, groups, local,
-                   tuple(control for plugin in plugins for control in plugin.controls), loader,
-                   tuple(guide for plugin in plugins for guide in plugin.action_guides))
-
-    def allows_child(self, source: DelegatedTurnSource, name: str, args: object) -> bool:
-        return any(item.child_grant is not None and name in item.names and item.child_grant(source, name, args)
-                   for item in self.behaviors)
-
-    def for_session(
-        self, profile: ConversationToolProfile, access: ToolAccess | None, *, child: bool
-    ) -> SessionToolsFactory:
-        behaviors = tuple(item for item in self.behaviors if not child or item.child_grant is not None)
-        return partial(
-            self._bind, profile=profile, access=access, behaviors=behaviors, local=() if child else self.local
+        directories = [item.directory for item in plugins if item.directory is not None]
+        if len(directories) > 1:
+            raise ValueError("同一预设只能安装一个工具目录投影")
+        return cls(
+            binding, MappingProxyType(installed), prompts, directories[0] if directories else None,
+            hooks=tuple(hook for plugin in plugins for hook in plugin.hooks),
+            parent=ParentServices.combine(tuple(plugin.parent for plugin in plugins)),
         )
 
-    def _bind(
-        self,
-        current: CurrentToolCapabilities,
-        validate_history: HistoryResourceCheck | None,
-        can_ask: CanAsk,
-        *,
-        profile: ConversationToolProfile,
-        access: ToolAccess | None,
-        behaviors: tuple[ToolGroup, ...],
-        local: tuple[LocalOperations, ...],
-    ) -> SessionTools:
-        handlers: list[ToolStepHandler] = []
-        for item in behaviors:
-            if (handler := item.bind_step(validate_history)) is not None:
-                handlers.append(handler)
-        handlers.extend(handler for handler, _ in local)
-        for factory in self.controls:
-            control = factory(can_ask) if callable(factory) else factory
-            handlers.append(ToolStepHandler(control.key, control=control))
-        guides = tuple(item.guidance for item in behaviors if item.guidance is not None)
-        registry = ToolStepHandlers(
-            tuple(handlers),
-            guides=guides,
-            action_guides=self.action_guides,
-            loader=self.loader,
-            current=current,
-            local_capabilities=tuple(capability for _, group in local for capability in group),
-        )
-        durable = DurableTools(
-            tuple(item.durable for item in behaviors if item.durable is not None), self.journal, self.prompts
-        )
-        inherited = frozenset(name for item in behaviors if item.inherits_read_only for name in item.names)
-        return SessionTools(
-            binding=profile,
-            handlers=registry,
-            port=self.tools,
-            durable=durable,
-            prompts=self.prompts,
-            access=access,
-            inherits_read_only=inherited,
-            result_readers=frozenset(name for item in behaviors if item.result_reader for name in item.names),
-        )
+    @contextmanager
+    def bind_hooks(self, events: AgentEvents) -> Iterator[None]:
+        with ExitStack() as resources:
+            for hook in self.hooks:
+                resources.enter_context(events.bind(hook))
+            yield

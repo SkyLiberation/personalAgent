@@ -323,9 +323,9 @@ $run = ".tmp/dynarev-$case-$(Get-Date -Format yyyyMMdd-HHmmssfff)"
 
 [BrowseComp-Plus 运行说明](../../evals/BrowseComp-Plus/README.md)固定五道公开题、8B 向量、共同 MCP 检索服务和独立评分契约。本 Agent 在该评测进程关闭 Conversation Goal。
 
-### MS-Eval 单题验证
+### MS-Eval 50 题验证
 
-`arxiv-survey-presentation` 通过同一组题内 MCP 工具运行 DeepSeek Harness 和关闭 Goal、Goal Verifier、Answer Verifier 的 personalAgent。两侧独立初始化工作区，产物由上游评分器检查。[准备、预检和运行命令](../../evals/MS-Eval/README.md#运行)
+固定 50 题共用原题和上游评分器。personalAgent 使用动态角色，最多并行 4 题。[移除预算插件复测](../../evals/MS-Eval/README.md#移除预算插件复测)使用独立归档。DeepSeek Harness 使用七种预设，最多并行 3 题。[准备、预检和运行命令](../../evals/MS-Eval/README.md#运行)
 
 ## 正式发布验证
 

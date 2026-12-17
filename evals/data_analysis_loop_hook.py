@@ -19,11 +19,11 @@ from evals.data_analysis_verifier import (
 from personal_agent.application.conversation.agent_events import DecisionExtension
 from personal_agent.application.conversation.session_events import UserMessageEvent
 from personal_agent.capabilities.contracts.model import StructuredModelClient
-from personal_agent.infra.structured_model import build_structured_model_client
+from personal_agent.orchestration.standalone_models import build_structured_model_client
 from personal_agent.kernel.config import Settings
 from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal, ExecutionScope
 from personal_agent.kernel.prompt_registry import PromptCatalog
-from personal_agent.orchestration.conversation_tools import PluginContribution
+from personal_agent.orchestration.conversation_tools import Plugin, PluginContribution
 
 _FEEDBACK = {
     "zh": "数据分析核验意见。请对照原用户要求和工具结果核实这条建议。\n{feedback}",
@@ -63,13 +63,19 @@ class AnalysisLoopHook:
         return self._feedback.get((scope, step), ())
 
 
-def contribute(settings: Settings, prompts: PromptCatalog) -> PluginContribution:
+def analysis_review(settings: Settings, prompts: PromptCatalog) -> AnalysisLoopHook:
     output = Path(os.environ["PERSONAL_AGENT_EVAL_OUTPUT"])
     language = settings.prompt_language
     client = build_structured_model_client(settings.structured, settings.langsmith, prompts=prompts)
     if client is None:
         raise ValueError("Analysis feedback requires a structured model configuration")
-    review = AnalysisLoopHook(output, client, PROMPTS[language], language,
+    return AnalysisLoopHook(output, client, PROMPTS[language], language,
                               compactor=AnalysisHistoryCompactor(client, language))
-    capture = build_capture_observer(output, after_capture=review.consume)
-    return PluginContribution(extensions=(DecisionExtension(consume=capture, feedback=review.feedback),))
+
+
+def contribute(review: AnalysisLoopHook) -> PluginContribution:
+    capture = build_capture_observer(Path(os.environ["PERSONAL_AGENT_EVAL_OUTPUT"]), after_capture=review.consume)
+    return PluginContribution(hooks=(DecisionExtension(consume=capture, feedback=review.feedback),))
+
+
+plugin = Plugin(contribute, services=(analysis_review,))

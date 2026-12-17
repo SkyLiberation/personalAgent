@@ -20,7 +20,7 @@
 
 ## `GET /api/tools`
 
-返回 Web 清单可见工具的名称、描述与 `exposure`，包括 `public_agent`、`scoped_agent` 和 `admin`。注册清单不代表普通 Conversation 的可调用清单；曝光与准入规则见[工具专题](topics/tools.md#注册与曝光)。
+返回默认主预设中 Web 清单可见工具的名称、描述与 `exposure`，包括 `public_agent`、`scoped_agent` 和 `admin`。注册清单不代表普通 Conversation 的可调用清单；曝光与准入规则见[工具专题](topics/tools.md#注册与曝光)。
 
 示例响应：
 
@@ -32,9 +32,23 @@
 
 ---
 
+## `GET /api/capabilities/inventory`
+
+鉴权后读取[部署清单](../src/personal_agent/capabilities/inventory.py)。不带凭据返回 401。此接口不接收会话或预设参数。
+
+| 字段 | 含义 |
+| --- | --- |
+| `installed_plugins` | 先依次列出宿主必装的 `agent`、`agent-loop`、`tools`、`llm`、`system-prompt`、`session-data`、`session-projection`、`session-store`，再依次列出 [`model_plugins`、`tool_plugins` 和 `plugins`](env.md#运行时插件) 中的声明。各组保持配置顺序，名称去重，不包含配置内容。 |
+| `presets[]` | 每个预设的 `id`、角色 `role`（`default`、`root` 或 `child`）、插件名 `plugins`、本地成员声明 `children`、会话工具上限 `tools`、本地注册定义 `local_tools` 与已发现的 MCP 工具名 `mcp_tools`。`external_agents` 列出当前预设选中的已启用外部成员。 |
+| `presets[].contributions[]` | 按预设顺序列出插件名 `name` 及状态 `state`。`services_only` 表示只声明服务，`empty` 表示工厂返回空贡献，`contributed` 表示有会话贡献。`tools` 列出静态和当前已发现的动态工具，`local_operations` 列出会话本地操作。另有控制、Hook、系统区块、指引和动态来源的数量以及 `parent_services` 标记。清单不执行新发现，也不返回插件私有配置。 |
+| `mcp_connectors`、`mcp_sources` | 部署映射、发现情况和来源连接状态。 |
+| `a2a_agents` | 委派网关收集的外部成员声明。禁用时没有可调用的成员资料。 |
+
+注册定义包含可能被会话上限排除的工具。实际会话还会检查身份、授权和本步状态。[工具曝光](topics/tools.md#注册与曝光) · [预设配置](env.md#运行时插件)
+
 ## `POST /api/tools/{name}/execute`
 
-执行指定名称的工具，仍经过 Gateway 与 Policy。Gateway 从请求认证结果取得主体，工具参数按注册契约校验。直接执行接受 `public_agent` 与 `scoped_agent`，管理工具要求管理 Key，普通凭据调用返回 `403`。工作流内部工具由其应用服务调用。
+在默认主预设执行指定名称的工具，仍经过 Gateway 与 Policy。Gateway 从请求认证结果取得主体，工具参数按注册契约校验。直接执行接受 `public_agent` 与 `scoped_agent`，管理工具要求管理 Key，普通凭据调用返回 `403`。工作流内部工具由其应用服务调用。
 
 请求体：
 
@@ -68,7 +82,7 @@
 
 ### `POST /api/conversation/sessions/{session_id}/inputs`
 
-普通首发或续聊提交 `mode: "followup"`、`client_request_id`、本次 `text` 及可选的有序 `input_artifact_refs`。首次创建显式传 `create_session: true`。`plan_mode: true` 或 `/plan <任务>` 让本项在被接纳时进入正式规划。补充当前轮提交 `mode: "steer"`、`target_turn_id`、`client_request_id` 和纯文本。受理完成立即返回 `202`，执行由会话宿主驱动。
+普通首发或续聊提交 `mode: "followup"`、`client_request_id`、本次 `text` 及可选的有序 `input_artifact_refs`。首次创建显式传 `create_session: true`，可同时传 `preset` 选择[主预设](env.md#运行时插件)，省略使用部署的第一个主预设。未知名称、成员预设或续聊时指定预设返回 `422`。原绑定失效后继续提交返回 `409`，已排队但未接入的输入变为 `undelivered` 并注明 `preset_changed`。`plan_mode: true` 或 `/plan <任务>` 让本项在被接纳时进入正式规划。补充当前轮提交 `mode: "steer"`、`target_turn_id`、`client_request_id` 和纯文本。受理完成立即返回 `202`，执行由会话宿主驱动。
 
 回执包括 `sequence`、`mode`、`state`、目标和接入轮次，以及适用的阻塞轮和原因。状态为 `queued`、`bound`、`withdrawn` 或 `undelivered`。同一认证主体和会话以原请求标识及原业务字段重试可查到当前回执；复用标识提交不同字段返回 `409 request_conflict`。补充目标已关闭返回 `409 target_closed`。
 

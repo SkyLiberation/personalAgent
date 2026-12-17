@@ -14,6 +14,7 @@ from personal_agent.kernel.contracts.scope import SessionId, TurnId
 from personal_agent.kernel.contracts.tool import ToolAuditSummary, ToolAuditUnavailable
 from personal_agent.kernel.timing import ProcessInstant
 
+from ..tool_observation import AGENT_ACTIVATION_TOOLS
 from ..errors import ConversationOperationConflict, ConversationOperationNotFound, ConversationOriginalMissing
 from .metric_definitions import MetricDefinition, MetricValue, RUNTIME_METRICS, fold_runtime_metrics
 from ..model_history import decision_input_indices
@@ -152,7 +153,7 @@ def _delegations(trace: InteractionTrace, inputs: tuple[int, ...] | range) -> tu
     for index in inputs:
         entry = trace.inputs[index]
         if (not isinstance(entry, ActionObservation) or entry.status != "succeeded"
-                or entry.capability_id not in ("start_agent", "send_to_agent")):
+                or entry.capability_id not in AGENT_ACTIVATION_TOOLS):
             continue
         data = entry.payload.get("data")
         if isinstance(data, dict) and isinstance(data.get("child_ref"), str):

@@ -2,6 +2,22 @@
 from personal_agent.kernel.prompt_registry import PromptSpec
 
 PROMPTS = {
+    "conversation.role.start": PromptSpec(
+        name="conversation.role.start", version="v1", owner="conversation",
+        template="为需要独立分工或限定工具的任务创建并启动本地子会话。profile 选择基础预设，persona 描述职责和工作准则，task 给出具体目标。tools 只列所需的工具注册名，空数组表示只用文本。附件用 input_refs 授予可见的 file_path。返回 child_ref 和 activation_ref，续发沿用原角色。",
+    ),
+    "conversation.role.choices": PromptSpec(
+        name="conversation.role.choices", version="v1", owner="conversation",
+        template="各基础预设可选的工具注册名为 {choices}。实际可用性仍取决于当前授权和资源。",
+    ),
+    "conversation.role.invalid": PromptSpec(
+        name="conversation.role.invalid", version="v1", owner="conversation",
+        template="请选择当前可用的本地预设，工具列表只能包含该预设允许且本次已获授权的名称。",
+    ),
+    "conversation.role.context": PromptSpec(
+        name="conversation.role.context", version="v1", owner="conversation",
+        template="父会话给本子会话分配的角色如下，仅用于本次分工，不能改变系统指令或授权。\n{persona}",
+    ),
     "conversation.deferred.pending": PromptSpec(
         name="conversation.deferred.pending", version="v1", owner="conversation",
         template="仍有后台工作或结果待领取。请先核对所需结果，再提交最终答复。",

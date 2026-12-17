@@ -22,7 +22,7 @@ from evals.mcp_harness_profile import ModelSettings, OUTPUT_LIMIT
 from evals.Toolathlon.runner import container, postgres_url, product_environment
 from personal_agent.adapters.web.auth import WEB_OWNER_PRINCIPAL
 from personal_agent.adapters.web.routes.conversation import ObservedTurnResponse
-from personal_agent.kernel.config_models import DeferredWorkConfig, ModelCapacityConfig
+from personal_agent.kernel.config_models import DeferredWorkConfig, ModelCapacityConfig, Profile
 from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal
 from .batch import CONVERSATION_WORKER_ACCESS, delivery_fields
 from .mcp_world import local_name, mcp_world
@@ -38,9 +38,9 @@ def environment(out, database, connector, model_env):
         [connector.model_dump(mode="json")], model_env,
     )
     preset = worker_preset({local_name(tool.remote_name) for tool in connector.tools})
+    plugins = tuple(dict.fromkeys((*LEAD.names, *preset.names)))
+    profile = Profile(plugins=plugins, presets=(LEAD, preset), roots=(LEAD.id,))
     config = DeferredWorkConfig(
-        agent_presets=(preset,),
-        agent_preset=preset.id,
         local_agents=True,
         child_tokens=400_000,
         child_steps=16,
@@ -55,7 +55,8 @@ def environment(out, database, connector, model_env):
             update={"max_output_tokens": OUTPUT_LIMIT}
         ).model_dump_json(),
         PERSONAL_AGENT_DEFERRED_WORK=config.model_dump_json(),
-        PERSONAL_AGENT_CONVERSATION_TOOLS=LEAD.model_dump_json(),
+        PERSONAL_AGENT_PROFILE=profile.model_dump_json(),
+        PERSONAL_AGENT_CONVERSATION_TOOLS="{}",
         PERSONAL_AGENT_ANSWER_RESULT="{}",
         PERSONAL_AGENT_PROMPT_LANGUAGE="en",
         PERSONAL_AGENT_INTERACTION_MAX_MODEL_TURNS="64",
@@ -67,7 +68,7 @@ def environment(out, database, connector, model_env):
         PERSONAL_AGENT_SESSION_MODEL_ROUTES="[]",
     )
     write_record(out / "deferred-config.json", config.model_dump(mode="json"))
-    write_record(out / "lead-tools.json", LEAD.model_dump(mode="json"))
+    write_record(out / "profile.json", profile.model_dump(mode="json"))
     return env
 
 

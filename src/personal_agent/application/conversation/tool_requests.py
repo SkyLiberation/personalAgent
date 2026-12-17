@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from copy import deepcopy
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel, ConfigDict
@@ -23,6 +24,35 @@ if TYPE_CHECKING:
 
 DIRECT_BRANCH: ToolBranchKey = "direct.v1"
 ToolRequestCompiler = Callable[[dict[str, Any], PromptCatalog], dict[str, Any]]
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class ActionProjection:
+    """Groups sharing this instance contribute targets to the same model actions."""
+
+    project: Callable[[tuple[EffectiveToolCapability, ...], PromptCatalog],
+                      tuple[dict[str, ModelActionDefinition], tuple[ModelActionDefinition, ...]]]
+    select: Callable[[ModelActionDefinition, dict[str, Any]], tuple[ModelToolBranch, ToolRequestCompiler]]
+    binding_field: str
+
+    def checked(self, targets: tuple[EffectiveToolCapability, ...], prompts: PromptCatalog,
+                repeatable: frozenset[str]) -> tuple[dict[str, ModelActionDefinition], tuple[ModelActionDefinition, ...]]:
+        """A projection may change the wire schema, never the target's dispatch contract."""
+        visible = {tool.name: tool for tool in targets}
+        actions, extra = self.project(targets, prompts)
+        if not actions.keys() <= visible.keys():
+            raise ValueError("工具投影超出本步骤可见范围")
+        for action in (*actions.values(), *extra):
+            if (action.kind != "tool" or action.control is not None or action.target_name not in visible
+                    or not action.tool_branches):
+                raise ValueError("工具投影必须绑定可见操作")
+            for branch in action.tool_branches:
+                target = visible.get(branch.target_name)
+                if target is None or branch != project_tool_branch(
+                    target, key=branch.key, path_roots=branch.path_roots, repeatable=branch.target_name in repeatable,
+                ):
+                    raise ValueError("工具分支与本步骤授权不一致")
+        return actions, extra
 
 
 class WriteArtifactArgs(BaseModel):

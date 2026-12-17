@@ -122,7 +122,8 @@ def run_personal(out: Path, prompt: str, env_file: Path, url: str, token: str, s
             PERSONAL_AGENT_POLICY_DENY_SCOPES="network:read", PERSONAL_AGENT_SESSION_MODEL_ROUTES="[]",
         )
         write_record(out / "identity.json", {"entry": "Conversation Web", "root": root, "model": model.model,
-                     "source_sha256": source_digest(), "limits": limits(), "deferred": config.model_dump(mode="json")})
+                     "source_sha256": source_digest(), "limits": limits(personal=True),
+                     "deferred": config.model_dump(mode="json")})
         try:
             with product(out, env, plugins=("cooperbench",)) as (base, process):
                 if not wait_for_product(base, process, 60):

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from contextlib import ExitStack
 from datetime import UTC, datetime
 from functools import partial
@@ -318,7 +319,7 @@ class WorkspaceChangeService:
                 "revision": trace.revision + 1,
                 "workspace_changes": (*trace.workspace_changes, operation),
                 "model_decisions": trace.decisions_with_tool_intervals(operation.origin, (interval,)),
-                "usage": trace.usage.model_copy(update={"tool_calls": trace.usage.tool_calls + 1}),
+                "usage": trace.usage.after_tool(),
             })
 
         self._journal.update(command.scope, store)
@@ -380,6 +381,19 @@ def finish_workspace_operation(journal: InMemoryInteractionJournal, operation: W
         "outcomes": outcomes, "dispatching": False, "receipt": receipt,
     }))
     return receipt
+
+
+def resume_workspace_changes(trace: InteractionTrace, journal: InMemoryInteractionJournal,
+                             owner: WorkspaceChangeService | None, *,
+                             permitted: Callable[[InteractionTrace], bool]) -> InteractionTrace:
+    for operation in trace.workspace_changes:
+        if operation.decision is not None and operation.receipt is None:
+            if owner is None:
+                settle_unavailable_workspace(journal, operation)
+            else:
+                owner.execute_decision(operation, permitted=permitted(trace))
+            trace = journal.get(trace.turn_id)
+    return trace
 
 
 def settle_unavailable_workspace(journal: InMemoryInteractionJournal, operation: WorkspaceChangeOperation) -> None:

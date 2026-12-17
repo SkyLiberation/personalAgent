@@ -80,6 +80,10 @@ Toolathlon 的应用配置和实际成绩见[最新评测报告](../problems/too
 
 编号 `ABLATION-004`。生产内候选已撤回，删除原专属开关。历史运行继续按原配置身份读取。评测范围现由显式 Hook 参数控制，采集结束后独立核验。[接入与历史证据](../context/data-analysis-verifier.md)
 
+## 实验组 5：MS-Eval 动态角色与预算
+
+编号 `ABLATION-005`。[MS-10](../../evals/MS-Eval/README.md#移除预算插件复测) 在 personalAgent 评测入口选择 Profile。基线保留 `budget`，复测用 `--no-budget` 移除该插件，均保留 `dynamic-role`。按[运行记录](../problems/MS-Eval/README.md)报告有效评分、委派和剩余限制。此参数只影响本套件，不改产品默认装配。
+
 ## 3. Feature 生命周期同步要求
 
 **对应 feature 新增、变更、重命名或移除时，必须在同一变更更新配置及本文所有相关实验组。** 按开关键核对各组的语义、接入状态、比较条件和可执行性。

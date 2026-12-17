@@ -35,7 +35,7 @@ from personal_agent.capabilities.contracts.model import (
     StructuredOutputFailure,
     sealed_context_projection_ref,
 )
-from personal_agent.infra.structured_model import build_structured_model_client
+from personal_agent.orchestration.standalone_models import build_structured_model_client
 from personal_agent.kernel.config import Settings
 from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal, ExecutionScope
 from personal_agent.kernel.prompts import create_prompt_catalog

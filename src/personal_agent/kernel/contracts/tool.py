@@ -12,7 +12,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
-from typing import TYPE_CHECKING, Any, Generic, Literal, TypeVar
+from typing import TYPE_CHECKING, Annotated, Any, Generic, Literal, TypeVar
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, field_validator, model_validator
 
@@ -64,6 +64,14 @@ class ConversationToolProfile(BaseModel):
                 raise ValueError("conversation tool groups must be unique")
         return groups
 
+    def restrict(self, other: "ConversationToolProfile") -> "ConversationToolProfile":
+        groups = self.enabled_groups
+        names = self.allow
+        return ConversationToolProfile(
+            enabled_groups=other.enabled_groups if groups is None else tuple(g for g in groups if other.enables(g)),
+            allow=other.allow if names is None else tuple(n for n in names if other.allows_name(n)),
+        )
+
     def enables(self, group: ConversationToolGroup) -> bool:
         return self.enabled_groups is None or group in self.enabled_groups
 
@@ -78,19 +86,26 @@ class ConversationToolProfile(BaseModel):
         return self.enables(group) and self.allows_name(name)
 
 
+PluginName = Annotated[str, Field(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,79}$")]
+
+
 class AgentPreset(BaseModel):
-    """Deployment-selected, immutable local session composition. No connector secrets."""
+    """Complete, immutable agent binding persisted for dispatch and recovery."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
-    id: str = Field(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,79}$")
-    tools: ConversationToolProfile
+    id: PluginName
+    plugins: tuple[PluginName, ...]
+    children: tuple[PluginName, ...] | None
+    external_agents: tuple[PluginName, ...] | None
+    config_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
+    tools: ConversationToolProfile = Field(default_factory=ConversationToolProfile)
 
-    @field_validator("tools")
+    @field_validator("plugins")
     @classmethod
-    def require_explicit_names(cls, tools: ConversationToolProfile) -> ConversationToolProfile:
-        if tools.allow is None:
-            raise ValueError("a named agent preset requires an explicit tool allow-list")
-        return tools
+    def unique_plugins(cls, names: tuple[str, ...]) -> tuple[str, ...]:
+        if len(set(names)) != len(names):
+            raise ValueError("重复的插件名")
+        return names
 
 
 SideEffectType = Literal[

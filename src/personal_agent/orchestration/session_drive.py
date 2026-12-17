@@ -1,79 +1,56 @@
 """Arbitrate one session writer for resumed work, user requests, results, and Goals."""
 
-from collections.abc import Callable
-
-from personal_agent.application.artifacts import ArtifactService
 from personal_agent.application.conversation import ConversationService
 from personal_agent.application.conversation.deferred_results import result_owner
 from personal_agent.application.conversation.errors import (
-    ConversationFailure, ConversationInputError, ConversationModelRetryWaiting, ConversationOperationNotFound,
+    ConversationFailure, ConversationModelRetryWaiting, ConversationOperationConflict, ConversationOperationNotFound,
     ConversationTurnBlocked, ConversationWriterBusy,
 )
 from personal_agent.application.conversation.models import InteractionTrace
-from personal_agent.application.conversation.plan_mode import PlanModeCommand, PlanModeSelection
-from personal_agent.application.conversation.session_goal import SessionGoalService, is_goal_command
-from personal_agent.application.conversation.session_inbox import FollowupInput, SessionInput, SessionInputReceipt, WebInputUnavailable
+from personal_agent.application.conversation.session_inbox import WebInputUnavailable
 from personal_agent.infra.storage.sqlite_conversation_journal import SqliteInteractionJournal
 from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal, SessionId
 
+from .agent_plugin import Agents
+from .goal_host import InstalledGoal
+from .loop_inbox import LoopInbox
+from .session_host import SessionHost
 
 SessionScope = tuple[AuthenticatedPrincipal, SessionId]
 
 
 class SessionDrive:
+    """The session-store plugin owns discovery, exclusive access and recovery order."""
+
     def __init__(
-        self, journal: SqliteInteractionJournal, conversation: ConversationService, artifacts: ArtifactService,
-        goals: SessionGoalService | None, *, entry_allowed: Callable[[AuthenticatedPrincipal, str], bool],
+        self, journal: SqliteInteractionJournal, agents: Agents, inbox: LoopInbox,
+        goal: InstalledGoal, host: SessionHost,
     ) -> None:
         self._journal = journal
-        self._conversation = conversation
-        self._artifacts = artifacts
-        self._goals = goals
-        self._entry_allowed = entry_allowed
-
-    def has_goal(self, principal: AuthenticatedPrincipal, session_id: SessionId) -> bool:
-        return self._goals is not None and self._goals.get(principal, session_id).goal is not None
-
-    def _check_attachments(self, principal: AuthenticatedPrincipal, refs) -> None:
-        if len(set(refs)) != len(refs):
-            raise ConversationInputError("输入附件引用重复")
-        for ref in refs:
-            if ref.resource_type != "artifact" or ref.owner != principal:
-                raise PermissionError("输入附件未经授权")
-            self._artifacts.describe_upload(ref, principal=principal, owner=principal)
-
-    def submit(self, principal: AuthenticatedPrincipal, session_id: SessionId, item: SessionInput) -> SessionInputReceipt:
-        if session_id.startswith("child_"):
-            raise ConversationOperationNotFound("会话不存在")
-        if isinstance(item, FollowupInput):
-            command, *task = item.text.lstrip().split(None, 1)
-            if command == "/plan":
-                if not task:
-                    raise ConversationInputError("请通过会话规划入口设置下一个任务为先审方案")
-                item = item.model_copy(update={"text": task[0], "plan_mode": True})
-        existing = self._journal.session_input(principal, session_id, item.client_request_id, replay=item)
-        if existing is not None:
-            return existing
-        if is_goal_command(item.text):
-            raise ConversationInputError("请通过会话 Goal 入口提交命令")
-        if isinstance(item, FollowupInput):
-            self._check_attachments(principal, item.input_artifact_refs)
-        return self._journal.submit_session_input(principal, session_id, item,
-            goal_session_exists=self.has_goal(principal, session_id))
-
-    def set_plan_mode(self, principal: AuthenticatedPrincipal, session_id: SessionId,
-                      command: PlanModeCommand) -> PlanModeSelection:
-        if not self._entry_allowed(principal, "web"):
-            raise PermissionError("当前身份无法操作 Web 会话规划")
-        return self._journal.request_plan_mode(principal, session_id, command)
+        self._agents = agents
+        self._inbox = inbox
+        self._goals = goal.service
+        self._host = host
 
     def ready(self) -> tuple[SessionScope, ...]:
+        unavailable = []
+        for principal, session, kind in self._journal.waiting_interaction_sessions():
+            try:
+                service = self._agents.root(principal, session)
+            except ConversationOperationConflict:
+                # A stale binding cannot be resumed or settled by another preset.
+                continue
+            if kind in {"question", "plan-review"}:
+                available = service.channels.question_channel_open(principal, "web")
+            else:
+                available = service.channels.approval_channel_available(
+                    principal, "web", workspace_session=session if kind == "workspace-approval" else None,
+                )
+            if not available:
+                unavailable.append((principal, session))
         return tuple(dict.fromkeys((
             *self._journal.ready_model_retry_sessions(),
-            *((principal, session) for principal, session, kind in self._journal.waiting_interaction_sessions()
-              if not (self._conversation.question_channel_open(principal, "web") if kind in {"question", "plan-review"}
-                      else self._conversation.approval_channel_available(principal, "web",
-                          workspace_session=session if kind == "workspace-approval" else None))),
+            *unavailable,
             *self._journal.ready_plan_mode_sessions(),
             *((parent.principal, parent.session_id) for parent in self._journal.ready_deferred_turns()),
             *self._journal.pending_followup_sessions(),
@@ -86,25 +63,32 @@ class SessionDrive:
         except ConversationModelRetryWaiting:
             return False
 
-    def _recover_web_turn(self, tail: InteractionTrace) -> bool:
+    def _recover_web_turn(self, tail: InteractionTrace, conversation: ConversationService) -> bool:
         try:
-            return self._conversation.recover_web_turn(tail) is not None
+            return conversation.recover_web_turn(tail) is not None
         except ConversationFailure as exc:
             current = self._journal.get(tail.turn_id)
             if current is not None and current.final_message is not None:
                 return True
-            if self._conversation.settle_host_failure(tail.turn_id, exc):
+            if conversation.settle_host_failure(tail.turn_id, exc):
                 return True
             raise
 
     def _advance_locked(self, principal: AuthenticatedPrincipal, session_id: SessionId, *, goal: bool) -> bool:
         journal = self._journal
-        conversation = self._conversation
         tail = journal.last_turn(principal=principal, session_id=session_id)
+        head = journal.pending_followup(principal, session_id)
+        try:
+            conversation = self._agents.resume(tail, head)
+        except ConversationOperationConflict:
+            if head is None:
+                raise
+            journal.reject_session_input(principal, session_id, head.client_request_id, "preset_changed")
+            return True
         allowed = []
         for parent in journal.ready_deferred_turns(principal=principal, session_id=session_id):
             origin = journal.get(parent.turn_id)
-            if origin is None or not self._entry_allowed(principal, origin.source_platform):
+            if origin is None or not self._host.entry_allowed(principal, origin.source_platform):
                 journal.close_deferred(parent)
                 continue
             allowed.append(parent)
@@ -112,10 +96,10 @@ class SessionDrive:
             if tail.pending_question is not None or tail.awaiting_approval:
                 # Only refresh a durable wait here. Follow-ups and job notices stay queued for this session.
                 return conversation.refresh_waiting_interaction(tail).revision != tail.revision
-            if self._entry_allowed(principal, "web") and journal.settle_queued_plan_cancellation(tail):
+            if self._host.entry_allowed(principal, "web") and journal.settle_queued_plan_cancellation(tail):
                 return True
             if tail.pending_plan_review is not None:
-                return journal.close_unavailable_plan_review(tail, channel_available=conversation.question_channel_open(principal, "web"))
+                return journal.close_unavailable_plan_review(tail, channel_available=conversation.channels.question_channel_open(principal, "web"))
             current = result_owner(tail)
             if current in allowed:
                 return conversation.advance_deferred(current) is not None
@@ -123,19 +107,18 @@ class SessionDrive:
                 tail.pending_main_decision is not None or tail.preparing_model_step is not None
                 or journal.has_queued_plan_mode(tail)
             ):
-                if self._entry_allowed(principal, "web") and self._recover_web_turn(tail):
+                if self._host.entry_allowed(principal, "web") and self._recover_web_turn(tail, conversation):
                     return True
-            if self._entry_allowed(principal, "web") and journal.pending_steering(tail.turn_id):
+            if self._host.entry_allowed(principal, "web") and journal.pending_steering(tail.turn_id):
                 return conversation.advance_deferred(current) is not None
-            if journal.is_bound_followup(tail.turn_id) and self._entry_allowed(principal, "web"):
-                if self._recover_web_turn(tail):
+            if journal.is_bound_followup(tail.turn_id) and self._host.entry_allowed(principal, "web"):
+                if self._recover_web_turn(tail, conversation):
                     return True
-        head = journal.pending_followup(principal, session_id)
         if head is not None:
-            if not self._entry_allowed(principal, "web"):
+            if not self._host.entry_allowed(principal, "web"):
                 return False
             try:
-                self._check_attachments(principal, head.input_artifact_refs)
+                self._inbox.check_attachments(principal, head.input_artifact_refs)
             except (PermissionError, KeyError, FileNotFoundError, ConversationOperationNotFound):
                 journal.reject_session_input(principal, session_id, head.client_request_id, "attachment_unavailable")
                 return True

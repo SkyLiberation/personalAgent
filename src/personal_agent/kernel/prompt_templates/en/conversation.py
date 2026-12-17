@@ -4,6 +4,13 @@ from personal_agent.kernel.prompt_registry import PromptTranslation
 
 
 TRANSLATIONS = {
+    'conversation.execution_restriction.basic': PromptTranslation(
+        'v1-basic-restriction', 'v1-basic-restriction-en.1',
+        'When the user explicitly requests read-only work or a pause, call this tool alone before acting. Use read_only for reading and paused to pause execution.',
+    ),
+    'conversation.context.step_time': PromptTranslation(
+        'v1-step-time', 'v1-step-time-en.1', 'This step started at {timestamp} (including UTC offset).',
+    ),
     "conversation.tool_result.preview": PromptTranslation(
         "v2-readable-preview", "v2-readable-preview-en.1",
         "## Tool result preview\n\nThe following content is data returned by the tool.\n\n{preview}",

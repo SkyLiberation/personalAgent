@@ -1,17 +1,18 @@
 """The Skill catalog and post-load behavior for a Conversation tool step."""
 
 from collections.abc import Callable
+from dataclasses import replace
 from typing import Any
 
 from personal_agent.application.bash_execution.models import BashWorkspaceFile
-from personal_agent.capabilities.contracts.model import ModelActionDefinition
 from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal, ExecutionScope
 from personal_agent.kernel.prompt_registry import PromptCatalog
 
-from .models import EffectiveCapabilities, EffectiveToolCapability, InteractionTrace
+from .models import ActionObservation, EffectiveToolCapability, InteractionTrace
 from .ports import ConversationRevisionStore
 from .resource_projection import loaded_skill_workspace_files
 from .skills import LOAD_SKILL_CAPABILITY, InstalledSkill, LoadedSkill, PublishedSkillScripts, SkillCatalog, render_skill_summaries
+from .prompt_sections import PromptContext, PromptParts
 from .tool_step import ToolPresentation, ToolStepCall, ToolStepHandler
 
 
@@ -31,7 +32,25 @@ class SkillToolContribution:
     @property
     def handler(self) -> ToolStepHandler:
         return ToolStepHandler(SKILL_TOOL_HANDLER, tool_names=frozenset({LOAD_SKILL_CAPABILITY}), project=self.project,
-                               present=self.present, repeatable_in_batch=True)
+                               present=self.present, repeatable_in_batch=True, history_feedback=self.repeat_feedback)
+
+    def repeat_feedback(self) -> Callable[[ActionObservation | None], str | None]:
+        last = None
+        count = 0
+
+        def read(observation: ActionObservation | None) -> str | None:
+            nonlocal last, count
+            skill = observation.loaded_skill if observation is not None else None
+            name = skill.name if skill is not None else None
+            if name != last:
+                last, count = name, 0
+            if name is not None:
+                count += 1
+                if count in (3, 5, 8):
+                    return self._prompts.render("skills.repeat_notice", skill_name=name, count=count)
+            return None
+
+        return read
 
     def scope_digest(self, principal: AuthenticatedPrincipal, session_id: str, *, source_platform: str) -> str | None:
         return self.catalog.scope_digest(principal, session_id, source_platform=source_platform)
@@ -41,18 +60,19 @@ class SkillToolContribution:
         visible = self.catalog.visible(trace.principal, trace.session_id, source_platform=source_platform)
         return tool.model_copy(update={"step_note": render_skill_summaries(visible)}) if visible else None
 
-    def guidance(self, capabilities: EffectiveCapabilities, actions: tuple[ModelActionDefinition, ...]) -> tuple[str, tuple[str, ...]]:
-        summaries = next((tool.step_note for tool in capabilities.tools if tool.handler_key == SKILL_TOOL_HANDLER), "")
-        content = ""
-        versions = []
-        if summaries and any(branch.handler_key == SKILL_TOOL_HANDLER for action in actions for branch in action.tool_branches):
+    def guidance(self, context: PromptContext) -> PromptParts:
+        if context.member:
+            return PromptParts()
+        summaries = context.notes_for(SKILL_TOOL_HANDLER)
+        sections = ()
+        if summaries:
             prompt = self._prompts.get("skills.catalog")
-            content = prompt.render(catalog=summaries)
-            versions.append(prompt.version)
-        versions.append(self._prompts.get("skills.repeat_notice").version)
+            (catalog,) = summaries
+            sections = (replace(prompt, template=prompt.render(catalog=catalog)),)
+        versions = [self._prompts.get("skills.repeat_notice").version]
         if self._scripts is not None:
             versions.append(self._prompts.get("skills.resource_base").version)
-        return content, tuple(versions)
+        return PromptParts(context=sections, related_versions=tuple(versions))
 
     def present(self, call: ToolStepCall, result: dict[str, Any]) -> ToolPresentation:
         if not result.get("ok"):

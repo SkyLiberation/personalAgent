@@ -23,6 +23,8 @@ GPT Researcher 是 Conversation 可选择的外部 Agent 执行资源。父 Conv
 
 父级从已准入委派构造 `AgentTask` 和 `DelegationGrant`，以运行引用与 `action_id` 派生稳定提交键。Gateway 的 durable submission 保护重复提交，事实与恢复规则见 [ADR 0004](../adr/0004-durable-agent-submission-and-artifact-reference.md)。
 
+[主预设](../env.md#运行时插件)限定可选成员。受理时固定成员身份、提供方、协议和目标摘要。GPT Researcher 将端点和研究配置计入摘要，排除启用开关、并发上限和超时。派发时复核原绑定，网关在提交及后续远端调用前核对授权与绑定。原目标不可用或预设撤权时，未提交的激活记为受阻，已有提交且无法核实终态的激活记为结果未知。不得把原任务标识交给新目标轮询或取消。[委派恢复](../../src/personal_agent/application/delegation.py) · [提供方校验](../../src/personal_agent/agents/gateway.py)
+
 外部 A2A 激活只接受一次任务，返回句柄后由后台执行侧轮询。达到期限或关闭原任务时，执行侧通过 Gateway 对账或请求停止。父级在下一次安全模型步骤消费有界摘录和原件引用，也可通过 `await_results` 登记等待。[原轮续跑决定](../adr/0064-continuable-agents-and-background-results.md)
 
 能力未装配或不可用时，Application 返回明确反馈。模型的 Agent 选择、Gateway 的授权和实际远端结果分别记录；拒绝后不能由执行器静默替换 provider 或改写子目标。

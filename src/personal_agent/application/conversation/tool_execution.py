@@ -2,37 +2,35 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
-from typing import Any, Literal
 
-from pydantic import JsonValue
-
+from personal_agent.application.artifacts.models import ContentDigest
+from personal_agent.capabilities.events import ToolExecution as Operation
+from personal_agent.capabilities.tool_hooks import (
+    ToolCompletion,
+    ToolInvocation,
+    ToolStages,
+)
 from personal_agent.kernel.contracts.derivation import canonical_digest
-from personal_agent.kernel.contracts.resource import ResourceRef
 from personal_agent.kernel.contracts.scope import ExecutionScope
 from personal_agent.kernel.contracts.tool_origin import ModelToolOrigin
-from personal_agent.kernel.contracts.tool_result import (
-    JSON_TOOL_RESULT,
-    ToolResultContract,
-    ToolResultView,
-)
+from personal_agent.kernel.contracts.tool_result import JSON_TOOL_RESULT
 from personal_agent.kernel.prompt_registry import PromptCatalog
 
 from .artifact_read_tool import offloaded_resources
-from .budget import ConversationBudget
 from .control_tools import (
-    CLARIFICATION_TOOL,
     ControlToolCall,
     ControlToolContext,
     ControlToolResult,
 )
 from .errors import ConversationOperationConflict
-from .mcp_records import begin_mcp_write_dispatch
 from .interaction_views import ApprovalRequest
 from .journal import InMemoryInteractionJournal
 from .mcp_approvals import MCPApprovalOperation, admit_mcp_approval
+from .mcp_records import begin_mcp_write_dispatch
 from .models import (
     OFFLOADED_OUTPUT_REFETCH,
     ActionObservation,
@@ -44,15 +42,17 @@ from .models import (
     ToolCallInterval,
     ToolCallProposal,
     ToolRejection,
+    TurnContextComposition,
 )
-from .ports import InteractionArtifactPort
+from .resource_policy import ResourcePolicy
 from .resource_projection import readable_resource_refs
 from .session_tools import SessionTools
 from .step_settlement import StepSettlement, TurnProgress
-from .todo import TodoSnapshot, TodoVersionRef
-from .tool_results import prepare_tool_result
+from .todo_tools import active_todo_item, todo_for_turn
+from .tool_results import ToolResults
 from .tool_scheduler import ActionResult, dispatch_action_batches
 from .tool_step import ToolPresentation, ToolStepCall
+from .turn_policy import TurnPolicy
 
 
 @dataclass(frozen=True, slots=True)
@@ -67,35 +67,44 @@ class ToolExecution:
     journal: InMemoryInteractionJournal
     settlement: StepSettlement
     tools: SessionTools
-    budget: ConversationBudget
+    stages: ToolStages
+    resources: ResourcePolicy
     prompts: PromptCatalog
-    artifact_port: InteractionArtifactPort | None
-    can_ask: Callable[[InteractionTrace], bool]
+    results: ToolResults
     approval_channel_open: Callable[[InteractionTrace], bool]
-    goal_gate: Callable[[InteractionTrace], Literal["active", "wrapup", "superseded"]]
+    policy: TurnPolicy
 
     def settle_control_tool(
-        self, call: ControlToolCall, trace: InteractionTrace, todo: TodoSnapshot | None,
-        bound_todo: TodoVersionRef | None, *, step_no: int, committed_call_ids: frozenset[str], has_business_calls: bool,
+        self, call: ControlToolCall, trace: InteractionTrace, composition: TurnContextComposition | None,
+        *, step_no: int, committed_call_ids: frozenset[str], has_business_calls: bool,
     ) -> ControlToolResult:
         if call.call_id in committed_call_ids:
             return ControlToolResult(feedback=self._duplicate_call_feedback(call.call_id, action_name=call.name))
         handler = self.tools.handlers.resolve_control(call.handler_key)
-        if call.name == CLARIFICATION_TOOL and not self.can_ask(trace):
-            return ControlToolResult(feedback=DecisionFeedback(action_id=call.call_id, action_name=call.name,
-                reason_code="question_channel_unavailable", message="当前渠道无法接收该问题的答复。"))
         if handler is None:
             return ControlToolResult(feedback=DecisionFeedback(
                 action_id=call.call_id, action_name=call.name, reason_code="capability_missing",
                 message="原步骤声明的会话控制能力已不可用。", disposition="fail_closed",
             ))
-        if not handler.available(trace):
+        if not self.tools.allows(handler.definition.target_name) or not handler.available(trace):
+            if handler.unavailable is not None:
+                return ControlToolResult(feedback=handler.unavailable(call))
             return ControlToolResult(feedback=DecisionFeedback(action_id=call.call_id, action_name=call.name,
                 reason_code="execution_restricted", message=self.prompts.render(
                     "conversation.execution_restriction.active", mode=", ".join(sorted(trace.execution_restrictions)))))
-        effect = handler.settle(call, ControlToolContext(
-            trace=trace, todo=todo, bound_todo=bound_todo, step_no=step_no, has_business_calls=has_business_calls,
-        ))
+        context = ControlToolContext(
+            trace=trace, composition=composition, step_no=step_no, has_business_calls=has_business_calls,
+        )
+        effect = self.stages.invoke(
+            lambda: ToolInvocation(Operation(trace.turn_scope, call.call_id, call.name), "control",
+                                   call.arguments.model_dump_json() if call.arguments is not None else "{}"),
+            lambda: (handler.settle(call, context) if self.tools.allows(handler.definition.target_name)
+                     else ControlToolResult(feedback=DecisionFeedback(
+                         action_id=call.call_id, reason_code="capability_missing", message="控制工具已撤销。"))),
+            lambda reason: ControlToolResult(feedback=DecisionFeedback(
+                action_id=call.call_id, reason_code="execution_restricted", message=reason)),
+            lambda event, outcome: ToolCompletion(event, "rejected" if outcome.feedback else "accepted"),
+        )
         if effect.feedback is not None:
             return replace(effect, feedback=effect.feedback.model_copy(update={"action_name": call.name}))
         return effect
@@ -140,7 +149,7 @@ class ToolExecution:
             if accepted.action_id not in execution_order:
                 execution_order.append(accepted.action_id)
             if not was_observed:
-                usage = usage.model_copy(update={"tool_calls": usage.tool_calls + 1})
+                usage = usage.after_tool()
             self.settlement.append_artifact_sources(run_ref, inputs)
 
             def settle_recovered(latest: InteractionTrace) -> InteractionTrace:
@@ -193,11 +202,15 @@ class ToolExecution:
         return feedback.model_copy(update={"action_name": cls._action_name(action)})
 
     def _dispatch_boundary(self, trace: InteractionTrace, action: ToolCallProposal) -> DecisionFeedback | None:
-        return self.tools.dispatch_feedback(trace, action, self.goal_gate(trace))
+        return self.policy.dispatch_feedback(trace, action) or self.tools.dispatch_feedback(trace, action)
+
+    @staticmethod
+    def dispatch_digests(trace: InteractionTrace, origin: ModelToolOrigin) -> dict[str, ContentDigest]:
+        return {item.action_id: item.request_digest for item in trace.mcp_write_dispatches if item.origin == origin}
 
     def approvals(
         self, trace: InteractionTrace, actions: tuple[ToolCallProposal, ...], origin: ModelToolOrigin,
-        call_count: int, committed: frozenset[str], todo_item: str | None,
+        call_count: int, committed: frozenset[str],
     ) -> Iterator[ApprovalRequest | ApprovalRejection]:
         for action in actions:
             handler = self.tools.handlers.resolve(action.handler_key)
@@ -211,7 +224,7 @@ class ToolExecution:
                         raise PermissionError("当前任务没有可用的审批应答入口。")
                     request = handler.prepare_approval(
                         self._tool_step_call(action, trace, trace.source_platform, origin), trace,
-                        call_count, action.action_id in committed, todo_item)
+                        call_count, action.action_id in committed, active_todo_item(todo_for_turn(trace, self.journal)))
                 except (ValueError, PermissionError, ConversationOperationConflict) as error:
                     feedback = self._name_action_feedback(self._application_operation_feedback(action, error), actions)
                 else:
@@ -228,7 +241,6 @@ class ToolExecution:
         usage: CommittedUsage,
         committed_action_ids: frozenset[str],
         committed_inputs: tuple[InteractionInput, ...],
-        todo_item: str | None,
         pending_intervals: dict[str, ToolCallInterval],
         persist_result: Callable[[ActionResult, ToolCallInterval], None],
         track_dispatch: bool = False,
@@ -236,6 +248,7 @@ class ToolExecution:
         earlier_requests: tuple[ToolCallProposal, ...] = (),
     ) -> tuple[list[ActionResult], MCPApprovalOperation | None]:
         run_ref, source_platform = trace.turn_id, trace.source_platform
+        todo_item = active_todo_item(todo_for_turn(self.journal.get(run_ref), self.journal)) if actions else None
         candidates: dict[str, MCPApprovalOperation] = {}
         denied: dict[str, ActionResult] = {}
 
@@ -295,14 +308,12 @@ class ToolExecution:
             ), duplicate_check_started)
         accepted = [action for action in actions if action.action_id not in denied]
         allocation_started = datetime.now(UTC)
-        runnable, budget_feedback = self.budget.allocate_actions(
-            accepted, usage, prompts=self.prompts, trace=self.journal.get(run_ref),
-        )
-        for feedback in budget_feedback:
+        runnable, rejected_actions = self.resources.allocate(self.journal.get(run_ref), usage, accepted)
+        for feedback in rejected_actions:
             reject(feedback, allocation_started)
         scope = trace.turn_scope
 
-        def accept_group(group: list[ToolCallProposal]) -> dict[str, ToolCallInterval]:
+        def accept_group(group: list[ToolCallProposal], active: tuple[str, ...]) -> dict[str, ToolCallInterval]:
             trace = self.journal.get(run_ref)
             accepted: dict[str, ToolCallInterval] = {}
             direct: list[ToolCallInterval] = []
@@ -326,7 +337,7 @@ class ToolExecution:
                 elif action.action_id not in pending_intervals:
                     direct.append(interval)
                 accepted[action.action_id] = interval
-            batch = (tuple(accepted),) if len(accepted) > 1 else ()
+            batch = ((*active, *accepted),) if accepted and len(active) + len(accepted) > 1 else ()
             if direct or batch:
                 self.journal.update(
                     scope,
@@ -357,7 +368,7 @@ class ToolExecution:
             break
         dispatch_action_batches(
             [item for item in runnable if item.action_id not in denied],
-            limit=self.budget.limits.max_concurrency, prompts=self.prompts,
+            limit=self.resources.parallelism, prompts=self.prompts,
             execute=lambda item: self._execute_one(item, run_ref, origin=origin),
             accept_group=accept_group, settle=settle, reject=reject,
         )
@@ -412,7 +423,8 @@ class ToolExecution:
             if action.handler_key is not None and handler is None:
                 return self._unavailable_tool_handler(action)
             if handler is not None and handler.prepare_approval is not None:
-                return self.budget.action_limit_feedback(action, prompts=self.prompts) if self.budget.tool_calls_exhausted(usage, trace) else self._unavailable_tool_handler(action)
+                _, denied = self.resources.allocate(trace, usage, (action,))
+                return denied[0] if denied else self._unavailable_tool_handler(action)
             recorded_dispatch = next((item for item in trace.mcp_write_dispatches
                                       if item.action_id == action.action_id), None)
             if recorded_dispatch is not None:
@@ -498,28 +510,6 @@ class ToolExecution:
             )
         return None
 
-    def _fit_observation_payload(
-        self,
-        payload: dict[str, Any],
-        *,
-        capability_id: str,
-        execution_scope: ExecutionScope,
-        result_contract: ToolResultContract[Any] = JSON_TOOL_RESULT,
-        fallback_data: dict[str, JsonValue] | None = None,
-        text_prefix: str | None = None,
-    ) -> tuple[dict[str, Any], ToolResultView | None]:
-        def save_original(content: str) -> ResourceRef:
-            if self.artifact_port is None:
-                raise RuntimeError("Tool output storage is unavailable")
-            return self.artifact_port.write_tool_output(
-                execution_scope=execution_scope, capability_id=capability_id, content=content,
-            )
-
-        return prepare_tool_result(
-            payload, contract=result_contract, save_original=save_original,
-            fallback_data=fallback_data, text_prefix=text_prefix,
-        )
-
     def _execute_one(
         self, action: ToolCallProposal, run_ref: str, *, origin: ModelToolOrigin, recovering: bool = False,
     ) -> ActionResult:
@@ -543,7 +533,25 @@ class ToolExecution:
         if action.handler_key is not None and handler is None:
             return ActionResult(action.action_id, self._unavailable_tool_handler(action).before_dispatch())
         if handler is not None and handler.execute is not None:
-            return ActionResult(action.action_id, handler.execute(call))
+            local = self.stages.invoke(
+                lambda: ToolInvocation(Operation(execution_scope, action.action_id, action.tool_name), "local",
+                                       json.dumps(action.arguments, ensure_ascii=False), action.binding),
+                lambda: (handler.execute(call) if self.tools.allows(action.tool_name)
+                         else self._unavailable_tool_handler(action).before_dispatch()),
+                lambda reason: DecisionFeedback(action_id=action.action_id, action_name=action.tool_name,
+                                                reason_code="execution_restricted", message=reason).before_dispatch(),
+                lambda event, output: ToolCompletion(
+                    event, output.status if isinstance(output, ActionObservation) else "rejected", output.model_dump_json(),
+                ),
+            )
+            if isinstance(local, ActionObservation):
+                fitted, _ = self.results.prepare(
+                    local.payload, capability_id=action.tool_name, execution_scope=execution_scope,
+                    contract=JSON_TOOL_RESULT,
+                )
+                if fitted is not local.payload:
+                    local = local.model_copy(update={"payload": fitted})
+            return ActionResult(action.action_id, local)
         request_digest = canonical_digest({"tool_name": action.tool_name, "arguments": action.arguments})
         mcp_write = (
             action.binding.remote_name is not None and not action.read_only
@@ -589,9 +597,9 @@ class ToolExecution:
                         else ToolPresentation(result))
         result = presentation.payload
         succeeded = result.get("ok") is True
-        fitted, result_view = self._fit_observation_payload(
+        fitted, result_view = self.results.prepare(
             result, capability_id=action.tool_name, execution_scope=execution_scope,
-            result_contract=result_contract,
+            contract=result_contract,
             fallback_data=presentation.fallback_data, text_prefix=presentation.text_prefix,
         )
         status = "succeeded" if succeeded else "unknown" if result.get("error_kind") == "unknown" else "failed"

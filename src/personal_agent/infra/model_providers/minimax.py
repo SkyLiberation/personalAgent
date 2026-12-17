@@ -1,8 +1,12 @@
 """MiniMax model-specific thinking and sampling support."""
 
 from personal_agent.capabilities.contracts.model_failure import ProviderFailureReason
-from personal_agent.kernel.model_provider import ChatModelCapabilities, ModelProviderConfigurationError
+from personal_agent.kernel.model_provider import (
+    ChatModelCapabilities,
+    ModelProviderConfigurationError,
+)
 
+from . import ModelAdapter
 from .failure import ProviderError
 from .openai_compatible import ChatParameters, OpenAICompatiblePolicy
 
@@ -32,3 +36,7 @@ class MiniMaxPolicy(OpenAICompatiblePolicy):
         if effort is not None and effort not in efforts:
             raise ModelProviderConfigurationError(f"{request.model} does not support reasoning_effort={effort!r}")
         return ChatModelCapabilities("max_completion_tokens", ("temperature", "top_p"))
+
+
+def minimax_adapter() -> ModelAdapter:
+    return ModelAdapter("minimax", MiniMaxPolicy, minimax_failure)

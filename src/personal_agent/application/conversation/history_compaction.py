@@ -43,7 +43,7 @@ from .history_compaction_source import (
     history_digest, main_decisions, render_history_run, run_source, select_coverage,
     snapshot_json, snapshot_result_positions,
 )
-from .history_tool_pruning import pruning_candidates
+from .history_tool_pruning import ToolResultPruner
 from .analysis_tasks import task_message_indices, task_traces
 
 
@@ -122,10 +122,10 @@ def _digest(value: object) -> str:
 
 def bind_history_context(
     *, journal: InMemoryInteractionJournal, artifacts: InteractionArtifactPort, generate: GenerateContextModel,
-    record_usage: RecordContextUsage, prompts: PromptCatalog,
+    record_usage: RecordContextUsage, prompts: PromptCatalog, pruner: ToolResultPruner | None,
 ) -> ConversationContextHooks:
     plugin = HistoryCompactor(journal=journal, artifacts=artifacts, generate=generate,
-        record_usage=record_usage, prompts=prompts)
+        record_usage=record_usage, prompts=prompts, pruner=pruner)
     return ConversationContextHooks(
         plugins=(plugin,),
         read_history=plugin.read_decision_history,
@@ -140,7 +140,9 @@ class HistoryCompactor:
                  artifacts: InteractionArtifactPort,
                  generate: GenerateContextModel,
                  record_usage: RecordContextUsage,
+                 pruner: ToolResultPruner | None,
                  prompts: PromptCatalog = DEFAULT_PROMPTS) -> None:
+        self.pruner = pruner
         self.journal, self.artifacts = journal, artifacts
         self.generate, self.record_usage = generate, record_usage
         self._prompts = prompts
@@ -155,7 +157,7 @@ class HistoryCompactor:
                 return current.with_capacity(None)
             pressure = history_input_pressure(capacity, current.sources)
             if pressure >= history_pressure_limit(capacity) and attempt == 0:
-                eligible = pruning_candidates(current.sources)
+                eligible = self.pruner.candidates(current.sources) if self.pruner else frozenset()
                 if eligible:
                     pruned = build(history_reader=partial(self.read_decision_history, prune_eligible=eligible))
                     if pruned.candidate_prunes:
@@ -206,7 +208,7 @@ class HistoryCompactor:
         current = build()
         if current.history.activation_digest != rejected_activation:
             return reduced(current)
-        eligible = pruning_candidates(current.sources)
+        eligible = self.pruner.candidates(current.sources) if self.pruner else frozenset()
         if eligible:
             pruned = build(history_reader=partial(self.read_decision_history, prune_eligible=eligible))
             if pruned.candidate_prunes and reduced(pruned) is not None:

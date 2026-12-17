@@ -8,7 +8,7 @@ import os
 
 import httpx
 from jsonschema import Draft202012Validator
-from personal_agent.orchestration.conversation_tools import PluginContribution, ToolGroup
+from personal_agent.orchestration.conversation_tools import Plugin, PluginContribution, ToolGroup
 from personal_agent.kernel.contracts.tool import (
     ToolArtifact,
     ToolBindingIdentity,
@@ -78,3 +78,6 @@ def contribute() -> PluginContribution:
             )
         )
     return PluginContribution(tools=(ToolGroup(tuple(definitions)),))
+
+
+plugin = Plugin(contribute)

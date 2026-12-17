@@ -5,10 +5,11 @@ from pathlib import Path
 import yaml
 
 from personal_agent.application.bash_execution.models import validate_workspace_path
-from personal_agent.application.conversation.skills import InstalledSkill, SkillCatalog, SkillLibrary, SkillScript, SkillSource
+from personal_agent.application.conversation.skills import (
+    InstalledSkill, SkillLibrary, SkillProvider, SkillScript, SkillSource, WebAccount,
+)
 from personal_agent.kernel.config_models import SkillScopesConfig
 from personal_agent.kernel.contracts.derivation import canonical_digest
-from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal
 
 
 BUNDLED_SKILL_ROOT = Path(__file__).resolve().parents[1] / "bundled_skills"
@@ -17,29 +18,24 @@ _MAX_SKILL_SCRIPT_BYTES = 64 * 1024 * 1024
 _SKILL_SUBDIRECTORIES = (Path(".dsh/skills"), Path(".agents/skills"))
 
 
-def load_skill_catalog(
-    bundled: Path | None,
-    *,
-    owner: AuthenticatedPrincipal | None = None,
-    user_home: Path | None = None,
-    scopes: SkillScopesConfig | None = None,
-) -> SkillCatalog:
-    bundled_root = bundled.resolve(strict=True) if bundled is not None else None
-    return SkillCatalog(
-        bundled=SkillLibrary(canonical_digest(str(bundled_root)), load_installed_skills(bundled_root, source="bundled"))
-        if bundled_root is not None else None,
-        owner=owner,
-        user=_load_scoped_library(user_home, source="user") if user_home is not None else None,
-        projects={
-            entry.session_id: _load_scoped_library(entry.root, source="project")
-            for entry in scopes.projects
-        } if scopes is not None else {},
+def load_bundled_skills(root: Path) -> SkillProvider:
+    root = root.resolve(strict=True)
+    library = SkillLibrary(
+        source="bundled", root_digest=canonical_digest(str(root)), skills=load_installed_skills(root, source="bundled"),
     )
+    return SkillProvider((library,))
 
 
-def _load_scoped_library(
-    root: Path, *, source: SkillSource,
-) -> SkillLibrary | None:
+def load_web_skills(account: WebAccount, scopes: SkillScopesConfig) -> SkillProvider:
+    libraries = (
+        _load_scoped_library(account.home, account),
+        *(_load_scoped_library(entry.root, account, entry.session_id) for entry in scopes.projects),
+    )
+    return SkillProvider(tuple(library for library in libraries if library is not None))
+
+
+def _load_scoped_library(root: Path, account: WebAccount, session_id: str | None = None) -> SkillLibrary | None:
+    source: SkillSource = "project" if session_id is not None else "user"
     if not root.is_absolute():
         raise ValueError("Scoped skill roots must be absolute host directories")
     root = root.resolve(strict=True)
@@ -60,7 +56,10 @@ def _load_scoped_library(
             installed.setdefault(skill.name, skill)
     if source == "user" and not installed_directory:
         return None
-    return SkillLibrary(canonical_digest(str(root)), tuple(installed.values()))
+    return SkillLibrary(
+        source=source, root_digest=canonical_digest(str(root)), skills=tuple(installed.values()),
+        owner=account.owner, session_id=session_id,
+    )
 
 
 def load_installed_skills(root: Path, *, source: SkillSource) -> tuple[InstalledSkill, ...]:
