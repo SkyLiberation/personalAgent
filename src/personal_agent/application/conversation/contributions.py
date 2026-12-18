@@ -7,7 +7,6 @@ from dataclasses import dataclass, fields
 from .deferred_runtime import DeferredConversation
 from .execution_profile import Deployment
 from .goal_rounds import GoalRounds
-from .request_hooks import ContextHooksFactory
 from .session_goal import SessionGoalService
 from .skill_tool import SkillToolContribution
 from .workspace_changes import WorkspaceChangeService
@@ -23,7 +22,6 @@ class ParentServices:
     workspace_changes: WorkspaceChangeService | None = None
     deployment: Deployment | None = None
     skill_tools: SkillToolContribution | None = None
-    context_hooks_factory: ContextHooksFactory | None = None
 
     @classmethod
     def combine(cls, contributions: tuple[ParentServices, ...]) -> ParentServices:

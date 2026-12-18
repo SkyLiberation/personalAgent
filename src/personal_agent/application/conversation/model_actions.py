@@ -39,11 +39,11 @@ from .models import (
     EffectiveCapabilities,
     ToolCallProposal,
 )
-from .control_tools import ControlToolCall
-from .tool_requests import ActionProjection, project_tool_action, project_tool_branch
+from personal_agent.plugins.core.tools.control_tools import ControlToolCall
+from personal_agent.plugins.core.tools.requests import ActionProjection, project_tool_action, project_tool_branch
 
 if TYPE_CHECKING:
-    from .tool_step import ToolStep
+    from personal_agent.plugins.core.tools.step import ToolStep
 
 _MODEL_INTEGER_MAX_DIGITS = 18
 _SAFE_FIELD_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,63}$")
@@ -126,19 +126,6 @@ def model_visible_capability_policy(
             if notes:
                 rules.append(prompts.render("conversation.context.tool_policy", action_name=action.name, notes=" · ".join(notes)))
     return "\n".join((prompts.get("conversation.context.declared_tools").template, *rules))
-
-
-def _definition_map(
-    definitions: tuple[ModelActionDefinition, ...],
-) -> dict[str, ModelActionDefinition]:
-    mapping = {definition.name: definition for definition in definitions}
-    if len(mapping) != len(definitions):
-        raise StructuredOutputFailure(
-            "agent_interaction_turn",
-            "model action definitions contain duplicate wire names",
-            reason_code="provider_action_definition_invalid",
-        )
-    return mapping
 
 
 def _payload_failure_code(
@@ -386,9 +373,6 @@ def _wire_payload(
     return payload
 
 
-ControlCallBinder = Callable[[ModelActionDefinition, str, dict[str, Any]], ControlToolCall]
-
-
 @dataclass(frozen=True, slots=True)
 class _InvalidNativeArguments:
     call_id: str
@@ -444,16 +428,15 @@ def decode_model_action_invocations(
     invocations: tuple[ModelActionInvocation | _InvalidNativeArguments, ...],
     step: ToolStep,
     *,
-    prompts: PromptCatalog = DEFAULT_PROMPTS,
     reveal_invalid_action_field_names: bool = False,
-    control_binder: ControlCallBinder | None = None,
 ) -> DecodedToolBatch | AnswerResultInvocation:
     """Validate the envelope once, then bind calls against the original step."""
     if not invocations:
         raise StructuredOutputFailure(
             "agent_interaction_turn", "model returned no action invocation", reason_code="provider_action_missing",
         )
-    by_name = _definition_map(step.definitions)
+    prompts = step.prompts
+    by_name = step.by_name
     if len({call.call_id for call in invocations}) != len(invocations):
         raise StructuredOutputFailure(
             "agent_interaction_turn", "model action invocations contain duplicate call IDs",
@@ -497,7 +480,7 @@ def decode_model_action_invocations(
                 return AnswerResultInvocation(call_id=invocation.call_id,
                     operation=definition.target_name, arguments=payload)
             result, independent = _bind_decoded_call(
-                invocation, definition, payload, step=step, bind_control=control_binder,
+                invocation, definition, payload, step=step,
                 reveal_invalid_action_field_names=reveal_invalid_action_field_names,
             )
             results.append(result)
@@ -536,13 +519,11 @@ def _independent_read_failure(step: ToolStep, definition, invocation, failure: S
 
 def _bind_decoded_call(
     invocation: ModelActionInvocation, definition: ModelActionDefinition, payload: dict[str, Any], *,
-    step: ToolStep, bind_control: ControlCallBinder | None, reveal_invalid_action_field_names: bool,
+    step: ToolStep, reveal_invalid_action_field_names: bool,
 ) -> tuple[ControlToolCall | ToolCallProposal, bool]:
     try:
         if definition.control is not None:
-            if bind_control is None:
-                raise ValueError("Original Conversation control binding is unavailable")
-            return bind_control(definition, invocation.call_id, payload), False
+            return step.bind_control(definition, invocation.call_id, payload), False
         if definition.kind != "tool":
             raise StructuredOutputFailure(
                 "agent_interaction_turn", f"unsupported model action kind {definition.kind!r}",
@@ -571,7 +552,7 @@ def _bind_decoded_call(
             ) from None
         raise _payload_failure(
             action_name=invocation.name, definition=definition, reason=str(exc),
-            field_paths=(owner.binding_field,) if (owner := step.projections.get(definition.target_name)) else (),
+            field_paths=step.binding_fields(definition),
             error_types=("binding",),
         ) from None
 

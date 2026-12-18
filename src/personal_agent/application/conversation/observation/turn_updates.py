@@ -8,7 +8,8 @@ from ..models import InteractionTrace
 from ..plan_mode import PlanChange
 from ..task_identity import task_binding
 from .activity import TurnActivityFacts, activity_changes
-from .session_observation import Change, DeferredChange, TaskTurnPhase, TodoChange, TurnChange, visible_plan_mode
+from personal_agent.plugins.core.session_data.commits import Change, DeferredChange, TaskTurnPhase, TodoChange, TurnChange
+from .session_observation import visible_plan_mode
 from .visible_messages import MessageDraft, MessageSlot, visible_message_drafts
 
 

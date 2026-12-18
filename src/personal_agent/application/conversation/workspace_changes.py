@@ -24,9 +24,9 @@ from .errors import ConversationOperationConflict
 
 if TYPE_CHECKING:
     from .interaction_views import ApprovalRequest
-    from .journal import InMemoryInteractionJournal
+    from personal_agent.plugins.core.session_data.journal import SessionData
     from .models import EffectiveToolCapability, InteractionTrace
-    from .tool_step import ToolStepCall, ToolStepHandler
+    from personal_agent.plugins.core.tools.step import ToolStepCall, ToolStepHandler
 
 WORKSPACE_CHANGES = "prepare_workspace_changes"
 WORKSPACE_CHANGE_HANDLER = "workspace_change.v1"
@@ -190,7 +190,7 @@ def validate_workspace_progress(
 
 class WorkspaceChangeService:
     def tool_handler(self, prompts: PromptCatalog) -> ToolStepHandler:
-        from .tool_step import ToolStepHandler
+        from personal_agent.plugins.core.tools.step import ToolStepHandler
 
         return ToolStepHandler(WORKSPACE_CHANGE_HANDLER, tool_names=frozenset({WORKSPACE_CHANGES}),
                                prepare_approval=partial(self.prepare_tool_call, prompts=prompts), local=True)
@@ -229,7 +229,7 @@ class WorkspaceChangeService:
 
     def __init__(
         self, binding: WorkspaceChangeBinding, port: WorkspaceChangePort,
-        journal: InMemoryInteractionJournal, policies: WorkspacePolicies,
+        journal: SessionData, policies: WorkspacePolicies,
     ) -> None:
         self.binding = binding
         self._port = port
@@ -374,7 +374,7 @@ class WorkspaceChangeService:
         return finish_workspace_operation(self._journal, operation, status, outcomes)
 
 
-def finish_workspace_operation(journal: InMemoryInteractionJournal, operation: WorkspaceChangeOperation,
+def finish_workspace_operation(journal: SessionData, operation: WorkspaceChangeOperation,
                                status: ReceiptStatus, outcomes: tuple[Outcome, ...]) -> WorkspaceChangeReceipt:
     receipt = WorkspaceChangeReceipt(command_digest=operation.command.digest, status=status, outcomes=outcomes)
     persist_workspace_operation(journal, operation.model_copy(update={
@@ -383,7 +383,7 @@ def finish_workspace_operation(journal: InMemoryInteractionJournal, operation: W
     return receipt
 
 
-def resume_workspace_changes(trace: InteractionTrace, journal: InMemoryInteractionJournal,
+def resume_workspace_changes(trace: InteractionTrace, journal: SessionData,
                              owner: WorkspaceChangeService | None, *,
                              permitted: Callable[[InteractionTrace], bool]) -> InteractionTrace:
     for operation in trace.workspace_changes:
@@ -396,7 +396,7 @@ def resume_workspace_changes(trace: InteractionTrace, journal: InMemoryInteracti
     return trace
 
 
-def settle_unavailable_workspace(journal: InMemoryInteractionJournal, operation: WorkspaceChangeOperation) -> None:
+def settle_unavailable_workspace(journal: SessionData, operation: WorkspaceChangeOperation) -> None:
     if operation.decision == "reject":
         finish_workspace_operation(journal, operation, "rejected", ())
         return
@@ -404,7 +404,7 @@ def settle_unavailable_workspace(journal: InMemoryInteractionJournal, operation:
     finish_workspace_operation(journal, operation, status, (*operation.outcomes, status))
 
 
-def persist_workspace_operation(journal: InMemoryInteractionJournal, operation: WorkspaceChangeOperation) -> None:
+def persist_workspace_operation(journal: SessionData, operation: WorkspaceChangeOperation) -> None:
     from .models import ActionObservation
 
     command = operation.command

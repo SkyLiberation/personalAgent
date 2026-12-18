@@ -133,8 +133,6 @@ class LocalAgentResult(_Record):
     summary: str = Field(default="", max_length=24_000)
     resource_refs: tuple[ResourceRef, ...] = ()
     outputs: tuple[DeferredOutput, ...] = ()
-    tokens: int = Field(default=0, ge=0)
-    steps: int = Field(default=0, ge=0)
 
 
 @dataclass(frozen=True, slots=True)
@@ -216,7 +214,6 @@ class ContinuableAgents:
         run_local: Callable[[ChildActivation, Callable[[], bool]], LocalAgentResult | None],
         enqueue: Callable[[CompletionNotice], object],
         reserve: Callable[[ChildActivation], None] | None = None,
-        settle: Callable[[ChildActivation, LocalAgentResult], None] | None = None,
         cancel_local: Callable[[ChildActivation, Literal["cancelled", "timed_out"]], LocalAgentResult | None] | None = None,
         is_parent_closed: Callable[[ParentTaskBinding], bool] | None = None,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
@@ -234,7 +231,6 @@ class ContinuableAgents:
         self._is_parent_closed = is_parent_closed
         self._enqueue = enqueue
         self._reserve = reserve
-        self._settle = settle
         self._clock = clock
         self._max_workers = max_workers
         self._lease_seconds = lease_seconds
@@ -431,8 +427,6 @@ class ContinuableAgents:
         delivered = 0
         for item in self._store.pending_deliveries(limit=32):
             try:
-                if self._settle is not None:
-                    self._settle(item.activation, item.result)
                 self._enqueue(item.notice)
                 self._store.acknowledge_delivery(item.activation.id)
             except Exception:

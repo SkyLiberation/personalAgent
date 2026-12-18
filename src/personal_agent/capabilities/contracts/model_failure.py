@@ -13,6 +13,8 @@ ProviderFailureReason = Literal[
     "rejected", "unknown_result", "transport_error",
 ]
 
+ModelTimeoutKind = Literal["stream_idle", "response", "run"]
+
 ModelRetryStop = Literal[
     "terminal_failure", "retry_budget_exhausted", "retry_delay_exceeds_policy", "deadline_exceeded",
 ]
@@ -73,7 +75,7 @@ class ModelRequestError:
     policy: ModelRetryPolicy
     consumed: int
     limit: int
-    deadline_at: datetime
+    deadline_at: datetime | None
     pending: ModelRetryPlan | None
 
 

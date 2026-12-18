@@ -1,6 +1,6 @@
 # ADR 0093　由 tools 插件统一装配预设工具和批次执行
 
-2026-12-17 接受设计。注册表封存、策略和批次执行的现行决定见 [ADR 0097](0097-tool-runtime.md)。内部重构，部署清单新增固定插件。
+2026-12-17 接受设计。注册表封存、策略和批次执行的现行决定见 [ADR 0097](0097-tool-runtime.md)。会话绑定和步骤恢复的后续调整见 [ADR 0108](0108-tool-steps.md)。内部重构，部署清单新增固定插件。
 
 ## 问题与判据
 
@@ -35,7 +35,7 @@ rg -n 'ToolExecutor\(|SessionTools\(|ToolExecution\(|ToolBatch\(|\.for_session\(
 
 ## 实施状态与验证结果
 
-本次将目录和批次装配集中到 [tools 插件](../../src/personal_agent/orchestration/tools_plugin.py)。[内置声明](../../src/personal_agent/orchestration/plugins.py)发布预设服务，[加载器](../../src/personal_agent/orchestration/plugin_loader.py)在预设组件中装配。[循环](../../src/personal_agent/application/conversation/turn_loop.py)通过 `ToolBatches` 恢复与执行。原 `SessionToolsFactory` 已删除。注册表和策略的后续拆分见 [ADR 0097](0097-tool-runtime.md)。
+本次将目录和批次装配集中到 [tools 插件](../../src/personal_agent/plugins/core/tools/plugin.py)。[内置声明](../../src/personal_agent/plugins/catalog.py)发布预设服务，[加载器](../../src/personal_agent/orchestration/plugin_loader.py)在预设组件中装配。[循环](../../src/personal_agent/plugins/core/agent_loop/turn_loop.py)通过 `ToolBatches` 恢复与执行。原 `SessionToolsFactory` 已删除。注册表和策略的后续拆分见 [ADR 0097](0097-tool-runtime.md)。
 
 | 检查 | 结果 |
 | --- | --- |

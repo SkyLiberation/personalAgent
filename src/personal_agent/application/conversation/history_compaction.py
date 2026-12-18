@@ -1,51 +1,62 @@
 """Conversation-local history selection, immutable export and checkpoint activation."""
+import json
+import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from functools import partial
 from hashlib import sha256
-import json
-import re
 
 from pydantic import ValidationError
 
+from personal_agent.application.artifacts.models import artifact_file_path
 from personal_agent.capabilities.contracts.model import (
     ModelActionDefinition, ModelAssistantMessage, ModelCapacityCheck, ModelCapacityRefused, ModelInvocationUnavailable, StructuredModelRequest,
     StructuredModelResponse, StructuredOutputFailure, sealed_context_projection_ref,
 )
+from personal_agent.kernel.contracts.resource import ResourceRef
 from personal_agent.kernel.contracts.scope import ExecutionScope
 from personal_agent.kernel.prompt_registry import PromptCatalog
 from personal_agent.kernel.prompts import DEFAULT_PROMPTS
-from personal_agent.kernel.contracts.resource import ResourceRef
 
-from personal_agent.application.artifacts.models import artifact_file_path
-from .file_search import GrepFileArguments
+from .analysis_tasks import task_message_indices, task_traces
 from .artifact_sources import input_resource_refs, tool_result_artifact_refs
-from .interaction_projection import ProjectedInteractionInput
 from .context_materialization import FILE_READ_CAPABILITIES, READ_FILE_CAPABILITY, file_read_actions
 from .errors import ConversationFailure, ConversationOperationConflict
+from .file_search import GrepFileArguments
+from .history_compaction_source import (
+    history_digest, main_decisions, render_history_run, run_source, select_coverage,
+    snapshot_json, snapshot_result_positions,
+)
 from .history_fold import HistoryFold, fold_history, step_nodes
 from .history_models import (
     HistoryActivation, HistoryBlockBinding, HistoryCompactionCheckpoint, HistoryNode, HistoryRunCoverage,
     HistorySummary, HistorySummaryLayout, HistoryTurnPosition, InvocationHistoryBinding,
 )
-from .journal import InMemoryInteractionJournal
-from .models import ActionObservation, DecisionFeedback, InteractionTrace, ModelDecisionRecord
-from .ports import InteractionArtifactPort
-from .model_history import (
-    HistoryPromptAddition, LoopHistoryInput, LoopHistoryView, active_history_checkpoint, decision_input_indices, input_identity,
-    history_summary_context, prior_analysis_turns, read_loop_history,
-)
-from .request_hooks import (
-    hookimpl, ConversationContextHooks, DecisionCapacityMeter, GenerateContextModel,
-    LoopDecisionProjection, RecordContextUsage, RequestPreparation, OverflowRecovery,
-)
-from .history_compaction_source import (
-    history_digest, main_decisions, render_history_run, run_source, select_coverage,
-    snapshot_json, snapshot_result_positions,
-)
 from .history_tool_pruning import ToolResultPruner
-from .analysis_tasks import task_message_indices, task_traces
-
+from .interaction_projection import ProjectedInteractionInput
+from .model_history import (
+    HistoryPromptAddition,
+    LoopHistoryInput,
+    LoopHistoryView,
+    active_history_checkpoint,
+    decision_input_indices,
+    history_summary_context,
+    input_identity,
+    prior_analysis_turns,
+    read_loop_history,
+)
+from .models import ActionObservation, DecisionFeedback, InteractionTrace, ModelDecisionRecord
+from .ports import ConversationRevisionStore, InteractionArtifactPort
+from .request_hooks import (
+    ConversationContextHooks,
+    DecisionCapacityMeter,
+    GenerateContextModel,
+    LoopDecisionProjection,
+    OverflowRecovery,
+    RecordContextUsage,
+    RequestPreparation,
+    hookimpl,
+)
 
 # Keep source descriptions small even when a call includes a document body.
 _MAX_SOURCE_ARGUMENT_CHARS = 512
@@ -121,7 +132,7 @@ def _digest(value: object) -> str:
 
 
 def bind_history_context(
-    *, journal: InMemoryInteractionJournal, artifacts: InteractionArtifactPort, generate: GenerateContextModel,
+    *, journal: ConversationRevisionStore, artifacts: InteractionArtifactPort, generate: GenerateContextModel,
     record_usage: RecordContextUsage, prompts: PromptCatalog, pruner: ToolResultPruner | None,
 ) -> ConversationContextHooks:
     plugin = HistoryCompactor(journal=journal, artifacts=artifacts, generate=generate,
@@ -136,7 +147,7 @@ def bind_history_context(
 class HistoryCompactor:
     """The journal owns facts and usage; this collaborator owns only their input view."""
 
-    def __init__(self, *, journal: InMemoryInteractionJournal,
+    def __init__(self, *, journal: ConversationRevisionStore,
                  artifacts: InteractionArtifactPort,
                  generate: GenerateContextModel,
                  record_usage: RecordContextUsage,

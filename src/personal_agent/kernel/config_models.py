@@ -101,12 +101,15 @@ class Profile(_StrictBase):
     model_config = ConfigDict(extra="forbid", frozen=True, hide_input_in_errors=True)
     tool_plugins: tuple[PluginName, ...] = DEFAULT_TOOL_PLUGINS
     model_plugins: tuple[PluginName, ...] = DEFAULT_MODEL_PLUGINS
+    session_persistence: PluginName = "session-persistence-sqlite"
     plugins: tuple[PluginName, ...] = DEFAULT_PLUGINS
     presets: tuple[Preset, ...] = ()
     roots: tuple[PluginName, ...] = ()
 
     @model_validator(mode="after")
     def validate_selections(self):
+        if self.session_persistence in (*CORE_PLUGINS, *self.model_plugins, *self.tool_plugins, *self.plugins):
+            raise ValueError("会话存储插件须由部署独立选择")
         AgentPreset.unique_plugins(self.tool_plugins)
         if set(self.tool_plugins).intersection((*CORE_PLUGINS, *self.model_plugins, *self.plugins)):
             raise ValueError("工具基础插件必须独立装配")
@@ -140,7 +143,8 @@ class Profile(_StrictBase):
     @property
     def installed_plugins(self) -> tuple[PluginName, ...]:
         """Host infrastructure is always installed, independent of preset grants."""
-        return tuple(dict.fromkeys((*CORE_PLUGINS, *self.model_plugins, *self.tool_plugins, *self.plugins)))
+        packages = (*CORE_PLUGINS, *self.model_plugins, *self.tool_plugins, self.session_persistence, *self.plugins)
+        return tuple(dict.fromkeys(packages))
 
     @property
     def compositions(self) -> tuple[Preset, ...]:
@@ -201,7 +205,8 @@ class StructuredConfig(_ModelEndpointConfig):
 
     api_key: str | None = None
     model: str = DEFAULT_GENERATIVE_MODEL
-    timeout_seconds: float = 60.0
+    timeout_seconds: float = Field(default=60.0, gt=0, allow_inf_nan=False)
+    stream_idle_timeout_seconds: float = Field(default=300.0, gt=0, allow_inf_nan=False)
     max_retries: int = 2
     output_transport: Literal["json_schema", "json_object"] = "json_object"
     capacity: ModelCapacityConfig | None = None
@@ -426,10 +431,8 @@ class DeferredWorkConfig(_StrictBase):
     max_result_wakeups: int = Field(default=4, ge=0)
     max_job_workers: int = Field(default=2, ge=1)
     deadline_seconds: int = Field(default=1_200, ge=1)
-    max_active_agents: int = Field(default=2, ge=1)
+    max_active_agents: int = Field(default=8, ge=1)
     max_active_jobs: int = Field(default=2, ge=1)
-    child_tokens: int = Field(default=8_000, ge=1)
-    child_steps: int = Field(default=3, ge=1)
     workspace_dir: Path | None = None
     tool_workspace_root: str = "/workspace"
     # Only deployment-reviewed, exact string arguments that name every affected file.

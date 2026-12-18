@@ -16,7 +16,7 @@ from .models import InteractionTrace
 from .ports import ConversationRevisionStore
 from .records import AcceptedExperimentToolRequest
 from .records.experiment import experiment_records
-from .tool_admission import accepted_tool_request, require_unrestricted_execution
+from personal_agent.plugins.core.tools.admission import accepted_tool_request, require_unrestricted_execution
 
 
 class ExperimentExecutionRecords:

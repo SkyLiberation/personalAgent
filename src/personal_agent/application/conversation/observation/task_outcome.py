@@ -9,8 +9,9 @@ from pydantic import BaseModel, ConfigDict, Field
 from personal_agent.kernel.contracts.background import CompletionStatus, DeferredWorkRef, ParentTaskBinding
 from personal_agent.kernel.contracts.scope import SessionId, TurnId
 
+from personal_agent.plugins.core.session_data.commits import TaskTurnPhase
 from .session_observation import (
-    ObservedTurn, ObservationCursors, ObservationCursorError, TaskTurnPhase, TurnObservationFact,
+    ObservedTurn, ObservationCursors, ObservationCursorError, TurnObservationFact,
 )
 from .visible_messages import VisibleMessage
 

@@ -9,7 +9,7 @@ from typing import Annotated, Any, Callable, Generic, Literal, Protocol, TypedDi
 from uuid import uuid4
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationError, model_serializer, model_validator
-from personal_agent.capabilities.contracts.model_failure import ModelRetryPlan, ModelRetryPolicy, ModelRetryStop, ProviderFailure
+from personal_agent.capabilities.contracts.model_failure import ModelRetryPlan, ModelRetryPolicy, ModelRetryStop, ModelTimeoutKind, ProviderFailure
 
 from personal_agent.capabilities.contracts.model_usage import ModelUsageSample, summarize_model_usage
 from personal_agent.kernel.config_models import ModelCapacityConfig
@@ -499,7 +499,7 @@ ModelDecodeStatus = Literal["pending", "decoded", "invalid", "error"]
 
 
 class ModelAttemptRecord(BaseModel):
-    """Facts observed for one local dispatch. A deadline only ends the caller's wait."""
+    """One physical dispatch. A caller timeout closes the attempt to further results."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
     attempt_id: str = Field(pattern=r"^[0-9a-f]{32}$")
@@ -510,9 +510,8 @@ class ModelAttemptRecord(BaseModel):
                                            description="SHA-256 of the canonical outbound JSON body")
     protocol_repair_no: int | None = Field(default=None, ge=0)
     retry_of_attempt_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
-    retry_deadline_at: AwareDatetime | None = None
+    caller_timeout_kind: ModelTimeoutKind | None = None
     caller_timed_out: bool = False
-    caller_timed_out_at: AwareDatetime | None = None
     caller_deadline_ms: AttemptMilliseconds | None = None
     failure: ProviderFailure | None = None
     original_write_failed: bool = False
@@ -530,6 +529,11 @@ class ModelAttemptRecord(BaseModel):
 
     @model_validator(mode="after")
     def _validate_attempt_evidence(self):
+        if self.caller_timed_out != (self.caller_timeout_kind is not None):
+            raise ValueError("a caller timeout requires its cause")
+        if self.caller_timed_out and (self.caller_deadline_ms is None or self.failure is None
+                                      or self.failure.reason != "timeout"):
+            raise ValueError("a caller timeout requires the elapsed deadline and timeout failure")
         if self.retry_of_attempt_id == self.attempt_id:
             raise ValueError("a transport retry cannot continue itself")
         if self.failure is not None:
@@ -543,7 +547,8 @@ class ModelAttemptRecord(BaseModel):
         """Combine independent positive observations without replacing a settled fact."""
         if observation.attempt_id != self.attempt_id:
             raise ValueError("model attempt identity mismatch")
-        update = observation.model_dump(exclude_none=True)
+        # Only top-level None means unobserved. Nested contracts can require explicit nulls.
+        update = {name: value for name, value in observation.model_dump().items() if value is not None}
         for name, value in update.items():
             previous = getattr(self, name)
             if name in ("dispatched", "caller_timed_out", "original_write_failed"):
@@ -1083,14 +1088,12 @@ class PreparedModelCall(StructuredModelClient, Protocol):
 
 
 class ModelCatalog(Protocol):
-    def default_selection(self, principal: AuthenticatedPrincipal) -> ModelSelection: ...
+    def default_selection(self) -> ModelSelection: ...
 
     def list_models(self, principal: AuthenticatedPrincipal) -> tuple[ModelRouteOption, ...]: ...
 
     def resolve_model_info(self, selection: ModelSelection, *, principal: AuthenticatedPrincipal) -> ModelInfo: ...
 
-
-class ModelRuntime(ModelCatalog, Protocol):
     def list_providers(self, principal: AuthenticatedPrincipal) -> tuple[str, ...]: ...
 
     def refresh(self) -> None: ...
@@ -1098,9 +1101,14 @@ class ModelRuntime(ModelCatalog, Protocol):
     @property
     def has_fixed_model(self) -> bool: ...
 
-    def prepare_fixed(self) -> PreparedModelCall: ...
-
     def transport_identity(self, selection: ModelSelection, *, principal: AuthenticatedPrincipal) -> str: ...
+
+
+class ModelRuntime(Protocol):
+    @property
+    def catalog(self) -> ModelCatalog: ...
+
+    def prepare_fixed(self) -> PreparedModelCall: ...
 
     def prepare_call(self, selection: ModelSelection, *, principal: AuthenticatedPrincipal,
                 expected_transport_id: str | None = None) -> PreparedModelCall: ...

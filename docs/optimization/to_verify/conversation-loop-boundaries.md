@@ -164,7 +164,7 @@ Harness 的 LongDS 启动器在容器启动前固定每题文件和技能目录�
 
 | 组件与落点 | 职责、输入与消费者 |
 | --- | --- |
-| **Conversation Journal**，现有 `journal.py` 和 `SqliteInteractionJournal` | 持有 Session、Turn、修订提交及前驱读取。提供 `get`、按指定 Turn 修订读取冻结前驱、按会话读取已提交轮次，以及以 `ExecutionScope` 绑定的 `update`。继续负责身份、修订冲突、提交顺序及补充队列的原子消费。SQLite 适配器拥有事务和编解码。业务组件提交 typed 事实，Goal、Plan、执行回执与原件的业务所有者沿各自入口写入。 |
+| **会话修订**，[SessionData 和 SQLite 后端](../../adr/0103-session-data.md) | 持有 Session、Turn、修订提交及前驱读取。提供 `get`、按指定 Turn 修订读取冻结前驱、按会话读取已提交轮次，以及以 `ExecutionScope` 绑定的 `update`。继续负责身份、修订冲突、提交顺序及补充队列的原子消费。SQLite 适配器拥有事务和编解码。业务组件提交 typed 事实，Goal、Plan、执行回执与原件的业务所有者沿各自入口写入。 |
 | **任务历史与资源投影**，扩展 `analysis_tasks.py`，新增 `resource_projection.py` | 现有任务历史模块从 `InteractionTrace` 与冻结前驱选择本任务适用的轮次。资源投影根据这份轮次集合与当前修订，生成 `ResourceRef`、`BashWorkspaceFile` 和已加载脚本引用。Conversation 的读搜、技能加载、Bash 预审及准入使用同一套规则。Artifact 服务校验并保存字节，Bash 后端执行实际挂载。 |
 | **工具准入与执行记录**，[工具准入](../../../src/personal_agent/application/conversation/tool_admission.py)与[受理记录](../../../src/personal_agent/application/conversation/records/) | 各工具策略构造类型化请求。`accept_tool_request` 在原 `update` 回调核对作用域、原决定和接手区间，调用策略冻结输入并提交 `AcceptedToolRequest`。[装配决定](../../adr/0083-tool-contributions.md)。[各工具的独立写入口](../../adr/0086-capability-records.md)分别提供 `BashJournalPort` 与 `ExperimentJournalPort` 的实现，用原动作和请求摘要读写 Command、执行事实和 Receipt。MCP 写入登记由 Conversation 的 MCP 派发链调用其专用写入口。用量和执行额度推导迁入现有 `ConversationBudget`，按同一分析许可读取会话内已提交的消耗及未决预占。 |
 | **模型调用记录**，新增 `model_invocations.py` | `ConversationModelInvocations` 把请求与响应绑定到当前 Step，登记解码与用量，并恢复未消费响应。文件适配器沿用现有路径，Journal 提交 typed 引用。主模型入口和原轮恢复消费同一个组件，模型 Port 负责实际发送和传输重试。 |

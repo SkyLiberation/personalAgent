@@ -2,7 +2,7 @@
 
 from personal_agent.application.bash_execution.models import BashJobStatus
 
-from ..tool_step import ToolPresentation, ToolStepHandler
+from personal_agent.plugins.core.tools.step import ToolPresentation, ToolStepHandler
 
 
 def _present_job_output(_call, result: dict) -> ToolPresentation:

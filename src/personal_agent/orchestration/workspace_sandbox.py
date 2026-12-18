@@ -3,23 +3,49 @@
 from contextlib import contextmanager
 from pathlib import Path
 
-from personal_agent.application.conversation.bash_authorization import require_bash_authorization
+from personal_agent.application.conversation.bash_authorization import (
+    require_bash_authorization,
+)
 from personal_agent.application.conversation.errors import ConversationWriterBusy
-from personal_agent.application.conversation.workspace_records import task_workspace_access
-from personal_agent.application.conversation.journal_lock import exclusive_run_lock
-from personal_agent.application.conversation.models import DelegatedTurnSource, InteractionTrace
-from personal_agent.application.conversation.resource_projection import bash_workspace_files
-from personal_agent.application.workspace.files import WorkspaceDirectory, WorkspaceFileTarget
-from personal_agent.application.workspace.sandbox import EffectiveSandboxPolicy, SandboxBusy, WorkspaceBinding, WorkspacePolicies
-from personal_agent.infra.storage.sqlite_conversation_journal import SqliteInteractionJournal
-from personal_agent.infra.workspace.deployment import WorkspaceDeployment, load_workspace_deployment
+from personal_agent.application.conversation.models import (
+    DelegatedTurnSource,
+    InteractionTrace,
+)
+from personal_agent.application.conversation.resource_projection import (
+    bash_workspace_files,
+)
+from personal_agent.application.conversation.workspace_records import (
+    task_workspace_access,
+)
+from personal_agent.application.workspace.files import (
+    WorkspaceDirectory,
+    WorkspaceFileTarget,
+)
+from personal_agent.application.workspace.sandbox import (
+    EffectiveSandboxPolicy,
+    SandboxBusy,
+    SandboxSelectionStore,
+    WorkspaceBinding,
+    WorkspacePolicies,
+)
+from personal_agent.infra.workspace.deployment import (
+    WorkspaceDeployment,
+    load_workspace_deployment,
+)
 from personal_agent.infra.workspace.directories import LocalWorkspaceDirectories
 from personal_agent.kernel.contracts.derivation import canonical_digest
-from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal, ExecutionScope, SessionId
+from personal_agent.kernel.contracts.scope import (
+    AuthenticatedPrincipal,
+    ExecutionScope,
+    SessionId,
+)
+from personal_agent.plugins.core.session_data.journal import ReadonlySessionData
+from personal_agent.plugins.core.session_data.journal_lock import exclusive_run_lock
 
 
 class WorkspaceSandbox:
-    def __init__(self, data_dir: Path, deployment_path: Path | None, journal: SqliteInteractionJournal) -> None:
+    def __init__(self, data_dir: Path, deployment_path: Path | None, journal: ReadonlySessionData,
+                 selections: SandboxSelectionStore) -> None:
         self._journal = journal
         self.deployment = load_workspace_deployment(deployment_path) if deployment_path else WorkspaceDeployment()
         self.bash_authorization = self.deployment.bash_authorization()
@@ -39,7 +65,7 @@ class WorkspaceSandbox:
                 raise SandboxBusy("会话仍有沙箱操作正在执行") from error
 
         self.policies = WorkspacePolicies(
-            self.deployment.bindings, journal.session_sandbox_store(), session_fence, self.directories.identity,
+            self.deployment.bindings, selections, session_fence, self.directories.identity,
             bash_owner=self._bash_workspace_owner,
         )
 

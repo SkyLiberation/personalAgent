@@ -26,6 +26,7 @@ ProviderFailureRule = Callable[[ProviderError], ProviderFailureReason | None]
 _CONTEXT_CODES = {"context_length_exceeded", "context_window_exceeded", "context_overflow", "input_too_long"}
 _CONTEXT_MESSAGE = re.compile(
     r"maximum context length is \d+ tokens|context (?:window|length)(?: limit)? (?:was )?exceeded"
+    r"|\bcontext (?:window|length) exceeds (?:the )?limit\b"
     r"|exceeds (?:the |its )?(?:maximum )?(?:model )?context (?:window|length)(?: limit)?"
     r"|(?:request|prompt|input|messages?) (?:is |are )?too (?:large|long) for "
     r"(?:(?:this|the) )?(?:model(?:'s)? )?context window",

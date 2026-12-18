@@ -10,7 +10,7 @@ from personal_agent.kernel.contracts.scope import ExecutionScope, TurnId
 from personal_agent.kernel.prompt_registry import PromptCatalog
 
 from .analysis_tasks import TaskHistorySource
-from .control_tools import ControlTool, ControlToolCall, ControlToolContext, ControlToolResult, control_definition
+from personal_agent.plugins.core.tools.control_tools import ControlTool, ControlToolCall, ControlToolContext, ControlToolResult, control_definition
 from .history_models import HistoryNode
 from .models import DecisionFeedback, InteractionTrace, ModelCallDisposition
 from .ports import InteractionArtifactPort

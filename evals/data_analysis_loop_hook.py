@@ -16,14 +16,14 @@ from evals.data_analysis_verifier import (
 from evals.data_analysis_verifier import (
     build_observer as build_capture_observer,
 )
-from personal_agent.application.conversation.agent_events import DecisionExtension
+from personal_agent.plugins.core.agent.events import DecisionExtension
 from personal_agent.application.conversation.session_events import UserMessageEvent
 from personal_agent.capabilities.contracts.model import StructuredModelClient
 from personal_agent.orchestration.standalone_models import build_structured_model_client
 from personal_agent.kernel.config import Settings
 from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal, ExecutionScope
 from personal_agent.kernel.prompt_registry import PromptCatalog
-from personal_agent.orchestration.conversation_tools import Plugin, PluginContribution
+from personal_agent.orchestration.plugin_api import Plugin, PluginContribution
 
 _FEEDBACK = {
     "zh": "数据分析核验意见。请对照原用户要求和工具结果核实这条建议。\n{feedback}",

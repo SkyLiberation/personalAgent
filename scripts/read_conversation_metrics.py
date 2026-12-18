@@ -5,7 +5,7 @@ from functools import partial
 from pathlib import Path
 
 from personal_agent.application.conversation.errors import ConversationOperationConflict
-from personal_agent.application.conversation.model_invocations import read_model_request, read_model_response
+from personal_agent.plugins.core.session_data.model_invocations import read_model_request, read_model_response
 from personal_agent.application.conversation.models import InteractionTrace
 from personal_agent.application.conversation.observation.runtime_metrics import (
     TurnMetricsView, project_session_metrics, project_turn_metrics, read_turn_metrics,

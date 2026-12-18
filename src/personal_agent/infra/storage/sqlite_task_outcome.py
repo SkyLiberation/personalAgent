@@ -5,20 +5,19 @@ from contextlib import closing
 from functools import cache
 import sqlite3
 
-from pydantic import TypeAdapter
-
 from personal_agent.application.conversation.deferred_results import DeferredTurnState
 from personal_agent.application.conversation.errors import ConversationOperationConflict, ConversationOperationNotFound
 from personal_agent.application.conversation.models import InteractionTrace
-from personal_agent.application.conversation.observation.session_observation import (
-    Change, DeferredChange, InputChange, TurnChange, TurnObservationFact,
+from personal_agent.plugins.core.session_data.commits import (
+    Change, DeferredChange, InputChange, TurnChange, public_change,
 )
+from personal_agent.application.conversation.observation.session_observation import TurnObservationFact
 from personal_agent.application.conversation.observation.task_outcome import (
     TaskMessage, TaskOutcomeRead, TaskPagePosition, TaskRequest, TaskSource, TaskSupplement, TaskTurnFact,
     TaskWatermarkExpired, TaskWork,
 )
 from personal_agent.kernel.contracts.background import ParentTaskBinding
-from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal, SessionId, TurnId
+from personal_agent.kernel.contracts.scope import TurnId
 
 from .sqlite_session_inbox import scope_key
 from . import sqlite_turn_messages
@@ -45,8 +44,6 @@ _JOIN_COMMIT = """
 JOIN session_change c ON c.tenant_id=i.tenant_id AND c.user_id=i.user_id
     AND c.session_id=i.session_id AND c.seq=i.seq
 """
-_CHANGE = TypeAdapter(Change)
-_COMMIT_ITEMS = TypeAdapter(tuple[Change, ...])
 Scope = tuple[str, str, str]
 
 
@@ -87,20 +84,6 @@ class SqliteTaskOutcomeReader:
         self._read_revision = read_revision
         self._read_deferred = read_deferred
 
-    def rebuild_index(self, principal: AuthenticatedPrincipal, session_id: SessionId) -> None:
-        """Regenerate only derived references from retained session commits."""
-        scope = scope_key(principal, session_id)
-        with closing(self._connect()) as db, db:
-            db.execute("BEGIN IMMEDIATE")
-            db.execute(f"DELETE FROM session_task_item WHERE {_SESSION_SCOPE}", scope)
-            db.execute(f"DELETE FROM session_turn_message WHERE {_SESSION_SCOPE}", scope)
-            with closing(db.execute(f"""SELECT seq, items FROM session_change
-                WHERE {_SESSION_SCOPE} ORDER BY seq""", scope)) as commits:
-                for seq, raw in commits:
-                    items = _COMMIT_ITEMS.validate_json(raw)
-                    sqlite_turn_messages.index_commit(db, scope, seq, items)
-                    index_commit(db, scope, seq, items)
-
     def read(self, task: ParentTaskBinding, *, watermark: int | None, after: TaskPagePosition | None,
              limit: int) -> TaskOutcomeRead:
         scope = scope_key(task.principal, task.session_id)
@@ -123,7 +106,7 @@ class SqliteTaskOutcomeReader:
                 WHERE {_TASK_SCOPE} AND i.seq<=? AND (i.seq, i.ordinal, i.item_no)>(?, ?, ?)
                 ORDER BY i.seq, i.ordinal, i.item_no LIMIT ?""", (*scope, task.turn_id, watermark, *position, limit + 1)).fetchall()
             resolve = _TaskFacts(db, task, self._read_revision, self._read_deferred)
-            entries = tuple(resolve.entry(seq, ordinal, item_no, _CHANGE.validate_json(raw))
+            entries = tuple(resolve.entry(seq, ordinal, item_no, public_change(raw))
                             for seq, ordinal, item_no, raw in rows[:limit])
             return TaskOutcomeRead(watermark, request, entries, has_more=len(rows) > limit)
 

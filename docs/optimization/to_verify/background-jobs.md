@@ -104,7 +104,7 @@ flowchart TD
 | Application，`application/bash_execution` | 作业用例拥有提交、排队、派发、取消意图、执行结果版本及待交付版本。冻结命令引用原授权、资源、输出上限和截止时间。 | 从 `BashBackgroundJobs` 分出“推进一次执行”和“转发一个已结算版本”。只依赖窄端口。Bash 无须读取 Turn 是否有最终回复，也不调用 LLM。 |
 | Application，`application/conversation` | `deferred_journal` 拥有结果收件、绑定 Step、等待和回报处置；Conversation 拥有普通收尾、结果轮首步及其交付。 | 内部 `receive_result(notice)`、`bind_for_step`、`start_result_turn` 与用户的 `steer/followup` 共用开轮仲裁。结果原件仍由作业提供。用户输入 API 不接受伪造的内部来源。 |
 | Infra，`infra/bash_execution`、`infra/storage` | 原生后端实际启动／停止受限进程并取得退出证据。作业 SQLite 存冻结命令定位、运行状态和结果版本；Conversation SQLite 存接收、消费及 Turn 修订。 | 适配器实现 Application 的端口。跨库使用持久投递与幂等确认，两边各自提交本库事务。 |
-| Orchestration，`runtime.py`、`deferred_host.py` 与会话驱动 | 按配置装配生产者、扫描器、有限执行 Worker、结果转发器与唯一的会话执行者。 | 作业 Worker 不持有会话写锁。宿主只唤醒和协调，结果路由规则在 Application 中。子 Agent 原有 Host 继续推进激活，不通过 Bash 端口执行。 |
+| Orchestration，`runtime.py`、`loop_scheduler.py` 与会话驱动 | 按配置装配生产者、扫描器、有限执行 Worker、结果转发器与唯一的会话执行者。 | 作业 Worker 不持有会话写锁。宿主只唤醒和协调，结果路由规则在 Application 中。子 Agent 原有 Host 继续推进激活，不通过 Bash 端口执行。 |
 
 **身份需要分三层。** `job_id` 使用冻结 Command 的稳定标识，`origin_turn_id` 永久指向发起轮，`consumer_turn_id` 在真正接入时才确定。主体、源 Session、原任务预算和截止时间来自运行时。查询、取消及输出读取验证主体、会话和当前授权。结果轮以可信内部来源关联明确的作业引用和原任务，继承剩余额度。模型提供的 ID 只用于查找，不能用来扩大授权。
 
@@ -167,7 +167,7 @@ flowchart TD
 
 1. **启动决策与作业生命周期（J1、J5、J6）。** 先用 V7 记录当前模型看到的 Schema、实际选择与用户结果。若已经满足该契约，保留生效提示，仅随工具改名更新引用。若确认最早偏差是误把用户点名后台当成前提，按第 3.1 节修改两处提示，在相同工具与预算下复核。执行层复用 `BashExecutionService`、`BashExecutionRecords`、原生执行端口、冻结 Command 和 Artifact。拆开 `BashBackgroundJobs` 内同步串行的扫描、执行与转发，删除以正常 Turn 收尾作为 Bash 停止依据的分支。模型工具以 `job_list/job_output/job_kill` 替换 `job_status/cancel_job`，同步工厂、提示、观测名称和评测调用方。[工具工厂](../../../src/personal_agent/tools/bash.py) · [执行记录](../../../src/personal_agent/application/conversation/bash_records.py)
 2. **原轮等待与消费（J1、J2、J5）。** 扩展 `await_results` 的等待期限，复用等待状态、`steer` 提前让出及原 Step 恢复。替换 Bash 的 `settle_work → enqueue` 为一个 Journal 接收事务，对齐模型工具回执与自动通知消费。拆掉普通终答对所有活跃 Bash 的一刀切检查，事务收尾仍复查同轮待领通知。子激活的现有验收保持独立。[等待工具](../../../src/personal_agent/application/conversation/deferred_controls.py) · [上下文投影](../../../src/personal_agent/application/conversation/deferred_runtime.py)
-3. **宿主结果轮（J3、J4、J5）。** 接入会话收件箱候选的单写者和开轮事务，在内部端口增加来源与路由。`DeferredHost` 负责发现后台就绪并发信号，会话驱动拥有唯一的原轮恢复／新轮开立决定。移除针对 Bash 的“最终消息一律晚到”、只可 `resume_parent` 的路径和对外 HTTP 连接的依赖。工作树已在 `SessionDrive` 和 SQLite Journal 中实现共同仲裁。统一用户写入口与通用插件被动注入的后续设计见会话收件箱第 6 节。Web 历史按原／结果轮显示关联，从新浏览器可重读。[宿主](../../../src/personal_agent/orchestration/deferred_host.py) · [用户收件箱设计](session-input-inbox.md)
+3. **宿主结果轮（J3、J4、J5）。** 接入会话收件箱候选的单写者和开轮事务，在内部端口增加来源与路由。`LoopScheduler` 负责发现后台就绪并发信号，会话驱动拥有唯一的原轮恢复／新轮开立决定。移除针对 Bash 的“最终消息一律晚到”、只可 `resume_parent` 的路径和对外 HTTP 连接的依赖。工作树已在 `SessionDrive` 和 SQLite Journal 中实现共同仲裁。统一用户写入口与通用插件被动注入的后续设计见会话收件箱第 6 节。Web 历史按原／结果轮显示关联，从新浏览器可重读。[宿主](../../../src/personal_agent/orchestration/loop_scheduler.py) · [用户收件箱设计](session-input-inbox.md)
 4. **切换与固化。** 新代码、新数据库与同版客户端一起部署，不建立旧协议读取、数据回填或双写。撤回使用原版本及其独立数据目录。验收后更新[现行 ADR 0064](../../adr/0064-continuable-agents-and-background-results.md)、[架构代码地图](../../architecture/code-map.md)和[Runtime 专题](../../topics/runtime.md)。
 
 ## 8. 可执行验收
@@ -202,7 +202,7 @@ flowchart TD
 
 以下是采用同源消费前的互斥候选及相关场景记录。该候选用实际 `create_goal`、作业回执及用户轮输入验证了双向登记拒绝、版本去重、队首先于结果轮和静默无自动候选。各项结果归各自快照。[历史回放脚本](../../../.tmp/bg_evidence/replay_owner_transaction.py) · [实跑代码指纹](../../../.tmp/bg_evidence/target-owner-fence-qualified-source.sha256)
 
-**额度耗尽后的宿主扫描。** 用同一原轮和真实完成回执，把可用模型 token 设为零，在原截止时间窗口内连续查询两次。两次 `ready_deferred_turns()` 都返回该原任务，两次 `JobResultTurns.prepare()` 都拒绝开轮。额度保护生效，宿主仍可能反复取出无法推进的会话。可在原任务额度确定耗尽时移出可运行集合，保留完成回执供查询；连续自动回报次数用尽则可等真正的用户轮推进后重算。这两种条件的恢复时点不同。[就绪判定](../../../src/personal_agent/application/conversation/deferred_journal.py) · [开轮额度检查](../../../src/personal_agent/application/conversation/job_result_turns.py) · [宿主扫描](../../../src/personal_agent/orchestration/deferred_host.py)
+**额度耗尽后的宿主扫描。** 用同一原轮和真实完成回执，把可用模型 token 设为零，在原截止时间窗口内连续查询两次。两次 `ready_deferred_turns()` 都返回该原任务，两次 `JobResultTurns.prepare()` 都拒绝开轮。额度保护生效，宿主仍可能反复取出无法推进的会话。可在原任务额度确定耗尽时移出可运行集合，保留完成回执供查询；连续自动回报次数用尽则可等真正的用户轮推进后重算。这两种条件的恢复时点不同。[就绪判定](../../../src/personal_agent/application/conversation/deferred_journal.py) · [开轮额度检查](../../../src/personal_agent/application/conversation/job_result_turns.py) · [宿主扫描](../../../src/personal_agent/orchestration/loop_scheduler.py)
 
 **历史作业操作的权限范围仍需对齐第 4 节。** 当前 `authorize_job` 校验同主体、同会话和入口权限，结果轮只能读本次绑定的作业。对于普通 Web 用户轮，作业层仅凭轮次身份即可通过跨轮范围检查；这里没有逐作业记录用户此次要求找回或取消哪一项。对照“在 B 主动要求停止 A 的作业”和“B 处理无关任务”两条输入，可以核对第 4 节所说的显式授权是否成立。此项为代码审阅发现，当前归档没有误取消样本。[作业授权](../../../src/personal_agent/application/conversation/deferred_authorization.py)
 

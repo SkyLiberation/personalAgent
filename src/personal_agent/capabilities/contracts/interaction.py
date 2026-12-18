@@ -1,15 +1,43 @@
 from __future__ import annotations
 
-from typing import Literal
+from dataclasses import dataclass
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict
 
+from personal_agent.kernel.contracts.scope import ExecutionScope
 from personal_agent.kernel.contracts.tool import (
     ConversationToolGroup,
     ToolBindingIdentity,
     ToolConcurrency,
     ToolLoading,
 )
+from personal_agent.kernel.contracts.tool_origin import ModelToolOrigin
+from personal_agent.kernel.contracts.tool_result import ToolResultContract
+
+
+@dataclass(frozen=True, slots=True)
+class InteractionToolCall:
+    """One model call, always tied to its declared binding and execution scope."""
+
+    name: str
+    arguments: dict[str, Any]
+    binding: ToolBindingIdentity
+    scope: ExecutionScope
+    origin: ModelToolOrigin
+    source_platform: str
+
+    @property
+    def call_id(self) -> str:
+        if not self.scope.task_id:
+            raise ValueError("interaction requires a tool call identity")
+        return self.scope.task_id
+
+
+@dataclass(frozen=True, slots=True)
+class InteractionToolResult:
+    payload: dict[str, Any]
+    contract: ToolResultContract[Any]
 
 
 class InteractionToolDefinition(BaseModel):
@@ -42,4 +70,4 @@ class InteractionToolCallValidation(BaseModel):
     policy_digest: str | None = None
 
 
-__all__ = ["InteractionToolCallValidation", "InteractionToolDefinition"]
+__all__ = ["InteractionToolCall", "InteractionToolCallValidation", "InteractionToolDefinition", "InteractionToolResult"]

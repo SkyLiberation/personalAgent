@@ -1,7 +1,6 @@
 """Native goal tools bound only to the top-level Conversation driver."""
 
 import json
-from dataclasses import replace
 from functools import partial
 
 from pydantic import ValidationError
@@ -16,8 +15,8 @@ from .session_goal import (
     GOAL_UPDATE, CreateGoal, GoalToolCall, MIN_BLOCKED_ROUNDS, ReadGoal, SessionGoalError,
     SessionGoalService, UpdateGoal,
 )
-from .prompt_sections import PromptContext, PromptParts
-from .tool_step import ToolStepCall, ToolStepHandler
+from personal_agent.plugins.core.system_prompt.sections import PromptProvider, PromptSection, PromptVariable
+from personal_agent.plugins.core.tools.step import ToolStepCall, ToolStepHandler
 
 
 SESSION_GOAL_HANDLER = "session_goal.v1"
@@ -36,12 +35,13 @@ class SessionGoalTools:
         return ToolStepHandler(SESSION_GOAL_HANDLER, tool_names=SESSION_GOAL_TOOLS,
                                local=True, execute=self.execute, repeatable_in_batch=True)
 
-    def system_guidance(self, context: PromptContext) -> PromptParts:
-        if SESSION_GOAL_HANDLER not in context.handlers:
-            return PromptParts()
-        prompt = self._prompts.get("conversation.goal.tool_guidance")
-        block = replace(prompt, template=prompt.render(blocked_after=MIN_BLOCKED_ROUNDS))
-        return PromptParts(system=(block,))
+    def system_guidance(self) -> PromptProvider:
+        section = PromptSection(
+            self._prompts.get("conversation.goal.tool_guidance"),
+            variables=(PromptVariable("blocked_after", str(MIN_BLOCKED_ROUNDS)),),
+            when=lambda context: SESSION_GOAL_HANDLER in context.handlers,
+        )
+        return PromptProvider((section,))
 
     @property
     def capabilities(self):

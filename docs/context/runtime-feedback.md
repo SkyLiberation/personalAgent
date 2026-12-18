@@ -25,12 +25,12 @@ Toolathlon `detect-revised-terms` 再次运行时，第 10、11 轮在原生工�
 
 ## 1. 反馈进入 Context 的位置
 
-- **批次协议拒绝发生在执行前。** 调用身份、名称、封套或独占关系不合法时整批未执行。有合法调用身份时，原调用及配对结果进入下一次主循环请求。上一步因响应封套无法配对而被拒时，已可见的 Runtime 反馈带上原响应引用。目标 Adapter 将拒绝原因和可公开的正文、调用 ID、工具名与参数写入同一条系统消息。完整响应继续由 Journal 保留。[原生历史投影](../../src/personal_agent/application/conversation/model_history.py) · [主请求构造](../../src/personal_agent/application/conversation/decision_request.py)
+- **批次协议拒绝发生在执行前。** 调用身份、名称、封套或独占关系不合法时整批未执行。有合法调用身份时，原调用及配对结果进入下一次主循环请求。上一步因响应封套无法配对而被拒时，已可见的 Runtime 反馈带上原响应引用。目标 Adapter 将拒绝原因和可公开的正文、调用 ID、工具名与参数写入同一条系统消息。完整响应继续由 Journal 保留。[原生历史投影](../../src/personal_agent/application/conversation/model_history.py) · [主请求构造](../../src/personal_agent/plugins/core/agent_loop/decision_request.py)
 - **符合条件的只读批次按调用反馈参数错误。** 结构已通过批次检查、所有成员均为当前可独立处理的只读工具且至少一项参数合法时，失败工具的回执只说明该调用未执行，并带对应字段诊断。合法项仍受 Admission 和预算约束。模型按原调用顺序收到拒绝及实际结果。总预算或运行截止在派发前阻断时，同批按调用保存参数和预算拒绝，供后续历史接续。 [只读工具批次](../optimization/completed/readonly-tool-batch-decoding.md)
-- **业务准入可逐项拒绝。** 同批其他获准动作仍可能执行。被拒项、同批实际结果和未接纳的控制动作各自沿原调用回传。工作区变更需要用户确认且必须单独提交。混入其他业务动作时，运行系统在派发前拒绝整批业务动作。[动作准入与派发](../../src/personal_agent/application/conversation/tool_execution.py)
+- **业务准入可逐项拒绝。** 同批其他获准动作仍可能执行。被拒项、同批实际结果和未接纳的控制动作各自沿原调用回传。工作区变更需要用户确认且必须单独提交。混入其他业务动作时，运行系统在派发前拒绝整批业务动作。[动作准入与派发](../../src/personal_agent/plugins/core/tools/execution.py)
 - **普通工具额度耗尽时追加收尾反馈。** 只要还能发起主决策，Runtime 就在原生工具交换之后的 Step Context 提供本轮额度状态及作答指引。该反馈不需要先发生拒绝。随后仍提交的超额动作按原调用接收拒绝回执。[收尾反馈与实发请求](agent-loop.md#11-普通工具额度耗尽后的收尾反馈)
 - **执行反馈跟随原调用。** 工具拒绝、执行失败、资料缺失或业务交付缺口进入主循环；已发生的修复按顺序接续。目标工具直接返回其执行结果。[上下文模式](agent-loop.md#3-角色历史与压缩边界)
-- **适配层修复使用原请求及同次被拒响应。** 结构化输出修复将原响应与校验信息放入下一次模型请求。有原生调用时保留配对，无合法调用身份时保留可用的原响应数据。主循环关闭适配层的自动动作修复额度，应用层负责该循环的动作纠正。[模型适配](../../src/personal_agent/infra/structured_model.py) · [主循环请求](../../src/personal_agent/application/conversation/decision_request.py)
+- **适配层修复使用原请求及同次被拒响应。** 结构化输出修复将原响应与校验信息放入下一次模型请求。有原生调用时保留配对，无合法调用身份时保留可用的原响应数据。主循环关闭适配层的自动动作修复额度，应用层负责该循环的动作纠正。[模型适配](../../src/personal_agent/plugins/llm/llm/infra/sdk.py) · [主循环请求](../../src/personal_agent/plugins/core/agent_loop/decision_request.py)
 
 ## 2. 模型输出和动作协议
 
@@ -45,7 +45,7 @@ Toolathlon `detect-revised-terms` 再次运行时，第 10、11 轮在原生工�
 | 多个计划混批，或澄清、状态报告、执行限制和其他动作混批 | 拒绝整批。独占拒绝会指明应单独提交的动作。 |
 | 动作定义重名、类型不受支持或原生响应无法恢复 | 有可交接响应时走协议拒绝或正文解码反馈。无可用响应或无法安全恢复时，由运行系统以输出无效或调用失败结束。定义及装配问题需要运行侧处理。 |
 
-[动作协议解码与反馈](../../src/personal_agent/application/conversation/model_actions.py) · [服务方响应解析](../../src/personal_agent/infra/model_response.py) · [修复提示](../../src/personal_agent/kernel/prompt_templates/runtime.py) · [目标和协议提示](../../src/personal_agent/kernel/prompt_templates/conversation.py) · [通用拒绝及原件提示](../../src/personal_agent/kernel/prompt_templates/supplemental.py)
+[动作协议解码与反馈](../../src/personal_agent/application/conversation/model_actions.py) · [服务方响应解析](../../src/personal_agent/plugins/llm/llm/infra/response.py) · [修复提示](../../src/personal_agent/kernel/prompt_templates/runtime.py) · [目标和协议提示](../../src/personal_agent/kernel/prompt_templates/conversation.py) · [通用拒绝及原件提示](../../src/personal_agent/kernel/prompt_templates/supplemental.py)
 
 ## 3. 目标、规划与进度
 
@@ -80,7 +80,7 @@ Toolathlon `detect-revised-terms` 再次运行时，第 10、11 轮在原生工�
 | 本批 Agent 委派超出次数额度 | 超额项按原动作返回 `budget_exhausted`，指明委派额度耗尽，提示停止或请求追加。 |
 | 发起下一主决策时普通工具次数额度为零或已用尽 | 普通工具声明保留。末尾的 Step Context 提示依据已有结果直接作答，并说明仍无法核实的部分。步数、累计 token 或截止时间阻止主决策时，本次反馈没有可发送的模型请求。 |
 
-[工具和委托准入](../../src/personal_agent/application/conversation/tool_execution.py) · [批次额度分配](../../src/personal_agent/application/conversation/budget_plugin.py) · [工具参数校验](../../src/personal_agent/governance/registry.py)
+[工具和委托准入](../../src/personal_agent/plugins/core/tools/execution.py) · [批次额度分配](../../src/personal_agent/application/conversation/budget_plugin.py) · [工具参数校验](../../src/personal_agent/governance/registry.py)
 
 ## 5. 原件、执行结果与治理拦截
 
@@ -108,7 +108,7 @@ Toolathlon `detect-revised-terms` 再次运行时，第 10、11 轮在原生工�
 | 冻结或最终检索实验违反业务边界 | 反馈区分只能冻结开发结果、查询事实覆盖不足、输入排名不符、基线输入不可信、候选源码或配置身份不一致、最终数据快照变化、开发与最终查询重叠、实现或模型不符及候选身份不符。 |
 | 检索实验环境或执行状态异常 | 回传部署、输入快照、私有评分或文本投影身份变化、时钟或期限错误等具体异常。返回回执时保留实际状态和诊断入口。终态未知时说明原预留额度仍保留。交付还要检查原执行、冻结与结果事实，缺口见下节。 |
 
-[工具执行与读搜](../../src/personal_agent/application/conversation/tool_execution.py) · [读取窗口](../../src/personal_agent/application/conversation/file_reading.py) · [搜索窗口](../../src/personal_agent/application/conversation/file_search.py) · [读搜文案](../../src/personal_agent/kernel/prompt_templates/reading_feedback.py) · [文稿约束](../../src/personal_agent/application/artifacts/text_coordinates.py) · [Bash 回执](../../src/personal_agent/tools/bash.py) · [工具网关](../../src/personal_agent/governance/gateway.py) · [权限判定](../../src/personal_agent/governance/policy/engine.py)
+[工具执行与读搜](../../src/personal_agent/plugins/core/tools/execution.py) · [读取窗口](../../src/personal_agent/application/conversation/file_reading.py) · [搜索窗口](../../src/personal_agent/application/conversation/file_search.py) · [读搜文案](../../src/personal_agent/kernel/prompt_templates/reading_feedback.py) · [文稿约束](../../src/personal_agent/application/artifacts/text_coordinates.py) · [Bash 回执](../../src/personal_agent/tools/bash.py) · [工具网关](../../src/personal_agent/governance/gateway.py) · [权限判定](../../src/personal_agent/governance/policy/engine.py)
 
 [网页读取](../../src/personal_agent/tools/web_read.py) · [MCP 输出检查](../../src/personal_agent/tools/mcp.py) · [Agent 执行](../../src/personal_agent/agents/gateway.py) · [实验执行](../../src/personal_agent/application/retrieval_experiment/service.py) · [实验边界](../../src/personal_agent/application/retrieval_experiment/rules.py)
 
@@ -125,9 +125,9 @@ Toolathlon `detect-revised-terms` 再次运行时，第 10、11 轮在原生工�
 ## 7. 状态回执与终止边界
 
 - **目标、审阅和进度。** `get_goal` 返回目标及进程激活状态。Goal 更新回执给出状态和版本。Plan 回执通过审阅版本恢复提交的原文。Todo 回执通过清单版本恢复成员引用和状态。[目标服务](../../src/personal_agent/application/conversation/session_goal.py) · [历史回执](../../src/personal_agent/application/conversation/model_history.py)
-- **用户确认和直接结束。** 等待计划确认、准备保存或删除、用户取消或确认后的执行结果，由用户交互或实际执行回执承载。运行时限或总预算耗尽、服务方不可用、容量拒绝、记录恢复失败，按各自边界结束或报告失败。预算允许继续时，重复被拒的动作也按原调用回送每次拒绝反馈。[动作拒绝后的下一步](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/conversation-loop-boundaries.md#L881) · [服务停止分支](../../src/personal_agent/application/conversation/turn_loop.py)
+- **用户确认和直接结束。** 等待计划确认、准备保存或删除、用户取消或确认后的执行结果，由用户交互或实际执行回执承载。运行时限或总预算耗尽、服务方不可用、容量拒绝、记录恢复失败，按各自边界结束或报告失败。预算允许继续时，重复被拒的动作也按原调用回送每次拒绝反馈。[动作拒绝后的下一步](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/conversation-loop-boundaries.md#L881) · [服务停止分支](../../src/personal_agent/plugins/core/agent_loop/turn_loop.py)
 - **历史压缩拒绝。** 来源、快照、覆盖范围或决策身份不匹配，原件导出失败，摘要为空、截断或没有缩减，来源变化与激活冲突，以及没有安全旧前缀，均按历史恢复或容量失败处理。摘要不激活，仍按原记录处理。[摘要处理](../../src/personal_agent/application/conversation/history_compaction.py)
-- **内部反馈。**控制动作延期文案仍可渲染，当前源码没有生成该延期状态的调用点。通用网关的无待执行工具调用、仅内部流程使用的工具错误，以及专用入口的工具反馈按实际消费者区分。只有进入模型请求的内容才适用入模反馈审查。[工具入口](../../src/personal_agent/application/conversation/tool_execution.py) · [控制回执](../../src/personal_agent/application/conversation/model_history.py) · [能力暴露](../../src/personal_agent/governance/registry.py)
+- **内部反馈。**控制动作延期文案仍可渲染，当前源码没有生成该延期状态的调用点。通用网关的无待执行工具调用、仅内部流程使用的工具错误，以及专用入口的工具反馈按实际消费者区分。只有进入模型请求的内容才适用入模反馈审查。[工具入口](../../src/personal_agent/plugins/core/tools/execution.py) · [控制回执](../../src/personal_agent/application/conversation/model_history.py) · [能力暴露](../../src/personal_agent/governance/registry.py)
 
 ## 8. 表述审查
 
@@ -146,7 +146,7 @@ Toolathlon `detect-revised-terms` 再次运行时，第 10、11 轮在原生工�
 | MCP 远端响应标记为错误 | “MCP tool {工具身份} returned an error result.” 该分支未交接远端错误内容，也未说明可采取的下一步。 | **只给失败状态。** 需要按实际响应给出可公开的原因及合法处理，远端无可用细节时说明这一事实。 |
 | 工具、读搜、Agent 或核验返回通用失败 | 分支仅转发异常文字或“工具未执行”“工具执行失败”等兜底消息。工具网关也有仅给“稍后再试”或执行超时秒数的文案。 | **按实际失败检查。** 具体异常可与原动作合用。只有兜底句或缺少合法下一步时，无法指导修复。 |
 
-[动作诊断投影](../../src/personal_agent/application/conversation/model_actions.py) · [协议修复截断](../../src/personal_agent/infra/structured_model.py) · [准入及延期处理](../../src/personal_agent/application/conversation/tool_batch.py) · [坐标预检](../../src/personal_agent/application/artifacts/text_coordinates.py) · [搜索范围](../../src/personal_agent/application/conversation/file_search.py) · [检索实验交付](../../src/personal_agent/application/conversation/research_delivery.py)
+[动作诊断投影](../../src/personal_agent/application/conversation/model_actions.py) · [协议修复截断](../../src/personal_agent/plugins/llm/llm/infra/sdk.py) · [准入及延期处理](../../src/personal_agent/plugins/core/tools/batch.py) · [坐标预检](../../src/personal_agent/application/artifacts/text_coordinates.py) · [搜索范围](../../src/personal_agent/application/conversation/file_search.py) · [检索实验交付](../../src/personal_agent/application/conversation/research_delivery.py)
 
 有具体修复路径的例子包括目标待维护时的未知动作拒绝、计划步骤绑定错误、独占动作混批和已有产物后的依赖委托。它们分别提供实际名称及可用动作、错误步骤及合法 ID、应单独提交的工具名，或真实产物引用及下一步。语义核验的动态意见仍按每份报告判断。结构中存在修订字段只能证明承载可用，具体性取决于该次意见的内容。
 

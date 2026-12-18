@@ -2,18 +2,17 @@
 
 from typing import Annotated, Literal
 from hashlib import sha256
-from dataclasses import dataclass
 import json
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from personal_agent.kernel.contracts.resource import ResourceRef
-from personal_agent.kernel.contracts.derivation import canonical_digest
 from personal_agent.kernel.contracts.tool import AgentPreset, PluginName
 from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal, SessionId, TurnId
 
+from .deferred_results import DeferredTurnState
 from .models import ConversationMessage, InteractionTrace, WebFollowupSource
-from .errors import ConversationOperationNotFound, ConversationWriterBusy
+from .errors import ConversationWriterBusy
 
 
 def submitted_turn_id(principal: AuthenticatedPrincipal, session_id: SessionId, client_request_id: str) -> TurnId:
@@ -106,6 +105,26 @@ class WebInputUnavailable(RuntimeError):
     """The Web driver raced with withdrawal of its queued input."""
 
 
+def input_blocker(trace: InteractionTrace, state: DeferredTurnState | None) -> str | None:
+    if trace.pending_question is not None:
+        return "question_required"
+    if trace.pending_mcp_approval is not None:
+        return "confirmation_required"
+    if trace.pending_plan_review is not None or any(item.receipt is None for item in trace.workspace_changes):
+        return "confirmation_required"
+    if any(item.receipt.status == "unknown" for item in trace.workspace_changes):
+        return "unknown_execution"
+    mcp_writes = {dispatch.action_id for dispatch in trace.mcp_write_dispatches}
+    if any(getattr(item, "status", None) == "unknown" and getattr(item, "action_id", None) in mcp_writes
+           for item in trace.inputs):
+        return "unknown_execution"
+    if trace.workspace_changes and trace.workspace_changes[-1].receipt.status in {"rejected", "blocked"}:
+        return "unknown_execution" if trace.has_unsettled_commands else None
+    if trace.final_message is None:
+        return "waiting_results" if state is not None and state.waiting is not None else "running"
+    return "unknown_execution" if trace.has_unsettled_commands else None
+
+
 def check_followup_claim(trace: InteractionTrace, first: PendingWebTurn | None) -> None:
     if first is None:
         if isinstance(trace.input_source, WebFollowupSource):
@@ -119,60 +138,3 @@ def check_followup_claim(trace: InteractionTrace, first: PendingWebTurn | None) 
             or trace.requested_session_creation != first.create_session
             or first.agent_binding != trace.agent_binding):
         raise SessionInputConflict("request_conflict", trace.turn_id)
-
-
-@dataclass(frozen=True, slots=True)
-class _MemoryInput:
-    receipt: SessionInputReceipt
-    digest: str
-    pending: SessionInput | None
-    binding: AgentPreset
-
-
-class MemorySessionInbox:
-    """Reference storage behind the in-memory Journal's transaction lock."""
-
-    def __init__(self) -> None:
-        self._items: dict[tuple[AuthenticatedPrincipal, SessionId, str], _MemoryInput] = {}
-
-    def read(self, owner: AuthenticatedPrincipal, session: SessionId, key: str, replay: SessionInput | None = None):
-        record = self._items.get((owner, session, key))
-        if record is not None and replay is not None and record.digest != canonical_digest(replay):
-            raise SessionInputConflict("request_conflict")
-        return record
-
-    def rows(self, owner: AuthenticatedPrincipal, session: SessionId) -> tuple[_MemoryInput, ...]:
-        return tuple(item for (principal, session_id, _), item in self._items.items()
-                     if (principal, session_id) == (owner, session))
-
-    def append(self, owner: AuthenticatedPrincipal, session: SessionId, item: SessionInput,
-               binding: AgentPreset) -> SessionInputReceipt:
-        follow = isinstance(item, FollowupInput)
-        receipt = SessionInputReceipt(client_request_id=item.client_request_id, session_id=session,
-            sequence=len(self._items) + 1, mode=item.mode, state="queued", text=item.text,
-            target_turn_id=None if follow else item.target_turn_id, input_artifact_refs=item.input_artifact_refs if follow else ())
-        self._items[owner, session, item.client_request_id] = _MemoryInput(receipt, canonical_digest(item), item, binding)
-        return receipt
-
-    def settle(self, owner: AuthenticatedPrincipal, session: SessionId, key: str, state: DeliveryStatus,
-               *, turn_id: TurnId | None = None, step: int | None = None, reason: str | None = None) -> SessionInputReceipt:
-        existing = self._items.get((owner, session, key))
-        if existing is None:
-            raise ConversationOperationNotFound("输入不存在")
-        previous = existing.receipt
-        if previous.state == "withdrawn" and state == "withdrawn":
-            return previous
-        if previous.state != "queued":
-            raise SessionInputConflict("already_bound" if previous.state == "bound" else previous.state,
-                                       previous.bound_turn_id or previous.target_turn_id)
-        receipt = previous.model_copy(update={"state": state, "bound_turn_id": turn_id, "after_step": step,
-            "reason": reason, "text": None, "input_artifact_refs": ()})
-        self._items[owner, session, key] = _MemoryInput(receipt, existing.digest, None, existing.binding)
-        return receipt
-
-    def sessions(self) -> tuple[tuple[AuthenticatedPrincipal, SessionId], ...]:
-        return tuple(dict.fromkeys((owner, session) for (owner, session, _), item in self._items.items()
-                                  if item.receipt.state in {"queued", "bound"}))
-
-    def head(self, owner: AuthenticatedPrincipal, session: SessionId) -> FollowupInput | None:
-        return next((row.pending for row in self.rows(owner, session) if isinstance(row.pending, FollowupInput)), None)

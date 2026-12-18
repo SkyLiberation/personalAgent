@@ -580,7 +580,7 @@ class ModelDecisionRecord(_StrictModel):
             return ()
         superseded = {attempt.retry_of_attempt_id for attempt in self.attempts if attempt.dispatched}
         excluded = {attempt.attempt_id for attempt in self.attempts
-                    if (attempt.caller_timed_out or (attempt.failure is not None and attempt.failure.reason == "unknown_result"))
+                    if attempt.failure is not None and attempt.failure.reason == "unknown_result"
                     and (attempt.attempt_id in superseded or (self.consumed and attempt.decode_status == "pending"))}
         return tuple(ref for ref in self.response_refs if ref.attempt_id not in excluded)
 

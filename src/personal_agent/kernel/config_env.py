@@ -177,6 +177,7 @@ def settings_from_env(settings_cls: type):
                 os.getenv("PERSONAL_AGENT_STRUCTURED_TIMEOUT_SECONDS")
                 or os.getenv("PERSONAL_AGENT_ROUTER_TIMEOUT_SECONDS", "60")
             ),
+            stream_idle_timeout_seconds=float(os.getenv("PERSONAL_AGENT_STRUCTURED_STREAM_IDLE_TIMEOUT_SECONDS", "300")),
             max_retries=int(
                 os.getenv("PERSONAL_AGENT_STRUCTURED_MAX_RETRIES")
                 or os.getenv("PERSONAL_AGENT_ROUTER_MAX_RETRIES", "2")

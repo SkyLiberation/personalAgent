@@ -8,16 +8,12 @@ from personal_agent.application.conversation.models import (
     InteractionTrace,
     ToolCallProposal,
 )
-from personal_agent.application.conversation.journal import (
-    InMemoryInteractionJournal,
-)
 from personal_agent.application.conversation.errors import (
     ConversationInputError,
     ConversationOperationConflict,
     ConversationOperationNotFound,
     ConversationFailure,
 )
-from personal_agent.application.conversation.service import ConversationService
 
 __all__ = [
     "ActionObservation",
@@ -25,13 +21,11 @@ __all__ = [
     "ConversationMessage",
     "ConversationOperationConflict",
     "ConversationOperationNotFound",
-    "ConversationService",
     "ConversationTurnView",
     "ConversationFailure",
     "DecisionFeedback",
     "EffectiveCapabilities",
     "FinalMessage",
-    "InMemoryInteractionJournal",
     "InteractionTrace",
     "ToolCallProposal",
 ]

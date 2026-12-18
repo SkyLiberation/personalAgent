@@ -2,7 +2,7 @@
 
 import sqlite3
 
-from personal_agent.application.conversation.session_model import SavedSessionModel
+from personal_agent.plugins.llm.llm.session_model import SavedSessionModel
 from personal_agent.capabilities.contracts.model import ModelSelection
 
 

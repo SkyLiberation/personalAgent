@@ -1,6 +1,6 @@
 """Read the authorized execution history on a frozen conversation branch."""
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Protocol
 
 from personal_agent.kernel.contracts.background import ParentTaskBinding
@@ -41,6 +41,17 @@ def analysis_traces(trace: InteractionTrace, source: TaskHistorySource) -> tuple
     ))
 
 
+def delegated_trace(
+    activation: DelegatedTurnSource, lookup: Callable[[str], InteractionTrace | None],
+) -> InteractionTrace | None:
+    principal = activation.parent.principal
+    child = lookup(submitted_turn_id(principal, activation.child_session_id, activation.activation_id))
+    if child is not None and ((child.principal, child.session_id) != (principal, activation.child_session_id)
+                              or child.input_source != activation):
+        raise PermissionError("子轮次与父任务登记的激活不符")
+    return child
+
+
 def budget_traces(trace: InteractionTrace, source: TaskHistorySource) -> tuple[InteractionTrace, ...]:
     """Include delegated charges without adding other sessions to model-visible history."""
     if trace.bash_authorization_digest is None:
@@ -58,13 +69,8 @@ def budget_traces(trace: InteractionTrace, source: TaskHistorySource) -> tuple[I
             continue
         parent = parent_task(root)
         for activation in source.child_activations(parent):
-            child = source.get(submitted_turn_id(parent.principal, activation.child_session_id, activation.activation_id))
-            if child is None:
-                continue
-            if ((child.principal, child.session_id) != (parent.principal, activation.child_session_id)
-                    or child.input_source != activation):
-                raise PermissionError("子轮次与任务额度预留的激活不符")
-            children.append(child)
+            if (child := delegated_trace(activation, source.get)) is not None:
+                children.append(child)
     return (*roots, *children)
 
 

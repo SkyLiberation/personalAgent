@@ -2,7 +2,7 @@
 
 ## 1. 运行外壳把模型建议变成可靠的用户结果
 
-对话服务在每个 Step 构造实际模型请求，接收原生工具调用或助手正文。选择工具和参数由模型负责，校验、派发和保存执行事实由运行时负责。模型遇到拒绝可以根据反馈调整决定，用户也可以在需要审批或澄清时参与。普通答复由主循环提交。绑定检索实验的会话另有产物验收。[决策请求](../../src/personal_agent/application/conversation/decision_request.py) · [主循环](../../src/personal_agent/application/conversation/service.py)
+对话服务在每个 Step 构造实际模型请求，接收原生工具调用或助手正文。选择工具和参数由模型负责，校验、派发和保存执行事实由运行时负责。模型遇到拒绝可以根据反馈调整决定，用户也可以在需要审批或澄清时参与。普通答复由主循环提交。绑定检索实验的会话另有产物验收。[决策请求](../../src/personal_agent/plugins/core/agent_loop/decision_request.py) · [主循环](../../src/personal_agent/application/conversation/service.py)
 
 ## 2. 按需工作清单提升复杂任务的跨轮完成能力
 

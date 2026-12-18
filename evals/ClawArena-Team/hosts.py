@@ -28,8 +28,8 @@ from evals.Toolathlon.runner import container, postgres_url, product_environment
 from personal_agent.kernel.config_models import DeferredWorkConfig, ModelCapacityConfig
 from personal_agent.adapters.web.routes.conversation import ObservedTurnResponse
 from personal_agent.application.conversation.session_inbox import submitted_turn_id
-from personal_agent.infra.storage.sqlite_conversation_journal import (
-    SqliteInteractionJournal,
+from personal_agent.infra.storage.sqlite_session_reader import (
+    SqliteSessionReader,
 )
 from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal
 from .evidence import child_activations
@@ -66,8 +66,6 @@ def personal(out, root, port, token, args):
                 local_agents=True,
                 child_read_tools=("arena_inspect",),
                 max_active_agents=4,
-                child_steps=16,
-                child_tokens=400000,
                 deadline_seconds=TIMEOUT,
             ).model_dump_json(),
             PERSONAL_AGENT_CONVERSATION_TOOLS=json.dumps({
@@ -151,7 +149,7 @@ def personal(out, root, port, token, args):
                     trace = request(base, turn_path(turn["turn_id"]), api_key=owner)
                     write_record(directory / (turn["turn_id"] + ".trace.json"), trace)
                     children.update(child_activations(trace))
-                journal = SqliteInteractionJournal(
+                journal = SqliteSessionReader(
                     out / "product-data/conversation_journal"
                 )
                 principal = AuthenticatedPrincipal.model_validate(trace["principal"])

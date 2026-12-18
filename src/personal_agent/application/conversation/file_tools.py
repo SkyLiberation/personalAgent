@@ -23,7 +23,7 @@ from personal_agent.kernel.prompt_registry import PromptCatalog
 from .context_materialization import GREP_FILE_CAPABILITY, READ_FILE_CAPABILITY
 from .file_reading import ReadFileArguments
 from .models import EffectiveToolCapability
-from .tool_requests import ActionProjection, ToolRequestCompiler, WriteArtifactArgs, project_tool_action, project_tool_branch
+from personal_agent.plugins.core.tools.requests import ActionProjection, ToolRequestCompiler, WriteArtifactArgs, project_tool_action, project_tool_branch
 
 
 _CREATE_ACTION = "tool_create_artifact"

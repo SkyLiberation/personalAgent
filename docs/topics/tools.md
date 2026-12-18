@@ -18,17 +18,17 @@ Application Service
 
 工具定义拥有参数、执行绑定、治理属性以及结果校验和渲染。Application 服务拥有业务写入、确认及领域不变量。组合根在 [orchestration/runtime.py](../../src/personal_agent/orchestration/runtime.py)装配真实服务、注册表、Policy 和持久化适配器。
 
-[模块装配](../architecture/code-map.md#受信任模块装配)期间，普通工具工厂返回 [PluginContribution](../../src/personal_agent/orchestration/conversation_tools.py)，只需在 `ToolGroup.definitions` 中声明工具。需要步骤处理、模型指引或持久执行时，在同一处登记相应行为。父子会话分开绑定，装配本身不授予权限。子会话访问本地工具还要满足该定义的委派规则。例如 [Bash 授权](../../src/personal_agent/application/conversation/bash_authorization.py)只允许获授权的前台操作。结果轮只接受显式登记的只读工具，包括文件读取、作业列表和输出。会话在生成步骤声明和派发前核对当前授权。步骤保存处理器版本与物理绑定，缺原版本时按原调用 ID 拒绝。MCP 加载器按会话当前目录装配，工作区确认和控制操作使用各自的本地入口。[步骤契约](../../src/personal_agent/application/conversation/tool_step.py) · [装配决定](../adr/0087-plugin-runtime.md)
+[模块装配](../architecture/code-map.md#受信任模块装配)期间，普通工具工厂返回 [PluginContribution](../../src/personal_agent/orchestration/plugin_api.py)，只需在 `ToolGroup.definitions` 中声明工具。需要步骤处理、模型指引或持久执行时，在同一处登记相应行为。父子会话分开绑定，装配本身不授予权限。子会话访问本地工具还要满足该定义的委派规则。例如 [Bash 授权](../../src/personal_agent/application/conversation/bash_authorization.py)只允许获授权的前台操作。结果轮只接受显式登记的只读工具，包括文件读取、作业列表和输出。会话在生成步骤声明和派发前核对当前授权。步骤保存处理器版本与物理绑定，缺原版本时按原调用 ID 拒绝。MCP 加载器按会话当前目录装配，工作区确认和控制操作使用各自的本地入口。[步骤契约](../../src/personal_agent/plugins/core/tools/step.py) · [装配决定](../adr/0087-plugin-runtime.md)
 
-[持久策略](../../src/personal_agent/application/conversation/tools/)构造 Bash、Artifact 写入、工作区编辑和检索实验的类型化请求，按各自规则处理期限和恢复。[通用受理](../../src/personal_agent/application/conversation/tool_admission.py)在同一次日志更新中核对原决定、作用域、操作绑定和接手区间。首次受理时调用策略冻结输入，重复受理核对已存请求。[受理记录](../../src/personal_agent/application/conversation/records/)保留受理身份和该操作的执行事实。会话读取各记录提供的未结清、预占、资源和压缩保留范围。已有执行是否未决独立于当前工具是否可见。恢复时找不到原策略会拒绝继续。
+[持久策略](../../src/personal_agent/application/conversation/tools/)构造 Bash、Artifact 写入、工作区编辑和检索实验的类型化请求，按各自规则处理期限和恢复。[通用受理](../../src/personal_agent/plugins/core/tools/admission.py)在同一次日志更新中核对原决定、作用域、操作绑定和接手区间。首次受理时调用策略冻结输入，重复受理核对已存请求。[受理记录](../../src/personal_agent/application/conversation/records/)保留受理身份和该操作的执行事实。会话读取各记录提供的未结清、预占、资源和压缩保留范围。已有执行是否未决独立于当前工具是否可见。恢复时找不到原策略会拒绝继续。
 
 [Bash 工厂](../../src/personal_agent/tools/bash.py)按作业提交端口生成参数。[会话投影](../../src/personal_agent/application/conversation/tools/bash.py)核对执行器可用性、权限与预算，再附上当前读写范围。沙箱不可用时不向模型声明 Bash，也不发布 Skill 脚本输入目录。仍按原定义和命令核对已派发操作。作业控制独立于新进程启动，配置了作业服务时仍可查询和取消已有作业。
 
 [作业工具](../../src/personal_agent/tools/jobs.py)使用查询、取回和取消端口。显式取回的版本保存在 `consumed_notice`，推送给会话的版本保存在 `deferred_notice`。两者均沿原投递标识结清，内部通知不进入模型结果。[执行边界决定](../adr/0086-capability-records.md)
 
-[Web 装配](../../src/personal_agent/orchestration/web.py)分别选择一个正文读取实现和一个可选的搜索实现。关闭搜索后仍可按授权读取指定网址。
+[Web 装配](../../src/personal_agent/plugins/workspace/web.py)分别选择一个正文读取实现和一个可选的搜索实现。关闭搜索后仍可按授权读取指定网址。
 
-模型原生动作由 `model_actions.py` 投影和解码。Plan Mode 用 `exit_plan_mode` 提交完整方案给用户审阅，Todo 用 `todo_write` 更新任务进度。派发时可记录当前活动项的固定版本引用。组合根分别装配每项本地控制。声明和处理方式绑定本步，控制结果由 Conversation 提交。主循环也接受合法的 assistant 正文，回答模块统一生成 `FinalMessage`。[动作源码](../../src/personal_agent/application/conversation/model_actions.py) · [Plan 与 Todo 契约](../adr/0075-plan-mode-and-todo.md) · [原生交互协议](../adr/0045-native-intent-loop-and-recorded-model-output.md)
+模型原生动作由 `model_actions.py` 投影和解码。[会话工具](../../src/personal_agent/plugins/core/tools/session_tools.py)为新步骤筛选可用声明，恢复时从封存请求原样重建[步骤索引](../../src/personal_agent/plugins/core/tools/step.py)。解码按原步骤绑定业务分支和控制调用，已结算控制保留调用身份，避免重新绑定参数。Plan Mode 用 `exit_plan_mode` 提交完整方案给用户审阅，Todo 用 `todo_write` 更新任务进度。派发时可记录当前活动项的固定版本引用。组合根分别装配每项本地控制。声明和处理方式绑定本步，控制结果由 Conversation 提交。主循环也接受合法的 assistant 正文，回答模块统一生成 `FinalMessage`。[动作源码](../../src/personal_agent/application/conversation/model_actions.py) · [Plan 与 Todo 契约](../adr/0075-plan-mode-and-todo.md) · [原生交互协议](../adr/0045-native-intent-loop-and-recorded-model-output.md)
 
 原生 `function.parameters` 直接表达业务参数。模型可见调用名来自本步 `ModelActionDefinition.name`。解码器从同一已存定义取得绑定身份和合法分支，并形成内部 `Proposal`。Artifact 与 `/tmp` 的分支按本步许可和实际路径单选。过期绑定按原调用 ID 返回拒绝。检索工具保留 `action`。`tool_edit` 使用 `strict=false` 保留可选的 `replace_all`，本地声明仍校验字段形状。参数类型、权限、接受摘要与恢复由原责任主体校验。[参数协议](../adr/0043-direct-code-agent-tool-parameters.md)
 
@@ -38,7 +38,7 @@ Application Service
 
 [原生注册表](../../src/personal_agent/governance/native_registry.py)为每个预设单独维护定义、动态来源和限制。可信宿主使用 `AgentRuntime.tool_registry(preset_id)` 获取[契约](../../src/personal_agent/governance/tool_registry.py)。`register`、`register_source` 和 `restrict` 返回只撤销本次操作的函数，可交给 `ExitStack.callback`。多条允许清单取交集，拒绝项优先。静态名称在装配后保留，动态重挂产生新绑定。`subscribe` 通知本预设的注册、挂载和限制变动。来源内部刷新仍按实时目录读取，实际发给模型的声明变化见[即时通知](../architecture/hooks.md#agent-与-capability-的即时通知)。
 
-[执行器](../../src/personal_agent/governance/registry.py)按入口生成定义。网关进入执行前再次核对当前绑定。[结果投影](../../src/personal_agent/application/conversation/tool_results.py)按工具契约控制内联大小，超限时由[原文保存插件](../../src/personal_agent/application/conversation/tool_result_spill.py)按原调用作用域写入。关闭保存或写入失败时保留截断提示和不可读取原因。`dispatch_settled=false` 必须保留，供批次决定是否停止补位。
+[执行器](../../src/personal_agent/governance/registry.py)按入口生成定义。网关进入执行前再次核对当前绑定。[结果投影](../../src/personal_agent/plugins/core/tools/results.py)按工具契约控制内联大小，超限时由[原文保存插件](../../src/personal_agent/application/conversation/tool_result_spill.py)按原调用作用域写入。关闭保存或写入失败时保留截断提示和不可读取原因。`dispatch_settled=false` 必须保留，供批次决定是否停止补位。
 
 `ToolGovernance.exposure` 区分四种声明：
 
@@ -46,12 +46,12 @@ Application Service
 | --- | --- |
 | `public_agent` | 可以进入普通 Conversation 工具投影；调用时仍须通过参数、预算及 Policy 检查 |
 | `scoped_agent` | 不进入普通 Conversation；存在明确受限调用入口时由该入口约束工具集合 |
-| `workflow_activity` | 由确定性固定流程入口校验和执行，例如运行系统拥有的语义核验 |
+| `workflow_activity` | 排除在会话模型工具和 Web 直接执行范围外 |
 | `admin` | 不进入普通 Conversation；由管理入口承担适用权限检查 |
 
-`list_interaction_tools()` 和 `validate_interaction_call()` 都只接受 `public_agent`，`validate_workflow_call()` 和 `invoke_workflow()` 都只接受 `workflow_activity`。工具注册、模型可见与获准执行是三个不同事实。资源可见性与能力投影的现行实现边界见 [Context](context-engineering.md#visibility-的定义与分层)。
+`list_interaction_tools()` 和 `validate_interaction_call()` 都只接受 `public_agent`。准入和派发分别按步骤绑定查找当前定义，[派发结果](../adr/0116-tool-dispatch.md)携带该定义的结果契约。工具注册、模型可见与获准执行是三个不同事实。资源可见性与能力投影的现行实现边界见 [Context](context-engineering.md#visibility-的定义与分层)。
 
-[部署清单](../api.md#get-apicapabilitiesinventory)由 Web 经 `AgentService` 按预设读取各自执行器的注册定义。MCP 操作按服务标识和远端原名归类，清单还包括未发现的部署映射。会话专用工具标记 `conversation_only`。`mcp_sources` 显示各服务的连接状态、映射数量、刷新方式、脱敏诊断和回收状态。业务工具的实际可用性仍以每次执行为准。[清单投影](../../src/personal_agent/orchestration/capability_inventory.py)
+[部署清单](../api.md#get-apicapabilitiesinventory)由 Web 经 `AgentService` 按预设读取各自根注册表的可见条目。MCP 操作按服务标识和远端原名归类，清单还包括未发现的部署映射。会话专用工具标记 `conversation_only`。`mcp_sources` 显示各服务的连接状态、映射数量、刷新方式、脱敏诊断和回收状态。业务工具的实际可用性仍以每次执行为准。[清单投影](../../src/personal_agent/orchestration/capability_inventory.py)
 
 HTTP 直接执行通过 `invoke_direct()` 复用 Gateway；它有独立的身份及作用域入口，接口见 [API](../api.md#post-apitoolsnameexecute)。注册工具清单不等于普通模型可选工具清单。
 
@@ -113,7 +113,7 @@ Gateway 通过 `PolicyEvaluator` 获取并审计决定。只有 `allow` 才进�
 
 `web_search(query, limit)` 返回发现摘要；`web_read(url)` 返回指定来源正文。长结果保存为会话文件，模型用回执给出的路径调用 `grep_file` 定位正文、用 `read_file` 按行读取。Runtime 检查路径对应本任务的已授权来源。搜索后端固定调用 `rg`；正文和引用契约见 [Context](context-engineering.md#网页来源正文保留与重读)及 [ADR 0024](../adr/0024-plain-source-tools-and-inline-citations.md)。
 
-整稿核验注册为 `workflow_activity`，由运行系统在适用提交后调用，不进入主模型可见工具面。真实核验结果及确切候选交给 Completion，见[核验专题](verification-and-completion.md)。
+检索实验在领域交付入口核对原执行事实、冻结配置及文件。当前会话没有注册整稿核验工具。适用范围见[核验专题](verification-and-completion.md)。
 
 研究实验用不可变 Artifact 程序和配置快照。模型可创建草稿或从确切快照编辑派生新版本，并通过 `retrieval_experiment` 执行开发实验、冻结结果或评测冻结方案。结果摘要从同一不可变原件投影 publication，组合和冻结消费原业务结果引用。模型按真实指标和原件选择工作，代码负责权限、输入绑定、评分、隔离、状态和交付不变量。[研究设计](../optimization/to_verify/research-experiment-protocol.md#2-受限实验能力)
 

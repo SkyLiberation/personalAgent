@@ -33,7 +33,7 @@ from .file_reading import ReadFileArguments
 from .records import AcceptedWorkspaceEditToolRequest
 from .models import EffectiveToolCapability, InteractionTrace
 from .ports import ConversationRevisionStore
-from .tool_step import ToolStepHandler
+from personal_agent.plugins.core.tools.step import ToolStepHandler
 
 
 logger = logging.getLogger(__name__)

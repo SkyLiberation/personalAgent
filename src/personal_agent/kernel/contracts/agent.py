@@ -79,7 +79,6 @@ class SubagentProfile(BaseModel):
     skill_ids: tuple[str, ...] = ()
     capability_ids: tuple[str, ...] = ()
     allowed_operations: tuple[str, ...] = ()
-    max_turns: int = 12
     max_runtime_seconds: int = 120
     can_delegate: bool = False
     governance: AgentGovernance = Field(default_factory=AgentGovernance)

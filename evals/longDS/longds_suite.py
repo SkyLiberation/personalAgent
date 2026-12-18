@@ -243,6 +243,7 @@ def configure(output: Path) -> Settings:
         STRUCTURED_EXTRA_BODY=json.dumps(settings.structured.extra_body),
         STRUCTURED_OUTPUT_TRANSPORT=expected["structured"]["output_transport"],
         PERSONAL_AGENT_STRUCTURED_TIMEOUT_SECONDS=str(expected["structured"]["timeout_seconds"]),
+        PERSONAL_AGENT_STRUCTURED_STREAM_IDLE_TIMEOUT_SECONDS=str(expected["structured"]["stream_idle_timeout_seconds"]),
         PERSONAL_AGENT_STRUCTURED_MAX_RETRIES=str(expected["structured"]["max_retries"]),
         PERSONAL_AGENT_OPENAI_TIMEOUT_SECONDS=str(expected["openai"]["timeout_seconds"]),
         PERSONAL_AGENT_OPENAI_MAX_RETRIES=str(expected["openai"]["max_retries"]),

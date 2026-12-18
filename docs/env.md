@@ -42,19 +42,20 @@ PERSONAL_AGENT_PROFILE={"plugins":["budget","files","tool-fs-search","tool-todo"
 ```
 
 - `tool_plugins` 选择[工具基础插件](adr/0097-tool-runtime.md)。默认装入 `tool-registry-native`、`tool-timeout-policy`、`tool-retry`、`tool-rate-limit`、`tool-result-spill`。显式清单整组替换，每个预设必须获得唯一的 `ToolRegistry`。基础插件与角色授权分开，不能在 `plugins` 中重复选择。只保留原生注册表时，使用 `{"tool_plugins":["tool-registry-native"]}`。这会关闭网关附加超时、自动重试、按主体限流及原文保存。调用方截止时间、审批、审计和内联结果上限仍有效。
+- `session_persistence` 选择唯一的部署级会话存储插件，默认 `session-persistence-sqlite`。独立于角色、模型和工具插件，重建 Runtime 后生效。替换后端须实现[会话存储契约](adr/0110-session-events.md)。
 - `model_plugins` 选择部署级模型插件。省略时启用 `llm-retry`、`llm-openai-compatible`、`llm-deepseek`、`llm-minimax` 和 `llm-mimo`。显式提供时整组替换，不能同时写入 `plugins` 或角色预设。主会话、子会话和历史摘要共享部署选择。示例见[提供方选择](#provider-选择与参数绑定)。
-- `plugins` 列出[内置名称](../src/personal_agent/orchestration/plugins.py)或已安装包的入口名。省略用默认清单，显式提供时整份替换。省略全部角色配置时，清单按顺序组成唯一的主预设 `profile`。
+- `plugins` 列出[内置名称](../src/personal_agent/plugins/catalog.py)或已安装包的入口名。省略用默认清单，显式提供时整份替换。省略全部角色配置时，清单按顺序组成唯一的主预设 `profile`。
 - 声明 `presets` 后，用 `roots` 发布主预设。其余预设必须至少被一个主预设选作成员，同一成员可供多组使用。首次提交 [Web 输入](api.md) 时可用 `"preset":"editor"` 选择主预设，省略使用 `roots` 第一项。后续输入复用原绑定。配置或授权变化导致绑定不一致时，恢复原配置或新建会话。
 - 在启用 `delegation` 的主预设内用 `children` 指定本地委派可选的[成员预设](context/local-tools.md#本地子会话工具预设)。省略时 `local` 继承实际父预设。空数组关闭本地派工。`external_agents` 单独限制外部派工，省略时允许选择全部启用的提供方，空数组关闭，显式名单只能引用已启用且不重复的身份。例如 `"external_agents":["gpt_researcher"]`。成员不得继续指定下级。主预设的工具上限与 `PERSONAL_AGENT_CONVERSATION_TOOLS` 取交集。成员另须通过父任务限制和本次激活授权。`tools.allow` 为空数组时只保留文本答复。
 - 本地团队按需选择插件。纯通信部署用 `["agent-communication","delegation"]`。使用任务板的部署用 `["agent-communication","agent-team","tool-agent-team","delegation"]`。`agent-team` 提供部署级服务，显式角色只需选择其余三个插件。开启 `deferred_work.local_agents`，若指定工具组则包含 `conversation_control`、`delegation` 和 `agent_teams`。[父子预设示例](context/local-tools.md#本地子会话工具预设)
 - 预设中 `"files"` 等价于 `{"name":"files","config":{}}`。`include_workspace` 默认开启，仍须满足工作区部署和访问条件。关闭只移除 files 贡献的工作区操作。插件自己的 Pydantic 模型校验配置，未知字段会阻止启动。MCP 地址和凭据由[连接器](#mcp-工具接入)管理。
 - 入口执行受信任的进程内 Python 代码，具有宿主权限。部署方审核包，固定配置后重启。依赖缺失、覆盖共享服务、同预设内重名工具均会阻止启动。旧配置与旧数据不迁移。
 
-**默认不安装预算插件。** 需要限制累计用量时，在顶层和需要限制的预设中选择 `budget`。省略预设时只需在顶层选择。上例中 `reader` 最多决策 4 轮，`editor` 没有累计额度限制。可分别配置 `max_model_turns`、`max_total_tokens`、`max_concurrency`（正整数）和 `max_tool_calls`、`max_agent_calls`（非负整数）。未配置时继承[部署上限](#对话运行预算)，显式值超过上限会阻止启动。子激活还受父轮预留限制。若使用受信任的替代插件，通过 `Plugin.services` 提供唯一的 [`ResourcePolicy`](../src/personal_agent/application/conversation/resource_policy.py)。同一预设重复提供会拒绝启动。[预算运行规则](budge/README.md)
+**默认不安装预算插件。** 需要限制累计用量时，在顶层和需要限制的预设中选择 `budget`。省略预设时只需在顶层选择。上例中 `reader` 最多决策 4 轮，`editor` 没有累计额度限制。可分别配置 `max_model_turns`、`max_total_tokens`、`max_concurrency`（正整数）和 `max_tool_calls`、`max_agent_calls`（非负整数）。未配置时继承[部署上限](#对话运行预算)，显式值超过上限会阻止启动。主预设的累计 token、决策步数和激活次数约束整棵任务树。子预设可限制本轮工具次数和并发，不能为子激活单独设定 token 或决策步数。若使用受信任的替代插件，通过 `Plugin.services` 提供唯一的 [`ResourcePolicy`](../src/personal_agent/application/conversation/resource_policy.py)。同一预设重复提供会拒绝启动。[预算运行规则](budge/README.md)
 
 ### 按能力选择内置插件
 
-[内置注册表](../src/personal_agent/orchestration/plugins.py)有 49 项。[默认预设](../src/personal_agent/kernel/config_models.py)选择 26 项，加上宿主固定安装的 8 项、默认启用的 5 项模型插件和 5 项工具基础插件，部署清单共 44 项。预设是否实际提供工具还取决于部署、角色、授权与本轮状态。旧的 `controls`、`skills`、`goal` 已删除，修改清单后使用新会话。[变更与验证](adr/0087-plugin-runtime.md#2026-12-15-按预设选择控制工具来源和运行信息)
+[内置注册表](../src/personal_agent/plugins/catalog.py)有 50 项。[默认预设](../src/personal_agent/kernel/config_models.py)选择 26 项，加上宿主固定安装的 8 项、默认启用的 5 项模型插件、5 项工具基础插件和 1 个会话存储插件，部署清单共 45 项。预设是否实际提供工具还取决于部署、角色、授权与本轮状态。旧的 `controls`、`skills`、`goal` 已删除，修改清单后使用新会话。[变更与验证](adr/0087-plugin-runtime.md#2026-12-15-按预设选择控制工具来源和运行信息)
 
 | 需要的能力 | 预设选择及限制 |
 | --- | --- |
@@ -92,10 +93,10 @@ import logging
 
 from pydantic import BaseModel
 
-from personal_agent.application.conversation.agent_events import Activation, AgentCreated, PromptExtension
-from personal_agent.application.conversation.prompt_sections import PromptParts
+from personal_agent.plugins.core.agent.events import Activation, AgentCreated
+from personal_agent.plugins.core.system_prompt.sections import PromptProvider, PromptSection
 from personal_agent.kernel.prompt_registry import PromptSpec
-from personal_agent.orchestration.conversation_tools import Plugin, PluginContribution
+from personal_agent.orchestration.plugin_api import Plugin, PluginContribution
 
 
 class AuditConfig(BaseModel, frozen=True):
@@ -114,7 +115,8 @@ class Audit:
 def contribute(audit: Audit) -> PluginContribution:
     sources = PromptSpec("audit.sources", "v1", "回答时注明所依据的文件。")
     return PluginContribution(
-        hooks=(Activation(audit.enter), PromptExtension(PromptParts(system=(sources,)))),
+        hooks=(Activation(audit.enter),),
+        prompt_providers=(PromptProvider((PromptSection(sources),)),),
     )
 
 
@@ -125,11 +127,11 @@ plugin = Plugin(contribute, services=(Audit,), config=AuditConfig)
 
 同一预设需要多个同类服务时，消费插件在 `collects` 中声明服务类型 `T`，工厂通过 `list[T]` 接收所有实现。各提供方在 `services` 中注册返回 `T` 的工厂。每种类型只声明一次收集规则。例如，`tool-skill` 收集 [SkillProvider](../src/personal_agent/application/conversation/skills.py)，其他插件通过 `services` 增加[技能来源](context/skill.md)，无需另写加载工具。[插件装配](../src/personal_agent/orchestration/plugin_loader.py)
 
-只发布服务可写成 `Plugin(services=(Audit,), config=AuditConfig)`。同预设内的其他插件可按参数类型注入 Audit。不同预设拥有各自的实例，同预设的会话共享实例。会话状态应按主体、会话和轮次区分。需要跨预设共享时，通过 `host_services` 发布不依赖预设私有对象的工厂。宿主按部署清单注册，Dishka 按需构造。插件工厂通过参数类型声明所需服务，禁止直接注入容器或指定其他组件。同一预设内不同插件的配置应使用各自的模型类型。工具用 [ToolGroup](../evals/plugins/pa_eval_plugins/cooper.py) 关联定义和处理器。提示扩展也可接收[只读步骤上下文](context/systemPrompt.md#从预设到模型请求)，例如[按可见动作生成协作指引](../src/personal_agent/application/conversation/deferred_controls.py)。长期资源可用带返回类型的同步生成器提供，产出一次并在 `finally` 清理。[装配和退出](architecture/code-map.md#受信任模块装配) · [扩展时机](architecture/hooks.md#决策准备与终答前检查)
+只发布服务可写成 `Plugin(services=(Audit,), config=AuditConfig)`。同预设内的其他插件可按参数类型注入 Audit。不同预设拥有各自的实例，同预设的会话共享实例。会话状态应按主体、会话和轮次区分。需要跨预设共享时，通过 `host_services` 发布不依赖预设私有对象的工厂。宿主按部署清单注册，Dishka 按需构造。插件工厂通过参数类型声明所需服务，禁止直接注入容器或指定其他组件。同一预设内不同插件的配置应使用各自的模型类型。工具用 [ToolGroup](../evals/plugins/pa_eval_plugins/cooper.py) 关联定义和处理器。提示提供方也可接收[只读步骤上下文](context/systemPrompt.md#从预设到模型请求)，例如[按可见动作生成协作指引](../src/personal_agent/application/conversation/deferred_controls.py)。长期资源可用带返回类型的同步生成器提供，产出一次并在 `finally` 清理。[装配和退出](architecture/code-map.md#受信任模块装配) · [扩展时机](architecture/hooks.md#决策准备与终答前检查)
 
 ## 对话运行预算
 
-仅显式启用 `budget` 的预设使用下列单轮上限。单独设置这些变量不会启用插件。未启用时仍记录用量，执行授权、工具并发、单次模型请求限制、后台任务调度及子激活预留继续生效。长任务可能产生更多费用。
+仅显式启用 `budget` 的预设使用下列单轮上限。单独设置这些变量不会启用插件。未启用时仍记录用量，执行授权、工具并发、单次模型请求限制、后台任务调度及子会话并发限制继续生效。长任务可能产生更多费用。
 
 `.env.example` 提供以下配置。
 
@@ -193,7 +195,7 @@ token 边界按已提交用量检查，最后一次模型请求可能使实际�
 
 ## 子会话与后台作业
 
-`PERSONAL_AGENT_DEFERRED_WORK` 接受 JSON。`local_agents: true` 开放本地子会话。`deadline_seconds` 默认 1200，`max_active_agents` 和 `max_active_jobs` 默认各 2。`child_tokens` 和 `child_steps` 默认 8000 与 3，每次激活从原轮的共享额度中预留。启用具名工具组时加入 `delegation` 才开放子会话工具。
+`PERSONAL_AGENT_DEFERRED_WORK` 接受 JSON。`local_agents: true` 开放本地子会话。`deadline_seconds` 默认 1200，`max_active_agents` 默认 8，控制并发子会话数。`max_active_jobs` 默认 2，单独控制后台作业。子会话没有独立的累计 token 或步数上限。只有根预设选用预算插件时，才按[整树实耗](adr/0100-child-activation.md)限制这两项。Bash 授权另行生效。启用具名工具组时加入 `delegation` 才开放子会话工具。
 
 本地委派由 `local_agents` 启用。工具与插件在[运行时插件](#运行时插件)配置里选择。显式子预设必须给出 `tools.allow`，并在主组合启用 `delegation`。[配置示例和恢复规则](context/local-tools.md#本地子会话工具预设)
 
@@ -235,10 +237,11 @@ STRUCTURED_OUTPUT_TRANSPORT=json_object
 STRUCTURED_EXTRA_BODY={"thinking":{"type":"adaptive"},"reasoning_effort":"medium"}
 PERSONAL_AGENT_PROMPT_LANGUAGE=zh
 PERSONAL_AGENT_STRUCTURED_TIMEOUT_SECONDS=480
+PERSONAL_AGENT_STRUCTURED_STREAM_IDLE_TIMEOUT_SECONDS=300
 PERSONAL_AGENT_STRUCTURED_MAX_RETRIES=2
 ```
 
-`STRUCTURED_MODEL_CAPACITY` 绑定服务主机、模型、上下文窗口、最大输出和协议预留。`OPENAI_MODEL_CAPACITY` 可为普通文本模型声明容量。同一实际绑定可在 dotenv 中引用前面已定义的变量。绑定 Bash 执行配置的任务要求每次派发的实际路线具备匹配的容量。未使用的模型缺少容量不会阻止该次派发。
+`STRUCTURED_MODEL_CAPACITY` 绑定服务主机、模型、上下文窗口、最大输出和协议预留。`OPENAI_MODEL_CAPACITY` 可为普通文本模型声明容量。同一实际绑定可在 dotenv 中引用前面已定义的变量。未显式要求单次输出上限时，`max_output_tokens` 仅供本地窗口预留，发送层不据此补写输出参数。绑定 Bash 执行配置的任务要求每次派发的实际路线具备匹配的容量。未使用的模型缺少容量不会阻止该次派发。
 
 ### 会话主模型路线
 
@@ -252,7 +255,7 @@ PERSONAL_AGENT_STRUCTURED_MAX_RETRIES=2
 
 更改目的地或信任边界使用新路线 ID。会话只记录逻辑选择和显式档位，地址、凭据及厂商默认参数由目录拥有。子 Agent 和摘要使用部署固定模型。专用模型沿各自配置。
 
-受信模型插件可在 `host_services` 贡献 [`ModelAdapter`](../src/personal_agent/infra/model_providers/__init__.py)。`discover` 返回本提供方的 `SessionModelRouteConfig` 元组。启动时和宿主调用 `AgentRuntime.llm.refresh()` 时，将发现结果与启动配置合并，重读附加路线的凭据环境变量，校验后整批发布。重复 ID、提供方不符或同一 ID 更换目的地会使刷新失败，原目录继续服务。撤回路线后，已准备但尚未派发的请求也须重新通过授权。更换插件、静态配置或默认凭据需重建 Runtime。[会话选择与实际派发](adr/0072-session-model-selection.md)
+受信模型插件可在 `host_services` 贡献 [`ModelAdapter`](../src/personal_agent/infra/model_providers/__init__.py)。`discover` 返回本提供方的 `SessionModelRouteConfig` 元组。启动时和宿主调用 `AgentRuntime.llm.catalog.refresh()` 时，将发现结果与启动配置合并，重读附加路线的凭据环境变量，校验后整批发布。重复 ID、提供方不符或同一 ID 更换目的地会使刷新失败，原目录继续服务。撤回路线后，已准备但尚未派发的请求也须重新通过授权。更换插件、静态配置或默认凭据需重建 Runtime。[会话选择与实际派发](adr/0072-session-model-selection.md)
 
 ### Prompt 语言与独立 LongDS 评分
 
@@ -271,6 +274,8 @@ PERSONAL_AGENT_PROFILE={"model_plugins":["llm-retry","llm-minimax"]}
 ```
 
 在已有 `PERSONAL_AGENT_PROFILE` 对象内设置该字段即可。重建 Runtime 后生效。`llm-openai-compatible`、`llm-deepseek`、`llm-minimax`、`llm-mimo` 分别注册 `openai_compatible`、`deepseek`、`minimax`、`mimo`。自定义代理要为默认及附加路线分别指定已安装的提供方。缺少所需插件时拒绝装配。`model_plugins: []` 仅适用于未配置任何模型路线的宿主。
+
+`PERSONAL_AGENT_STRUCTURED_TIMEOUT_SECONDS` 控制非流式调用总时长，默认 60 秒。`PERSONAL_AGENT_STRUCTURED_STREAM_IDLE_TIMEOUT_SECONDS` 控制流式首个和相邻有效事件的等待，默认 300 秒。自定义路线分别使用 `timeout_seconds` 和 `stream_idle_timeout_seconds`，均须为正有限秒数。[时限与运行截止](adr/0098-model-stream-idle.md)
 
 移除 `llm-retry` 且没有其他恢复插件时，传输失败直接结束，既有重试计划也不能单独发起新请求。保留插件时，`PERSONAL_AGENT_STRUCTURED_MAX_RETRIES` 仍是默认路线的重试上限。协议输出修复和上下文压缩由各自契约控制。[恢复边界](adr/0096-llm-plugins.md)
 
@@ -372,7 +377,7 @@ PERSONAL_AGENT_MCP_SERVERS={"enabled":true,"servers":[{"server_id":"github","tra
 
 ## GPT Researcher A2A 配置
 
-默认安装 `gpt-researcher` 宿主插件。自定义部署将它加入顶层 `plugins`，并在使用委派的主预设选择 `delegation`。主预设用 `external_agents` 选择可派工的外部成员，`children` 只约束本地成员。其他受信任提供方用 `Plugin(host_services=(factory,))` 返回 [ExternalAgent](../src/personal_agent/agents/gateway.py)，传入唯一身份及适配器。仅声明身份表示禁用。适配器在 `SubagentProfile.target_digest` 声明 64 位小写十六进制目标摘要。更换目标须更新摘要。详见[绑定和恢复](workflow/gpt-researcher-a2a-workflow.md)。没有主预设使用委派时，运行时无需启动网关。详见[内置工厂](../src/personal_agent/orchestration/plugins.py)。
+默认安装 `gpt-researcher` 宿主插件。自定义部署将它加入顶层 `plugins`，并在使用委派的主预设选择 `delegation`。主预设用 `external_agents` 选择可派工的外部成员，`children` 只约束本地成员。其他受信任提供方用 `Plugin(host_services=(factory,))` 返回 [ExternalAgent](../src/personal_agent/agents/gateway.py)，传入唯一身份及适配器。仅声明身份表示禁用。适配器在 `SubagentProfile.target_digest` 声明 64 位小写十六进制目标摘要。更换目标须更新摘要。详见[绑定和恢复](workflow/gpt-researcher-a2a-workflow.md)。没有主预设使用委派时，运行时无需启动网关。详见[内置工厂](../src/personal_agent/plugins/catalog.py)。
 
 本工程可把已部署的 `gpt-researcher` A2A JSON-RPC 后端注册为外部 Agent `gpt_researcher`，由 AgentGateway 治理 `ChildAgentRunRecord` / `ChildAgentRunEvent` / `ChildAgentArtifactIndex`。后端必须同时加载基础 Compose 与 Provider 覆盖，避免回落到 `gpt-researcher/.env` 中的另一套模型配置：
 

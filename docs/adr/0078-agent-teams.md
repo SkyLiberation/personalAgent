@@ -51,7 +51,7 @@ CooperBench 的两个成员分别实现功能，集成者需要等两项完成�
 沿用 DeepSeek Harness `da0d984` 的[运行中投递和空闲唤醒](../../evals/agents/deepseek-harness/packages/subagent/subagent/src/manager.ts)、[等待来信](../../evals/agents/deepseek-harness/packages/subagent/tool-subagent-control/src/wait-agent.ts)和[团队分工提示](../../evals/agents/deepseek-harness/packages/team/tool-agent-team/src/index.ts)。本地成员通过 `list_agents` 确认自己、负责人和同一父任务下的本地成员。模型选择并行边界和复核人，依赖解除后显式通知。任务板只记录协作状态。
 
 - 同队纯文本通过 `send_to_agent` 发往对方当前轮次。消息随下一次模型请求领取，保留发送者身份，按执行材料处理。运行中投递仅计工具调用，普通终答不能越过已排队消息。成员可向负责人回报，来信唤醒负责人的 `await_results`。成员用 `wait_agent` 有界等待下一步输入，超时由模型重新决策。等待不持有数据库事务。
-- 空闲子会话的后续任务和负责人追加资源授权仍按激活准入并预留预算。禁止自发、越界、向关闭成员发送，以及同级成员授予资源或向专属写入者发消息。沿用委派账本识别激活，沿用会话收件箱登记和去重，消息不创建第二份执行状态。新契约直接启用，不迁移历史记录。
+- 空闲子会话的后续任务和负责人追加资源授权仍按[激活规则](0100-child-activation.md)检查共享预算与并发名额。禁止自发、越界、向关闭成员发送，以及同级成员授予资源或向专属写入者发消息。沿用委派账本识别激活，沿用会话收件箱登记和去重，消息不创建第二份执行状态。新契约直接启用，不迁移历史记录。
 - 若消息串队、重复领取或改变既有授权，停用相应通信能力并撤回改动。
 
 ## 等待下一步输入

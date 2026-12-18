@@ -19,7 +19,7 @@ from .models import (
 )
 from .ports import ConversationRevisionStore
 from .records import AcceptedWorkspaceEditToolRequest
-from .tool_admission import accepted_tool_request, require_unrestricted_execution
+from personal_agent.plugins.core.tools.admission import accepted_tool_request, require_unrestricted_execution
 
 
 def task_workspace_access(trace: InteractionTrace, history: TaskHistorySource) -> TaskWorkspaceAccess:

@@ -9,7 +9,7 @@ from personal_agent.kernel.config_models import InteractionLoopConfig
 
 from .deferred_results import DeferredBudgetLimits
 from .execution_resources import ExecutionResources, tighter
-from .models import CommittedUsage, DecisionFeedback, InteractionTrace, ToolCallProposal
+from .models import CommittedUsage, DecisionFeedback, DelegatedTurnSource, InteractionTrace, ToolCallProposal
 
 
 class BudgetConfig(BaseModel):
@@ -36,9 +36,13 @@ class BudgetPlugin(ExecutionResources):
     limits: InteractionLoopConfig
 
     def _token_limit(self, trace: InteractionTrace) -> int | None:
+        if isinstance(trace.input_source, DelegatedTurnSource):
+            return None
         return tighter(self.limits.max_total_tokens, super()._token_limit(trace))
 
     def _step_limit(self, trace: InteractionTrace) -> int | None:
+        if isinstance(trace.input_source, DelegatedTurnSource):
+            return None
         return tighter(self.limits.max_model_turns, super()._step_limit(trace))
 
     def shared_limits(self, trace: InteractionTrace) -> DeferredBudgetLimits:

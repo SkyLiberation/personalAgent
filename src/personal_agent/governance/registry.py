@@ -4,28 +4,23 @@ from copy import deepcopy
 from typing import Any
 
 from personal_agent.capabilities.contracts.interaction import (
+    InteractionToolCall,
     InteractionToolCallValidation,
     InteractionToolDefinition,
+    InteractionToolResult,
 )
 from personal_agent.governance.gateway import ToolGateway
-from personal_agent.governance.tool_registry import RegisteredTool, ToolRegistry
+from personal_agent.governance.tool_registry import ToolRegistry
 from personal_agent.kernel.contracts.policy import EntryPolicyDenied
 from personal_agent.kernel.contracts.resource import ResourceRef
 from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal, ExecutionScope
 from personal_agent.kernel.contracts.tool import (
-    ToolBindingIdentity,
     ToolDefinition,
     ToolErrorKind,
     ToolExposure,
 )
-from personal_agent.kernel.contracts.tool_origin import (
-    ModelToolOrigin,
-    RuntimeToolOrigin,
-)
-from personal_agent.kernel.contracts.tool_result import (
-    JSON_TOOL_RESULT,
-    ToolResultContract,
-)
+from personal_agent.kernel.contracts.tool_origin import RuntimeToolOrigin
+from personal_agent.kernel.contracts.tool_result import JSON_TOOL_RESULT
 from personal_agent.kernel.contracts.tool_runtime import (
     ApprovedToolDispatch,
     ToolGatewayContext,
@@ -56,8 +51,9 @@ class ToolExecutor:
     def close(self) -> None:
         self._gateway.close()
 
-    def get_definition(self, name: str) -> ToolDefinition | None:
-        return self._registry.get_definition(name)
+    @property
+    def registry(self) -> ToolRegistry:
+        return self._registry
 
     def list_definitions(
         self, *, exposures: set[ToolExposure] | None = None,
@@ -67,36 +63,29 @@ class ToolExecutor:
             if exposures is None or entry.definition.governance.exposure in exposures
         )
 
-    def inventory_snapshot(self) -> tuple[RegisteredTool, ...]:
-        return self._registry.entries()
-
-    def _interaction_tool(
-        self, name: str, *, expected_binding: ToolBindingIdentity | None = None,
-    ) -> ToolDefinition | None:
-        definition = self.get_definition(name)
-        if definition is None or definition.governance.exposure != "public_agent":
-            return None
-        if expected_binding is not None and not definition.binding.accepts_recorded(expected_binding):
+    def _interaction_tool(self, call: InteractionToolCall) -> ToolDefinition | None:
+        definition = self._registry.get_definition(call.name)
+        if (definition is None or definition.governance.exposure != "public_agent"
+                or not definition.binding.accepts_recorded(call.binding)):
             return None
         return definition
 
-    def _workflow_tool(self, name: str) -> ToolDefinition | None:
-        definition = self.get_definition(name)
-        if definition is None or definition.governance.exposure != "workflow_activity":
-            return None
-        return definition
+    def interaction_definitions(
+        self, *, principal: AuthenticatedPrincipal, source_platform: str,
+    ) -> tuple[ToolDefinition, ...]:
+        return tuple(
+            definition for definition in self.list_definitions(exposures={"public_agent"})
+            if self._gateway.policy_decision(
+                definition, principal=principal, source_platform=source_platform,
+            ).effect not in {"deny", "require_escalation"}
+        )
 
     def list_interaction_tools(
         self, *, principal: AuthenticatedPrincipal, source_platform: str,
     ) -> tuple[InteractionToolDefinition, ...]:
         definitions: list[InteractionToolDefinition] = []
-        for definition in self.list_definitions(exposures={"public_agent"}):
+        for definition in self.interaction_definitions(principal=principal, source_platform=source_platform):
             governance = definition.governance
-            decision = self._gateway.policy_decision(
-                definition, principal=principal, source_platform=source_platform,
-            )
-            if decision.effect in {"deny", "require_escalation"}:
-                continue
             definitions.append(InteractionToolDefinition(
                 name=definition.name, description=definition.description,
                 input_schema=deepcopy(definition.input_schema), strict=definition.strict,
@@ -110,53 +99,30 @@ class ToolExecutor:
             ))
         return tuple(definitions)
 
-    def interaction_result_contract(
-        self, name: str, *, expected_binding: ToolBindingIdentity | None = None,
-    ) -> ToolResultContract[Any]:
-        definition = self._interaction_tool(name, expected_binding=expected_binding)
-        return definition.result_contract if definition is not None else JSON_TOOL_RESULT
-
-    def validate_interaction_call(
-        self, name: str, arguments: dict[str, object], *,
-        execution_scope: ExecutionScope, origin: ModelToolOrigin, source_platform: str,
-        expected_binding: ToolBindingIdentity | None = None,
-    ) -> InteractionToolCallValidation:
-        if execution_scope.task_id is None:
-            raise ValueError("interaction admission requires a tool call identity")
-        definition = self._interaction_tool(name, expected_binding=expected_binding)
+    def validate_interaction_call(self, call: InteractionToolCall) -> InteractionToolCallValidation:
+        definition = self._interaction_tool(call)
         if definition is None:
             return InteractionToolCallValidation(
                 status="capability_missing",
-                message=f"工具 {name!r} 的本步绑定当前不可用。",
+                message=f"工具 {call.name!r} 的本步绑定当前不可用。",
             )
-        preflight = self._gateway.interaction_preflight(definition, arguments, ToolGatewayContext(
-            execution_scope=execution_scope, execution_mode="direct", tool_call_id=execution_scope.task_id,
-            origin=origin, source_platform=source_platform,
+        preflight = self._gateway.interaction_preflight(definition, call.arguments, ToolGatewayContext(
+            execution_scope=call.scope, execution_mode="direct", tool_call_id=call.call_id,
+            origin=call.origin, source_platform=call.source_platform,
         ))
         if preflight.status == "permission_denied":
             return preflight
-        schema = self._validate_arguments(definition, arguments)
+        schema = self._validate_arguments(definition, call.arguments)
         if schema.status != "accepted":
             return schema
         if preflight.status == "require_confirmation":
             visible = definition.approval_visible_arguments
-            if (source_platform != "web" or definition.binding.server_id is None
+            if (call.source_platform != "web" or definition.binding.server_id is None
                     or definition.binding.remote_name is None or visible is None
-                    or not set(arguments).issubset(visible) or not _browser_json_preserves_numbers(arguments)):
+                    or not set(call.arguments).issubset(visible) or not _browser_json_preserves_numbers(call.arguments)):
                 return InteractionToolCallValidation(status="permission_denied",
                     message="当前通道或工具未声明可安全、完整展示本次参数的审批入口。")
         return preflight
-
-    def validate_workflow_call(
-        self, name: str, arguments: dict[str, object],
-    ) -> InteractionToolCallValidation:
-        definition = self._workflow_tool(name)
-        if definition is None:
-            return InteractionToolCallValidation(
-                status="capability_missing",
-                message=f"Workflow tool {name!r} is not currently available.",
-            )
-        return self._validate_arguments(definition, arguments)
 
     @staticmethod
     def _validate_arguments(
@@ -173,7 +139,7 @@ class ToolExecutor:
         execution_scope: ExecutionScope, source_platform: str | None,
         admin_tool_access: bool = False,
     ) -> dict[str, Any]:
-        definition = self.get_definition(name)
+        definition = self._registry.get_definition(name)
         if definition is None or definition.conversation_only:
             return self._missing_tool(name)
         if source_platform == "web":
@@ -190,51 +156,25 @@ class ToolExecutor:
         )
 
     def invoke_interaction(
-        self, name: str, arguments: dict[str, Any], *,
-        execution_scope: ExecutionScope, tool_call_id: str, source_platform: str,
-        origin: ModelToolOrigin,
-        allowed_resource_refs: tuple[ResourceRef, ...] = (),
+        self, call: InteractionToolCall, *,
+        allowed_resource_refs: tuple[ResourceRef, ...],
         accepted_request_digest: str | None = None,
         approval: ApprovedToolDispatch | None = None,
-        expected_binding: ToolBindingIdentity | None = None,
-    ) -> dict[str, Any]:
-        definition = self._interaction_tool(name, expected_binding=expected_binding)
+    ) -> InteractionToolResult:
+        definition = self._interaction_tool(call)
         if definition is None:
-            return self._missing_tool(name, error_kind="not_executed")
-        return self._gateway.invoke(
-            definition, arguments,
+            return InteractionToolResult(self._missing_tool(call.name, error_kind="not_executed"), JSON_TOOL_RESULT)
+        result = self._gateway.invoke(
+            definition, call.arguments,
             ToolGatewayContext(
-                execution_scope=execution_scope, execution_mode="direct",
-                tool_call_id=tool_call_id, origin=origin, source_platform=source_platform,
+                execution_scope=call.scope, execution_mode="direct",
+                tool_call_id=call.call_id, origin=call.origin, source_platform=call.source_platform,
                 allowed_resource_refs=allowed_resource_refs, accepted_request_digest=accepted_request_digest,
             ), approval=approval,
         )
-
-    def invoke_workflow(
-        self, name: str, arguments: dict[str, Any], *,
-        execution_scope: ExecutionScope, tool_call_id: str, source_platform: str,
-    ) -> dict[str, Any]:
-        definition = self._workflow_tool(name)
-        if definition is None:
-            return tool_failure(
-                self._prompts.render("tool_gateway.workflow_not_found", tool_name=name),
-                error_kind="invalid_param",
-            ).model_dump(mode="json")
-        return self._gateway.invoke(
-            definition, arguments,
-            ToolGatewayContext(
-                execution_scope=execution_scope, execution_mode="direct",
-                tool_call_id=tool_call_id, origin=RuntimeToolOrigin(), source_platform=source_platform,
-            ),
-        )
+        return InteractionToolResult(result, definition.result_contract)
 
     def _missing_tool(self, name: str, *, error_kind: ToolErrorKind = "unrecoverable") -> dict[str, Any]:
         return tool_failure(
             self._prompts.render("tool_gateway.not_found", tool_name=name), error_kind=error_kind,
         ).model_dump(mode="json")
-
-    def __len__(self) -> int:
-        return len(self._registry.entries())
-
-    def __contains__(self, name: str) -> bool:
-        return self.get_definition(name) is not None

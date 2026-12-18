@@ -40,7 +40,7 @@
 | --- | --- |
 | `installed_plugins` | 先依次列出宿主必装的 `agent`、`agent-loop`、`tools`、`llm`、`system-prompt`、`session-data`、`session-projection`、`session-store`，再依次列出 [`model_plugins`、`tool_plugins` 和 `plugins`](env.md#运行时插件) 中的声明。各组保持配置顺序，名称去重，不包含配置内容。 |
 | `presets[]` | 每个预设的 `id`、角色 `role`（`default`、`root` 或 `child`）、插件名 `plugins`、本地成员声明 `children`、会话工具上限 `tools`、本地注册定义 `local_tools` 与已发现的 MCP 工具名 `mcp_tools`。`external_agents` 列出当前预设选中的已启用外部成员。 |
-| `presets[].contributions[]` | 按预设顺序列出插件名 `name` 及状态 `state`。`services_only` 表示只声明服务，`empty` 表示工厂返回空贡献，`contributed` 表示有会话贡献。`tools` 列出静态和当前已发现的动态工具，`local_operations` 列出会话本地操作。另有控制、Hook、系统区块、指引和动态来源的数量以及 `parent_services` 标记。清单不执行新发现，也不返回插件私有配置。 |
+| `presets[].contributions[]` | 按预设顺序列出插件名 `name` 及状态 `state`。`services_only` 表示只声明服务，`empty` 表示工厂返回空贡献，`contributed` 表示有会话贡献。`tools` 列出静态和当前已发现的动态工具，`local_operations` 列出会话本地操作。`hooks` 只统计 Agent 同步扩展，`prompt_providers` 单独统计预设声明的提示提供方数量。实际生成的区块数随步骤变化。另有控制、动态来源的数量及 `parent_services` 标记。清单不执行新发现，也不返回插件私有配置。 |
 | `mcp_connectors`、`mcp_sources` | 部署映射、发现情况和来源连接状态。 |
 | `a2a_agents` | 委派网关收集的外部成员声明。禁用时没有可调用的成员资料。 |
 

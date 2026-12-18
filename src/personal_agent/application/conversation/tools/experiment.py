@@ -4,7 +4,7 @@ from personal_agent.application.retrieval_experiment.models import (
     ExperimentToolArgs,
 )
 
-from ..durable_tools import (
+from personal_agent.plugins.core.tools.durable_tools import (
     DurableToolPolicy,
     admission_fields,
     require_execution_budget,
@@ -12,7 +12,7 @@ from ..durable_tools import (
 from ..models import InteractionTrace
 from ..records import AcceptedExperimentToolRequest, AcceptedToolRequest
 from ..todo import TodoItemRef
-from ..tool_step import ToolStepCall
+from personal_agent.plugins.core.tools.step import ToolStepCall
 
 
 class ExperimentPolicy(DurableToolPolicy):

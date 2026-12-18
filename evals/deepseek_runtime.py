@@ -76,7 +76,7 @@ def write_profile(
 @contextmanager
 def native_runtime(
     output: Path, profile: Path, sdk_source: Path, *, image: str, workspace: str, mounts: tuple[str, ...],
-    provider: str, model: str, provider_key: str, output_limit: int, timeout: int, memory_mb: int,
+    provider: str, model: str, provider_key: str, output_limit: int | None, timeout: int, memory_mb: int,
     profile_name: str = "sdk-minimal", expected_version: str = VERSION,
 ) -> Iterator[tuple[object, str]]:
     from evals.Toolathlon.runner import docker
@@ -93,7 +93,8 @@ def native_runtime(
                 self.client.start()
                 self.client.request("initialize", {
                     "cwd": workspace, "provider": provider, "model": model,
-                    "reasoningEffort": "medium", "maxTokens": output_limit,
+                    "reasoningEffort": "medium",
+                    **({"maxTokens": output_limit} if output_limit is not None else {}),
                 }, response_model=InitializeResponse, timeout_seconds=self.client.config.initialize_timeout_seconds)
                 self._initialized = True
 

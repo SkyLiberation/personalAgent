@@ -8,7 +8,7 @@ import os
 
 import httpx
 from jsonschema import Draft202012Validator
-from personal_agent.orchestration.conversation_tools import Plugin, PluginContribution, ToolGroup
+from personal_agent.orchestration.plugin_api import Plugin, PluginContribution, ToolGroup
 from personal_agent.kernel.contracts.tool import (
     ToolArtifact,
     ToolBindingIdentity,

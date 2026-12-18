@@ -2,50 +2,74 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import ExitStack
 from dataclasses import dataclass
 
-from dishka import Container, Provider, Scope, ValidationSettings, alias, collect, from_context, make_container, provide
+from dishka import (
+    Container,
+    Provider,
+    Scope,
+    ValidationSettings,
+    alias,
+    collect,
+    from_context,
+    make_container,
+    provide,
+)
 
 from personal_agent.agents import AgentGateway, ExternalAgent
-from personal_agent.application.conversation.artifact_read_tool import ArtifactReadContribution
 from personal_agent.application.artifacts import ArtifactService
 from personal_agent.application.conversation.answer_results import DirectAnswerResult
-from personal_agent.application.conversation.resource_policy import ResourcePolicy
-from personal_agent.application.conversation.deferred_authorization import DeferredWorkAuthorization
-from personal_agent.application.conversation.deferred_runtime import DeferredConversation
+from personal_agent.application.conversation.artifact_read_tool import (
+    ArtifactReadContribution,
+)
+from personal_agent.application.conversation.deferred_authorization import (
+    DeferredWorkAuthorization,
+)
+from personal_agent.application.conversation.deferred_runtime import (
+    DeferredConversation,
+)
 from personal_agent.application.conversation.ports import InteractionArtifactPort
-from personal_agent.application.conversation.session_goal import SessionGoalService
+from personal_agent.application.conversation.resource_policy import ResourcePolicy
+from personal_agent.application.conversation.session_goal import (
+    SessionGoalService,
+    SessionGoalStore,
+)
 from personal_agent.application.conversation.skills import WebAccount
+from personal_agent.application.workspace.sandbox import SandboxSelectionStore
 from personal_agent.capabilities.events import CapabilityEvents
 from personal_agent.governance.policy import PolicyEngine, PolicyRules
-from personal_agent.infra.storage.postgres_agent_run_store import PostgresAgentRunStore
-from personal_agent.infra.storage.postgres_tool_governance_store import PostgresToolGovernanceStore
-from personal_agent.infra.storage.sqlite_conversation_journal import SqliteInteractionJournal
-from personal_agent.capabilities.contracts.model_failure import RequestErrorHandler
-from personal_agent.infra.model_providers import ModelAdapter
 from personal_agent.governance.tool_policies import ToolPolicy
+from personal_agent.infra.storage.postgres_agent_run_store import PostgresAgentRunStore
+from personal_agent.infra.storage.postgres_tool_governance_store import (
+    PostgresToolGovernanceStore,
+)
 from personal_agent.kernel.config import Settings
 from personal_agent.kernel.contracts.policy import PolicyEvaluator
 from personal_agent.kernel.contracts.tool import AgentPreset
 from personal_agent.kernel.contracts.tool_runtime import ToolAuditSink
 from personal_agent.kernel.observability import PolicyDecisionRecorder
 from personal_agent.kernel.prompt_registry import PromptCatalog
+from personal_agent.plugins.core.agent_loop.plugin import LoopPreset
+from personal_agent.plugins.core.session_data.deferred_journal import (
+    DeferredConversationJournal,
+)
+from personal_agent.plugins.core.session_data.journal import ReadonlySessionData
+from personal_agent.plugins.core.tools.plugin import ToolAuthorization, ToolHost, Tools
+from personal_agent.plugins.execution.bash import bash_backend, bash_service
+from personal_agent.plugins.execution.experiment import experiment
+from personal_agent.plugins.execution.mcp import MCPToolSource, bind_mcp_tools
+from personal_agent.plugins.llm.llm.plugin import MODEL_EXTENSIONS
+from personal_agent.plugins.workspace.content import workspace_files
 
 from .agent_roles import AgentRoles
-from .bash_execution import bash_backend, bash_service
-from .content_tools import workspace_files
-from .conversation_tools import InstalledContribution, SessionContributions
 from .deferred_tool_access import DeferredToolAccess
 from .deferred_workspace import DeferredWorkspace
-from .agent_loop import LoopPreset
-from .tools_plugin import Tools, ToolAuthorization
-from .session_host import SessionHost
-from .experiment import experiment
 from .goal_host import InstalledGoal
-from .mcp_bindings import MCPToolSource, bind_mcp_tools
-from .plugin_loader import install_host, install_preset
+from .plugin_api import InstalledContribution, SessionContributions
+from .plugin_loader import HOST_SESSION_INTERNALS, install_host, install_preset
+from .session_host import SessionHost
 from .workspace_sandbox import WorkspaceSandbox
 
 
@@ -79,8 +103,6 @@ class CoreProvider(Provider):
     roles = from_context(AgentRoles)
     external_agents = collect(ExternalAgent)
     tool_policies = collect(ToolPolicy)
-    model_adapters = collect(ModelAdapter)
-    request_handlers = collect(RequestErrorHandler)
 
     @provide
     def account(self, deployment: Deployment) -> WebAccount | None:
@@ -108,14 +130,14 @@ class CoreProvider(Provider):
         return ArtifactService(settings, prompts=prompts)
 
     @provide
-    def sandbox(self, settings: Settings, journal: SqliteInteractionJournal) -> WorkspaceSandbox:
-        sandbox = WorkspaceSandbox(settings.data_dir, settings.workspace_sandbox_config_path, journal)
+    def sandbox(self, settings: Settings, journal: ReadonlySessionData, selections: SandboxSelectionStore) -> WorkspaceSandbox:
+        sandbox = WorkspaceSandbox(settings.data_dir, settings.workspace_sandbox_config_path, journal, selections)
         if settings.deferred_work.workspace_dir is not None and sandbox.approval_binding is not None:
             raise ValueError("共享子任务写入与独立工作区确认不能指向同一运行配置")
         return sandbox
 
     @provide
-    def deferred(self, journal: SqliteInteractionJournal, settings: Settings,
+    def deferred(self, journal: DeferredConversationJournal, settings: Settings,
                  roles: AgentRoles, container: Container) -> DeferredConversation:
         def resolve(binding: AgentPreset) -> ResourcePolicy:
             root = roles.root(recorded=binding)
@@ -124,11 +146,11 @@ class CoreProvider(Provider):
         return DeferredConversation(journal, settings.deferred_work, resolve)
 
     @provide
-    def authorization(self, journal: SqliteInteractionJournal, deployment: Deployment) -> DeferredWorkAuthorization:
+    def authorization(self, journal: DeferredConversationJournal, deployment: Deployment) -> DeferredWorkAuthorization:
         return DeferredWorkAuthorization(journal, entry_allowed=deployment.sessions.entry_allowed)
 
     @provide
-    def workspace(self, settings: Settings, journal: SqliteInteractionJournal) -> DeferredWorkspace:
+    def workspace(self, settings: Settings, journal: DeferredConversationJournal) -> DeferredWorkspace:
         return DeferredWorkspace(settings.deferred_work, journal)
 
     @provide
@@ -136,7 +158,7 @@ class CoreProvider(Provider):
                container: Container) -> DeferredToolAccess:
         # Dispatch is possible only after the completed catalog has been published.
         return DeferredToolAccess(settings.deferred_work, workspace, deferred.parent_trace,
-            lambda name: container.get(Tools, component=name))
+            lambda name: container.get(ToolHost).presets[name])
 
     @provide
     def events(self) -> CapabilityEvents:
@@ -148,10 +170,10 @@ class CoreProvider(Provider):
                             providers=providers)
 
     @provide
-    def goal(self, settings: Settings, deployment: Deployment, journal: SqliteInteractionJournal,
+    def goal(self, settings: Settings, deployment: Deployment, open_store: Callable[[], SessionGoalStore],
              prompts: PromptCatalog) -> InstalledGoal:
         if "tool-goal" in settings.root_plugins and deployment.host_web_sessions and settings.web.session_goal == "enabled":
-            return InstalledGoal(SessionGoalService(journal.session_goal_store(), prompts=prompts))
+            return InstalledGoal(SessionGoalService(open_store(), prompts=prompts))
         return InstalledGoal(None)
 
     @provide
@@ -191,18 +213,20 @@ def build_container(settings: Settings, prompts: PromptCatalog, deployment: Depl
     # Only the host may see the collection. Presets cannot resolve a sibling's services.
     drivers = Provider(scope=Scope.APP)
     drivers.collect(LoopPreset)
+    drivers.collect(Tools)
     components = []
     for preset in settings.profile.compositions:
         provider = ConversationProvider(component=preset.id)
         # Only import host exports. Sibling components never export into one another.
         for shared in host:
             for source in (*shared.factories, *shared.aliases, *shared.context_vars):
-                # The gateway owns the provider collection. Export only the gateway.
-                if source.provides.type_hint not in (ExternalAgent, ModelAdapter, RequestErrorHandler, ToolPolicy):
+                # Deployment extensions are private to the service that assembles them.
+                if source.provides.type_hint not in (ExternalAgent, *MODEL_EXTENSIONS, *HOST_SESSION_INTERNALS, ToolPolicy, ToolHost):
                     provider.alias(source.provides.type_hint, component="")
         binding = roles.roots.get(preset.id) or roles.children[preset.id]
         install_preset(provider, preset, binding, packages, settings.profile.tool_plugins)
         drivers.alias(LoopPreset, component=preset.id)
+        drivers.alias(Tools, component=preset.id)
         components.append(provider)
     return make_container(
         *host, *components, drivers,

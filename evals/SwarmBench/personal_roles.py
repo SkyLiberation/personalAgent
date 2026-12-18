@@ -9,8 +9,8 @@ from personal_agent.application.conversation.session_inbox import submitted_turn
 from personal_agent.infra.storage.model_invocation_originals import (
     FileModelInvocationOriginals,
 )
-from personal_agent.infra.storage.sqlite_conversation_journal import (
-    SqliteInteractionJournal,
+from personal_agent.infra.storage.sqlite_session_reader import (
+    SqliteSessionReader,
 )
 from personal_agent.kernel.config_models import Preset
 from personal_agent.kernel.contracts.tool import ConversationToolProfile
@@ -73,7 +73,7 @@ def _matches_role(trace, preset: Preset) -> bool:
 def role_evidence(out, principal, session, result, business_tools):
     """Attribute every request and execution to its real turn, including reactivated peers."""
     root = out / "product-data" / "conversation_journal"
-    journal = SqliteInteractionJournal(root)
+    journal = SqliteSessionReader(root)
     originals = FileModelInvocationOriginals(root)
     roots = journal.session_runs(principal=principal, session_id=session)
     lead_wire = {

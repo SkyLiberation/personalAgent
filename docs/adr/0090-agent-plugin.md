@@ -1,6 +1,6 @@
 # ADR 0090　由 agent 插件统一管理本地 Agent
 
-2026-12-17 接受设计。实施与验证见末节。后续由 [ADR 0091](0091-agent-loop-plugin.md) 接管工厂装配与子驱动作用域，以下保留本次决策记录。
+2026-12-17 接受设计。实施与验证见末节。后续由 [ADR 0091](0091-agent-loop-plugin.md) 接管工厂装配与子驱动作用域。[ADR 0106](0106-agent-lifecycle.md) 更新工厂发布、驱动与激活的分工。以下保留本次决策记录。
 
 ## 问题与边界
 
@@ -29,13 +29,13 @@ rg -n 'ConversationService\(|AgentRegistry\(|AgentFactory\(' orchestration
 
 A1 至 A3 使用[双仓归档](../../.tmp/plugin-boundaries-1215/live/checked.json)核对队列恢复、请求一致性、跨主体隔离和释放顺序。部署关闭后再取主服务必须拒绝，防止容器清空缓存后重建服务。实际运行逐仓检查成员授权、一次查询和答复数量。若出现重复工厂或越权，停止切换并撤回相关改动。
 
-历史库存验证包的 `system_prompts` 已退役，隔离副本用 `PromptExtension` 贡献相同原文。首轮 Web 沿用历史插件名时，东仓得到 731，调用了两次库存查询。西仓被错误的跨仓合计计数中止。保留 [首次记录](../../.tmp/agent-plugin-1217/live-web.log)。核对原始和本次请求，原负责人有四个工具，现有预设缺少由 [成员通信](../../src/personal_agent/orchestration/agent_communication.py) 提供的等待与列举工具。缺少工具是否导致重复查询仍未证明。
+历史库存验证包的 `system_prompts` 已退役，隔离副本用 `PromptExtension` 贡献相同原文。首轮 Web 沿用历史插件名时，东仓得到 731，调用了两次库存查询。西仓被错误的跨仓合计计数中止。保留 [首次记录](../../.tmp/agent-plugin-1217/live-web.log)。核对原始和本次请求，原负责人有四个工具，现有预设缺少由 [成员通信](../../src/personal_agent/plugins/subagent/communication.py) 提供的等待与列举工具。缺少工具是否导致重复查询仍未证明。
 
 只修正验证配置，负责人显式装配 `agent-communication` 和 `budget`，恢复历史工具集合与预定每例上限。按相同输入和原判据复验一次，主预设最多 12 次调用，每个成员激活最多 4 步。逐仓核对实际调用、每仓仅一次查询、服务退出和结果。保留首次结果，配置不同不作收益对照。
 
 ## 实施状态
 
-本次切换将主、子会话接入 [`Agents`](../../src/personal_agent/orchestration/agent_plugin.py)。[驱动登记](../../src/personal_agent/application/conversation/agent_registry.py)只保留活跃句柄与目录指纹。工厂最初由[组合根](../../src/personal_agent/orchestration/providers.py)提供，后续改为由 `agent-loop` 注册和撤销。
+本次切换将主、子会话接入 [`Agents`](../../src/personal_agent/plugins/core/agent/plugin.py)。[驱动登记](../../src/personal_agent/plugins/core/agent/registry.py)只保留活跃句柄与目录指纹。工厂最初由[组合根](../../src/personal_agent/orchestration/providers.py)提供，后续改为由 `agent-loop` 注册和撤销。
 
 | 验收 | 本次证据与结论 |
 | --- | --- |

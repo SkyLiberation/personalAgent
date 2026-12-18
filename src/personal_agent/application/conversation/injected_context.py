@@ -1,13 +1,10 @@
 """Typed data added by a registered producer at a Conversation step."""
 
 from typing import Annotated, Literal, TYPE_CHECKING
-from dataclasses import dataclass
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from personal_agent.kernel.contracts.scope import TurnId
-from personal_agent.kernel.contracts.derivation import canonical_digest
-from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal, SessionId
 
 from .errors import ConversationOperationConflict
 
@@ -76,54 +73,3 @@ def new_step_facts(trace: "InteractionTrace", previous: "InteractionTrace | None
     if any(not item.applies_to(trace) for item in added):
         raise ConversationOperationConflict("插件事实超出当前轮次范围")
     return step.step_no, added
-
-
-@dataclass(frozen=True, slots=True)
-class _MemoryFact:
-    digest: str
-    pending: InjectedContext | None
-    delivery: ContextDelivery
-
-
-class MemoryContextInbox:
-    def __init__(self) -> None:
-        self._facts: dict[tuple[AuthenticatedPrincipal, SessionId, str, str], _MemoryFact] = {}
-
-    def submit(self, principal: AuthenticatedPrincipal, session_id: SessionId, fact: InjectedContext,
-               *, closed: bool) -> ContextDelivery:
-        key = principal, session_id, fact.producer, fact.event_id
-        existing = self._facts.get(key)
-        digest = canonical_digest(fact)
-        if existing is not None:
-            if existing.digest != digest:
-                raise ConversationOperationConflict("插件事件标识已绑定不同内容或范围")
-            return existing.delivery
-        receipt = ContextDelivery(producer=fact.producer, event_id=fact.event_id,
-            outcome="undelivered" if closed else "queued", reason="target_closed" if closed else None)
-        self._facts[key] = _MemoryFact(digest, None if closed else fact, receipt)
-        return receipt
-
-    def pending(self, trace: "InteractionTrace") -> tuple[InjectedContext, ...]:
-        return tuple(item.pending for key, item in self._facts.items()
-                     if key[:2] == (trace.principal, trace.session_id) and item.pending is not None
-                     and item.pending.applies_to(trace))[:16]
-
-    def changes(self, trace: "InteractionTrace", previous: "InteractionTrace | None"):
-        step, facts = new_step_facts(trace, previous)
-        updates = {}
-        for fact in facts:
-            key = trace.principal, trace.session_id, fact.producer, fact.event_id
-            row = self._facts.get(key)
-            if row is None or row.pending != fact or key in updates:
-                raise ConversationOperationConflict("插件事实已接入或超出当前轮次范围")
-            updates[key] = _MemoryFact(row.digest, None, row.delivery.model_copy(
-                update={"outcome": "bound", "turn_id": trace.turn_id, "step_no": step}))
-        if trace.final_message is not None:
-            for key, row in self._facts.items():
-                if row.pending is not None and row.pending.target_turn_id == trace.turn_id:
-                    updates[key] = _MemoryFact(row.digest, None, row.delivery.model_copy(
-                        update={"outcome": "undelivered", "reason": "target_closed"}))
-        return updates
-
-    def commit(self, updates) -> None:
-        self._facts.update(updates)

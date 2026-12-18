@@ -10,11 +10,12 @@ from personal_agent.kernel.contracts.resource import ResourceRef
 from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal, SessionId
 from personal_agent.kernel.prompt_registry import PromptCatalog, PromptSpec
 
+from personal_agent.plugins.core.session_data.deferred_journal import DeferredConversationJournal
 from .errors import ConversationOperationConflict
-from .journal import InMemoryInteractionJournal
+from personal_agent.plugins.core.session_data.journal import ReadonlySessionData
 from .models import DecisionFeedback, InteractionTrace, ToolCallProposal
 from .session_goal import GoalRoundSource, SessionGoalService, reports_goal_status
-from .turn_policy import StopTurn
+from personal_agent.plugins.core.agent_loop.turn_policy import StopTurn
 
 
 @dataclass(frozen=True, slots=True)
@@ -35,8 +36,9 @@ class GoalRounds:
         identity = json.dumps([principal.principal_id, session_id, source.goal_id, source.round_number])
         return f"turn_goal_{sha256(identity.encode()).hexdigest()[:24]}"
 
-    def prepare(self, principal: AuthenticatedPrincipal, session_id: SessionId, journal: InMemoryInteractionJournal,
-                tail: InteractionTrace | None, job_origin: ParentTaskBinding | None, *, jobs_enabled: bool) -> RoundInput | None:
+    def prepare(self, principal: AuthenticatedPrincipal, session_id: SessionId, journal: ReadonlySessionData,
+                tail: InteractionTrace | None, job_origin: ParentTaskBinding | None, *,
+                deliveries: DeferredConversationJournal, jobs_enabled: bool) -> RoundInput | None:
         if self.goals is None:
             raise PermissionError("此会话未装配 Goal 续轮")
         source = self.goals.next_round(principal, session_id,
@@ -49,7 +51,7 @@ class GoalRounds:
         if job_origin is not None and job_origin != binding:
             return None
         instruction = self.prompts.render("conversation.goal.round", goal=source.model_dump_json())
-        if binding is not None and journal.has_pending_job_work(binding):
+        if binding is not None and deliveries.has_pending_job_work(binding):
             instruction += "\n" + self.prompts.render("conversation.goal.job_results")
         input_source = tail
         if tail is not None and tail.job_result is not None:
@@ -59,7 +61,7 @@ class GoalRounds:
         return RoundInput(source, binding, instruction, input_source.input_artifact_refs if input_source else ())
 
     def inheritance(self, principal: AuthenticatedPrincipal, session_id: SessionId, source: GoalRoundSource,
-                    tail: InteractionTrace | None, journal: InMemoryInteractionJournal) -> tuple[bool, str | None]:
+                    tail: InteractionTrace | None, journal: ReadonlySessionData) -> tuple[bool, str | None]:
         if self.goals is None:
             raise PermissionError("此会话未装配 Goal 续轮")
         origin_id = self.goals.creation_turn(principal, session_id, source.goal_id)

@@ -7,7 +7,7 @@ from langchain_core.tools import BaseTool, tool
 
 from personal_agent.application.artifacts import ArtifactService
 from personal_agent.application.artifacts.models import ArtifactWriteReceipt, ArtifactWriteRequest
-from personal_agent.application.conversation.tool_requests import WriteArtifactArgs
+from personal_agent.plugins.core.tools.requests import WriteArtifactArgs
 from personal_agent.kernel.contracts.tool_result import model_result_contract
 from personal_agent.kernel.contracts.tool_runtime import accepted_tool_request_digest
 from personal_agent.kernel.prompt_registry import PromptCatalog

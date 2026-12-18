@@ -5,7 +5,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from personal_agent.application.conversation.errors import ConversationOperationConflict
-from personal_agent.application.conversation.journal import validate_turn_ref
+from personal_agent.plugins.core.session_data.journal import validate_turn_ref
 
 
 class FileModelInvocationOriginals:

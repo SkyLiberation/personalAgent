@@ -23,7 +23,7 @@ from .models import (
 from .ports import ConversationRevisionStore
 from .records import AcceptedBashToolRequest
 from .records.bash import job_charges
-from .tool_admission import accepted_tool_request, require_unrestricted_execution
+from personal_agent.plugins.core.tools.admission import accepted_tool_request, require_unrestricted_execution
 from .workspace_records import task_workspace_access
 
 

@@ -11,7 +11,7 @@
 | 专用入口 | `scoped_agent` 工具供有明确授权的专用入口使用，`admin` 工具由管理入口治理。本页盘点的注册工具中没有 `admin` 条目。 |
 | 内部工作流 | 具体业务用例装配固定工作流活动。普通回答使用模型提交的正文。 |
 
-本地注册名通常投影为模型的 `tool_...` 调用名，文稿写入按操作拆成两个声明。服务方适配器将描述和参数约束分别放入 `tools[].function.description` 和 `tools[].function.parameters`。核对具体一轮时，使用该轮实际请求中的工具名、字段和枚举值。[曝光与策略筛选](../../src/personal_agent/governance/registry.py) · [出站声明](../../src/personal_agent/infra/structured_model.py) · [直接执行 API](../api.md#post-apitoolsnameexecute)
+本地注册名通常投影为模型的 `tool_...` 调用名，文稿写入按操作拆成两个声明。服务方适配器将描述和参数约束分别放入 `tools[].function.description` 和 `tools[].function.parameters`。核对具体一轮时，使用该轮实际请求中的工具名、字段和枚举值。[曝光与策略筛选](../../src/personal_agent/governance/registry.py) · [出站声明](../../src/personal_agent/plugins/llm/llm/infra/sdk.py) · [直接执行 API](../api.md#post-apitoolsnameexecute)
 
 | 对话条件 | 对工具声明的影响 |
 | --- | --- |
@@ -21,11 +21,11 @@
 | 启用 Goal 的顶层 Web 会话 | 宿主为跨轮工作提供三个原生 Goal 工具。首个模型请求可直接选择已授权业务工具。[部署配置](../env.md) |
 | 提交回答 | 模型以完整 Markdown 交付答复。绑定检索实验时，业务用例核对报告与必要执行证据。 |
 
-网页读取依赖网页抓取服务，搜索依赖可用搜索配置。各入口只投影其已装配的能力。[Conversation 投影](../../src/personal_agent/application/conversation/session_tools.py)
+网页读取依赖网页抓取服务，搜索依赖可用搜索配置。各入口只投影其已装配的能力。[Conversation 投影](../../src/personal_agent/plugins/core/tools/session_tools.py)
 
 ### Conversation 工具组配置
 
-`PERSONAL_AGENT_CONVERSATION_TOOLS` 接受 JSON，例如 `{"enabled_groups":["bash","files_and_artifacts","conversation_control"]}`。未配置时沿用已装配的默认能力。显式配置必须包含 `conversation_control`，计划、澄清等动作还要在[预设](../env.md#按能力选择内置插件)中分别选择。其余组独立选择。部署配置在 Web 进程启动时固定。[会话工具](../../src/personal_agent/application/conversation/session_tools.py)逐步核对分组、精确名称、当前阶段及实时授权，用最终声明选择工具指引。普通调用额度耗尽时保留声明，停止提供调用指引并在派发前拒绝。受理输入及轮次注册时绑定预设标识、插件清单、配置摘要、工具组和名称清单，恢复时核对该绑定，防止部署收窄后继续沿用旧工具声明的未决请求。[DeepSeek Harness 标准预设](https://github.com/deepseek-ai/deepseek-harness/blob/2e39e70496aa02986ca6a820c5d497e816b69d7e/packages/bundle/web-app/presets/standard.patch.yml#L20-L54)
+`PERSONAL_AGENT_CONVERSATION_TOOLS` 接受 JSON，例如 `{"enabled_groups":["bash","files_and_artifacts","conversation_control"]}`。未配置时沿用已装配的默认能力。显式配置必须包含 `conversation_control`，计划、澄清等动作还要在[预设](../env.md#按能力选择内置插件)中分别选择。其余组独立选择。部署配置在 Web 进程启动时固定。[会话工具](../../src/personal_agent/plugins/core/tools/session_tools.py)逐步核对分组、精确名称、当前阶段及实时授权，用最终声明选择工具指引。普通调用额度耗尽时保留声明，停止提供调用指引并在派发前拒绝。受理输入及轮次注册时绑定预设标识、插件清单、配置摘要、工具组和名称清单，恢复时核对该绑定，防止部署收窄后继续沿用旧工具声明的未决请求。[DeepSeek Harness 标准预设](https://github.com/deepseek-ai/deepseek-harness/blob/2e39e70496aa02986ca6a820c5d497e816b69d7e/packages/bundle/web-app/presets/standard.patch.yml#L20-L54)
 
 | 配置组 | Conversation 能力 |
 | --- | --- |
@@ -94,7 +94,7 @@ LongDS Task 3 第 34 轮第 6 步的原始请求声明了仍使用 `resource_id`
 | `bash` | 在 Linux 本机沙箱中逐次执行命令，返回 stdout、stderr 和退出状态。默认在只读 `/workspace`，用 `ls` 或 `find` 查看 `attachments/` 及会话文件。 | `command`（字符串，最多 128 KiB），`description`（用途说明）。 | `workdir`（相对工作区目录，默认 `.`）。任务工作区许可保留 `/tmp` 中的任务文件，普通调用使用独立临时目录。 |
 | `retrieval_experiment` | 在获准部署中运行开发实验、冻结结果或执行最终评测。 | `action`（对象），以 `operation` 区分操作，字段见下文。 | — |
 
-`write_artifact.request` 的 `operation=create` 分支要求 `filename`、`content_type`（`text/x-python`、`application/json` 或 `text/markdown`）、`content`。 `operation=edit` 使用 `tool_edit` 的四个字段，路径限当前可写草稿。Artifact 校验 UTF-8 字节上限并返回新引用。[写入参数](../../src/personal_agent/application/conversation/tool_requests.py) · [文稿校验](../../src/personal_agent/application/artifacts/models.py)
+`write_artifact.request` 的 `operation=create` 分支要求 `filename`、`content_type`（`text/x-python`、`application/json` 或 `text/markdown`）、`content`。 `operation=edit` 使用 `tool_edit` 的四个字段，路径限当前可写草稿。Artifact 校验 UTF-8 字节上限并返回新引用。[写入参数](../../src/personal_agent/plugins/core/tools/requests.py) · [文稿校验](../../src/personal_agent/application/artifacts/models.py)
 
 | `retrieval_experiment.action.operation` | 对应字段 |
 | --- | --- |

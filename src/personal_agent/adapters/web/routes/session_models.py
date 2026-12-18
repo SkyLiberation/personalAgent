@@ -5,7 +5,7 @@ from contextlib import contextmanager
 from fastapi import FastAPI, HTTPException, Request
 
 from personal_agent.application.conversation.errors import ConversationOperationNotFound
-from personal_agent.application.conversation.session_model import (
+from personal_agent.plugins.llm.llm.session_model import (
     SessionModelConflict,
     SessionModels,
     SessionModelUnavailable,

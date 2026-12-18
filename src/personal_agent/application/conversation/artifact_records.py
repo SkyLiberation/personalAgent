@@ -7,7 +7,7 @@ from .errors import ConversationOperationConflict
 from .models import ActionObservation
 from .ports import ConversationRevisionStore
 from .records import AcceptedArtifactToolRequest
-from .tool_admission import accepted_tool_request
+from personal_agent.plugins.core.tools.admission import accepted_tool_request
 
 
 def record_artifact_result(

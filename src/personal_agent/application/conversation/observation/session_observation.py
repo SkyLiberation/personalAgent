@@ -7,9 +7,9 @@ from collections.abc import Callable
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from functools import partial
-from typing import Annotated, Literal, Protocol
+from typing import Literal, Protocol
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
+from pydantic import AwareDatetime, BaseModel, ConfigDict
 
 from personal_agent.kernel.contracts.background import ParentTaskBinding
 from personal_agent.kernel.contracts.resource import ResourceRef
@@ -21,97 +21,21 @@ from personal_agent.application.workspace.sandbox import SandboxSelection
 from ..artifact_sources import delivery_resource_items
 from ..errors import ConversationFailureDetail
 from ..models import ActionObservation, ArtifactSourceInput, ConversationTurnDisposition, InteractionTrace
-from ..plan_mode import PlanChange, PlanModeSelection, PlanReview, PlanReviewResolution
+from ..plan_mode import PlanModeSelection, PlanReview, PlanReviewResolution
 from ..session_goal import SessionGoalView
-from ..session_inbox import DeliveryStatus, SessionInputReceipt
-from ..session_model import SessionModelChange
+from ..session_inbox import SessionInputReceipt
+from personal_agent.plugins.core.session_data.records import PluginRecord
 from ..session_goal import GoalRoundSource
 from ..task_identity import is_task_origin
-from ..todo import TodoSnapshot, TodoVersionRef
-from .activity import ActivityChange, TurnActivity, TurnActivityFacts
-from .visible_messages import MessageSlot, VisibleMessage
+from ..todo import TodoSnapshot
+from .activity import TurnActivity, TurnActivityFacts
+from personal_agent.plugins.core.session_data.commits import GoalChange, InputChange, PublicChange, SessionCommit, TurnChange
+from .visible_messages import VisibleMessage
 from ..interaction_views import PendingInteraction
 
 
 class _Record(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
-
-
-TaskTurnPhase = Literal["started", "waiting", "delivered"]
-
-
-class TurnChange(_Record):
-    kind: Literal["turn"] = "turn"
-    turn_id: TurnId
-    revision: int
-    number: int
-    started: bool = False
-    closed_steps: tuple[int, ...] = ()
-    waiting: bool = False
-    deferred_closed: bool = False
-    job_origin: TurnId | None = None
-    job_deliveries: tuple[str, ...] = ()
-    task_origin: TurnId | None = None
-    task_phase: TaskTurnPhase | None = None
-    message_slots: tuple[MessageSlot, ...] = ()
-
-    @property
-    def affects_lifecycle(self) -> bool:
-        return self.started or self.deferred_closed or bool(self.closed_steps) or any(
-            slot.kind in {"supplement", "answer", "notice"} for slot in self.message_slots
-        )
-
-
-class InputChange(_Record):
-    kind: Literal["input"] = "input"
-    client_request_id: str
-    sequence: int
-    mode: Literal["steer", "followup"]
-    state: DeliveryStatus
-    target_turn_id: TurnId | None = None
-    bound_turn_id: TurnId | None = None
-    after_step: int | None = None
-    reason: str | None = None
-
-
-class GoalChange(_Record):
-    kind: Literal["goal"] = "goal"
-    version: int
-    rounds_started: int = 0
-    operation: str
-
-
-class DeferredChange(_Record):
-    kind: Literal["job", "activation"] = "job"
-    origin_turn_id: TurnId
-    delivery_id: str
-    state: Literal["received", "claimed"]
-    turn_id: TurnId | None = None
-    step_no: int | None = None
-    revision: int | None = None
-
-
-class TodoChange(_Record):
-    kind: Literal["todo"] = "todo"
-    todo_ref: TodoVersionRef
-    trace_revision: int = Field(ge=1)
-
-
-class SessionSandboxModeChanged(_Record):
-    kind: Literal["sandbox_mode"] = "sandbox_mode"
-    selection: SandboxSelection
-
-
-Change = Annotated[
-    TurnChange | InputChange | GoalChange | DeferredChange | ActivityChange | SessionModelChange | PlanChange | TodoChange
-    | SessionSandboxModeChanged,
-    Field(discriminator="kind"),
-]
-
-
-class SessionCommit(_Record):
-    seq: int
-    items: tuple[Change, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -251,12 +175,22 @@ class ObservationSnapshot(_Record):
     reset: bool = False
 
 
+class ObservedCommit(_Record):
+    seq: int
+    items: tuple[PublicChange, ...]
+
+    @classmethod
+    def project(cls, commit: SessionCommit) -> "ObservedCommit":
+        # Preserve the cursor even when all items belong to a private extension.
+        return cls(seq=commit.seq, items=tuple(item for item in commit.items if not isinstance(item, PluginRecord)))
+
+
 class ObservationChanges(_Record):
     session_id: SessionId
     after_seq: int
     through_seq: int
     cursor: str
-    items: tuple[SessionCommit, ...]
+    items: tuple[ObservedCommit, ...]
     turns: tuple[ObservedTurn, ...]
     inputs: tuple[SessionInputReceipt, ...]
     goal: SessionGoalView | None = None
@@ -276,9 +210,22 @@ class ObservationCursors(Protocol):
     def decode_task(self, task: ParentTaskBinding, token: str) -> tuple[int, int, int, int]: ...
 
 
+@dataclass(frozen=True, slots=True)
+class ObservationDelta:
+    turns: tuple[TurnChange, ...]
+    inputs: tuple[InputChange, ...]
+    goal: GoalChange | None
+    plan_selection: PlanModeSelection | None
+    sandbox_mode: SandboxSelection | None
+
+
+SelectChanges = Callable[[int, tuple[SessionCommit, ...]], ObservationDelta]
+
+
 class SessionObservationPort(Protocol):
     def idle(self, principal: AuthenticatedPrincipal, session_id: SessionId) -> IdleSessionFact | None: ...
-    def read(self, principal: AuthenticatedPrincipal, session_id: SessionId, after: int | None) -> SessionObservationRead: ...
+    def read(self, principal: AuthenticatedPrincipal, session_id: SessionId, after: int | None,
+             select: SelectChanges) -> SessionObservationRead: ...
     def history(self, principal: AuthenticatedPrincipal, session_id: SessionId) -> tuple[TurnObservationFact, ...]: ...
     def subscribe(self, principal: AuthenticatedPrincipal, session_id: SessionId,
                   hint: Callable[[], None]) -> AbstractContextManager[None]: ...
@@ -286,7 +233,8 @@ class SessionObservationPort(Protocol):
 
 class SessionObservation:
     def __init__(self, storage: SessionObservationPort, *, cursors: ObservationCursors,
-                 project: Callable[[TurnObservationFact], ObservedTurn]):
+                 project: Callable[[TurnObservationFact], ObservedTurn], select: SelectChanges):
+        self._select = select
         self._storage = storage
         self._project = project
         self._cursors = cursors
@@ -320,7 +268,7 @@ class SessionObservation:
     def frame(self, principal: AuthenticatedPrincipal, session_id: SessionId,
               cursor: str | None) -> ObservationSnapshot | ObservationChanges | None:
         after = self._cursors.decode(principal, session_id, cursor) if cursor is not None else None
-        view = self._storage.read(principal, session_id, after)
+        view = self._storage.read(principal, session_id, after, self._select)
         if after is not None and view.through == after and not view.reset:
             return None
         current = self._cursors.encode(principal, session_id, view.through)
@@ -330,6 +278,7 @@ class SessionObservation:
                 turns=turns, inputs=view.inputs, goal=view.goal or SessionGoalView(goal=None), reset=view.reset,
                 plan_selection=view.plan_selection, sandbox_mode=view.sandbox_mode)
         return ObservationChanges(session_id=session_id, after_seq=after, through_seq=view.through, cursor=current,
-            items=view.commits, turns=turns, inputs=view.inputs, goal=view.goal if view.goal_changed else None,
+            items=tuple(ObservedCommit.project(commit) for commit in view.commits),
+            turns=turns, inputs=view.inputs, goal=view.goal if view.goal_changed else None,
             plan_selection=view.plan_selection, plan_selection_changed=view.plan_selection_changed,
             sandbox_mode=view.sandbox_mode)

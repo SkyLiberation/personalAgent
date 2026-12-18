@@ -22,7 +22,7 @@
 
 ## 2026-12-13 首次替换手工安装器
 
-在 `d53aa7d66b3e` 的[改前工作树](../../.tmp/plugins-1213/base/src/personal_agent/)中，`AgentRuntime._compose` 同时管理安装函数和两套资源栈，`AgentEvents` 按扩展类分派。首次替换由容器收集 [PluginContribution](../../src/personal_agent/orchestration/conversation_tools.py)。仅按构造顺序倒序释放可能先关闭执行器仍在使用的服务，因此宿主独立控制停止顺序。
+在 `d53aa7d66b3e` 的[改前工作树](../../.tmp/plugins-1213/base/src/personal_agent/)中，`AgentRuntime._compose` 同时管理安装函数和两套资源栈，`AgentEvents` 按扩展类分派。首次替换由容器收集 [PluginContribution](../../src/personal_agent/orchestration/plugin_api.py)。仅按构造顺序倒序释放可能先关闭执行器仍在使用的服务，因此宿主独立控制停止顺序。
 
 2026-12-13 在改前快照与本次工作树执行 [Offline Eval](../../.tmp/plugins-1213/check_results.py)。用临时 PostgreSQL、SQLite、归档响应和受控 HTTP 运行正式装配及会话入口。[结果](../../.tmp/plugins-1213/comparison-final.json)限定于下列边界。
 
@@ -143,8 +143,8 @@ personalAgent 的[直接调用记录](../../.tmp/plugin-services-1214/final/chec
 
 [改前工作树](../../.tmp/prompt-assembly-1215/before/src/personal_agent/)的请求构造器同时处理计划审阅、待办恢复和收尾。提供步骤信息的插件必须依附工具组。参考[作用域和排序](https://github.com/deepseek-ai/deepseek-harness/blob/5cbf6b8d614020bb10f4c1343b0f26c61a40767f/packages/core/system-prompt/src/index.ts#L696)与[步前捕获](https://github.com/deepseek-ai/deepseek-harness/blob/5cbf6b8d614020bb10f4c1343b0f26c61a40767f/packages/core/agent-loop/src/agent.ts#L285)，按当前可见动作和必要的环境事实重建区块。双仓 13 份[实发请求](../../.tmp/plugin-boundaries-1215/live/sdk/)中同一角色的首条指令保持稳定，未引入增量日志和跨步缓存。
 
-- S1　[系统提示组装器](../../src/personal_agent/application/conversation/system_prompt.py)构造首条指令、步骤信息及带来源的恢复消息，工具只交付过滤后的声明。
-- S2　预设通过 `PluginContribution.hooks` 提供 `PromptExtension`。区块按显式顺序排列，同序沿用声明顺序。重名在派发前拒绝。
+- S1　[系统提示组装器](../../src/personal_agent/plugins/core/system_prompt/assembly.py)构造首条指令、步骤信息及带来源的恢复消息，工具只交付过滤后的声明。
+- S2　当时预设通过 `PluginContribution.hooks` 提供 `PromptExtension`。现行注册方式见 [ADR 0105](0105-system-prompt.md)。区块按显式顺序排列，同序沿用声明顺序。重名在派发前拒绝。
 - S3　Goal、协作、技能和 MCP 各自提供可见内容。只有加载器负责合并目录。工具额度耗尽时保留声明，撤下使用指引。具体消息位置见[上下文契约](../context/systemPrompt.md#从预设到模型请求)。
 
 在 WSL 中使用临时 PostgreSQL 和本地模型协议响应，改前、改后各回放一次。[对照脚本](../../.tmp/prompt-assembly-1215/compare.py)对请求、结果和角色记录做字节比较，并记录[摘要和源码计量](../../.tmp/prompt-assembly-1215/comparison.json)。共核对 28 份请求，未发现差异。
@@ -163,8 +163,8 @@ personalAgent 的[直接调用记录](../../.tmp/plugin-services-1214/final/chec
 
 | 编号 | 责任与防护 |
 | --- | --- |
-| L1 | 主预设提供[轮次策略](../../src/personal_agent/application/conversation/turn_policy.py)。[Goal](../../src/personal_agent/application/conversation/goal_rounds.py)判断版本、收尾和失效。缺少服务时，普通轮可继续，带目标来源的轮次不能取得执行许可。 |
-| L2 | [控制结果](../../src/personal_agent/application/conversation/control_tools.py)只表达拒绝或处置。处置可携带类型化变更，由结算器合入修订。待办只读已提交版本，撤下控制工具不能跳过既有审阅。 |
+| L1 | 主预设提供[轮次策略](../../src/personal_agent/plugins/core/agent_loop/turn_policy.py)。[Goal](../../src/personal_agent/application/conversation/goal_rounds.py)判断版本、收尾和失效。缺少服务时，普通轮可继续，带目标来源的轮次不能取得执行许可。 |
+| L2 | [控制结果](../../src/personal_agent/plugins/core/tools/control_tools.py)只表达拒绝或处置。处置可携带类型化变更，由结算器合入修订。待办只读已提交版本，撤下控制工具不能跳过既有审阅。 |
 | L3 | [实验实现](../../src/personal_agent/application/conversation/research_delivery.py)负责材料、部署和验收证据。[交付策略](../../src/personal_agent/application/conversation/delivery_policy.py)在候选提交前处理未决执行与审阅，提交后检查证据，恢复时复核。 |
 | L4 | 主服务和子激活按预设取得[服务声明](../../src/personal_agent/application/conversation/contributions.py)。静态检查限制会话模块的直接依赖。 |
 | L5 | 文件来源投影和技能重读提醒由工具组提供，只消费已声明的动作和可见回执。 |

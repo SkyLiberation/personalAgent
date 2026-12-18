@@ -4,7 +4,7 @@ from personal_agent.application.artifacts.text_coordinates import TextCoordinate
 from personal_agent.kernel.contracts.scope import ExecutionScope
 
 from .ports import InteractionArtifactPort
-from .tool_results import SpillPolicy, StoredOutput
+from personal_agent.plugins.core.tools.results import SpillPolicy, StoredOutput
 
 
 def spill_policy(artifacts: InteractionArtifactPort) -> SpillPolicy:

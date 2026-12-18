@@ -39,7 +39,7 @@ from personal_agent.application.conversation.observation.metric_definitions impo
 from personal_agent.application.conversation.observation.runtime_metric_facts import TurnMetricsSnapshot
 from personal_agent.application.conversation.observation.runtime_metrics import TurnMetricsView, project_dataset_metrics
 from personal_agent.application.workspace.sandbox import WorkspaceBinding
-from personal_agent.infra.storage.sqlite_conversation_journal import SqliteInteractionJournal
+from personal_agent.infra.storage.sqlite_session_reader import SqliteSessionReader
 from personal_agent.infra.workspace.deployment import WorkspaceDeployment, load_workspace_deployment
 from personal_agent.kernel.config import Settings
 from personal_agent.kernel.contracts.answer_result import AnswerResultConfig
@@ -149,7 +149,7 @@ def _checkpoint(directory: Path, *, result: ConversationTurnResponse,
     deployment_path = directory / WORKSPACE_DEPLOYMENT_FILENAME
     deployment = load_workspace_deployment(deployment_path)
     authorization = deployment.bash_authorization()
-    journal = SqliteInteractionJournal(directory / "server-data/conversation_journal")
+    journal = SqliteSessionReader(directory / "server-data/conversation_journal")
     trace = journal.get(result.turn_id)
     if (authorization is None or trace is None or trace.final_message is None or trace.final_message.disposition != "answer"
             or trace.bash_authorization_digest != authorization.authorization_digest
@@ -182,7 +182,7 @@ def _write(path: Path, value: object) -> None:
 def _configuration(settings: Settings) -> dict[str, object]:
     result: dict[str, object] = {
         "profile": "configured",
-        "timeout_policy": "configured-native-timeouts-v3",
+        "timeout_policy": "configured-stream-idle-v4",
         "budget": settings.interaction_loop.model_dump(mode="json"),
         "authentication": "ephemeral Web owner key",
     }
@@ -196,6 +196,7 @@ def _configuration(settings: Settings) -> dict[str, object]:
             "capacity": model.capacity.model_dump(mode="json") if model.capacity else None,
         }
     result["structured"].update({
+        "stream_idle_timeout_seconds": settings.structured.stream_idle_timeout_seconds,
         "output_transport": settings.structured.output_transport,
         "extra_body": redact_payload(settings.structured.extra_body),
         "extra_body_digest": _digest(settings.structured.extra_body),

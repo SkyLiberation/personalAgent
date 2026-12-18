@@ -22,7 +22,7 @@
 
 **旧 Conversation 走统一结构化输出，没有向服务提供方发送原生工具定义。** 当前 `ConversationService` 已从 `EffectiveCapabilities` 物化逐动作 `ModelActionDefinition`，并用 `kind="tool_calling"` 发送精确 Schema。服务提供方返回原生动作后，`Adapter` 只负责解码，Admission 与执行网关继续拥有准入和执行事实。
 
-`Capability Projection` 继续表达本轮可见性和治理事实，但不再替代逐工具参数 Schema。当前实现坐标是 [`StructuredModelRequest`](../../src/personal_agent/capabilities/contracts/model.py)、[`ConversationService._decide`](../../src/personal_agent/application/conversation/service.py)、[`model_actions.py`](../../src/personal_agent/application/conversation/model_actions.py)和 [`OpenAIModelClient._chat_kwargs`](../../src/personal_agent/infra/structured_model.py)。
+`Capability Projection` 继续表达本轮可见性和治理事实，但不再替代逐工具参数 Schema。当前实现坐标是 [`StructuredModelRequest`](../../src/personal_agent/capabilities/contracts/model.py)、[`ConversationService._decide`](../../src/personal_agent/application/conversation/service.py)、[`model_actions.py`](../../src/personal_agent/application/conversation/model_actions.py)和 [`OpenAIModelClient._chat_kwargs`](../../src/personal_agent/plugins/llm/llm/infra/sdk.py)。
 
 ### 3.2 通用 `arguments` 与严格 Schema 直接冲突
 

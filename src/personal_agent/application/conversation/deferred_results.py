@@ -53,20 +53,23 @@ class DeferredBudgetLimits(_DeferredRecord):
     deadline_at: AwareDatetime
     max_tool_calls: int | None = Field(default=None, ge=0)
     job_result_delivery: Literal["wakeup", "quiet"] = "quiet"
-    parent_tokens: int = Field(default=1, ge=1)
-    parent_steps: int = Field(default=1, ge=1)
+
+    @property
+    def metered(self) -> bool:
+        return self.max_total_tokens is not None or self.max_steps is not None
 
 
 class DeferredReservation(_DeferredRecord):
     parent: ParentTaskBinding
     work: DeferredWorkRef
-    allowance: DeferredUsage
     child_ref: str | None = Field(default=None, min_length=1)
     output_paths: tuple[str, ...] = ()
     actual: DeferredUsage | None = None
 
     @model_validator(mode="after")
-    def assigned_paths_require_a_writer(self) -> Self:
+    def validate_assignment(self) -> Self:
+        if (self.work.kind == "activation") != (self.child_ref is not None):
+            raise ValueError("子激活必须绑定子会话，后台作业不得绑定子会话")
         if self.output_paths and self.child_ref is None:
             raise ValueError("指定产物路径必须绑定写入者")
         if len(set(self.output_paths)) != len(self.output_paths) or any(not path for path in self.output_paths):
@@ -137,10 +140,6 @@ class DeferredTurnState(_DeferredRecord):
         """Closing a parent stops new work; already admitted children still have to settle."""
         delivered = {item.notice.work for item in self.deliveries}
         return any(item.work.kind == "activation" and item.work not in delivered for item in self.reservations)
-
-    def budget_charge(self) -> DeferredUsage:
-        charges = tuple(item.actual if item.actual is not None else item.allowance for item in self.reservations)
-        return DeferredUsage(tokens=sum(item.tokens for item in charges), steps=sum(item.steps for item in charges))
 
     def writer_for(self, output_path: str) -> str | None:
         return next((item.child_ref for item in self.reservations if output_path in item.output_paths), None)

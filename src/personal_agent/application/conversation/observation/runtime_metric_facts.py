@@ -104,7 +104,7 @@ class ModelCallFact(_Fact):
             if attempt.caller_timed_out:
                 if attempt.caller_deadline_ms is None:
                     return None
-                # A detached worker can still receive tokens after the caller's deadline.
+                # Ignore a first delta racing the caller's stop.
                 if delta is not None and delta > attempt.caller_deadline_ms:
                     delta = None
             if delta is not None:

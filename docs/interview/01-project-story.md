@@ -8,7 +8,7 @@ SwarmBench Batch Download 的第 031 题要求按目录交付文件。两端下�
 
 沿这道题可以走读三个边界。
 
-1. **模型看到什么。** 评测端通过 Web 提交原题，下载服务通过 MCP 暴露。生产组合根装配模型、工具执行器和会话日志。会话服务按已提交历史、当前可见工具和预算构造本步请求，模型自己选择搜索、浏览或下载。[评测入口](../../evals/SwarmBench/personal.py) · [组合根](../../src/personal_agent/orchestration/runtime.py) · [请求构造](../../src/personal_agent/application/conversation/decision_request.py)
+1. **模型看到什么。** 评测端通过 Web 提交原题，下载服务通过 MCP 暴露。生产组合根装配模型、工具执行器和会话日志。会话服务按已提交历史、当前可见工具和预算构造本步请求，模型自己选择搜索、浏览或下载。[评测入口](../../evals/SwarmBench/personal.py) · [组合根](../../src/personal_agent/orchestration/runtime.py) · [请求构造](../../src/personal_agent/plugins/core/agent_loop/decision_request.py)
 2. **调用实际发生了什么。** 模型给出工具名及参数，会话服务校验调用。工具策略可拒绝或要求确认，只有获准调用才进入相应执行器。工具结果或拒绝原因返回同一循环，成为后续决定的输入。第 031 题的下载回执可以证明写入成功，目录是否符合原题还要读工作区。[会话主循环](../../src/personal_agent/application/conversation/service.py) · [工具网关](../../src/personal_agent/governance/gateway.py)
 3. **怎样判断交付。** 会话提交最终答复后，评测端独立检查文件、路径和清单。50 题中，两端平均下载 F1 分别为 0.9800 和 0.8082，但严格整题交付都为 0/50。两端各有 49 题使用 Markdown 代码围栏，严格判据要求整段答复可直接解析为指定 JSON。分项指标和严格判据各回答一个具体问题。[评分报告](../problems/SwarmBench/README.md)
 

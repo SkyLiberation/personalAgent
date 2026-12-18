@@ -2,36 +2,52 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from functools import partial
 from threading import Lock
 from typing import TYPE_CHECKING
 
 from personal_agent.application.conversation.models import (
-    ChildToolPreview, ChildToolScope, DelegatedTurnSource, InteractionTrace,
+    ChildToolPreview,
+    ChildToolScope,
+    DelegatedTurnSource,
+    InteractionTrace,
 )
 from personal_agent.application.conversation.session_inbox import submitted_turn_id
-from personal_agent.application.conversation.session_tools import CaptureToolAccess, ToolAccess
-from personal_agent.application.conversation.tool_admission import turn_allows_tool
-from personal_agent.application.delegation import ChildActivation
+from personal_agent.application.delegation import ChildActivation, ChildRole
 from personal_agent.application.team_members import TeamMember
 from personal_agent.kernel.config_models import DeferredWorkConfig
 from personal_agent.kernel.contracts.background import ParentTaskBinding
+from personal_agent.kernel.contracts.derivation import canonical_digest
 from personal_agent.kernel.contracts.scope import ExecutionScope
-from personal_agent.kernel.contracts.tool import AgentPreset, ToolDefinition
+from personal_agent.kernel.contracts.tool import (
+    AgentPreset,
+    ConversationToolProfile,
+    ToolDefinition,
+)
 from personal_agent.kernel.contracts.tool_origin import ModelToolOrigin
 from personal_agent.kernel.contracts.tool_runtime import ToolGatewayContext
+from personal_agent.plugins.core.system_prompt.sections import (
+    PromptProvider,
+    PromptSection,
+    PromptVariable,
+)
+from personal_agent.plugins.core.tools.session_tools import (
+    CaptureToolAccess,
+    ToolAccess,
+)
 
 from .deferred_workspace import DeferredWorkspace
+from .plugin_api import SessionContributions
 
 if TYPE_CHECKING:
-    from .tools_plugin import Tools
+    from personal_agent.plugins.core.tools.plugin import DefinitionLookup, Tools
 
 _CHILD_SESSION_PREFIX = "child_"
-DefinitionLookup = Callable[[str], ToolDefinition | None]
 
 
 @dataclass(frozen=True, slots=True)
@@ -83,14 +99,6 @@ class DeferredToolAccess:
 
         return capture
 
-    @staticmethod
-    def _eligible(child: Tools, parent: InteractionTrace, definition: ToolDefinition) -> bool:
-        governance = definition.governance
-        return (child.permits(definition) and not governance.requires_confirmation
-                and governance.exposure == "public_agent"
-                and turn_allows_tool(parent, definition.name, read_only=governance.business_effect == "read",
-                                     planning_safe=governance.planning_safe))
-
     def role_tools(self, parent: ParentTaskBinding, preset: AgentPreset, platform: str,
                    paths: tuple[str, ...] | None = None) -> tuple[str, ...]:
         child = self._tools(preset.id)
@@ -99,19 +107,16 @@ class DeferredToolAccess:
         trace = self._parent_trace(parent)
         preview = ChildToolScope(source=ChildToolPreview(parent=parent), parent_preset=trace.agent_binding)
         names = []
-        for item in child.executor.list_interaction_tools(principal=parent.principal, source_platform=platform):
-            definition = child.executor.get_definition(item.name)
-            if definition is None or definition.binding != item.binding or not self._eligible(child, trace, definition):
-                continue
+        for definition in child.child_candidates(trace, platform):
             if definition.binding.remote_name is None:
-                allowed = child.allows_child(preview, item.name, None)
+                allowed = child.allows_child(preview, definition.name, None)
             elif self.uses_unscoped_tools:
                 allowed = definition.binding.server_id is not None and definition.resource_locator_arg is None
             else:
                 allowed = self._workspace.candidate_mcp(definition, read_only=bool(trace.execution_restrictions),
                                                        paths=paths)
             if allowed:
-                names.append(item.name)
+                names.append(definition.name)
         return tuple(sorted(names))
 
     def _allows_child(self, checked: _CheckedChild, definition: ToolDefinition, args: object) -> bool:
@@ -120,7 +125,7 @@ class DeferredToolAccess:
         if session.agent_preset is None or (session.role is not None and definition.name not in session.role.tools):
             return False
         child = self._tools(session.agent_preset.id)
-        if session.agent_preset != child.binding or not self._eligible(child, parent, definition):
+        if session.agent_preset != child.binding or not child.child_eligible(parent, definition):
             return False
         if definition.binding.remote_name is None:
             return child.allows_child(checked.scope(), definition.name, args)
@@ -190,3 +195,16 @@ class DeferredToolAccess:
             return preset is None or not self._tools(preset.id).allows_child(checked.scope(), name, None)
 
         return cancelled
+
+
+def specialize_child(base: SessionContributions, role: ChildRole) -> SessionContributions:
+    """Build a request-local view. Parent-authored text stays in user context."""
+    binding = base.binding
+    narrowed = binding.model_copy(update={
+        "tools": binding.tools.restrict(ConversationToolProfile(allow=role.tools)),
+        "config_digest": canonical_digest((binding.config_digest, role.model_dump(mode="json"))),
+    })
+    spec = base.prompts.get("conversation.role.context")
+    persona = PromptVariable("persona", json.dumps(role.persona, ensure_ascii=False))
+    provider = PromptProvider((PromptSection(spec, "context", variables=(persona,)),))
+    return replace(base, binding=narrowed, prompt_providers=(*base.prompt_providers, provider))

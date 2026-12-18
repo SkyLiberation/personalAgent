@@ -2,15 +2,14 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 
-from personal_agent.application.conversation.agent_events import PromptExtension
 from personal_agent.agents import AgentGateway
 from personal_agent.capabilities.inventory import (
     A2AAgentInventoryItem,
-    PluginInventory,
-    PresetInventory,
     LocalToolInventoryItem,
     MCPConnectorInventoryItem,
     MCPSourceStatus,
+    PluginInventory,
+    PresetInventory,
     ProviderAvailability,
     RuntimeCapabilityInventory,
 )
@@ -18,11 +17,11 @@ from personal_agent.kernel.config import Settings
 from personal_agent.kernel.contracts.agent import SubagentProfile
 from personal_agent.kernel.contracts.tool import ToolDefinition
 from personal_agent.kernel.mcp_names import mcp_tool_name
+from personal_agent.plugins.core.tools.plugin import Tools
 from personal_agent.tools.mcp_capability import capability_from_tool
 
 from .agent_roles import AgentRoles
-from .conversation_tools import PluginContribution
-from .tools_plugin import Tools
+from .plugin_api import PluginContribution
 
 
 def _plugin_inventory(
@@ -39,7 +38,7 @@ def _plugin_inventory(
         name=name, state="contributed", tools=tuple(sorted(tools)),
         local_operations=tuple(sorted(tool for handler, _ in value.local for tool in handler.tool_names)),
         controls=len(value.controls), hooks=len(value.hooks),
-        prompt_providers=sum(isinstance(hook, PromptExtension) for hook in value.hooks),
+        prompt_providers=len(value.prompt_providers),
         dynamic_sources=len(value.sources),
         parent_services=value.parent != PluginContribution().parent,
     )
@@ -47,12 +46,12 @@ def _plugin_inventory(
 
 def _preset_inventory(
     name: str, roles: AgentRoles, tools: Tools, registered_mcp: dict[tuple[str, str], ToolDefinition],
-    installed: Mapping[str, PluginContribution], members: tuple[SubagentProfile, ...],
+    members: tuple[SubagentProfile, ...],
 ) -> PresetInventory:
     preset = roles.roots.get(name) or roles.children[name]
     local_tools: list[LocalToolInventoryItem] = []
     mcp_tools = []
-    for entry in tools.executor.inventory_snapshot():
+    for entry in tools.registry.entries():
         tool, adapter = entry.definition, entry.adapter
         binding = tool.binding
         if binding.server_id and binding.remote_name:
@@ -82,7 +81,7 @@ def _preset_inventory(
 
     registered = {item.tool_name for item in local_tools}.union(mcp_tools)
     return PresetInventory(
-        contributions=tuple(_plugin_inventory(key, installed.get(key), registered) for key in preset.plugins),
+        contributions=tuple(_plugin_inventory(key, tools.installed.get(key), registered) for key in preset.plugins),
         external_agents=tuple(member.agent_id for member in members if member.protocol != "local"),
         id=preset.id, role="default" if name == roles.default.id else "root" if name in roles.roots else "child",
         plugins=preset.plugins, tools=preset.tools, children=preset.children,
@@ -93,13 +92,13 @@ def _preset_inventory(
 
 def build_runtime_capability_inventory(
     *, settings: Settings, roles: AgentRoles, tools: Mapping[str, Tools],
-    installed: Mapping[str, Mapping[str, PluginContribution]], profiles: Mapping[str, tuple[SubagentProfile, ...]],
+    profiles: Mapping[str, tuple[SubagentProfile, ...]],
     mcp_sources: Iterable[MCPSourceStatus], gateway: AgentGateway | None,
 ) -> RuntimeCapabilityInventory:
     """Project registration separately from session permissions and provider health."""
     registered_mcp: dict[tuple[str, str], ToolDefinition] = {}
     presets = tuple(
-        _preset_inventory(name, roles, preset_tools, registered_mcp, installed[name], profiles.get(name, ()))
+        _preset_inventory(name, roles, preset_tools, registered_mcp, profiles.get(name, ()))
         for name, preset_tools in tools.items()
     )
     mcp_config = settings.mcp

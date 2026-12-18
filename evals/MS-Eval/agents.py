@@ -21,19 +21,19 @@ from evals.run_deepseek_harness import CHECKOUT, SDK_SOURCE
 from evals.Toolathlon.runner import container, postgres_url, product_environment
 from personal_agent.application.conversation.models import InteractionTrace
 from personal_agent.application.conversation.observation.visible_messages import visible_message_drafts
-from personal_agent.kernel.config_models import MCPServerConfig, Profile, DeferredWorkConfig
+from personal_agent.kernel.config_models import DeferredWorkConfig, InteractionLoopConfig, MCPServerConfig, Profile
 from personal_agent.kernel.mcp_names import mcp_tool_name
 
 from .gateway import WORKSPACE
-from .evidence import audit
+from .evidence import audit, model_steps
 from .presets import VERSION, Role, write_profile
 
 comparison = import_module("evals.BrowseComp-Plus.agents")
 ModelSettings = comparison.ModelSettings
 SERVER_ID = "mseval"
-DSH_TIMEOUT = 1800
+CASE_TIMEOUT_SECONDS = 90 * 60
 OUTPUT_TOKENS = 32768
-DEFERRED = DeferredWorkConfig(local_agents=True, child_steps=64, child_tokens=3_000_000, deadline_seconds=DSH_TIMEOUT)
+DEFERRED = DeferredWorkConfig(local_agents=True, deadline_seconds=CASE_TIMEOUT_SECONDS)
 TREE_BUDGET = comparison.RunBudget(max_model_steps=160, max_total_tokens=8_000_000)
 
 
@@ -63,11 +63,11 @@ def personal(prompt: str | None, out: Path, config: MCPServerConfig, model_env: 
                    "--tmpfs", "/var/lib/postgresql:rw,size=256m") as database:
         env = product_environment(out, postgres_url(database), [config.model_dump(mode="json")], model_env)
         auth = env["PERSONAL_AGENT_WEB_OWNER_KEY"]
+        env.pop("PERSONAL_AGENT_INTERACTION_MAX_AGENT_CALLS", None)
         env.update(
             PERSONAL_AGENT_PROMPT_LANGUAGE="en",
             PERSONAL_AGENT_PROFILE=profile.model_dump_json(),
-            PERSONAL_AGENT_DEFERRED_WORK=DEFERRED.model_dump_json(),
-            PERSONAL_AGENT_INTERACTION_MAX_AGENT_CALLS="4",
+            PERSONAL_AGENT_DEFERRED_WORK=DEFERRED.model_dump_json(exclude_unset=True),
             PERSONAL_AGENT_ANSWER_RESULT="{}",
             PERSONAL_AGENT_CONVERSATION_TOOLS='{"enabled_groups":["conversation_control","extensions","delegation"]}',
             PERSONAL_AGENT_INTERACTION_MAX_MODEL_TURNS=str(TREE_BUDGET.max_model_steps),
@@ -91,7 +91,8 @@ def personal(prompt: str | None, out: Path, config: MCPServerConfig, model_env: 
             ):
                 raise ValueError("PersonalAgent selected a different model or provider")
             if (settings.profile != WebProfile.capture(profile) or settings.session_goal_enabled
-                    or settings.budget.max_agent_calls != 4 or not settings.conversation_tools.enables("delegation")):
+                    or settings.budget.max_agent_calls != InteractionLoopConfig().max_agent_calls
+                    or not settings.conversation_tools.enables("delegation")):
                 raise ValueError("Unexpected active profile or delegation budget")
             with httpx.Client(base_url=base, headers={"Authorization": f"Bearer {auth}"}, timeout=30) as client:
                 inventory = client.get("/api/capabilities/inventory").raise_for_status().json()
@@ -108,7 +109,7 @@ def personal(prompt: str | None, out: Path, config: MCPServerConfig, model_env: 
                 body = EvalTurnRequest(session_id=session, text=prompt, client_request_id=uuid4().hex,
                                        create_session=True)
                 write_json(out / "request.json", body.model_dump(mode="json"))
-                deadline = monotonic() + DSH_TIMEOUT
+                deadline = monotonic() + CASE_TIMEOUT_SECONDS
                 submit_input(base, session, body, timeout=30, api_key=auth).raise_for_status()
                 while monotonic() < deadline:
                     sleep(2)
@@ -140,13 +141,13 @@ def deepseek(prompt: str | None, out: Path, config: MCPServerConfig, model: Mode
     write_json(out / "identity.json", {"root": root, "sdk_revision": revision})
     cwd = out / "harness-cwd"
     cwd.mkdir()
-    profile = write_profile(out / "profile", root, model, config, roster, TREE_BUDGET)
+    profile = write_profile(out / "profile", root, model, config, roster)
     records = out / "runtime-records"
     try:
         with native_runtime(out, profile, SDK_SOURCE, image=image, workspace=WORKSPACE,
                             mounts=(f"type=bind,source={cwd},target={WORKSPACE},readonly",),
                             provider="mseval-model", model=model.model, provider_key=provider_key,
-                            output_limit=OUTPUT_TOKENS, timeout=DSH_TIMEOUT, memory_mb=1024,
+                            output_limit=None, timeout=CASE_TIMEOUT_SECONDS, memory_mb=1024,
                             expected_version=VERSION) as (driver, _):
             registered = json.loads((records / "registry.json").read_bytes())
             if {r["id"] for r in registered if not r.get("broken")} != {r.name for r in roster}:
@@ -156,7 +157,7 @@ def deepseek(prompt: str | None, out: Path, config: MCPServerConfig, model: Mode
             from evals.SwarmBench.sdk_episode import collect_tree
             with (out / "events.jsonl").open("w", encoding="utf-8", buffering=1) as events, \
                     (out / "children.jsonl").open("w", encoding="utf-8", buffering=1) as children:
-                result = collect_tree(driver.client, root, prompt, DSH_TIMEOUT, events, children)
+                result = collect_tree(driver.client, root, prompt, CASE_TIMEOUT_SECONDS, events, children)
             write_json(out / "sdk-result.json", result)
     finally:
         rows = json.loads(profile.read_bytes())
@@ -165,16 +166,16 @@ def deepseek(prompt: str | None, out: Path, config: MCPServerConfig, model: Mode
                 del plugin["config"]["headers"]
         write_json(profile, rows)
 
-    budget = json.loads((records / "budget.json").read_bytes())
+    steps = model_steps(out)
     try:
         audit_result = audit(out, root, config, roster)
     except (KeyError, ValueError, OSError, TypeError) as error:
         return Delivery(reason=result["finish_reason"] or "no_terminal", session_id=root,
-                        answer=result["answer"], model_steps=budget["steps"], delegation_verified=False,
+                        answer=result["answer"], model_steps=steps, delegation_verified=False,
                         error=f"Role audit failed: {error}")
     write_json(out / "role-audit.json", audit_result)
-    return Delivery(reason=budget["stopped"] or result["finish_reason"] or "no_terminal",
-                    session_id=root, answer=result["answer"], model_steps=budget["steps"],
+    return Delivery(reason=result["finish_reason"] or "no_terminal",
+                    session_id=root, answer=result["answer"], model_steps=steps,
                     aligned_tools=audit_result["aligned_tools"],
                     preset_selection_verified=audit_result["preset_selection_verified"],
                     delegation_verified=audit_result["delegation_verified"])

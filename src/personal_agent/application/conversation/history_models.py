@@ -113,6 +113,26 @@ class HistoryBlockBinding(BaseModel):
     role: HistoryBlockRole = "source"
 
 
+class PromptSpan(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    index: int = Field(ge=1)
+    start: int = Field(ge=0)
+    length: int = Field(ge=1)
+    digest: ContentDigest
+
+
+class PromptLayout(BaseModel):
+    """Coordinates into the registered request, without a second copy of the prompt."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    visibility: ContentDigest
+    system_version: str = Field(min_length=1)
+    step_versions: tuple[str, ...]
+    context: PromptSpan | None
+
+
 class InvocationHistoryBinding(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -120,3 +140,4 @@ class InvocationHistoryBinding(BaseModel):
     context_origins: tuple[HistoryTurnPosition, ...] = ()
     activation_digest: ContentDigest
     blocks: tuple[HistoryBlockBinding, ...]
+    prompt: PromptLayout | None = None

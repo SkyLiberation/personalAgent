@@ -49,9 +49,9 @@ flowchart TD
 | Application，扩展现有 `application/conversation/session_inbox.py` | 在已有 `PendingWebTurn` 上补齐两类用户投递的受理、幂等和回执。可信上下文另设内部写入口，校验生产者及可见范围。 | 用户输入依赖 Conversation 的目标轮准入。被动上下文只参与步前领取。 |
 | Application，现有 `conversation/service.py`、`journal.py`、`model_history.py` | Conversation 唯一决定当前轮能否接收补充、前驱能否释放、是否还有合法模型步骤。Journal 唯一提交轮次事实。历史组装只读取已接入的输入。 | 抽出并复用现有前驱检查、首版 Turn 构造和终态提交。循环只在步前、收尾、开轮三个边界与收件箱协作。 |
 | Infra，`infra/storage/sqlite_conversation_journal.py` 所在存储包 | 同一数据库连接执行队列写、条件更新与轮次修订。存储保证唯一性、顺序及事务回滚。 | 一个适配器可以实现两个窄 Port。跨事实的提交使用专门的事务方法，禁止在两个各自提交的 Repository 之间靠回调补写。内存实现遵守同一契约。 |
-| Orchestration，现有 `runtime.py`、`session_drive.py` | `SessionDrive.advance` 持会话锁。先尝试续做可推进的当前轮，再处理最早用户请求、就绪作业结果和其他自动 Goal。 | `DeferredHost` 扫描持久就绪状态，Goal 宿主复用同一仲裁。按[后台作业路由](background-jobs.md#6-结果如何进入原轮或新轮)选择同源 Goal 或独立结果轮，被动插件消息不构成调度候选。[会话驱动](../../../src/personal_agent/orchestration/session_drive.py) |
+| Orchestration，现有 `runtime.py`、`session_drive.py` | `SessionDrive.advance` 持会话锁。先尝试续做可推进的当前轮，再处理最早用户请求、就绪作业结果和其他自动 Goal。 | `LoopScheduler` 扫描持久就绪状态，Goal 宿主复用同一仲裁。按[后台作业路由](background-jobs.md#6-结果如何进入原轮或新轮)选择同源 Goal 或独立结果轮，被动插件消息不构成调度候选。[会话驱动](../../../src/personal_agent/orchestration/session_drive.py) |
 
-保留现有“每个会话同一时刻一个执行者”，将**受理**移出长时间持有的执行锁。只在浏览器暂存后续消息会让关页直接丢工作。另建一个独立对话 Worker 则要与 Goal 宿主重复处理同一会话的优先级和唤醒。选择一个会话驱动的成本，是把现有依赖 HTTP 请求存活的部分移到宿主。收益可以通过“关页后仍开 B”和“Goal 不抢在 B 前面”直接验证。[现有会话锁](../../../src/personal_agent/application/conversation/journal_lock.py) · [Goal 宿主](../../../src/personal_agent/orchestration/goal_host.py) · [后台宿主](../../../src/personal_agent/orchestration/deferred_host.py) · [实际装配](../../../src/personal_agent/orchestration/runtime.py)
+保留现有“每个会话同一时刻一个执行者”，将**受理**移出长时间持有的执行锁。只在浏览器暂存后续消息会让关页直接丢工作。另建一个独立对话 Worker 则要与 Goal 宿主重复处理同一会话的优先级和唤醒。选择一个会话驱动的成本，是把现有依赖 HTTP 请求存活的部分移到宿主。收益可以通过“关页后仍开 B”和“Goal 不抢在 B 前面”直接验证。[现有会话锁](../../../src/personal_agent/application/conversation/journal_lock.py) · [Goal 宿主](../../../src/personal_agent/orchestration/goal_host.py) · [后台宿主](../../../src/personal_agent/orchestration/loop_scheduler.py) · [实际装配](../../../src/personal_agent/orchestration/runtime.py)
 
 ## 4. 输入协议与唯一事实
 
@@ -126,7 +126,7 @@ DeepSeek Harness 在默认循环里把 `steer`、`inject` 都投到 `next-step`�
 整个变更使用新数据库、前后端和评测客户端同版发布。以下是实施顺序，两类用户输入最终共用一个 Web 写入口。旧数据保留在原环境，部署初始化新存储。
 
 1. **先交付持久受理和开轮原子性（R2、R4）。** 在 Conversation 定义投递契约和事务 Port。把普通首轮的准备与首次 `journal.put` 拆开，让登记可以与 `session_input` 的接入共用连接。内存和 SQLite 均实现。保留冻结前驱、主体、附件授权、稳定 Turn ID、预算与调用恢复。
-2. **切换循环与宿主（R1–R4）。** 把旧 `turn_steering_inbox`、`pending_steering` 的表级读取和靠探测锁判断“可补充”的逻辑替换为收件箱与目标轮准入。准入在同一事务核对目标是当前会话末轮，使用 Journal 的最新修订、待决操作和后台等待状态判定是否仍可追加用户输入。普通未完成且可安全续做的轮允许排入补充，即使上一个执行者已退出。此时唤醒宿主恢复同一轮。需要人工核对的恢复、计划审批和工作区变更继续关闭补充入口，受限执行维持现有限制。窗口可由这些持久事实推导，无须持久化进程存活标志。`TurnSteering.after_step` 作为已接入历史继续使用。沿用现有 `SessionDrive` 的会话锁和选择顺序，`GoalRoundHost` 与 `DeferredHost` 各自负责发现可运行工作。收尾钩子由宿主按原轮触发，评测仍能在候选终答提交前投递。
+2. **切换循环与宿主（R1–R4）。** 把旧 `turn_steering_inbox`、`pending_steering` 的表级读取和靠探测锁判断“可补充”的逻辑替换为收件箱与目标轮准入。准入在同一事务核对目标是当前会话末轮，使用 Journal 的最新修订、待决操作和后台等待状态判定是否仍可追加用户输入。普通未完成且可安全续做的轮允许排入补充，即使上一个执行者已退出。此时唤醒宿主恢复同一轮。需要人工核对的恢复、计划审批和工作区变更继续关闭补充入口，受限执行维持现有限制。窗口可由这些持久事实推导，无须持久化进程存活标志。`TurnSteering.after_step` 作为已接入历史继续使用。沿用现有 `SessionDrive` 的会话锁和选择顺序，`GoalRoundHost` 与 `LoopScheduler` 各自负责发现可运行工作。收尾钩子由宿主按原轮触发，评测仍能在候选终答提交前投递。
 3. **切换正式入口与全部调用方（R1、R2、R5）。** 普通 Web 首发及旧 `POST /turns/{id}/steer` 统一替换为会话输入写入口。原 `POST /turns` 上绑定执行的同步／SSE 提交路径退役。前端和评测改为提交、取得回执、订阅或读取目标轮结果。`/resume`、`/goal`、审批和工作区决定继续按各自显式入口执行。CLI 和飞书仍调用普通轮执行用例，共享前驱约束。移除已被替代的 DTO、路由和“请求在跑所以对话在跑”的 UI 推断。`sessionStorage` 可保存未确认请求 ID 供重发，队列和已开轮的事实由服务端返回。[Web 客户端](../../../frontend/src/api.ts) · [输入栏](../../../frontend/src/App.tsx) · [评测共用客户端](../../../evals/conversation_http.py) · [DynaRev 直接提交者](../../../evals/DynaRev/agents.py)
 4. **接入内部生产者（R6、R7）。** 在现有 Conversation 步前冻结边界实现第 6.2 节的窄端口，用 V6 检查被动投递。用户入口切换时，用 V7 回归后台回报、安静保留和显式等待，复用现有后台执行、结果账本与开轮事务。
 5. **固化（R1–R7）。** 用正式入口完成下表验证，检查 `scripts/check_layers.py`、新旧路由调用方、旧表与直接驱动入口的引用。接受方案时将主体、恢复和持久协议记入 ADR 并更新[现行会话 ADR](../../adr/0054-session-run-step-journal.md)、[入口](../../topics/entry.md)、[Runtime](../../topics/runtime.md)和[代码地图](../../architecture/code-map.md)。本页维护候选协议，实施结果与产品通过需另据实登记。

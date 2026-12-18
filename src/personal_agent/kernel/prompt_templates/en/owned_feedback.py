@@ -354,10 +354,6 @@ TRANSLATIONS = {
         source_version='2026-10-27.v1', version='2026-10-27.v1',
         template='The target URL of tool {tool_name} is outside the allowed domain list.',
     ),
-    'tool_gateway.workflow_not_found': PromptTranslation(
-        source_version='2026-10-27.v1', version='2026-10-27.v1',
-        template='Workflow tool not found: {tool_name}',
-    ),
     'artifact_search.engine_missing': PromptTranslation(
         source_version='2026-10-27.v1', version='2026-10-27.v1',
         template='ripgrep is not installed; body-text search cannot run.',

@@ -8,7 +8,7 @@
 
 ## 决定
 
-组合根通过资源栈持有已装配的 MCP 来源。装配失败时回收此前取得的资源，宿主关停时关闭服务。[来源装配](../../src/personal_agent/orchestration/mcp_bindings.py)
+组合根通过资源栈持有已装配的 MCP 来源。装配失败时回收此前取得的资源，宿主关停时关闭服务。[来源装配](../../src/personal_agent/plugins/execution/mcp.py)
 
 ## 历史验证
 

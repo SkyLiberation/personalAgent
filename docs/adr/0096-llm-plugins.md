@@ -1,6 +1,6 @@
 # ADR 0096　将模型失败恢复与提供方独立装配
 
-2026-12-17 接受。替换 [ADR 0095](0095-llm-runtime.md) 中的内置提供方列表和重试决策归属，保留步骤身份、授权、原件和持久化重试计划。无旧数据迁移或双入口。
+2026-12-17 接受。替换 [ADR 0095](0095-llm-runtime.md) 中的内置提供方列表和重试决策归属，保留步骤身份、授权、原件和持久化重试计划。无旧数据迁移或双入口。后续部署装配和驱动绑定见 [ADR 0109](0109-llm-bindings.md)。
 
 ## 问题和依据
 
@@ -21,7 +21,7 @@
 
 ## 2026-12-17 验证结果
 
-相对本轮改前工作树，[代码差异](../../.tmp/llm-split-1217/target.patch)涉及 22 个 Python 文件，增加 536 行、删除 275 行。原 `ModelDispatchExecutor` 和 `BUILTIN_ADAPTERS` 的源码引用均已清除。新增成本包括有序的失败决策契约、独立工厂及部署清单校验。原派发逻辑移到 [model_dispatch.py](../../src/personal_agent/infra/model_dispatch.py)。模型协议客户端不再导入重试插件或具体提供方。[分层检查](../../scripts/check_layers.py)约束这些依赖。
+相对本轮改前工作树，[代码差异](../../.tmp/llm-split-1217/target.patch)涉及 22 个 Python 文件，增加 536 行、删除 275 行。原 `ModelDispatchExecutor` 和 `BUILTIN_ADAPTERS` 的源码引用均已清除。新增成本包括有序的失败决策契约、独立工厂及部署清单校验。原派发逻辑移到 [dispatch.py](../../src/personal_agent/plugins/llm/llm/infra/dispatch.py)。模型协议客户端不再导入重试插件或具体提供方。[分层检查](../../scripts/check_layers.py)约束这些依赖。
 
 从仓库根用 `.venv` 的 Python 执行[本地验证脚本](../../.tmp/llm-split-1217/)，`PYTHONPATH` 为 `src;.;.tmp/llm-split-1217`。各脚本参数区分运行目录，使用独立数据目录和临时 PostgreSQL。[校验和清单](../../.tmp/llm-split-1217/checksums.json)仅覆盖本轮本地证据。
 

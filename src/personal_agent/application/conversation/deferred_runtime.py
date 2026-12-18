@@ -11,11 +11,11 @@ from personal_agent.kernel.contracts.tool import AgentPreset
 from personal_agent.kernel.prompt_registry import PromptCatalog
 
 from .deferred_controls import AwaitResults, pending_results_feedback
-from .model_invocations import ConversationModelInvocations
-from .resource_policy import ResourcePolicy
-from .deferred_results import AWAIT_RESULTS, can_finish_with_jobs
-from .deferred_results import DeferredUsage, DeferredWait, parent_task, result_owner
+from personal_agent.plugins.core.session_data.deferred_journal import DeferredConversationJournal
+from .deferred_results import AWAIT_RESULTS, DeferredWait, can_finish_with_jobs, parent_task, result_owner
+from personal_agent.plugins.core.session_data.model_invocations import ConversationModelInvocations
 from .models import ActionObservation, CommittedUsage, DecisionFeedback, InteractionInput, InteractionTrace
+from .resource_policy import ResourcePolicy
 
 
 @dataclass(frozen=True, slots=True)
@@ -26,7 +26,7 @@ class DeferredStep:
 
 
 class DeferredConversation:
-    def __init__(self, journal, config: DeferredWorkConfig, resolve: Callable[[AgentPreset], ResourcePolicy]) -> None:
+    def __init__(self, journal: DeferredConversationJournal, config: DeferredWorkConfig, resolve: Callable[[AgentPreset], ResourcePolicy]) -> None:
         self.journal = journal
         self.config = config
         self._resolve = resolve
@@ -65,15 +65,10 @@ class DeferredConversation:
                 child_ref: str | None = None, output_paths: tuple[str, ...] = ()) -> bool:
         trace = self.parent_trace(parent)
         policy = self._resolve(trace.agent_binding)
-        allowance = policy.child_allowance() if work.kind == "activation" else DeferredUsage()
         return self.journal.reserve_work(
-            parent, work=work, limits=policy.shared_limits(trace), allowance=allowance,
+            parent, work=work, limits=policy.shared_limits(trace),
             admit=policy.admits_reservation, child_ref=child_ref, output_paths=output_paths,
         )
-
-    def settle_child(self, parent: ParentTaskBinding, work: DeferredWorkRef, actual: DeferredUsage | None) -> None:
-        policy = self._resolve(self.parent_trace(parent).agent_binding)
-        self.journal.settle_work(parent, work, charge=lambda reserved: policy.child_charge(reserved, actual))
 
     def delivery_feedback(self, trace: InteractionTrace, usage: CommittedUsage,
                           invocations: ConversationModelInvocations, prompts: PromptCatalog) -> DecisionFeedback | None:

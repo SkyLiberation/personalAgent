@@ -11,12 +11,12 @@ from urllib.parse import urlsplit
 
 from dotenv import dotenv_values
 
-from personal_agent.kernel.config_models import Profile
+from personal_agent.kernel.config_models import InteractionLoopConfig, Profile
 from evals.run_deepseek_harness import sha256
 from evals.Toolathlon.runner import docker
 from evals.longDS.run_longds_harness import write_record
-from .agents import DSH_TIMEOUT, TREE_BUDGET, OUTPUT_TOKENS, ModelSettings, deepseek, personal, personal_profile, DEFERRED
-from .deepagents_adapter import PACKAGES, run_graph
+from .agents import CASE_TIMEOUT_SECONDS, TREE_BUDGET, OUTPUT_TOKENS, ModelSettings, deepseek, personal, personal_profile, DEFERRED
+from .deepagents_adapter import DEEPAGENTS_TIMEOUT_SECONDS, PACKAGES, run_graph
 from .gym import commands, environment, sample
 from .presets import ROSTER, roles
 from .runtime import gateway
@@ -90,8 +90,6 @@ def episode(batch: Batch, item: dict) -> dict:
             if result is not None:
                 write_record(out / "delivery.json", result.model_dump(mode="json"))
                 row["delivery"] = result.model_dump(exclude={"answer"})
-                if batch.agent == "deepseek":
-                    row["budget"] = json.loads((out / "runtime-records/budget.json").read_bytes())
                 row["stage"] = "grader"
                 row["grader"] = grade()
                 if row["grader"]["status"] == "error":
@@ -144,11 +142,14 @@ def run(args, gym: Path, versions: dict) -> int:
     tasks = [inputs(gym, name) for name in chosen]
     personal_run = args.agent == "personal"
     selected = personal_profile(no_budget=args.no_budget) if personal_run else None
-    limited = selected is None or "budget" in selected.plugins
+    limited = args.agent == "deepagents" or (selected is not None and "budget" in selected.plugins)
     profile = ({"profile": selected.model_dump(), "deferred": DEFERRED.model_dump(mode="json"),
-                "max_agent_calls": 4 if limited else None, "tool_concurrency": 1}
+                "max_agent_calls": InteractionLoopConfig().max_agent_calls if limited else None,
+                "tool_concurrency": 1}
                if selected is not None else {"presets": ROSTER})
+    timeout = CASE_TIMEOUT_SECONDS
     if args.agent == "deepagents":
+        timeout = DEEPAGENTS_TIMEOUT_SECONDS
         profile = {"packages": PACKAGES, "max_concurrency": 2}
     if args.collect:
         print(json.dumps({"count": len(tasks), "tasks": chosen, **profile}, indent=2))
@@ -165,8 +166,9 @@ def run(args, gym: Path, versions: dict) -> int:
                   image_id(args.harness_image) if args.agent == "deepseek" else None, args.preflight_only, selected,
                   args.deepagents_python.resolve() if args.deepagents_python else None)
     write_record(output / "plan.json", {**versions, "code": archive.code_identity(), "tasks": tasks,
-                 "agent": args.agent, "jobs": args.jobs, "output_tokens": OUTPUT_TOKENS, "trials": 1, "preflight_only": args.preflight_only, **profile,
-                 "budget": TREE_BUDGET.model_dump() if limited else None, "timeout": DSH_TIMEOUT, "task_image": batch.task_image,
+                 "agent": args.agent, "jobs": args.jobs, "output_tokens": OUTPUT_TOKENS if args.agent == "deepagents" else None,
+                 "trials": 1, "preflight_only": args.preflight_only, **profile,
+                 "budget": TREE_BUDGET.model_dump() if limited else None, "timeout": timeout, "task_image": batch.task_image,
                  "harness_image": batch.harness_image, "model": model.model, "host": urlsplit(model.base_url).hostname})
     rows = schedule(batch, tasks, args.jobs)
     archive.seal(output)

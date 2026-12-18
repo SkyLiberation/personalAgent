@@ -5,7 +5,6 @@ from __future__ import annotations
 from collections import defaultdict
 from typing import TYPE_CHECKING, Annotated, Iterable
 from collections.abc import Callable
-from dataclasses import replace
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
@@ -14,11 +13,11 @@ from personal_agent.kernel.contracts.tool import ToolBindingIdentity
 from personal_agent.kernel.mcp_names import mcp_loader_name
 from personal_agent.kernel.prompt_registry import PromptCatalog
 
-from .prompt_sections import PromptContext, PromptParts
+from personal_agent.plugins.core.system_prompt.sections import PromptContext, PromptProvider, PromptSection, PromptVariable
 
 if TYPE_CHECKING:
     from .models import ActionObservation, DecisionFeedback, EffectiveCapabilities, EffectiveToolCapability
-    from .tool_step import ToolStepCall, ToolStepHandler
+    from personal_agent.plugins.core.tools.step import ToolStepCall, ToolStepHandler
 
 MCP_LOAD_BRANCH = "conversation_mcp_load"
 MCP_LOAD_HANDLER = "mcp_load.v1"
@@ -146,7 +145,7 @@ class MCPToolLoading:
 
     def handler(self, current: Callable[[ToolStepCall], EffectiveCapabilities]) -> ToolStepHandler:
         from .models import ActionObservation
-        from .tool_step import ToolStepHandler
+        from personal_agent.plugins.core.tools.step import ToolStepHandler
 
         def admit(call: ToolStepCall) -> DecisionFeedback | None:
             return self._unavailable(call) if self._receipt(call, current(call)) is None else None
@@ -170,13 +169,16 @@ class MCPToolLoading:
         exposed, directories = project_on_demand_tools(tools, observations, prompts=self._prompts, allows=allows)
         return EffectiveCapabilities(tools=exposed, mcp_directories=directories)
 
-    def guidance(self, context: PromptContext) -> PromptParts:
-        directories = context.notes_for(MCP_LOAD_HANDLER)
-        if not directories:
-            return PromptParts()
-        prompt = self._prompts.get("mcp.load.catalog")
-        catalog = "[" + ",".join(directories) + "]"
-        return PromptParts(context=(replace(prompt, template=prompt.render(catalog=catalog)),))
+    def guidance(self) -> PromptProvider:
+        def catalog(context: PromptContext) -> str:
+            return "[" + ",".join(context.notes_for(MCP_LOAD_HANDLER)) + "]"
+
+        section = PromptSection(
+            self._prompts.get("mcp.load.catalog"), "context",
+            variables=(PromptVariable("catalog", catalog),),
+            when=lambda context: bool(context.notes_for(MCP_LOAD_HANDLER)),
+        )
+        return PromptProvider((section,))
 
     @staticmethod
     def _receipt(call: ToolStepCall, capabilities: EffectiveCapabilities) -> MCPLoadReceipt | None:

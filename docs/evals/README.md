@@ -6,8 +6,6 @@
 
 各套件的运行额度和扩大预算的更新顺序见[测试限制](../../evals/TEST_LIMITS.md)。启动双方盲测或归因逐题差异用[数据集对照评测](../../.agents/skills/compare-dataset-agents/SKILL.md)，只读比较已有成绩与耗时用[测试集性能比对](../../.agents/skills/compare-agent-benchmark-performance/SKILL.md)。
 
-[Feature flag 实验组](feature-flag-experiments.md)登记开关语义、比较条件和执行证据。
-
 ## 公开数据集评测
 
 | 评测入口 | 数据来源 |

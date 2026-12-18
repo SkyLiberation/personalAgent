@@ -7,7 +7,6 @@ from importlib import import_module
 _EXPORTS = {
     "AgentRuntime": (".runtime", "AgentRuntime"),
     "AgentService": (".service", "AgentService"),
-    "VerificationResult": ("personal_agent.application.verifier", "VerificationResult"),
 }
 
 __all__ = list(_EXPORTS)

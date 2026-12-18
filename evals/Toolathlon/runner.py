@@ -22,7 +22,7 @@ from evals.conversation_http import (
     submit_turn, wait_for_product,
 )
 from personal_agent.application.conversation.models import InteractionTrace
-from personal_agent.infra.storage.sqlite_conversation_journal import SqliteInteractionJournal
+from personal_agent.infra.storage.sqlite_session_reader import SqliteSessionReader
 from personal_agent.kernel.config_models import InteractionLoopConfig
 from personal_agent.kernel.mcp_names import mcp_loader_name, mcp_tool_name
 
@@ -153,7 +153,7 @@ def read_turn_trace(output: Path, turn_id: str) -> InteractionTrace | None:
     root = conversation_journal_path(output)
     if not (root / "sessions.sqlite3").is_file():
         return None
-    return SqliteInteractionJournal(root).get(turn_id)
+    return SqliteSessionReader(root).get(turn_id)
 
 
 def model_request_paths(output: Path) -> list[Path]:

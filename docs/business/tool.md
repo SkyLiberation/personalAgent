@@ -84,7 +84,7 @@ DeepSeek Harness 的模型把这些动作都表达为工具名和参数。区别
 
 ## 7. 回到 personalAgent，用户在什么条件下会得到什么结果？
 
-personalAgent 借鉴的是**按 Step 绑定声明、由各能力解释调用、按调用结算结果**。本地实现把工作计划、澄清、执行限制的定义与处理器一起注册。Conversation 保存本步的版本与绑定，按原调用 ID 处理响应和恢复。普通业务工具继续经 Gateway 执行。区分本地会话处置与物理调用，在审批、恢复和统计上都有实际用途。[步骤绑定](../../src/personal_agent/application/conversation/tool_step.py) · [能力装配](../../src/personal_agent/orchestration/conversation_tools.py) · [执行契约](../topics/tools.md)
+personalAgent 借鉴的是**按 Step 绑定声明、由各能力解释调用、按调用结算结果**。本地实现把工作计划、澄清、执行限制的定义与处理器一起注册。Conversation 保存本步的版本与绑定，按原调用 ID 处理响应和恢复。普通业务工具继续经 Gateway 执行。区分本地会话处置与物理调用，在审批、恢复和统计上都有实际用途。[步骤绑定](../../src/personal_agent/plugins/core/tools/step.py) · [能力装配](../../src/personal_agent/orchestration/plugin_api.py) · [执行契约](../topics/tools.md)
 
 以下仍用“看账单、先审计划、再改文件”为例。**判断写入能否发生，要同时看当时生效的限制、该写入自己的授权和调用顺序。**
 

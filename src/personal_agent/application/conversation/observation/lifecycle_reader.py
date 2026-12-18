@@ -15,6 +15,9 @@ from personal_agent.kernel.subscriptions import EventSelection, notify
 from ..errors import ConversationOperationConflict
 from ..session_events import SessionConsumer, SessionEvent, TurnLifecycle
 from .activity import TurnActivityFacts
+from personal_agent.plugins.core.session_data.commits import SessionCommit, TurnChange
+
+SelectLifecycle = Callable[[int, tuple[SessionCommit, ...]], tuple[TurnChange, ...]]
 
 
 @dataclass(frozen=True, slots=True)
@@ -32,7 +35,8 @@ class LifecyclePage:
 class LifecycleSource(Protocol):
     def lifecycle_heads(self, principal: AuthenticatedPrincipal) -> tuple[tuple[SessionId, int], ...]: ...
 
-    def read_lifecycle(self, principal: AuthenticatedPrincipal, session_id: SessionId, after: int) -> LifecyclePage: ...
+    def read_lifecycle(self, principal: AuthenticatedPrincipal, session_id: SessionId, after: int,
+                       select: SelectLifecycle) -> LifecyclePage: ...
 
 
 @dataclass(slots=True)
@@ -47,7 +51,8 @@ class LifecycleReader:
 
     def __init__(self, source: LifecycleSource, principal: AuthenticatedPrincipal, *,
                  authorize: Callable[[], None], consumers: tuple[SessionConsumer, ...], prompts: PromptCatalog,
-                 selection: EventSelection = EventSelection()):
+                 select: SelectLifecycle, selection: EventSelection = EventSelection()):
+        self._select = select
         if not consumers or not all(callable(item) for item in consumers):
             raise TypeError("会话观察需要可调用的消费者")
         if len({id(item) for item in consumers}) != len(consumers):
@@ -86,7 +91,7 @@ class LifecycleReader:
     def _drain(self, session_id: SessionId, maximum: int) -> None:
         position = self._sessions.setdefault(session_id, _SessionPosition())
         while position.through < maximum:
-            page = self._source.read_lifecycle(self._principal, session_id, position.through)
+            page = self._source.read_lifecycle(self._principal, session_id, position.through, self._select)
             if page.through <= position.through:
                 raise ConversationOperationConflict("会话提交位置未推进")
             for revision in page.revisions:

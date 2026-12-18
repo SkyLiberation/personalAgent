@@ -1,6 +1,6 @@
 # ADR 0095　由 llm 统一准备模型调用并按实际派发检查容量
 
-2026-12-17 接受设计。提供方装配和重试决策已由 [ADR 0096](0096-llm-plugins.md) 更新。替换 [ADR 0094](0094-core-runtime-plugins.md) 中的模型装配。沿用 [ADR 0072](0072-session-model-selection.md) 的主体授权和恢复边界。
+2026-12-17 接受设计。提供方装配和重试决策已由 [ADR 0096](0096-llm-plugins.md) 更新。替换 [ADR 0094](0094-core-runtime-plugins.md) 中的模型装配。沿用 [ADR 0072](0072-session-model-selection.md) 的主体授权和恢复边界。[ADR 0109](0109-llm-bindings.md) 调整目录、调用准备和驱动绑定。
 
 ## 问题与验收
 

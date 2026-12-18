@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from personal_agent.kernel.contracts.answer_result import ConversationAnswerSegment
 from personal_agent.kernel.prompt_registry import PromptCatalog
 
-from .control_tools import ControlTool, ControlToolCall, ControlToolContext, ControlToolResult, control_definition
+from personal_agent.plugins.core.tools.control_tools import ControlTool, ControlToolCall, ControlToolContext, ControlToolResult, control_definition
 from .errors import ConversationOperationConflict
 from .models import DecisionFeedback, FinalMessage, InteractionTrace, ModelCallDisposition
 from .plan_mode import PlanTextRef, direct_user_task

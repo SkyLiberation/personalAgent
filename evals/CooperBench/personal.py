@@ -19,10 +19,10 @@ from personal_agent.adapters.web.auth import WEB_OWNER_PRINCIPAL
 from personal_agent.application.conversation.observation.session_observation import SessionIdle
 from personal_agent.application.conversation.session_inbox import SessionInputReceipt
 from personal_agent.infra.storage.model_invocation_originals import FileModelInvocationOriginals
-from personal_agent.infra.storage.sqlite_conversation_journal import SqliteInteractionJournal
+from personal_agent.infra.storage.sqlite_session_reader import SqliteSessionReader
 from personal_agent.kernel.config_models import DeferredWorkConfig, ModelCapacityConfig
 
-from .profile import ACTIVATIONS, ACTIVE_MEMBERS, MEMBER, ROOT, TIMEOUT, limits
+from .profile import ACTIVATIONS, ACTIVE_MEMBERS, ROOT, TIMEOUT, limits
 
 
 def product_data(out: Path) -> Path:
@@ -58,7 +58,7 @@ def team_trace(out, root):
                 tasks[data["task_id"]] = data
 
     directory = product_data(out) / "conversation_journal"
-    journal = SqliteInteractionJournal(directory)
+    journal = SqliteSessionReader(directory)
     originals = FileModelInvocationOriginals(directory)
     inventory = {}
     for actor in (root, *children):
@@ -107,8 +107,8 @@ def run_personal(out: Path, prompt: str, env_file: Path, url: str, token: str, s
         capacity = ModelCapacityConfig.model_validate_json(env["STRUCTURED_MODEL_CAPACITY"])
         if capacity.max_output_tokens < OUTPUT_LIMIT:
             raise ValueError("Insufficient model output capacity")
-        config = DeferredWorkConfig(local_agents=True, child_tokens=MEMBER.max_total_tokens,
-                                    child_steps=MEMBER.max_model_steps, max_active_agents=ACTIVE_MEMBERS, deadline_seconds=TIMEOUT)
+        config = DeferredWorkConfig(local_agents=True,
+                                    max_active_agents=ACTIVE_MEMBERS, deadline_seconds=TIMEOUT)
         env.update(
             PERSONAL_AGENT_DATA_DIR=str(product_data(out)),
             STRUCTURED_MODEL_CAPACITY=capacity.model_copy(update={"max_output_tokens": OUTPUT_LIMIT}).model_dump_json(),

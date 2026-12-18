@@ -6,7 +6,7 @@ import httpx
 from pydantic import BaseModel, ConfigDict
 
 from personal_agent.kernel.contracts.derivation import canonical_digest
-from personal_agent.orchestration.conversation_tools import Plugin, PluginContribution, ToolGroup
+from personal_agent.orchestration.plugin_api import Plugin, PluginContribution, ToolGroup
 from personal_agent.kernel.contracts.tool import ToolArtifact, ToolBindingIdentity, ToolDefinition, ToolGovernance
 
 

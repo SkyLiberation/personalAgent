@@ -5,9 +5,11 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Protocol, Self, runtime_checkable
 
+from personal_agent.kernel.contracts.background import ParentTaskBinding
+
 from .deferred_results import DeferredBudgetLimits, DeferredReservation, DeferredTurnState, DeferredUsage
 from .models import ActionObservation, CommittedUsage, DecisionFeedback, InteractionTrace, ToolCallProposal
-from .turn_policy import StopTurn
+from personal_agent.plugins.core.agent_loop.turn_policy import StopTurn
 
 
 @dataclass(frozen=True, slots=True)
@@ -28,11 +30,11 @@ class DispatchDenied:
 class ResourcePolicy(Protocol):
     """One implementation per preset, derived per child without mutating its parent."""
 
-    def for_child(self, allowance: DeferredUsage, *, unscoped: bool) -> Self: ...
+    def for_child(self, parent: ParentTaskBinding, *, unscoped: bool) -> Self: ...
 
     def pre_step(self, trace: InteractionTrace, usage: CommittedUsage, *, claiming: bool = False) -> StopTurn | None: ...
 
-    def output_limit(self, trace: InteractionTrace, usage: CommittedUsage) -> int: ...
+    def output_limit(self, trace: InteractionTrace, usage: CommittedUsage) -> int | None: ...
 
     def before_send(self, trace: InteractionTrace, usage: CommittedUsage, *, main_step: bool) -> None: ...
 
@@ -57,11 +59,7 @@ class ResourcePolicy(Protocol):
 
     def shared_limits(self, trace: InteractionTrace) -> DeferredBudgetLimits: ...
 
-    def child_allowance(self) -> DeferredUsage: ...
-
-    def admits_reservation(self, usage: CommittedUsage, state: DeferredTurnState, limits: DeferredBudgetLimits,
+    def admits_reservation(self, usage: DeferredUsage, state: DeferredTurnState, limits: DeferredBudgetLimits,
                            candidate: DeferredReservation) -> bool: ...
-
-    def child_charge(self, reserved: DeferredUsage, actual: DeferredUsage | None) -> DeferredUsage: ...
 
     def result_allowance(self, origin: InteractionTrace) -> ResultAllowance | None: ...

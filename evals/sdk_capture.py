@@ -72,8 +72,8 @@ def install_acceptance_observer(directory: Path, *, mounted: bool = False) -> No
     """Archive candidate kwargs, actual HTTP sends and the worker's final SDK response."""
     import httpx
 
-    from personal_agent.infra.structured_model import ModelCallDeadlineExceeded, OpenAIModelClient
-    from personal_agent.infra.model_transport import model_transport_snapshot, provider_exception_chain
+    from personal_agent.plugins.llm.llm.infra.sdk import OpenAIModelClient
+    from personal_agent.plugins.llm.llm.infra.http_transport import model_transport_snapshot, provider_exception_chain
 
     if mounted:
         if any(directory.iterdir()):
@@ -143,9 +143,6 @@ def install_acceptance_observer(directory: Path, *, mounted: bool = False) -> No
         token = caller_candidate.set(None)
         try:
             return original_receive(self, *args, **kwargs)
-        except ModelCallDeadlineExceeded:
-            # The SDK worker owns its eventual settlement, even after a retry begins.
-            raise
         except BaseException as error:
             candidate = caller_candidate.get()
             if candidate is not None:

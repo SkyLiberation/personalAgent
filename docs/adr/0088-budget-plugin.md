@@ -10,14 +10,14 @@
 
 | 需求 | 触发与不变量 | 落点与验收 |
 | --- | --- | --- |
-| B1 | 主预设与具名子预设独立选择策略，继承成员沿用父预设。重复、无效或超部署上限的配置阻止启动。 | 组合根注入唯一的 `ResourcePolicy`。默认使用 [ExecutionResources](../../src/personal_agent/application/conversation/execution_resources.py)，显式选择的 [BudgetPlugin](../../src/personal_agent/application/conversation/budget_plugin.py) 另限制累计 token、模型步数、工具次数和委派总数。 |
+| B1 | 主预设与具名子预设独立选择策略，继承成员沿用父预设。重复、无效或超部署上限的配置阻止启动。 | 组合根注入唯一的 `ResourcePolicy`。默认使用 [ExecutionResources](../../src/personal_agent/application/conversation/execution_resources.py)，显式选择的 [BudgetPlugin](../../src/personal_agent/application/conversation/budget_plugin.py) 按根预设限制整树累计 token、模型步数和委派总数，按当前预设限制工具次数。 |
 | B2 | 新决策和实际发送前核对额度。优先恢复已付费原件和待提交答复。 | 资源策略决定何时停止、输出上限和发送资格。没有累计上限时，长任务仍可能持续消耗资源。 |
 | B3 | 工具审批和执行前按顺序分配余额，拒绝项不派发。保留原计量点、并发和逐项反馈。 | 工具侧只执行策略返回的拒绝与分配。已执行、未知、恢复及工作区受理共用已提交用量的计数操作。授权、未决副作用和执行秒数按原执行契约核对。 |
-| B4 | 子激活和后台作业服从原轮冻结的预留，即使子预设未选预算插件。未设限与零余额必须区分。 | Journal 在写事务内校验并发、余额、写权限和幂等。回送和恢复使用原绑定，不能按新配置重算预留。 |
+| B4 | 子激活和后台作业受原轮冻结的共享规则约束。 | [ADR 0100](0100-child-activation.md) 取代固定预留。Journal 维护名额，按整树实际用量检查累计 token 与步骤。 |
 
 ## 取舍与防护
 
-本地 DeepSeek Harness `5cbf6b8d614020bb10f4c1343b0f26c61a40767f` 的 [步骤驱动](../../evals/agents/deepseek-harness/packages/core/agent-loop/src/agent.ts#L298)分发 `agent/pre-step` 并消费拒绝。[工具流水线](../../evals/agents/deepseek-harness/packages/core/tools/src/pipeline.ts#L314)在派发前消费 `tools/pre-execute`，允许后仍检查执行约束。[MS-Eval 扩展](../../evals/MS-Eval/roles.mjs#L29)利用会话事件与这两个边界限制步数和 token，属于本地评测配置。采用同步拦截和按预设装配。这里跨请求恢复和多工作者共享预留，进程内监听计数会漏掉重启前的消耗。继续由 Journal 保存事实，无插件私有计数、第二事件总线或重复授权入口。
+本地 DeepSeek Harness `5cbf6b8d614020bb10f4c1343b0f26c61a40767f` 的 [步骤驱动](../../evals/agents/deepseek-harness/packages/core/agent-loop/src/agent.ts#L298)分发 `agent/pre-step` 并消费拒绝。[工具流水线](../../evals/agents/deepseek-harness/packages/core/tools/src/pipeline.ts#L314)在派发前消费 `tools/pre-execute`，允许后仍检查执行约束。[MS-Eval 扩展](../../evals/MS-Eval/roles.mjs#L29)利用会话事件与这两个边界限制步数和 token，属于本地评测配置。采用同步拦截和按预设装配。这里跨请求恢复和多工作者共享用量，进程内监听计数会漏掉重启前的消耗。继续由 Journal 保存事实，无插件私有计数、第二事件总线或重复授权入口。
 
 只接入可选守卫会把额度耗尽混为暂时阻塞，也漏掉物理重试。只注入原具体服务会保留调用方的算式。采用有返回值的策略端口，额外成本为预设服务契约和后台按原绑定解析一次策略。策略随容器释放，子激活不改写共享实例。拒绝只产生限制或执行反馈，不能产生成功交付。原始用量、工具回执、权限、任务语义和答复由原责任方持有。此项不主张模型质量或成本收益。
 
@@ -25,7 +25,7 @@
 
 使用[.tmp/budget-plugin-20261216](../../.tmp/budget-plugin-20261216/)和[独立目录](../../.tmp/optional-budget-20261216/)分别验证初版必装与后续可选配置。沿用[原验证](0087-plugin-runtime.md#standard-对照与本轮验证)的本地协议响应与阶段材料。显式启用时应在耗尽后停止新增执行，未安装时应继续计量并履行授权与恢复检查。若请求、权限、计量或恢复存在未解释差异，撤回相关改动。两次验证结果按各自配置记录。
 
-### 可选预算的验证结果
+### 可选预算的验证结果（历史固定预留版本）
 
 已完成上述装配和确定性边界验证。与改前源码快照相比，生产代码涉及 7 个 Python 文件，新增 272 行、删除 214 行。新的执行约束模块供普通预设和预算插件复用。主循环、模型调用方和工具执行器均无需增加插件存在性判断。
 
@@ -40,7 +40,7 @@
 
 ### 历史对照（取消默认预算前）
 
-首轮按当时的必装契约实现 B1 至 B4。以本地源码快照为准，生产 Python 改动 29 个文件，增加 528 行、删除 471 行，净增 57 行。新增成本集中在策略端口、配置校验和原子预留回调。旧 `ConversationBudget` 的引用由 10 个文件降至 0。用 `rg -l BudgetPlugin src` 仅命中[内置装配](../../src/personal_agent/orchestration/plugins.py)和[插件实现](../../src/personal_agent/application/conversation/budget_plugin.py)。[层级检查](../../scripts/check_layers.py)限制驱动和消费方对实现的直接依赖。
+首轮按当时的必装契约实现 B1 至 B4。以本地源码快照为准，生产 Python 改动 29 个文件，增加 528 行、删除 471 行，净增 57 行。新增成本集中在策略端口、配置校验和原子预留回调。旧 `ConversationBudget` 的引用由 10 个文件降至 0。用 `rg -l BudgetPlugin src` 仅命中[内置装配](../../src/personal_agent/plugins/catalog.py)和[插件实现](../../src/personal_agent/application/conversation/budget_plugin.py)。[层级检查](../../scripts/check_layers.py)限制驱动和消费方对实现的直接依赖。
 
 | 验收项 | 结果 |
 | --- | --- |

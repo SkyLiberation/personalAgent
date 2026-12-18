@@ -1,5 +1,1 @@
-"""Application layer: domain services and use-cases (vertical feature slices).
-
-Owns product use cases. Tools, governance, planning, and orchestration
-sit above it and call down into these services.
-"""
+"""Product use cases and the shared conversation facts consumed by core services and extensions."""

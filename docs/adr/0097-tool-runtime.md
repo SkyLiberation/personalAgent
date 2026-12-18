@@ -1,10 +1,10 @@
 # ADR 0097　工具注册表、执行策略和作用域
 
-2026-12-17 接受。调整 [ADR 0093](0093-tools-plugin.md) 的封存和工具装配，保留原步骤绑定、会话权限、执行回执与跨进程恢复。内部接口一次替换，不迁移旧数据。
+2026-12-17 接受。调整 [ADR 0093](0093-tools-plugin.md) 的封存和工具装配，保留原步骤绑定、会话权限、执行回执与跨进程恢复。内部接口一次替换，不迁移旧数据。[ADR 0108](0108-tool-steps.md) 进一步收拢会话与步骤绑定。
 
 ## 问题和依据
 
-[改前代码](../../.tmp/tools-split-1217/before/)基于 `e48b149a` 和当前未提交工作树。`rg -n 'ToolExecutor|MCPToolLoading|InstalledGoal|DeferredToolAccess' .tmp/tools-split-1217/before/src/personal_agent/orchestration/tools_plugin.py` 可见具体装配依赖。目录与派发共用执行器，策略只作用于网关，控制和本地处理器有各自入口。原 `tools/change` 比较名称和目标名，无法区分动态角色同名声明的参数变化。调度器分组等待，慢调用占用一组的补位机会。仅更名或移动类不能使部署更换注册表、关闭重试或按作用域撤回工具。
+[改前代码](../../.tmp/tools-split-1217/before/)基于 `e48b149a` 和当前未提交工作树。`rg -n 'ToolExecutor|MCPToolLoading|InstalledGoal|DeferredToolAccess' .tmp/tools-split-1217/before/src/personal_agent/plugins/core/tools/plugin.py` 可见具体装配依赖。目录与派发共用执行器，策略只作用于网关，控制和本地处理器有各自入口。原 `tools/change` 比较名称和目标名，无法区分动态角色同名声明的参数变化。调度器分组等待，慢调用占用一组的补位机会。仅更名或移动类不能使部署更换注册表、关闭重试或按作用域撤回工具。
 
 核对 DeepSeek Harness [固定提交的基础配置](https://github.com/deepseek-ai/deepseek-harness/blob/5cbf6b8d614020bb10f4c1343b0f26c61a40767f/packages/bundle/base/cordis.patch.yml#L541)。沿 [Agent 步骤](https://github.com/deepseek-ai/deepseek-harness/blob/5cbf6b8d614020bb10f4c1343b0f26c61a40767f/packages/core/agent-loop/src/agent.ts#L572) 到 [ToolsService](https://github.com/deepseek-ai/deepseek-harness/blob/5cbf6b8d614020bb10f4c1343b0f26c61a40767f/packages/core/tools/src/index.ts#L556)，按以下顺序实施。
 

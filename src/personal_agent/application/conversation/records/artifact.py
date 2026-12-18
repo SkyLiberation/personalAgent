@@ -6,7 +6,7 @@ from personal_agent.application.artifacts.models import ArtifactWriteReceipt
 from personal_agent.kernel.contracts.resource import ResourceRef
 
 from ..tool_observation import ActionObservation
-from ..tool_requests import WriteArtifactArgs
+from personal_agent.plugins.core.tools.requests import WriteArtifactArgs
 from .base import Admission
 
 

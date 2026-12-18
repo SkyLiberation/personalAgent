@@ -1,6 +1,6 @@
 # ADR 0091　由 agent-loop 插件提供本地执行循环
 
-2026-12-17 接受设计。工具目录和批次装配随后移交 [tools 插件](0093-tools-plugin.md)，收件箱与会话推进的后续分工见 [ADR 0094](0094-core-runtime-plugins.md)。以下保留本次决定。内部重构，部署清单新增一个固定插件。
+2026-12-17 接受设计。工具目录和批次装配随后移交 [tools 插件](0093-tools-plugin.md)，收件箱与会话推进的后续分工见 [ADR 0094](0094-core-runtime-plugins.md)。[ADR 0106](0106-agent-lifecycle.md) 将主驱动装配顺序、预设扩展的生命周期和激活入口交给 Agent 插件。[ADR 0107](0107-agent-loop.md) 调整了唤醒、步骤准入和请求准备的分工。以下保留本次决定。内部重构，部署清单新增一个固定插件。
 
 ## 问题与验收边界
 
@@ -19,7 +19,7 @@ rg -n 'ConversationService\(|TurnLoop\(|SessionDrive\(|\.inject_context\(|def ag
 | 要求 | 源码依据与本工程取舍 |
 | --- | --- |
 | L1 单一工厂 | [注册表](https://github.com/deepseek-ai/deepseek-harness/blob/5cbf6b8d614020bb10f4c1343b0f26c61a40767f/packages/core/agent/src/index.ts#L421)拒绝重复工厂，[循环插件](https://github.com/deepseek-ai/deepseek-harness/blob/5cbf6b8d614020bb10f4c1343b0f26c61a40767f/packages/core/agent-loop/src/index.ts#L220)随作用域注册和撤销工厂。部署固定安装 `agent` 和 `agent-loop`。前者校验角色、恢复绑定和登记活跃驱动，后者建立主服务、绑定扩展后注册工厂。只在可用期间接受创建。组合根按预设注入工具、贡献及资源策略，插件无法访问容器。 |
-| L2 主子共用驱动 | [子成员](https://github.com/deepseek-ai/deepseek-harness/blob/5cbf6b8d614020bb10f4c1343b0f26c61a40767f/packages/subagent/subagent/src/manager.ts#L1046)也经注册表创建或恢复。[初始化](https://github.com/deepseek-ai/deepseek-harness/blob/5cbf6b8d614020bb10f4c1343b0f26c61a40767f/packages/core/agent-loop/src/index.ts#L391)先恢复并挂载扩展，失败时清理。主预设按部署复用，子驱动在激活作用域内取独立预留和检查点，按需特化角色。用上下文管理器直接限定子扩展存活期，删除只用于转交激活参数的 Dishka 请求作用域。子驱动没有主服务贡献和模型目录。 |
+| L2 主子共用驱动 | [子成员](https://github.com/deepseek-ai/deepseek-harness/blob/5cbf6b8d614020bb10f4c1343b0f26c61a40767f/packages/subagent/subagent/src/manager.ts#L1046)也经注册表创建或恢复。[初始化](https://github.com/deepseek-ai/deepseek-harness/blob/5cbf6b8d614020bb10f4c1343b0f26c61a40767f/packages/core/agent-loop/src/index.ts#L391)先恢复并挂载扩展，失败时清理。主预设按部署复用，子驱动在激活作用域内绑定[父轮共享规则](0100-child-activation.md)和检查点，按需特化角色。用上下文管理器直接限定子扩展存活期，删除只用于转交激活参数的 Dishka 请求作用域。子驱动没有主服务贡献和模型目录。 |
 | L3 输入与推进 | [三种投递](https://github.com/deepseek-ai/deepseek-harness/blob/5cbf6b8d614020bb10f4c1343b0f26c61a40767f/packages/core/agent-loop/src/agent.ts#L177)和[领取](https://github.com/deepseek-ai/deepseek-harness/blob/5cbf6b8d614020bb10f4c1343b0f26c61a40767f/packages/core/agent-loop/src/inbox.ts#L201)区分新轮、同轮和静默输入。循环在授权后处理 `followup`、`steer` 和受信任来源的 `inject`。前两者排队后通知宿主，后者等待下一次合格步骤。Journal 继续唯一持有队列和提交状态。目标、后台任务和线程的启停仍归宿主。 |
 | L4 循环装配 | 对照[步前领取](https://github.com/deepseek-ai/deepseek-harness/blob/5cbf6b8d614020bb10f4c1343b0f26c61a40767f/packages/core/agent-loop/src/agent.ts#L286)、[模型步骤](https://github.com/deepseek-ai/deepseek-harness/blob/5cbf6b8d614020bb10f4c1343b0f26c61a40767f/packages/core/agent-loop/src/agent.ts#L423)与[工具执行](https://github.com/deepseek-ai/deepseek-harness/blob/5cbf6b8d614020bb10f4c1343b0f26c61a40767f/packages/core/agent-loop/src/agent.ts#L572)。插件建立模型调用、步骤结算、工具批次与交付之间的连接。会话服务校验输入、持有写锁并恢复现场，通过注入的运行入口推进。保留现有 `TurnLoop`、策略与事务边界。 |
 
@@ -35,7 +35,7 @@ L1 至 L4 用[双仓输入](../../.tmp/plugin-boundaries-1215/live/checked.json)
 
 ## 实施状态
 
-当时的[宿主声明](../../src/personal_agent/orchestration/plugins.py)由[循环插件](../../src/personal_agent/orchestration/agent_loop.py)向 [Agents](../../src/personal_agent/orchestration/agent_plugin.py) 注册唯一工厂。[会话推进器](../../src/personal_agent/orchestration/session_drive.py)随后移交 `session-store`，投递仍归循环。层级门禁限制会话入口直接依赖具体循环、模型决策、请求构造和批次执行。
+当时的[宿主声明](../../src/personal_agent/plugins/catalog.py)由[循环插件](../../src/personal_agent/plugins/core/agent_loop/plugin.py)向 [Agents](../../src/personal_agent/plugins/core/agent/plugin.py) 注册唯一工厂。[会话推进器](../../src/personal_agent/plugins/core/agent_loop/host/drive.py)曾由 `session-store` 装配。[ADR 0104](0104-session-store.md) 将推进器与投递统一交给循环。层级门禁限制会话入口直接依赖具体循环、模型决策、请求构造和批次执行。
 
 | 检查 | 证据和结论 |
 | --- | --- |

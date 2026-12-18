@@ -7,7 +7,7 @@ from personal_agent.kernel.prompt_registry import PromptCatalog
 from .deferred_runtime import DeferredConversation
 from .errors import ConversationFailure
 from .execution_profile import ExecutionProfiles
-from .model_invocations import ConversationModelInvocations
+from personal_agent.plugins.core.session_data.model_invocations import ConversationModelInvocations
 from .models import CommittedUsage, DecisionFeedback, FinalMessage, InteractionTrace
 from .plan_mode_tools import review_answer
 

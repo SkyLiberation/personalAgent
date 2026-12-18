@@ -7,12 +7,12 @@ from personal_agent.kernel.contracts.scope import ExecutionScope
 from personal_agent.kernel.prompt_registry import PromptCatalog
 
 from ..budget import deadline_elapsed
-from ..durable_tools import DurableToolPolicy, admission_fields
+from personal_agent.plugins.core.tools.durable_tools import DurableToolPolicy, admission_fields
 from ..models import ActionObservation, InteractionTrace
 from ..ports import ConversationRevisionStore
 from ..records import AcceptedToolRequest, AcceptedWorkspaceEditToolRequest
 from ..todo import TodoItemRef
-from ..tool_step import ToolStepCall
+from personal_agent.plugins.core.tools.step import ToolStepCall
 from ..workspace_file_tools import WorkspaceFileContribution
 
 

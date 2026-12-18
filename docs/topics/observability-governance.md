@@ -47,7 +47,7 @@
 
 步骤诊断固定已授权的 Turn 修订。`calls` 按原助手消息返回调用 ID。工具分类依据冻结声明，`conversation` 读取原步骤的结果及显式拒绝阶段和范围。`next_request` 复用历史下钻的区块解析，分别表示原结果或剪枝版、反馈、摘要来源、确定未携带、无下一步、证据不足和冲突。字符数取实发的结果区块，缺失原件或绑定时保留未知。`gateway` 区分无权限、无记录、审计不可用、本地处理、已记录及来源不能核对。可独立证明的执行次数与仍未结算的尝试分别返回。[Web 入口](../api.md#turn-查询与恢复) · [应用投影](../../src/personal_agent/application/conversation/observation/step_tool_view.py)
 
-整轮查询中的工具详情位于 `snapshot.tool_steps`。`gateway.audit_ids` 对应一次批读封存的 `audit_rows`，步骤诊断和指标只关联一次。`audit_sample` 记录独立于 Journal 修订的采集时间及行摘要。晚到结算可在同一 Journal 修订内形成新的审计样本。每行保存执行进入、退出、时长和调用方超时。缺失退出时间时执行结果仍未知。`snapshot.model_calls` 保留逻辑调用的用途与步骤归属，压缩、核验等轮次级调用的 `step_no` 为空。每次模型派发使用独立身份，并按引用摘要检查原件。HTTP 首字节、首个有效模型增量和完整响应分别计时。[运行快照](../../src/personal_agent/application/conversation/observation/runtime_metrics.py) · [模型原件读写](../../src/personal_agent/application/conversation/model_invocations.py)
+整轮查询中的工具详情位于 `snapshot.tool_steps`。`gateway.audit_ids` 对应一次批读封存的 `audit_rows`，步骤诊断和指标只关联一次。`audit_sample` 记录独立于 Journal 修订的采集时间及行摘要。晚到结算可在同一 Journal 修订内形成新的审计样本。每行保存执行进入、退出、时长和调用方超时。缺失退出时间时执行结果仍未知。`snapshot.model_calls` 保留逻辑调用的用途与步骤归属，压缩、核验等轮次级调用的 `step_no` 为空。每次模型派发使用独立身份，并按引用摘要检查原件。HTTP 首字节、首个有效模型增量和完整响应分别计时。[运行快照](../../src/personal_agent/application/conversation/observation/runtime_metrics.py) · [模型原件读写](../../src/personal_agent/plugins/core/session_data/model_invocations.py)
 
 运行指标返回数值、单位、已观测样本数和适用样本数。工具执行总时长还标出有多少逻辑调用的执行次数未知。按工具名统计的超时按网关调用计数，包含排队期间到期且执行次数为零的调用。输入缓存命中率使用同批有效样本的缓存读取总量除以输入总量。提供方缺失字段时分别显示已知小计和完整总量。生产组合根装配纯函数，Web、CLI、LongDS 共用同一套计算。[指标定义](../../src/personal_agent/application/conversation/observation/metric_definitions.py) · [运行指标协议决定](../adr/0065-conversation-runtime-metrics.md)
 

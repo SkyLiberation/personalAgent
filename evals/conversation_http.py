@@ -285,15 +285,19 @@ class WebModelSettings(BaseModel):
     provider: str | None
     provider_host: str | None
     timeout_seconds: float
+    stream_idle_timeout_seconds: float | None = None
     max_retries: int
 
     @classmethod
     def from_config(cls, config: OpenAIConfig | StructuredConfig) -> WebModelSettings:
+        from personal_agent.kernel.config_models import StructuredConfig
+
         return cls(
             model=config.model,
             provider=config.provider,
             provider_host=urlsplit(config.base_url or "").hostname,
             timeout_seconds=config.timeout_seconds,
+            stream_idle_timeout_seconds=config.stream_idle_timeout_seconds if isinstance(config, StructuredConfig) else None,
             max_retries=config.max_retries,
         )
 

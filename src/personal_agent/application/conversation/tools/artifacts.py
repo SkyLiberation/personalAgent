@@ -6,15 +6,15 @@ from personal_agent.kernel.contracts.scope import ExecutionScope
 from personal_agent.kernel.prompt_registry import PromptCatalog
 
 from ..artifact_records import record_artifact_result
-from ..durable_tools import DurableToolPolicy, admission_fields
+from personal_agent.plugins.core.tools.durable_tools import DurableToolPolicy, admission_fields
 from ..models import ActionObservation, InteractionTrace
 from ..ports import ConversationRevisionStore, InteractionArtifactPort
 from ..records import AcceptedArtifactToolRequest, AcceptedToolRequest
 from ..resource_projection import readable_resource_refs
 from ..todo import TodoItemRef
-from ..tool_admission import require_unrestricted_execution
-from ..tool_requests import WriteArtifactArgs
-from ..tool_step import ToolStepCall
+from personal_agent.plugins.core.tools.admission import require_unrestricted_execution
+from personal_agent.plugins.core.tools.requests import WriteArtifactArgs
+from personal_agent.plugins.core.tools.step import ToolStepCall
 
 
 class ArtifactWritePolicy(DurableToolPolicy):

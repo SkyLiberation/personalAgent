@@ -2,13 +2,26 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from personal_agent.application.conversation.models import ConversationSessionSummary, ConversationTurnView
-from personal_agent.application.conversation.observation.session_observation import ObservedTurn
+from personal_agent.application.conversation.models import (
+    ConversationSessionSummary,
+    ConversationTurnView,
+)
+from personal_agent.application.conversation.observation.session_observation import (
+    ObservedTurn,
+)
 from personal_agent.application.conversation.session_goal import SessionGoalView
-from personal_agent.application.workspace.sandbox import SandboxModeChange, SandboxModeView
+from personal_agent.application.workspace.sandbox import (
+    SandboxModeChange,
+    SandboxModeView,
+)
 from personal_agent.kernel.config import Settings
 from personal_agent.kernel.contracts.policy import EntrySource
-from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal, ExecutionScope, SessionId, TurnId
+from personal_agent.kernel.contracts.scope import (
+    AuthenticatedPrincipal,
+    ExecutionScope,
+    SessionId,
+    TurnId,
+)
 from personal_agent.orchestration.runtime import AgentRuntime
 
 if TYPE_CHECKING:

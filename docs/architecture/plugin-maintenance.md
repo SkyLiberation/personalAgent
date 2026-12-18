@@ -22,7 +22,7 @@
 
 | 变化 | 预期修改范围 | 需要追问的信号 |
 | --- | --- | --- |
-| 接入新来源 | [技能来源与装配](../../src/personal_agent/orchestration/skills.py)提供 `SkillProvider` | 为什么还要修改主循环、工具网关或每个技能消费者？ |
+| 接入新来源 | [技能来源与装配](../../src/personal_agent/plugins/context/skills.py)提供 `SkillProvider` | 为什么还要修改主循环、工具网关或每个技能消费者？ |
 | 改变同名技能的选择 | [技能目录](../../src/personal_agent/application/conversation/skills.py)统一决定可见项，`load()` 和 `resolve_loaded()` 复用 `visible()` | 目录展示、按名加载和恢复是否各自选了一次不同的来源？ |
 | 改变模型看到的技能摘要 | 从 `render_skill_summaries()` 及其调用方追到[实际请求](../context/skill.md) | 为什么修改展示文字会改变权限、候选排序或加载身份？ |
 
@@ -36,7 +36,7 @@ DeepSeek Harness 的 [Office 工具插件](https://github.com/deepseek-ai/deepse
 
 另一个例子是[技能正文和目录的两个监听器](https://github.com/deepseek-ai/deepseek-harness/blob/5cbf6b8d614020bb10f4c1343b0f26c61a40767f/packages/skill/tool-skill/src/index.ts#L203-L258)。两者都在 `await next()` 返回后追加消息，先注册的监听器最后追加正文。这里的顺序有业务含义，维护时要核对最终消息顺序。两个例子均取自上游提交 `5cbf6b8d61`。
 
-在本工程中，从[插件声明与会话装配](../../src/personal_agent/orchestration/conversation_tools.py)查到消费端。对每项依赖，分别核对正常调用、缺失或拒绝、恢复后的读取。若消费者需要知道某项业务状态，优先查找该状态的权威读取入口。若顺序确实影响结果，把顺序和冲突规则写在负责组合的模块及其契约中。
+在本工程中，从[插件声明与会话装配](../../src/personal_agent/orchestration/plugin_api.py)查到消费端。对每项依赖，分别核对正常调用、缺失或拒绝、恢复后的读取。若消费者需要知道某项业务状态，优先查找该状态的权威读取入口。若顺序确实影响结果，把顺序和冲突规则写在负责组合的模块及其契约中。
 
 ## 按故障场景检查改动
 

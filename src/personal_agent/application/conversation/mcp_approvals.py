@@ -20,7 +20,7 @@ if TYPE_CHECKING:
     from personal_agent.capabilities.contracts.interaction import InteractionToolCallValidation
     from .interaction_views import ApprovalRequest
     from .models import DecisionFeedback, InteractionTrace
-    from .tool_step import ToolStepCall
+    from personal_agent.plugins.core.tools.step import ToolStepCall
 
 
 class MCPApprovalCommand(BaseModel):

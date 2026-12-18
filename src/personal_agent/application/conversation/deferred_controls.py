@@ -19,7 +19,7 @@ from personal_agent.kernel.prompt_registry import PromptCatalog
 from personal_agent.kernel.prompts import DEFAULT_PROMPTS
 
 from .deferred_results import AWAIT_RESULTS
-from .prompt_sections import PromptContext, PromptParts
+from personal_agent.plugins.core.system_prompt.sections import PromptContext, PromptProvider, PromptSection
 from .models import DecisionFeedback, ToolCallProposal
 from .team_messaging import TeamAccess, TeamMessage
 
@@ -31,16 +31,26 @@ class MemberPolicy:
 
 
 def collaboration_guidance(
-    context: PromptContext, prompts: PromptCatalog, policies: tuple[MemberPolicy, ...], *, jobs: bool,
-) -> PromptParts:
-    visible = context.actions
-    guidance = []
-    if AWAIT_RESULTS in visible:
-        guidance.append(prompts.get("conversation.deferred_work" if jobs and "bash" in visible else "conversation.deferred.wait"))
-    if "list_agents" in visible:
-        policy = next((item.prompt for item in policies if item.required <= visible), "conversation.team.communication")
-        guidance.append(prompts.get(policy))
-    return PromptParts(system=tuple(guidance))
+    prompts: PromptCatalog, policies: tuple[MemberPolicy, ...], *, jobs: bool,
+) -> PromptProvider:
+    def wait_prompt(context: PromptContext) -> str | None:
+        if AWAIT_RESULTS in context.actions:
+            return "conversation.deferred_work" if jobs and "bash" in context.actions else "conversation.deferred.wait"
+        return None
+
+    default = "conversation.team.communication"
+
+    def team_prompt(context: PromptContext) -> str | None:
+        if "list_agents" in context.actions:
+            return next((item.prompt for item in policies if item.required <= context.actions), default)
+        return None
+
+    waits = ("conversation.deferred_work", "conversation.deferred.wait")
+    teams = dict.fromkeys([*(item.prompt for item in policies), default])
+    return PromptProvider((
+        *(PromptSection(prompts.get(key), when=lambda c, name=key: name == wait_prompt(c)) for key in waits),
+        *(PromptSection(prompts.get(key), when=lambda c, name=key: name == team_prompt(c)) for key in teams),
+    ))
 
 
 def pending_results_feedback(actions: tuple[ModelActionDefinition, ...], prompts: PromptCatalog) -> DecisionFeedback:

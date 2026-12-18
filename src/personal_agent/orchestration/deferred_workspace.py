@@ -1,20 +1,24 @@
 """Bind the local child execution identity to its deployment-scoped file targets."""
 
-from collections.abc import Mapping
 import json
 import os
+from collections.abc import Mapping
 from pathlib import Path, PureWindowsPath
 
 from pydantic import BaseModel
 
-from personal_agent.application.conversation.deferred_journal import DeferredConversationJournal
-from personal_agent.application.conversation.models import ActionObservation, InteractionTrace
+from personal_agent.application.conversation.models import (
+    ActionObservation,
+    InteractionTrace,
+)
 from personal_agent.application.conversation.session_inbox import submitted_turn_id
 from personal_agent.application.delegation import ChildActivation
 from personal_agent.kernel.config_models import DeferredWorkConfig
 from personal_agent.kernel.contracts.derivation import canonical_digest
 from personal_agent.kernel.contracts.tool import ToolDefinition
-
+from personal_agent.plugins.core.session_data.deferred_journal import (
+    DeferredConversationJournal,
+)
 
 _NON_WORKSPACE_WRITES = frozenset({"write_artifact", "start_agent", "start_role_agent", "send_to_agent", "close_agent", "await_results"})
 

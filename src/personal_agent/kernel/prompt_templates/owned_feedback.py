@@ -354,10 +354,6 @@ PROMPTS = {
         name='tool_gateway.domain_denied', version='2026-10-27.v1', owner='tool_gateway',
         template='工具 {tool_name} 的目标 URL 不在允许域名列表中。',
     ),
-    'tool_gateway.workflow_not_found': PromptSpec(
-        name='tool_gateway.workflow_not_found', version='2026-10-27.v1', owner='tool_gateway',
-        template='未找到工作流工具：{tool_name}',
-    ),
     'artifact_search.engine_missing': PromptSpec(
         name='artifact_search.engine_missing', version='2026-10-27.v1', owner='artifact_search',
         template='未安装 ripgrep，无法执行正文搜索。',

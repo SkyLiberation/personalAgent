@@ -16,7 +16,7 @@ from personal_agent.kernel.prompt_registry import PromptCatalog
 
 from ..bash_authorization import delegated_bash_parent, require_bash_authorization
 from ..budget import execution_available, execution_budget
-from ..durable_tools import (
+from personal_agent.plugins.core.tools.durable_tools import (
     DurableToolPolicy,
     admission_fields,
     require_execution_budget,
@@ -33,7 +33,7 @@ from ..records import AcceptedBashToolRequest, AcceptedToolRequest
 from ..records.bash import job_charges
 from ..resource_projection import bash_workspace_files
 from ..todo import TodoItemRef
-from ..tool_step import ToolStepCall, ToolStepHandler
+from personal_agent.plugins.core.tools.step import ToolStepCall, ToolStepHandler
 
 
 def bash_step_handler(

@@ -7,7 +7,7 @@ from collections.abc import Callable
 from contextlib import closing
 from typing import TYPE_CHECKING
 
-from personal_agent.application.conversation.observation.session_observation import SessionSandboxModeChanged
+from personal_agent.plugins.core.session_data.commits import SessionSandboxModeChanged
 from personal_agent.application.workspace.sandbox import SandboxSelection
 from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal, SessionId
 

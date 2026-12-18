@@ -1,7 +1,6 @@
 """The Skill catalog and post-load behavior for a Conversation tool step."""
 
 from collections.abc import Callable
-from dataclasses import replace
 from typing import Any
 
 from personal_agent.application.bash_execution.models import BashWorkspaceFile
@@ -12,8 +11,8 @@ from .models import ActionObservation, EffectiveToolCapability, InteractionTrace
 from .ports import ConversationRevisionStore
 from .resource_projection import loaded_skill_workspace_files
 from .skills import LOAD_SKILL_CAPABILITY, InstalledSkill, LoadedSkill, PublishedSkillScripts, SkillCatalog, render_skill_summaries
-from .prompt_sections import PromptContext, PromptParts
-from .tool_step import ToolPresentation, ToolStepCall, ToolStepHandler
+from personal_agent.plugins.core.system_prompt.sections import PromptContext, PromptProvider, PromptSection, PromptVariable
+from personal_agent.plugins.core.tools.step import ToolPresentation, ToolStepCall, ToolStepHandler
 
 
 SkillScriptPublisher = Callable[[InstalledSkill, ExecutionScope, tuple[BashWorkspaceFile, ...]], PublishedSkillScripts | None]
@@ -60,19 +59,20 @@ class SkillToolContribution:
         visible = self.catalog.visible(trace.principal, trace.session_id, source_platform=source_platform)
         return tool.model_copy(update={"step_note": render_skill_summaries(visible)}) if visible else None
 
-    def guidance(self, context: PromptContext) -> PromptParts:
-        if context.member:
-            return PromptParts()
-        summaries = context.notes_for(SKILL_TOOL_HANDLER)
-        sections = ()
-        if summaries:
-            prompt = self._prompts.get("skills.catalog")
-            (catalog,) = summaries
-            sections = (replace(prompt, template=prompt.render(catalog=catalog)),)
+    def guidance(self) -> PromptProvider:
+        def catalog(context: PromptContext) -> str:
+            (summary,) = context.notes_for(SKILL_TOOL_HANDLER)
+            return summary
+
+        section = PromptSection(
+            self._prompts.get("skills.catalog"), "context",
+            variables=(PromptVariable("catalog", catalog),),
+            when=lambda context: bool(context.notes_for(SKILL_TOOL_HANDLER)),
+        )
         versions = [self._prompts.get("skills.repeat_notice").version]
         if self._scripts is not None:
             versions.append(self._prompts.get("skills.resource_base").version)
-        return PromptParts(context=sections, related_versions=tuple(versions))
+        return PromptProvider((section,), related_versions=tuple(versions), when=lambda context: not context.member)
 
     def present(self, call: ToolStepCall, result: dict[str, Any]) -> ToolPresentation:
         if not result.get("ok"):

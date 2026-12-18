@@ -12,6 +12,15 @@ from .presets import CONTROLS, ROSTER, Role
 ARTIFACTS = ("Survey_Data.xlsx", "NLP_Survey.pptx")
 
 
+def model_steps(out: Path) -> int:
+    """Count native step starts across the tree, including interrupted sessions."""
+    steps = 0
+    for path in (out / "runtime-records/sessions").rglob("session*.jsonl"):
+        with path.open(encoding="utf-8") as stream:
+            steps += sum(json.loads(line)["type"] == "step/start" for line in stream)
+    return steps
+
+
 def _sessions(out: Path) -> dict:
     tree = {}
     for path in (out / "runtime-records/sessions").rglob("session*.jsonl"):

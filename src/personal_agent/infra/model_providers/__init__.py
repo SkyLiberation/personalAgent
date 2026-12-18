@@ -5,7 +5,8 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from types import MappingProxyType
-from typing import Protocol
+from typing import Any, Protocol
+from urllib.parse import urlparse
 
 from personal_agent.capabilities.contracts.model import (
     ModelCallIntent,
@@ -13,17 +14,12 @@ from personal_agent.capabilities.contracts.model import (
     ModelDelta,
     ModelDispatchRoute,
     ModelInvocationContinuation,
+    ModelResponseRecord,
     ModelResponseSink,
     StreamUsage,
-    StructuredModelClient,
     StructuredModelRequest,
-    StructuredModelResponse,
-    StructuredOutputT,
 )
-from personal_agent.capabilities.contracts.model_failure import (
-    ModelRetryPolicy,
-    RequestRecovery,
-)
+from personal_agent.capabilities.contracts.model_failure import ModelRetryPolicy
 from personal_agent.kernel.config_models import (
     SessionModelRouteConfig,
     StructuredConfig,
@@ -39,28 +35,53 @@ from personal_agent.kernel.prompt_registry import PromptCatalog
 from .failure import ProviderFailureRule
 
 
-class ModelTransport(StructuredModelClient, Protocol):
-    """A transport consumes one initial binding, refreshing it only for a new physical send."""
+@dataclass(frozen=True, slots=True)
+class ModelSend:
+    """One physical attempt. The original request owns the digest even during protocol repair."""
 
-    def generate(
-        self, request: StructuredModelRequest[StructuredOutputT], *,
-        response_sink: ModelResponseSink | None = None,
-        continuation: ModelInvocationContinuation | None = None,
-        before_send: Callable[[ModelCapacityCheck | None], None] | None = None,
-        dispatch_adapter: Callable[[], ModelTransport] | None = None,
-        emit: Callable[[ModelDelta | StreamUsage], None] | None = None,
-    ) -> StructuredModelResponse[StructuredOutputT]: ...
+    request: StructuredModelRequest[Any]
+    chat_request: StructuredModelRequest[Any]
+    invocation: ModelInvocationContinuation
+    response_sink: ModelResponseSink | None
+    before_send: Callable[[ModelCapacityCheck | None], None] | None
+    emit: Callable[[ModelDelta | StreamUsage], None] | None
+    protocol_repair_no: int
+    retry_of_attempt_id: str | None = None
+
+    @property
+    def stream(self) -> bool:
+        return self.emit is not None or self.request.kind in {"structured", "tool_calling"}
+
+
+class ModelTransport(Protocol):
+    """Measure the encoded request or perform exactly one authorized attempt."""
+
+    def measure_capacity(self, request: StructuredModelRequest[Any], *, stream: bool) -> ModelCapacityCheck | None: ...
+
+    def send(self, attempt: ModelSend) -> ModelResponseRecord: ...
 
 
 @dataclass(frozen=True, slots=True)
 class AdapterBinding:
+    adapter: ModelAdapter
     config: StructuredConfig = field(repr=False)
     policy: ModelProviderPolicy
     prompts: PromptCatalog
     route: ModelDispatchRoute | None
-    authorize: Callable[[ModelCallIntent], None]
+    authorize: Callable[[ModelCallIntent], None] | None
     trust_environment: bool
-    recovery: RequestRecovery
+
+    @property
+    def provider_host(self) -> str:
+        return urlparse(self.config.base_url or "").hostname or ""
+
+    @property
+    def transport_id(self) -> str | None:
+        return self.route.transport_id if self.route is not None else None
+
+    @property
+    def retry_limit(self) -> int:
+        return self.route.transport_retry_limit if self.route else max(0, self.config.max_retries)
 
 
 @dataclass(frozen=True, slots=True)

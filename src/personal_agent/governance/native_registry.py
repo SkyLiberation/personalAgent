@@ -49,6 +49,7 @@ class NativeToolRegistry:
         self._prompts = prompts
         self._lock = Lock()
         self._mounts: dict[object, _Mount] = {}
+        self._by_name: dict[str, _Mount] = {}
         self._restrictions: dict[object, _Restriction] = {}
         self._protected: frozenset[str] | None = None
         self._changes = Bindings[Callable[[RegistryChange], None]]()
@@ -89,6 +90,8 @@ class NativeToolRegistry:
                 if self._protected is not None:
                     item = replace(item, identity=uuid4().hex)
                 self._mounts[token] = item
+                for name in item.names:
+                    self._by_name[name] = item
                 added, removed = (("register", "unregister") if isinstance(item.item, RegisteredTool)
                                   else ("mount", "unmount"))
             self._revision += 1
@@ -97,7 +100,11 @@ class NativeToolRegistry:
 
         def dispose() -> None:
             with self._lock:
-                if self._mounts.pop(token, None) is None and self._restrictions.pop(token, None) is None:
+                mount = self._mounts.pop(token, None)
+                if mount is not None:
+                    for name in mount.names:
+                        del self._by_name[name]
+                elif self._restrictions.pop(token, None) is None:
                     return
                 self._revision += 1
                 change = RegistryChange(self._revision, removed)
@@ -115,7 +122,7 @@ class NativeToolRegistry:
         return entry
 
     def _reserved_names(self) -> frozenset[str]:
-        return (self._protected or frozenset()).union(*(mount.names for mount in self._mounts.values()))
+        return (self._protected or frozenset()).union(self._by_name)
 
     @staticmethod
     def _check_name_collisions(names: frozenset[str], occupied: frozenset[str]) -> None:
@@ -147,7 +154,12 @@ class NativeToolRegistry:
     def _resolve(self, name: str | None) -> tuple[RegisteredTool, ...]:
         # A source may need its own lock. Never enter it under the registry lock.
         with self._lock:
-            mounts = tuple(m for m in self._mounts.values() if name is None or name in m.names)
+            if name is None:
+                mounts = tuple(self._mounts.values())
+            elif (mount := self._by_name.get(name)) is not None:
+                mounts = (mount,)
+            else:
+                return ()
             restrictions = tuple(self._restrictions.values())
         visible = []
         for mount in mounts:

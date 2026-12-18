@@ -11,18 +11,19 @@ from personal_agent.kernel.contracts.resource import ResourceRef
 from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal
 from personal_agent.kernel.prompt_registry import PromptCatalog
 
-from .delivery_policy import DeliveryPolicy
+from personal_agent.plugins.core.agent.events import AgentEvents
 from .artifact_sources import delivery_resource_items
+from personal_agent.plugins.core.session_data.deferred_journal import DeferredConversationJournal
 from .deferred_results import (
     DEFERRED_CLOSED_TEXT,
     WAITING_TEXT,
     result_owner,
 )
 from .deferred_runtime import parent_task
+from .delivery_policy import DeliveryPolicy
 from .errors import ConversationDeferredPending
-from .agent_events import AgentEvents
 from .interaction_views import PendingInteraction, pending_interaction
-from .journal import InMemoryInteractionJournal
+from personal_agent.plugins.core.session_data.journal import ReadonlySessionData
 from .models import (
     ActionObservation,
     ConversationMessage,
@@ -36,7 +37,8 @@ from .models import (
 )
 from .plan_mode import direct_user_task
 from .ports import InteractionArtifactPort
-from .step_settlement import StepSettlement, TurnProgress
+from personal_agent.plugins.core.session_data.operations import SessionInputs
+from personal_agent.plugins.core.agent_loop.step_settlement import StepSettlement, TurnProgress
 from .todo_tools import todo_for_turn
 from .workspace_changes import WORKSPACE_RECEIPT_TEXT
 
@@ -44,7 +46,9 @@ from .workspace_changes import WORKSPACE_RECEIPT_TEXT
 @dataclass(frozen=True, slots=True)
 class FinalDelivery:
     agent_events: AgentEvents
-    journal: InMemoryInteractionJournal
+    journal: ReadonlySessionData
+    inputs: SessionInputs
+    deliveries: DeferredConversationJournal
     settlement: StepSettlement
     policy: DeliveryPolicy
     prompts: PromptCatalog
@@ -83,11 +87,11 @@ class FinalDelivery:
             )
         if self.policy.deferred is not None and prior.job_result is None:
             parent = parent_task(prior)
-            if self.journal.deferred_closed(parent):
+            if self.deliveries.deferred_closed(parent):
                 return ConversationTurnView(turn_id=run_ref, session_id=session_id, disposition="limitation",
                     message=ConversationMessage(role="assistant", content=DEFERRED_CLOSED_TEXT),
                     resources=self._deferred_delivery_resources(prior), todo=todo)
-            if (wait := self.journal.waiting_for(parent)) is not None:
+            if (wait := self.deliveries.waiting_for(parent)) is not None:
                 return ConversationTurnView(turn_id=run_ref, session_id=session_id, disposition="waiting_results",
                     message=ConversationMessage(role="assistant", content=wait.progress or WAITING_TEXT),
                     todo=todo)
@@ -99,7 +103,7 @@ class FinalDelivery:
         parent = result_owner(trace)
         owners = (parent, trace.goal_job_origin) if trace.goal_job_origin is not None else (parent,)
         notices = tuple(notice for owner in owners
-                        for notice in self.journal.reportable_deliveries(owner, consumer=trace.turn_id))
+                        for notice in self.deliveries.reportable_deliveries(owner, consumer=trace.turn_id))
         explicit = tuple(item.consumed_notice for item in trace.inputs
                          if isinstance(item, ActionObservation) and item.consumed_notice is not None)
         return delivery_resource_items(trace.principal, (*notices, *explicit),
@@ -121,8 +125,15 @@ class FinalDelivery:
             final=decision,
         )
 
+    def pending_final_candidate(self, inputs: list[InteractionInput], trace: InteractionTrace) -> FinalMessage | None:
+        candidate = self._submitted_final(inputs, trace)
+        if candidate is not None and candidate.disposition == "answer" and self.inputs.has_pending_team_message(trace.turn_id):
+            # Let the next model step claim the message that blocks this answer's commit.
+            return None
+        return candidate
+
     @staticmethod
-    def pending_final_candidate(inputs: list[InteractionInput], trace: InteractionTrace) -> FinalMessage | None:
+    def _submitted_final(inputs: list[InteractionInput], trace: InteractionTrace) -> FinalMessage | None:
         index = next((i for i in range(len(inputs) - 1, -1, -1) if isinstance(inputs[i], SubmittedFinal)), None)
         if index is None:
             return None
@@ -144,7 +155,7 @@ class FinalDelivery:
             self.settlement.commit(work)
             return None
         decision = prepared
-        if self.pending_final_candidate(inputs, trace) != decision:
+        if self._submitted_final(inputs, trace) != decision:
             inputs.append(self._answer_submission(decision, run_ref=run_ref, principal=principal, turn=step_no))
             self.settlement.commit(work)
         if decision.disposition == "answer":
@@ -154,11 +165,11 @@ class FinalDelivery:
                 self.settlement.commit(work)
                 return None
         if decision.disposition == "answer" and direct_user_task(trace):
-            self.agent_events.before_answer(trace.turn_scope, step_no, lambda: bool(self.journal.pending_steering(run_ref)))
+            self.agent_events.before_answer(trace.turn_scope, step_no, lambda: bool(self.inputs.pending_steering(run_ref)))
         try:
             self.settlement.commit(work, final_message=decision)
         except ConversationDeferredPending:
-            self.settlement.commit(work)
+            # The candidate is already durable. Recheck the inbox before resuming it.
             return None
         return ConversationTurnView(
             turn_id=run_ref,

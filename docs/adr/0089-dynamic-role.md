@@ -12,7 +12,7 @@
 
 | 编号 | 契约及防护 | 落点 |
 | --- | --- | --- |
-| R1 | 主预设按需选择 `dynamic-role`，依赖 `delegation`。有本地候选时提供 `start_role_agent`。主模型从当前可选的本地基础预设中选择，提交新职责、工具注册名列表和任务。不得提交插件、任意系统指令来源或外部身份。 | [插件](../../src/personal_agent/orchestration/dynamic_role.py)按主体和父任务投影并在执行前复核各预设的可选范围。重复、越界和空白职责拒绝，空列表只允许文本。 |
+| R1 | 主预设按需选择 `dynamic-role`，依赖 `delegation`。有本地候选时提供 `start_role_agent`。主模型从当前可选的本地基础预设中选择，提交新职责、工具注册名列表和任务。不得提交插件、任意系统指令来源或外部身份。 | [插件](../../src/personal_agent/plugins/subagent/dynamic_role.py)按主体和父任务投影并在执行前复核各预设的可选范围。重复、越界和空白职责拒绝，空列表只允许文本。 |
 | R2 | 角色一次绑定，同一子会话续发和恢复时保持。角色说明是来自父模型的任务上下文，不能升格为部署指令。 | [ChildSession](../../src/personal_agent/application/delegation.py)持有不可变角色，沿用原意图摘要、激活记录与授权。请求级装配派生工具上限并绑定角色上下文，原预设不变。 |
 | R3 | 子会话工具只能减少。按需 MCP 只从许可项生成目录。工具和控制动作声明、派发、父轮限制、审批、附件、写入范围与租约均须生效。 | [派发授权](../../src/personal_agent/orchestration/deferred_tool_access.py)复核角色清单和基础授权。共用原派工、计量、等待和回送路径。 |
 

@@ -8,7 +8,7 @@ from typing import Literal
 
 from pydantic import BaseModel
 
-from personal_agent.application.conversation.agent_events import (
+from personal_agent.plugins.core.agent.events import (
     AgentCreated,
     AgentDisposed,
     AgentError,

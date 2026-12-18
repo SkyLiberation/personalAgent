@@ -9,7 +9,7 @@ import shutil
 import yaml
 
 from evals.longDS.run_longds_harness import write_record
-from evals.mcp_harness_profile import ModelSettings, RunBudget, model_provider
+from evals.mcp_harness_profile import ModelSettings, model_provider
 from personal_agent.kernel.config_models import MCPServerConfig
 
 
@@ -61,7 +61,7 @@ def roles(gym: Path, server: str, tools: list[str]) -> tuple[Role, ...]:
 
 
 def write_profile(directory: Path, root: str, model: ModelSettings, config: MCPServerConfig,
-                  roster: tuple[Role, ...], budget: RunBudget) -> Path:
+                  roster: tuple[Role, ...]) -> Path:
     directory.mkdir()
     shutil.copyfile(Path(__file__).with_name("roles.mjs"), directory / "roles.mjs")
     catalog = "\n".join(
@@ -84,7 +84,7 @@ def write_profile(directory: Path, root: str, model: ModelSettings, config: MCPS
         {"id": "system-prompt", "config": {"personaPrefix": lead, "includeRuntimeContext": False}},
         {"id": "agent-loop", "config": {"maxParallelToolCalls": 1}},
         {"insert": [
-            plugin("llm-pi-ai", providers={"mseval-model": model_provider(model)}),
+            plugin("llm-pi-ai", providers={"mseval-model": model_provider(model, output_limit=None)}),
             plugin("mcp-client", serverName=config.server_id, transport="streamable-http",
                    url=config.endpoint.replace("127.0.0.1", "host.docker.internal"),
                    headers=dict(config.headers), toolCallTimeoutMs=config.timeout_seconds * 1000,
@@ -95,13 +95,13 @@ def write_profile(directory: Path, root: str, model: ModelSettings, config: MCPS
                "config": {"id": r.name, "description": r.description,
                           "plugins": [plugin("persona", prefix=r.persona, includeRuntimeContext=False)]}}
               for r in roster),
-            plugin("subagent", maxActiveSubagents=2),
+            plugin("subagent"),
             plugin("subagent-spawn-in-process", providerName="spawn"),
             plugin("tool-subagent-control", interrupt=False),
             {**plugin("tool-subagent", provider="spawn", toolName="subagent", maxDepth=1,
                       allowedAgentPresets=list(ROSTER)), "inject": ["agentPresets"]},
             {"id": "ms-eval", "name": "/dsh-config/roles.mjs", "config": {
-                "root": root, "roles": {r.name: r.tools for r in roster}, "budget": budget.model_dump(),
+                "root": root, "roles": {r.name: r.tools for r in roster},
             }},
         ]},
     ]

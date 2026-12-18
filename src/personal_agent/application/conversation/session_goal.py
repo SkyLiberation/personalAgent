@@ -164,9 +164,9 @@ class SessionGoalService:
         with self._lock, self._store.transaction(scope, write=False) as tx:
             return self._view(scope, tx.current())
 
-    def armed_sessions(self) -> tuple[GoalScope, ...]:
+    def is_armed(self, scope: GoalScope) -> bool:
         with self._lock:
-            return tuple(self._armed)
+            return scope in self._armed
 
     def creation_turn(self, principal: AuthenticatedPrincipal, session_id: SessionId, goal_id: str) -> TurnId | None:
         with self._store.transaction((principal, session_id), write=False) as tx:

@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 from personal_agent.application.conversation.errors import ConversationOperationConflict
 from personal_agent.application.conversation.models import InteractionTrace
-from personal_agent.application.conversation.observation.session_observation import Change, TurnChange
+from personal_agent.plugins.core.session_data.commits import Change, TurnChange
 from personal_agent.application.conversation.observation.visible_messages import (
     MessageSlot, VisibleMessage, VisibleMessageSource, visible_message_drafts,
 )

@@ -14,7 +14,7 @@ from .model_history import recorded_history_artifact_refs
 from .models import ActionObservation, DecisionFeedback, InteractionInput
 from .ports import ConversationRevisionStore, InteractionToolPort
 from .resource_projection import readable_resource_refs
-from .tool_step import HistoryResourceCheck, ToolStepCall, ToolStepHandler
+from personal_agent.plugins.core.tools.step import HistoryResourceCheck, ToolStepCall, ToolStepHandler
 from .todo_tools import readable_todo_artifact_refs
 
 
@@ -72,11 +72,8 @@ class ArtifactReadContribution:
         action = call.action
         trace = self._journal.get(call.scope.turn_id)
         result = self._tools.invoke_interaction(
-            action.tool_name, action.arguments, execution_scope=call.scope, tool_call_id=action.action_id,
-            origin=call.origin, source_platform=call.source_platform,
-            allowed_resource_refs=readable_resource_refs(trace, self._journal),
-            expected_binding=action.binding,
-        )
+            call.request(), allowed_resource_refs=readable_resource_refs(trace, self._journal),
+        ).payload
         success = result["ok"] is True
         payload = result["data"] if success else result
         eligible = False

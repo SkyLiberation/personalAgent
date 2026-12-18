@@ -23,7 +23,7 @@ from dotenv import load_dotenv
 from pydantic import BaseModel, ConfigDict, Field
 
 from personal_agent.application.conversation import ConversationMessage
-from personal_agent.application.conversation.journal_lock import exclusive_run_lock
+from personal_agent.plugins.core.session_data.journal_lock import exclusive_run_lock
 from personal_agent.application.bash_execution.models import Digest
 
 from .longds_judge_config import (

@@ -4,8 +4,8 @@ import os
 
 import httpx
 
-from personal_agent.application.conversation.agent_events import AgentTurnStopping, TurnStopping
-from personal_agent.orchestration.conversation_tools import Plugin, PluginContribution
+from personal_agent.plugins.core.agent.events import AgentTurnStopping, TurnStopping
+from personal_agent.orchestration.plugin_api import Plugin, PluginContribution
 
 
 def contribute() -> PluginContribution:

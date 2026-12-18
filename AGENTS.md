@@ -106,7 +106,6 @@ personalAgent 是 Python 3.11+ 智能体 Runtime。工程围绕公开数据集�
 | 审计方案各项改动的必要性和覆盖 | [方案审计](.agents/skills/audit-project-proposals/SKILL.md) | 按 [EVD](docs/devSpec/change-evidence.md)逐项核对作用、净成本与覆盖 |
 | 制定具体验证计划或决定候选方案去留 | [方案推进分析](.agents/skills/analyze-proposal-progress/SKILL.md) | 依据 [QLT](docs/devSpec/quality-security.md)核对用例资格，制定计划或判断去留 |
 | 汇报方案落地阻塞 | [问题描述](.agents/skills/describe-project-problems/SKILL.md) | 说明偏差、影响和历史，重复阻塞按 [EVD 复审](docs/devSpec/change-evidence.md#72-重复阻塞先复审方案再继续) |
-| 切换功能或维护消融实验组 | [开关管理](.agents/skills/manage-feature-flags/SKILL.md) | 核对生效配置，维护[实验组记录](docs/evals/feature-flag-experiments.md) |
 | 在 `evals/` 接入公开数据集、新增或更换 Agent 接口 | [公开数据集评测接入](.agents/skills/integrate-eval-dataset/SKILL.md) | 全部用例共用该 Agent 接口，按[评测规范](docs/devSpec/evaluation.md)归档结果与总结 |
 | 在同一数据集运行双方对照或定位盲测差异 | [数据集 Agent 对照评测](.agents/skills/compare-dataset-agents/SKILL.md) | 隔离答案并定位逐题分歧，使用[正式评测入口](docs/evals/04-running-and-release.md) |
 | 只读比较已有测试集结果 | [Agent 测试集性能比对](.agents/skills/compare-agent-benchmark-performance/SKILL.md) | 按[运行归档](docs/evals/04-running-and-release.md#新运行的归档位置)配对，报告得分与耗时等指标 |

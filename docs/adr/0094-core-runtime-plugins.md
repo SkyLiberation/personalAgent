@@ -1,6 +1,6 @@
 # ADR 0094　按模型、提示和会话职责装配核心插件
 
-2026-12-17 接受设计。内部重构，部署清单增加五个固定插件。调整 [ADR 0091](0091-agent-loop-plugin.md) 中收件箱与会话推进的分工。模型装配与调用记录的现行分工见 [ADR 0095](0095-llm-runtime.md)。
+2026-12-17 接受设计。C4 的投影注册和消费见 [ADR 0102](0102-session-projections.md)。会话数据与写入作用域的分工由 [ADR 0099](0099-session-services.md) 更新。内部重构，部署清单增加五个固定插件。调整 [ADR 0091](0091-agent-loop-plugin.md) 中收件箱与会话推进的分工。模型装配与调用记录的现行分工见 [ADR 0095](0095-llm-runtime.md)。
 
 ## 问题与验收范围
 
@@ -20,10 +20,10 @@ rg -n 'calls\.(session_model_catalog|model_client)|catalog\.prepare\(' applicati
 | 目标 | DSH 机制 | 本工程归属与防护 |
 | --- | --- | --- |
 | C1 模型 | [准备调用](https://github.com/deepseek-ai/deepseek-harness/blob/5cbf6b8d614020bb10f4c1343b0f26c61a40767f/packages/llm/llm/src/index.ts#L955)固定提供方和模型，再交给[流式执行](https://github.com/deepseek-ai/deepseek-harness/blob/5cbf6b8d614020bb10f4c1343b0f26c61a40767f/packages/llm/llm/src/index.ts#L1165) | `llm` 向会话、历史压缩和驱动提供同源模型能力。会话保留步骤绑定、原件及用量登记。调用准备与失败处理随后分别由 [ADR 0095](0095-llm-runtime.md) 和 [ADR 0096](0096-llm-plugins.md) 细化。 |
-| C2 提示 | [循环捕获工具](https://github.com/deepseek-ai/deepseek-harness/blob/5cbf6b8d614020bb10f4c1343b0f26c61a40767f/packages/core/agent-loop/src/agent.ts#L295)后由[提示服务](https://github.com/deepseek-ai/deepseek-harness/blob/5cbf6b8d614020bb10f4c1343b0f26c61a40767f/packages/core/system-prompt/src/index.ts#L696)按作用域取区块 | `system-prompt` 提供无会话状态的 `SystemPrompt`。驱动传入当前入口、扩展与收尾规则，按本步工具快照组装，保持同优先级顺序、重名拒绝、版本与消息位置。 |
+| C2 提示 | [循环捕获工具](https://github.com/deepseek-ai/deepseek-harness/blob/5cbf6b8d614020bb10f4c1343b0f26c61a40767f/packages/core/agent-loop/src/agent.ts#L295)后由[提示服务](https://github.com/deepseek-ai/deepseek-harness/blob/5cbf6b8d614020bb10f4c1343b0f26c61a40767f/packages/core/system-prompt/src/index.ts#L696)按作用域取区块 | [ADR 0105](0105-system-prompt.md) 更新了来源管理。当时 `system-prompt` 提供无会话状态的 `SystemPrompt`。驱动传入当前入口、扩展与收尾规则，按本步工具快照组装，保持同优先级顺序、重名拒绝、版本与消息位置。 |
 | C3 数据 | [持久化实现](https://github.com/deepseek-ai/deepseek-harness/blob/5cbf6b8d614020bb10f4c1343b0f26c61a40767f/packages/session/session-data-persisted/src/index.ts#L35)统一创建和打开日志 | `session-data` 绑定一个 SQLite 日志及同目录的模型原件端口。修订、模型选择、输入和观察沿用同一日志。保持事务、权限及原件校验。 |
 | C4 投影 | [注册派生状态](https://github.com/deepseek-ai/deepseek-harness/blob/5cbf6b8d614020bb10f4c1343b0f26c61a40767f/packages/session/session-projection/src/index.ts#L315)和[取得读取器](https://github.com/deepseek-ai/deepseek-harness/blob/5cbf6b8d614020bb10f4c1343b0f26c61a40767f/packages/session/session-projection/src/index.ts#L451) | `session-projection` 从同一日志装配观察帧、任务结果与生命周期读取，复用游标、附件及 Todo 解析。保留读取授权、等待后复核和退出释放。模型选择和收件箱继续由既有事务写入，不另存投影。 |
-| C5 会话 | [准备和进入会话](https://github.com/deepseek-ai/deepseek-harness/blob/5cbf6b8d614020bb10f4c1343b0f26c61a40767f/packages/core/session-store/src/index.ts#L656)后交给活动实例 | `session-store` 提供 `SessionDrive`，发现就绪工作，在原有写锁内读取尾轮和队首，交给 `Agents` 校验绑定并恢复。它依赖 `agent-loop` 注册工厂后提供的收件箱，复用附件复核。followup、steer 和 inject 的投递语义归循环，活跃 Agent 仍由 `agent` 登记。 |
+| C5 会话 | [准备和进入会话](https://github.com/deepseek-ai/deepseek-harness/blob/5cbf6b8d614020bb10f4c1343b0f26c61a40767f/packages/core/session-store/src/index.ts#L656)后交给活动实例 | 此处记录当时的分工，现行装配见 [ADR 0104](0104-session-store.md)。当时 `session-store` 提供 `SessionDrive`，发现就绪工作，在原有写锁内读取尾轮和队首，交给 `Agents` 校验绑定并恢复。它依赖 `agent-loop` 注册工厂后提供的收件箱，复用附件复核。followup、steer 和 inject 的投递语义归循环，活跃 Agent 仍由 `agent` 登记。 |
 
 跨插件只传服务及绑定，禁止在构造时反查容器。五项均随宿主安装，显式选择时去重，预设无新增授权。保留现有 SQLite 写锁、请求协议与同步扩展，避免再引入动态服务注册、通用事件重放引擎或第二份活跃会话表。代价是增加显式依赖及组件间跳转。直接删除旧工厂、别名和重复选择分支，无兼容入口或数据迁移。
 
@@ -33,7 +33,7 @@ C1 至 C5 复用[仓库查询轨迹](../../.tmp/plugin-boundaries-1215/live/)检
 
 ## 实施与核对结果
 
-2026-12-17 工作树已接入[内置声明](../../src/personal_agent/orchestration/plugins.py)。[代码地图](../architecture/code-map.md#受信任模块装配)维护入口与调用关系。[本轮差异](../../.tmp/core-plugins-1217/target.patch)覆盖 17 个 Python 文件，增加 480 行，删除 303 行，含分层门禁。收件箱从会话推进器移出，投影、日志和模型分别有独立装配入口。新增代码主要用于显式端口、驱动作用域和生命周期。
+2026-12-17 工作树已接入[内置声明](../../src/personal_agent/plugins/catalog.py)。[代码地图](../architecture/code-map.md#受信任模块装配)维护入口与调用关系。[本轮差异](../../.tmp/core-plugins-1217/target.patch)覆盖 17 个 Python 文件，增加 480 行，删除 303 行，含分层门禁。收件箱从会话推进器移出，投影、日志和模型分别有独立装配入口。新增代码主要用于显式端口、驱动作用域和生命周期。
 
 | 项目 | 结果与证据 |
 | --- | --- |

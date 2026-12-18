@@ -2,21 +2,21 @@
 
 from personal_agent.kernel.prompt_registry import PromptCatalog
 
+from personal_agent.plugins.core.session_data.deferred_journal import DeferredConversationJournal
 from .deferred_results import JobResultSource, parent_task
-from .journal import InMemoryInteractionJournal
 from .models import CommittedUsage, ConversationMessage, InteractionTrace
 from .resource_policy import ResourcePolicy
 from .turn_timing import TurnTiming
 
 
 class JobResultTurns:
-    def __init__(self, journal: InMemoryInteractionJournal, prompts: PromptCatalog, resources: ResourcePolicy):
+    def __init__(self, journal: DeferredConversationJournal, prompts: PromptCatalog, resources: ResourcePolicy):
         self._journal = journal
         self._prompts = prompts
         self._resources = resources
 
     def prepare(
-        self, origin: InteractionTrace, tail: InteractionTrace, tail_reply: ConversationMessage,
+        self, origin: InteractionTrace, history: tuple[ConversationMessage, ...],
     ) -> InteractionTrace | None:
         parent = parent_task(origin)
         notices = self._journal.job_result_candidates(parent)
@@ -30,7 +30,7 @@ class JobResultTurns:
         return InteractionTrace(
             turn_id=f"turn_result_{notices[0].delivery_id[:24]}",
             session_id=origin.session_id, principal=origin.principal, source_platform="web",
-            messages=(*tail.messages, tail_reply, ConversationMessage(role="system", content=instruction)),
+            messages=(*history, ConversationMessage(role="system", content=instruction)),
             timing=TurnTiming.start(), job_result=source, inherited_read_only=True,
             answer_protocol_version=origin.answer_protocol_version, answer_result_binding=origin.answer_result_binding,
             agent_binding=origin.agent_binding, skill_scope_digest=origin.skill_scope_digest,

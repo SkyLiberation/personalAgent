@@ -42,8 +42,6 @@ def environment(out, database, connector, model_env):
     profile = Profile(plugins=plugins, presets=(LEAD, preset), roots=(LEAD.id,))
     config = DeferredWorkConfig(
         local_agents=True,
-        child_tokens=400_000,
-        child_steps=16,
         max_active_agents=4,
         deadline_seconds=TIMEOUT,
     )

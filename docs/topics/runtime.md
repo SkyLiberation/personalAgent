@@ -100,7 +100,11 @@ Conversation 的查询执行说明与可引用来源由[Context 专题](context-
 
 通用 Procedure 目录、CLI 的流程评测登记、部署与试运行、步骤投影校验器，以及执行回放管理接口和它们的存储与契约已于 2026-12-04 删除。删除前这些接口在 `src`、`evals`、`scripts` 中没有生产消费者。见[删除记录](../optimization/completed/procedure-replay-admin-removal.md)。
 
-`runtime/run_manager.py` 的运行与 lease 原语、`execution/contracts/journal.py` 的执行日志契约和 `infra/storage/postgres_run_repository.py` 仍没有调用方，不属于本次删除。
+`runtime/run_manager.py` 的运行与 lease 原语和 `infra/storage/postgres_run_repository.py` 仍没有调用方。
+
+2026-12-18 删除了 12 月 4 日清理后遗留的 `execution/contracts/journal.py` 及两个包标记。五个契约均无生产、评测或工程消费者。现行持久工具命令、派发与回执由 Conversation 按[持久工具记录](../architecture/code-map.md#工具与委派)管理。此次清理减少 69 行生产代码，分层检查中的实际包数由 12 降至 11，允许依赖项减少 4 个。
+
+按预定验收，剩余 412 个 Python 源文件与实际 28 条包间依赖边的摘要前后一致，删除符号的生产、评测和工程引用为 0，正式 CLI `--help` 输出逐字节一致，分层检查与 Ruff 通过。若出现真实消费者或入口回归，撤回删除并核对该边界。本次未运行业务执行或恢复流程、真实模型及 Product E2E。
 
 - Conversation Journal 保存会话顺序、冻结的前驱修订、本轮原话、typed inputs、用量、执行顺序、最终消息和工作清单。全量会话消息由已提交事实重建。
 - 待确认的工作区变更和执行回执留在原 Turn 中，恢复时继续使用同一命令身份。
@@ -108,6 +112,8 @@ Conversation 的查询执行说明与可引用来源由[Context 专题](context-
 - replay 复用冻结 Command 和已提交副作用，不重新调用模型生成它们。当前不提供响应结束后继续运行的动态调查能力。
 
 ## Model retry
+
+协议适配器按[模型等待规则](../adr/0098-model-stream-idle.md)识别流式空闲、非流式整次超时和运行截止。只有有效模型事件能重置空闲等待。重试仍要服从运行截止和已使用次数，等待计时器本身不派发重试。
 
 Model Port 统一拥有传输重试；Schema 或语义错误按各自输出协议处理，不当作临时网络故障。主循环设置 `max_output_repairs=0`，无效动作由 Application 决策循环反馈和修复；Adapter 不隐式重新生成。结构合法但未声明的动作由 `decode_model_action_invocations` 拒绝，整批不执行，原调用和字段诊断交给下一轮模型。Adapter 不猜测参数、补造调用身份或改写业务值。
 

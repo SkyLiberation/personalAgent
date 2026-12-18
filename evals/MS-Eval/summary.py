@@ -12,7 +12,7 @@ from evals.run_deepseek_harness import sha256
 from . import personal_audit
 from .batch import inputs
 from .gym import sample
-from .evidence import ARTIFACTS, _sessions, _successful
+from .evidence import ARTIFACTS, _sessions, _successful, model_steps
 from .run import ARMS, GYM_REVISION, SUITE_REVISION, source
 from .runtime import CASE
 
@@ -146,12 +146,20 @@ def summarize(upstream: Path, runs: list[Path]) -> dict:
                 counts = personal_audit.usage(directory) if personal else usage(directory)
             budget_file = directory / "runtime-records/budget.json"
             budget = read(budget_file) if budget_file.exists() else {}
+            if plan["agent"] == "deepseek" and plan["budget"] is None and budget_file.exists():
+                raise ValueError(f"Unexpected tree budget: {name}")
             if "budget" in result and result["budget"] != budget:
                 raise ValueError(f"Inconsistent budget record: {name}")
             if budget and counts["input"] + counts["output"] != budget["tokens"]:
                 raise ValueError(f"Inconsistent tree usage: {name}")
             if name in rows and (rows[name]["valid"] or rows[name]["ended"] > result["started"]):
                 raise ValueError(f"Duplicate or out-of-order sample: {name}")
+            if plan["agent"] == "deepseek":
+                steps = budget["steps"] if budget else model_steps(directory)
+                if delivery and delivery["model_steps"] != steps:
+                    raise ValueError(f"Inconsistent model step count: {name}")
+            else:
+                steps = sum(1 for _ in (directory / "sdk").glob("*.http.request.json"))
             rows[name] = {
                 "paper_files": (paper_writers(directory, audit) if plan["agent"] == "deepseek" and name == CASE and audit
                                 else audit.get("paper_files")),
@@ -162,8 +170,7 @@ def summarize(upstream: Path, runs: list[Path]) -> dict:
                 "roles": list(audit.get("selected", {}).values()),
                 "routing_verified": bool(audit.get("preset_selection_verified")),
                 "delegation_verified": bool(audit.get("delegation_verified")),
-                "steps": (sum(1 for _ in (directory / "sdk").glob("*.http.request.json")) if plan["agent"] != "deepseek"
-                          else budget.get("steps", 0)), "usage": dict(counts), "seconds": result.get("seconds"),
+                "steps": steps, "usage": dict(counts), "seconds": result.get("seconds"),
                 "ended": result["ended"], "error": result.get("error"),
             }
             attempts.append(rows[name])

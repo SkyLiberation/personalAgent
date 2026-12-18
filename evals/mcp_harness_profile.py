@@ -49,13 +49,14 @@ class ModelSettings(BaseModel):
                    context_window=capacity.get("context_window_tokens", 128_000))
 
 
-def model_provider(model: ModelSettings) -> dict:
+def model_provider(model: ModelSettings, *, output_limit: int | None = OUTPUT_LIMIT) -> dict:
     return {
         "api": "openai-completions", "baseURL": model.base_url, "apiKeyEnv": KEY_ENV,
         "reasoning": "medium", "retryPolicy": {"mode": "normal", "maxRetries": 2},
         "compat": {"supportsDeveloperRole": False, "supportsReasoningEffort": True},
         "models": [{"id": model.model, "contextWindow": model.context_window,
-                    "maxTokens": OUTPUT_LIMIT, "reasoningEfforts": {"medium": "medium"}}],
+                    **({"maxTokens": output_limit} if output_limit is not None else {}),
+                    "reasoningEfforts": {"medium": "medium"}}],
     }
 
 

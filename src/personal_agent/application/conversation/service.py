@@ -15,12 +15,12 @@ from personal_agent.kernel.contracts.scope import (
 from personal_agent.kernel.observability import PolicyDecisionRecorder
 from personal_agent.kernel.prompt_registry import PromptCatalog
 
+from personal_agent.plugins.core.agent.identity import AgentStart, RunAgent
 from .answer_results import DirectAnswerResult
 from .approvals import ApprovalDecision, ApprovalDecisionReceipt
-from .contributions import ParentServices
-from .execution_profile import ExecutionProfiles
-from .resource_policy import ResourcePolicy
 from .budget import deadline_elapsed
+from .contributions import ParentServices
+from personal_agent.plugins.core.session_data.deferred_journal import DeferredConversationJournal
 from .deferred_runtime import parent_task
 from .errors import (
     ConversationFailure,
@@ -33,16 +33,16 @@ from .errors import (
     ConversationTurnPending,
     ConversationWriterBusy,
 )
+from .execution_profile import ExecutionProfiles
 from .final_delivery import FinalDelivery
+from .goal_rounds import GoalRounds
 from .job_result_turns import JobResultTurns
-from .journal import InMemoryInteractionJournal
-from .agent_events import AgentEvents
-from .model_calls import ModelCalls
+from personal_agent.plugins.core.session_data.journal import SessionData
+from personal_agent.plugins.core.agent_loop.model_calls import ModelCalls
 from .models import (
     ArtifactSourceInput,
     CommittedUsage,
     ConversationMessage,
-    ConversationSessionSummary,
     ConversationTurnView,
     DelegatedTurnSource,
     InteractionTrace,
@@ -52,11 +52,14 @@ from .models import (
 )
 from .plan_mode import direct_user_task as plan_review_available
 from .ports import InteractionArtifactPort
-from .goal_rounds import GoalRounds
+from .resource_policy import ResourcePolicy
 from .session_goal import GoalRoundSource
 from .session_inbox import submitted_turn_id
-from .session_tools import SessionTools
-from .step_settlement import TurnProgress
+from personal_agent.plugins.core.session_data.operations import SessionInputs
+from personal_agent.plugins.core.session_store.store import Session, SessionStore
+from personal_agent.plugins.core.tools.session_tools import SessionTools
+from personal_agent.plugins.core.agent_loop.step_settlement import TurnProgress
+from .turn_interactions import TurnInteractions
 from .turn_timing import TurnTiming
 from .user_questions import ClarificationReply
 from .workspace_changes import WorkspaceChangeService, resume_workspace_changes
@@ -94,16 +97,16 @@ class ConversationService:
     """Own session entry, writer coordination, validation and turn recovery."""
 
     def __init__(
-        self, *, run_turn: Callable[[InteractionTrace], ConversationTurnView],
-        agent_events: AgentEvents, calls: ModelCalls, delivery: FinalDelivery,
+        self, *, run_turn: RunAgent,
+        calls: ModelCalls, delivery: FinalDelivery,
         channels: InteractionChannels, tools: SessionTools, services: ParentServices,
         profiles: ExecutionProfiles, rounds: GoalRounds, job_results: JobResultTurns | None,
-        journal: InMemoryInteractionJournal, resources: ResourcePolicy,
+        inputs: SessionInputs, deliveries: DeferredConversationJournal, interactions: TurnInteractions,
+        journal: SessionData, sessions: SessionStore, resources: ResourcePolicy,
         answer_result: DirectAnswerResult, artifact_port: InteractionArtifactPort,
         policy_decisions: PolicyDecisionRecorder, prompts: PromptCatalog,
     ) -> None:
         self._run_turn = run_turn
-        self.agent_events = agent_events
         self.channels = channels
         self._calls = calls
         self._delivery = delivery
@@ -112,6 +115,10 @@ class ConversationService:
         self._rounds = rounds
         self._job_results = job_results
         self._journal = journal
+        self._session_inputs = inputs
+        self._deliveries = deliveries
+        self._interactions = interactions
+        self._sessions = sessions
         self._resources = resources
         self._answer_result = answer_result
         self._artifact_port = artifact_port
@@ -158,8 +165,8 @@ class ConversationService:
         """Enter one new hosted turn only after its frozen predecessor has released the session."""
         if self._rounds.goals is None or session_id.startswith("child_"):
             raise PermissionError("此会话未装配 Goal 续轮")
-        with self._journal.exclusive_session(principal=principal, session_id=session_id):
-            tail = self._journal.last_turn(principal=principal, session_id=session_id)
+        with self._sessions.enter(principal, session_id) as session:
+            tail = session.last_turn()
             if tail is not None:
                 if self._finish_interrupted_goal(tail):
                     return True
@@ -167,13 +174,12 @@ class ConversationService:
                         or tail.final_message.disposition not in {"answer", "limitation"}
                         or bool({"paused", "plan_review"} & tail.execution_restrictions)
                         or (tail.job_result is None and any(
-                            work.kind != "job" for work in self._journal.active_work(parent_task(tail))))
-                        or tail.has_unsettled_commands
-                        or any(op.receipt is None or op.receipt.status == "unknown" for op in tail.workspace_changes)):
+                            work.kind != "job" for work in self._deliveries.active_work(parent_task(tail))))
+                        or not session.can_extend(tail)):
                     return False
                 self._validate_turn_input(tail, session_id, list(tail.messages), principal, "web", tail.input_artifact_refs)
-            prepared = self._rounds.prepare(principal, session_id, self._journal, tail, job_origin,
-                                            jobs_enabled=self._deferred is not None)
+            prepared = self._rounds.prepare(principal, session_id, self._journal.readonly, tail, job_origin,
+                                            deliveries=self._deliveries, jobs_enabled=self._deferred is not None)
             if prepared is None:
                 return False
             self._respond(session_id=session_id, principal=principal, source_platform="web",
@@ -183,8 +189,8 @@ class ConversationService:
             return True
 
     def advance_deferred(self, binding: ParentTaskBinding) -> ConversationTurnView | None:
-        with self._journal.exclusive_session(principal=binding.principal, session_id=binding.session_id):
-            origin = self._journal.get(binding.turn_id)
+        with self._sessions.enter(binding.principal, binding.session_id) as session:
+            origin = session.get(binding.turn_id)
             if origin is None or parent_task(origin) != binding:
                 return None
             arguments = dict(session_id=origin.session_id, principal=origin.principal,
@@ -195,21 +201,20 @@ class ConversationService:
                 return self.respond(**arguments, turn_id=origin.turn_id)
             if self._job_results is None:
                 return None
-            tail = self._journal.last_turn(principal=origin.principal, session_id=origin.session_id)
+            tail = session.last_turn()
             if tail is None:
                 return None
             if tail.job_result is not None and tail.job_result.origin == binding and tail.final_message is None:
                 return self.respond(**arguments, turn_id=tail.turn_id)
-            if (tail.final_message is None or tail.has_unsettled_commands
-                    or any(item.receipt is None or item.receipt.status == "unknown" for item in tail.workspace_changes)):
+            if tail.final_message is None or not session.can_extend(tail):
                 return None
-            view = self._delivery.recorded_turn_view(tail, validate_delivery=False)
-            if view is None or view.pending_interaction is not None:
+            history = session.delivered_history(tail, self._delivery.recorded_turn_view(tail, validate_delivery=False))
+            if history is None:
                 return None
             self._validate_turn_input(origin, origin.session_id, list(origin.messages), origin.principal,
                                       origin.source_platform, origin.input_artifact_refs)
-            result = self._job_results.prepare(origin, tail, view.message)
-            if result is None or not self._journal.assign_job_result(result):
+            result = self._job_results.prepare(origin, history)
+            if result is None or not self._deliveries.assign_job_result(result):
                 return None
             return self.respond(**arguments, turn_id=result.turn_id)
 
@@ -217,13 +222,13 @@ class ConversationService:
                         request_id: str, answer: str) -> ClarificationReply:
         scope = ExecutionScope(principal=principal, session_id=session_id, turn_id=turn_id)
         reply = ClarificationReply(request_id=request_id, answer=answer)
-        return self._journal.answer_question(scope, reply, can_ask=self.channels.can_ask)
+        return self._interactions.answer_question(scope, reply, can_ask=self.channels.can_ask)
 
     def refresh_waiting_interaction(self, trace: InteractionTrace) -> InteractionTrace:
         if trace.awaiting_approval:
-            return self._journal.refresh_approval(trace, available=self.channels.approval_channel_open)
+            return self._interactions.refresh_approval(trace, available=self.channels.approval_channel_open)
         if trace.pending_question is not None:
-            return self._journal.refresh_question(trace, can_ask=self.channels.can_ask)
+            return self._interactions.refresh_question(trace, can_ask=self.channels.can_ask)
         return trace
 
     def recover_web_turn(self, trace: InteractionTrace) -> ConversationTurnView | None:
@@ -248,13 +253,13 @@ class ConversationService:
         return True
 
     def stop_web_turn(self, principal: AuthenticatedPrincipal, session_id: SessionId, turn_id: str) -> ConversationTurnView:
-        trace = self._journal.stop_waiting_turn(ExecutionScope(
+        trace = self._interactions.stop_waiting_turn(ExecutionScope(
             principal=principal, session_id=session_id, turn_id=turn_id))
         return self._delivery.recorded_turn_view(trace, validate_delivery=False)
 
     def _finish_interrupted_goal(self, tail: InteractionTrace) -> bool:
         if (tail.goal_round is None or tail.source_platform != "web" or tail.final_message is not None
-                or self._rounds.check(tail) == "active" or self._journal.active_work(parent_task(tail))
+                or self._rounds.check(tail) == "active" or self._deliveries.active_work(parent_task(tail))
                 or self._delivery.recorded_turn_view(tail) is not None):
             return False
         self.respond(session_id=tail.session_id, principal=tail.principal, source_platform="web", turn_id=tail.turn_id)
@@ -292,8 +297,7 @@ class ConversationService:
         else:
             raise ConversationInputError("恢复需要原轮次标识")
         try:
-            with (self._journal.exclusive_session(principal=principal, session_id=session_id),
-                  self._journal.exclusive_run(run_ref)):
+            with self._sessions.turn(principal, session_id, run_ref) as session:
                 prior = self._journal.get(run_ref)
                 if prior is not None and isinstance(input_source, DelegatedTurnSource):
                     if (prior.input_source != input_source or prior.messages[-1] != message
@@ -310,12 +314,11 @@ class ConversationService:
                         create_session, on_registered,
                     )
                 else:
-                    messages = self._next_turn_messages(session_id, principal, message, create_session, source_platform)
+                    messages = self._next_turn_messages(session, message, create_session, source_platform)
                 try:
                     turn = self._respond_locked(
-                        session_id=session_id,
+                        session=session,
                         messages=messages,
-                        principal=principal,
                         source_platform=source_platform,
                         turn_id=run_ref,
                         input_artifact_refs=input_artifact_refs,
@@ -381,7 +384,7 @@ class ConversationService:
                 raise
             prior = self._journal.get(run_ref)
             if prior is None:
-                tail = self._journal.last_turn(principal=principal, session_id=session_id)
+                tail = self._journal.readonly.last_turn(principal=principal, session_id=session_id)
                 if tail is not None:
                     raise ConversationTurnBlocked(tail.turn_id) from exc
                 raise
@@ -391,10 +394,10 @@ class ConversationService:
             )
 
     def _next_turn_messages(
-        self, session_id: SessionId, principal: AuthenticatedPrincipal,
-        message: ConversationMessage, create_session: bool | None, source_platform: str,
+        self, session: Session, message: ConversationMessage, create_session: bool | None, source_platform: str,
     ) -> list[ConversationMessage]:
-        tail = self._journal.last_turn(principal=principal, session_id=session_id)
+        principal, session_id = session.principal, session.session_id
+        tail = session.predecessor(create=create_session)
         if tail is None:
             if create_session is False and (
                 source_platform != "web" or self._rounds.goals is None
@@ -402,22 +405,17 @@ class ConversationService:
             ):
                 raise ConversationOperationNotFound("会话不存在")
             return [message]
-        if create_session:
-            raise ConversationOperationConflict("会话已存在")
         self._tools.require_binding(tail)
         if (message.role == "user" and source_platform == "web" and self._rounds.goals is not None
                 and self._finish_interrupted_goal(tail)):
-            tail = self._journal.get(tail.turn_id)
+            tail = session.get(tail.turn_id)
+            if tail is None:
+                raise ConversationOperationNotFound("续接的目标轮次不存在")
         tail = self.refresh_waiting_interaction(tail)
-        view = self._delivery.recorded_turn_view(tail)
-        unresolved_workspace = any(
-            item.receipt is None or item.receipt.status == "unknown" for item in tail.workspace_changes
-        )
-        if (view is None or view.disposition in {"confirmation_required", "waiting_results", "plan_ready", "question_required"}
-                or view.pending_interaction is not None
-                or unresolved_workspace or tail.has_unsettled_commands):
+        history = session.delivered_history(tail, self._delivery.recorded_turn_view(tail))
+        if history is None:
             raise ConversationTurnBlocked(tail.turn_id)
-        return [*tail.messages, view.message, message]
+        return [*history, message]
 
     def _submitted_turn_view(
         self,
@@ -490,9 +488,8 @@ class ConversationService:
     def _open_or_resume(
         self,
         *,
-        session_id: SessionId,
+        session: Session,
         messages: list[ConversationMessage],
-        principal: AuthenticatedPrincipal,
         source_platform: str = "web",
         turn_id: str,
         input_artifact_refs: tuple[ResourceRef, ...] = (),
@@ -503,11 +500,13 @@ class ConversationService:
         input_source: TurnInputSource | None = None,
         activation_deadline: datetime | None = None,
     ) -> ConversationTurnView:
+        principal, session_id = session.principal, session.session_id
         prior = self._journal.get(turn_id)
+        start: AgentStart = "create" if prior is None else "resume"
         result_turn = prior is not None and prior.job_result is not None
         if not messages or messages[-1].role != ("system" if goal_round is not None or result_turn else "user"):
             raise ConversationInputError("轮次输入与来源不符")
-        if not self._calls.configured:
+        if not self._calls.models.configured:
             raise ConversationFailure(
                 "conversation model is not configured",
                 reason_code="model_not_configured",
@@ -515,7 +514,7 @@ class ConversationService:
             )
         run_ref = turn_id
         if prior is None:
-            tail = self._journal.last_turn(principal=principal, session_id=session_id)
+            tail = session.last_turn()
             skill_scope_digest = self._skill_scope_digest(principal, session_id, source_platform)
             if tail is not None:
                 self._require_skill_scope(tail, skill_scope_digest)
@@ -539,7 +538,7 @@ class ConversationService:
             direct_goal_command = None
             if goal_round is not None:
                 inherited_read_only, direct_goal_command = self._rounds.inheritance(
-                    principal, session_id, goal_round, tail, self._journal)
+                    principal, session_id, goal_round, tail, self._journal.readonly)
             prior = InteractionTrace(
                 timing=TurnTiming.start(),
                 goal_round=goal_round,
@@ -572,8 +571,8 @@ class ConversationService:
             permitted=lambda trace: self.channels.approval_channel_open(trace) and not trace.execution_restrictions
             and self._resources.permits_dispatch(trace))
         if self._deferred is not None and prior.final_message is None and prior.job_result is None:
-            self._journal.resume_deferred(ExecutionScope(principal=principal, session_id=session_id, turn_id=run_ref),
-                parent_task(prior), steering=bool(self._journal.pending_steering(run_ref)))
+            self._deliveries.resume_deferred(ExecutionScope(principal=principal, session_id=session_id, turn_id=run_ref),
+                parent_task(prior), steering=bool(self._session_inputs.pending_steering(run_ref)))
             prior = self._journal.get(run_ref)
         existing_view = self._delivery.recorded_turn_view(prior)
         if existing_view is not None:
@@ -581,10 +580,7 @@ class ConversationService:
         plan = prior.pending_model_retry
         if plan is not None and datetime.now(UTC) < plan.retry_at and not deadline_elapsed(prior.run_deadline_at):
             raise ConversationModelRetryWaiting(plan, run_ref, session_id)
-        return self._run_turn(prior)
-
-    def list_sessions(self, *, principal: AuthenticatedPrincipal) -> tuple[ConversationSessionSummary, ...]:
-        return self._journal.list_sessions(principal=principal)
+        return self._run_turn(prior, start)
 
     def turn_view(self, turn_id: str, *, principal: AuthenticatedPrincipal) -> ConversationTurnView | None:
         trace = self.trace(turn_id, principal=principal)
@@ -640,7 +636,7 @@ class ConversationService:
         reply = ApprovalDecisionReceipt(request_id=request_id, command_digest=command_digest, decision=decision)
         scope = ExecutionScope(principal=principal, session_id=session_id, turn_id=turn_id)
 
-        return self._journal.decide_approval(scope, reply, available=self.channels.approval_channel_open)
+        return self._interactions.decide_approval(scope, reply, available=self.channels.approval_channel_open)
 
 
 
@@ -649,5 +645,4 @@ __all__ = [
     "ConversationOperationNotFound",
     "ConversationService",
     "ConversationFailure",
-    "InMemoryInteractionJournal",
 ]
