@@ -74,6 +74,12 @@
 - `AgentService` 与 `AgentRuntime` 两层外观本身未处理。
 - 工作区 `.tmp` 目录在本次会话不可写，实现前基线未单独封存。
 
+## 2026-12-21 遗留授权类型清理
+
+删除了 [`grants.py`](../../../src/personal_agent/capabilities/contracts/grants.py) 中的 `ProcedureGrant` 及 `ExecutionGrant` 联合类型。仓库扫描显示，删除前两者的代码引用仅在该文件内部，退役的 Procedure 启动授权没有构造点，联合类型也没有解析入口。保留网关实际签名中的 `AtomicCapabilityGrant`、`ProcedureNodeGrant` 和外部委派使用的 `DelegationGrant`，沿用现有字段、默认值和校验规则。生产代码减少 27 行。
+
+按预定验收，被删符号的生产、评测和工程引用为 0。五个保留模型的 AST 与 Pydantic JSON Schema 摘要前后一致，工具网关、外部智能体网关和外部委派工厂可导入，授权类型签名一致。分层检查（10 个包、28 条边）及 Ruff 通过。发现现行消费者或契约差异时撤回本次删除。未进行实际派发、远端委派或 Product E2E。
+
 ## 重新打开条件
 
 - 后续正式入口或真实 E2E 出现与本次删除相关的导入、装配或能力清单回归时，封存证据后重新打开。

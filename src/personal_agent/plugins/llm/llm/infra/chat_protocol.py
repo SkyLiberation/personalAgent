@@ -215,7 +215,7 @@ class ChatProtocol:
         output = ModelActionDefinition(
             name="structured_output", kind="tool", target_name=request.operation,
             description=self.prompts.get("structured.native_output.description").template,
-            input_schema=native_output_parameters(request.output_type), strict=False,
+            input_schema=self.prompts.localize_schema(native_output_parameters(request.output_type)), strict=False,
         )
         return replace(request, kind="tool_calling", output_transport=None,
                        action_choice="required", action_definitions=(output,))

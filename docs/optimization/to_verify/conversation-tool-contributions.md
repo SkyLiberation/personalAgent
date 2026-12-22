@@ -137,7 +137,7 @@ flowchart TD
 | --- | --- | --- |
 | 切换已有搜索供应商 | [组合根](../../../src/personal_agent/orchestration/web.py) 在搜索可用时选择实现，注入 `build_web_search_tool`。[提供方](../../../src/personal_agent/infra/web/)各自把远端响应转为 `WebSearchResult`，通过[应用端口](../../../src/personal_agent/application/capture/ports.py)交给工具。 | 切到另一个已配置且可用的实现，只改变配置。模型仍看到 `tool_web_search` 和相同参数，工具体照常调用 `provider.search(query, limit=limit)`。供应商返回的数据可以不同。 |
 | 调整搜索结果的呈现 | `WEB_SEARCH_RESULT` 拥有输出校验和渲染。搜索工具把结果及来源交给现有返回路径。[网页搜索工厂](../../../src/personal_agent/tools/web_search.py) | 用同一份已取得的搜索结果重新渲染，能改变展示，新增搜索请求数为零。若新增模型可见业务字段，另按接口变更验收。 |
-| 在已有邮件 MCP 连接上开放读信 | 前提是服务端已提供读信且部署允许。为该操作配置映射，由 `MCPToolSource` 发现，`build_mcp_tool` 生成含原绑定的执行定义。搜索和读信分别授权。[来源](../../../src/personal_agent/orchestration/mcp_bindings.py) · [工具适配](../../../src/personal_agent/tools/mcp.py) | 无需写邮件专用 Python 工具或在 Loop 增加名称分支。按需模式先提交加载回执，后一步才可调用。已撤销的搜索不能抵达远端，仍获准的读信可独立曝光。 |
+| 在已有邮件 MCP 连接上开放读信 | 前提是服务端已提供读信且部署允许。为该操作配置映射，由 `MCPToolSource` 发现，`build_mcp_tool` 生成含原绑定的执行定义。搜索和读信分别授权。[来源](../../../src/personal_agent/plugins/mcp/client/source.py) · [工具适配](../../../src/personal_agent/plugins/mcp/client/tools.py) | 无需写邮件专用 Python 工具或在 Loop 增加名称分支。按需模式先提交加载回执，后一步才可调用。已撤销的搜索不能抵达远端，仍获准的读信可独立曝光。 |
 
 当能力还需要改变当步说明或批次处理方式时，开发者才需要实现 R2。例如加载 Skill 后要交付脚本引用，这部分行为由 Skill 模块随加载操作提供。
 
@@ -170,7 +170,7 @@ flowchart TD
 | 现在能否对这个对象执行这个操作 | Gateway 按原绑定执行当前工具策略。资源执行端依据当前主体、任务与资源的权威事实核对目标。展示材料和执行读取复用同一套授权来源，执行端读取当前结果。 | 声明了附件读取，但具体引用已失去授权，拒绝该引用。其他仍获授权的附件继续可读。跨主体、撤权、同名换契约分别验收。 |
 | 已经做过的写操作产生了什么结果 | 有持久命令时按原命令摘要找业务回执，已派发且终态未知时按原恢复协议处理。 | 写入已经完成、随后渲染失败，重启后复用执行回执，物理写入总数保持 1。 |
 
-同进程派发须与原步骤绑定匹配。跨进程先处理已登记的业务命令，否则才按原请求及调用 ID 重建进程内处理方式。MCP 运行中刷新按原来源和代际检查，进程重建沿现有 `accepts_recorded` 对同一稳定契约的规则，并重新授权。定义变化或缺少原处理方式时不得凭同名替换。MCP 来源继续在实际派发处持锁核对并登记在途调用。以上均可在原一次模型工具调用内完成。[注册表](../../../src/personal_agent/governance/registry.py) · [绑定契约](../../../src/personal_agent/kernel/contracts/tool.py) · [MCP 派发边界](../../../src/personal_agent/orchestration/mcp_bindings.py) · [MCP 回放](../../../.tmp/tool-contract-m2/report.json)
+同进程派发须与原步骤绑定匹配。跨进程先处理已登记的业务命令，否则才按原请求及调用 ID 重建进程内处理方式。MCP 运行中刷新按原来源和代际检查，进程重建沿现有 `accepts_recorded` 对同一稳定契约的规则，并重新授权。定义变化或缺少原处理方式时不得凭同名替换。MCP 来源继续在实际派发处持锁核对并登记在途调用。以上均可在原一次模型工具调用内完成。[注册表](../../../src/personal_agent/governance/registry.py) · [绑定契约](../../../src/personal_agent/kernel/contracts/tool.py) · [MCP 派发边界](../../../src/personal_agent/plugins/mcp/client/source.py) · [MCP 回放](../../../.tmp/tool-contract-m2/report.json)
 
 **R3 共用规则留在最窄的现有责任边界。** Loop 拥有模型决策、重复 ID、批次与额度、等待和下一步；Gateway 拥有逐次策略、限流、期限、允许的重试与审计。普通附件读取在准入后直接调用。跨确认、持久执行或不可安全重复的业务才登记确切请求。回执的通用配对与有界呈现继续复用 [tool_results.py](../../../src/personal_agent/application/conversation/tool_results.py)。实际业务写入先由 owner 留存事实，再渲染给模型。渲染、断线重连和重启都无权重发已登记且结果未知的写。
 
@@ -181,7 +181,7 @@ flowchart TD
 | 普通本地或 MCP 查询 | 现有参数、治理属性、执行和结果契约。 | 用统一路径，输入额度一次，按原 ID 返回。 |
 | `load_skill` | [Skill 模块](../../../src/personal_agent/application/conversation/skills.py)根据当前目录贡献说明和版本，声明本步重复加载的既有语义，校验返回名称与来源，按原授权准备脚本并产生可提交引用。实际加载经 Gateway，脚本发布在执行阶段。 | 最终可见工具所带的指引、该分支的去重声明和配对结果。脚本失败的反馈及已写文件的准入边界保持现状。 |
 | `tool_read_file`、`tool_edit` | 文件模块根据本步获准来源，按操作各生成一份模型声明，同一份定义负责解释模型返回的路径。文件地址与物理执行的分工见下一节。 | 按已选分支的并发属性调度，混批中仅现行安全读取允许逐项解码。 |
-| MCP 按需加载 | [加载模块](../../../src/personal_agent/application/conversation/mcp_loading.py)从来源目录及已提交任务回执贡献加载器，本地核对整组选择，产生 `MCPLoadReceipt`。普通远端调用仍由来源适配器经 Gateway 执行。 | 提交加载回执后下一步才可见；同批未声明调用、撤权、同名改契约均不产生远端业务调用。 |
+| MCP 按需加载 | [加载模块](../../../src/personal_agent/plugins/mcp/client/loading.py)从来源目录及已提交任务回执贡献加载器，本地核对整组选择，产生 `MCPLoadReceipt`。普通远端调用仍由来源适配器经 Gateway 执行。 | 提交加载回执后下一步才可见；同批未声明调用、撤权、同名改契约均不产生远端业务调用。 |
 | 工作区变更 | [WorkspaceChangeService](../../../src/personal_agent/application/conversation/workspace_changes.py)贡献可见条件和准备动作，要求独占提交，按原命令摘要登记确认。已确认派发仍通过工作区 Port 和受治理 Gateway。 | 收到已登记的待确认对象后，沿已有 Web 等待与续跑入口返回。批准前零写入；重复确认返还同一业务事实。 |
 | Bash、写 Artifact、检索实验 | 在各自用例附近绑定原有类型化请求、前置许可、期限、命令及回执恢复。[现有准入](../../../src/personal_agent/application/conversation/tool_admission.py)继续拥有合法登记入口。Bash 需要的 Goal 审阅仍在原批次位置进行，可合并同批审阅。 | 只对已分配额度且即将实际派发的组做必要登记；若前组超时未结清，后组不登记也不派发。原 Artifact 写回执继续先于展示持久化。 |
 

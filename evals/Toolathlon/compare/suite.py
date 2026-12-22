@@ -21,7 +21,7 @@ from evals.Toolathlon.workspace_inputs import upload_gateway_attachments
 from personal_agent.application.conversation.session_inbox import submitted_turn_id
 from evals.Toolathlon.case_tools import EXECUTE_BASH, BashSandbox, TaskToolRequirements
 from evals.Toolathlon.compare import mcp_tools, redis_helm
-from personal_agent.infra.mcp import MCPJsonRpcClient
+from personal_agent.plugins.mcp.client.infra.rpc import MCPJsonRpcClient
 from personal_agent.kernel.contracts.tool import ToolLoading
 from personal_agent.kernel.mcp_names import mcp_loader_name, mcp_tool_name
 

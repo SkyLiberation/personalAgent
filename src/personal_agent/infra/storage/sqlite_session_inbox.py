@@ -4,16 +4,27 @@ import sqlite3
 
 from pydantic import TypeAdapter
 
-from personal_agent.application.conversation.errors import ConversationOperationNotFound
-from personal_agent.application.conversation.models import ConversationMessage, DelegatedTurnSource, InteractionTrace, TurnSteeringRequest
+from personal_agent.application.conversation.models import (
+    ConversationMessage,
+    InteractionTrace,
+    TurnSteeringRequest,
+)
 from personal_agent.application.conversation.session_inbox import (
-    FollowupInput, PendingWebTurn, SessionInput, SessionInputConflict, SessionInputReceipt, check_followup_claim, submitted_turn_id,
+    FollowupInput,
+    PendingWebTurn,
+    SessionInput,
+    SessionInputConflict,
+    SessionInputReceipt,
 )
 from personal_agent.kernel.contracts.derivation import canonical_digest
 from personal_agent.kernel.contracts.resource import ResourceRef
+from personal_agent.kernel.contracts.scope import (
+    AuthenticatedPrincipal,
+    SessionId,
+    TurnId,
+)
 from personal_agent.kernel.contracts.tool import AgentPreset
-from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal, SessionId, TurnId
-
+from personal_agent.plugins.core.session_data.commits import scope_key
 
 SESSION_INBOX_SCHEMA = """
 CREATE TABLE IF NOT EXISTS session_input (
@@ -37,10 +48,6 @@ _SCOPE = "tenant_id=? AND user_id=? AND session_id=?"
 _COLUMNS = ("sequence, request_id, mode, state, target_turn_id, bound_turn_id, after_step, "
             "reason, text, attachments, creates_session, fingerprint, plan_mode, agent_binding")
 _ATTACHMENTS = TypeAdapter(tuple[ResourceRef, ...])
-
-
-def scope_key(principal: AuthenticatedPrincipal, session_id: SessionId) -> tuple[str, str, str]:
-    return principal.tenant_id, principal.user_id, session_id
 
 
 def read(db: sqlite3.Connection, principal: AuthenticatedPrincipal, session_id: SessionId, request_id: str):
@@ -135,15 +142,9 @@ def finish_steers(db: sqlite3.Connection, trace: InteractionTrace, previous: Int
     return changed
 
 
-def withdraw(db: sqlite3.Connection, principal: AuthenticatedPrincipal, session_id: SessionId, request_id: str):
-    row = read(db, principal, session_id, request_id)
-    if row is None:
-        raise ConversationOperationNotFound("输入不存在")
-    if row[3] in {"bound", "undelivered"}:
-        raise SessionInputConflict("already_bound" if row[3] == "bound" else "undelivered", row[5] or row[4])
-    if row[3] == "queued":
-        db.execute("""UPDATE session_input SET state='withdrawn',text=NULL,attachments=NULL WHERE sequence=?""", (row[0],))
-    return read(db, principal, session_id, request_id)
+def withdraw(db: sqlite3.Connection, sequence: int):
+    return db.execute(f"""UPDATE session_input SET state='withdrawn',text=NULL,attachments=NULL
+        WHERE sequence=? AND state='queued' RETURNING {_COLUMNS}""", (sequence,)).fetchone()
 
 
 def reject(db: sqlite3.Connection, principal: AuthenticatedPrincipal, session_id: SessionId,
@@ -170,18 +171,6 @@ def waiting_sessions(db: sqlite3.Connection) -> tuple[tuple[AuthenticatedPrincip
 def bound(db: sqlite3.Connection, turn_id: TurnId) -> bool:
     return db.execute("""SELECT 1 FROM session_input WHERE bound_turn_id=? AND mode='followup'""",
                       (turn_id,)).fetchone() is not None
-
-
-def claim(db: sqlite3.Connection, trace: InteractionTrace) -> int | None:
-    if isinstance(trace.input_source, DelegatedTurnSource):
-        return None
-    first = head(db, trace.principal, trace.session_id)
-    if first is None:
-        check_followup_claim(trace, None)
-        return None
-    turn_id = submitted_turn_id(trace.principal, trace.session_id, first[1])
-    check_followup_claim(trace, pending(first, trace.principal, trace.session_id, turn_id))
-    return first[0]
 
 
 def bind(db: sqlite3.Connection, sequence: int, turn_id: TurnId):

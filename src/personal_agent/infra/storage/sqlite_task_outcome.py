@@ -1,27 +1,42 @@
 """Index and read task references at a committed session watermark."""
 
+import sqlite3
 from collections.abc import Callable, Sequence
 from contextlib import closing
 from functools import cache
-import sqlite3
 
 from personal_agent.application.conversation.deferred_results import DeferredTurnState
-from personal_agent.application.conversation.errors import ConversationOperationConflict, ConversationOperationNotFound
-from personal_agent.application.conversation.models import InteractionTrace
-from personal_agent.plugins.core.session_data.commits import (
-    Change, DeferredChange, InputChange, TurnChange, public_change,
+from personal_agent.application.conversation.errors import (
+    ConversationOperationConflict,
+    ConversationOperationNotFound,
 )
-from personal_agent.application.conversation.observation.session_observation import TurnObservationFact
+from personal_agent.application.conversation.models import InteractionTrace
+from personal_agent.application.conversation.observation.session_observation import (
+    TurnObservationFact,
+)
 from personal_agent.application.conversation.observation.task_outcome import (
-    TaskMessage, TaskOutcomeRead, TaskPagePosition, TaskRequest, TaskSource, TaskSupplement, TaskTurnFact,
-    TaskWatermarkExpired, TaskWork,
+    TaskMessage,
+    TaskOutcomeRead,
+    TaskPagePosition,
+    TaskRequest,
+    TaskSource,
+    TaskSupplement,
+    TaskTurnFact,
+    TaskWatermarkExpired,
+    TaskWork,
 )
 from personal_agent.kernel.contracts.background import ParentTaskBinding
 from personal_agent.kernel.contracts.scope import TurnId
+from personal_agent.plugins.core.session_data.commits import (
+    Change,
+    DeferredChange,
+    InputChange,
+    StoredCommit,
+    TurnChange,
+    scope_key,
+)
 
-from .sqlite_session_inbox import scope_key
 from . import sqlite_turn_messages
-
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS session_task_item (
@@ -101,19 +116,20 @@ class SqliteTaskOutcomeReader:
             if after is not None and not db.execute(f"""SELECT 1 FROM session_task_item i
                 WHERE {_TASK_SCOPE} AND i.seq=? AND i.ordinal=? AND i.item_no=?""", (*scope, task.turn_id, *position)).fetchone():
                 raise TaskWatermarkExpired("分页位置已失效，请刷新任务")
-            rows = db.execute(f"""SELECT i.seq, i.ordinal, i.item_no, json_extract(c.items, '$[' || i.ordinal || ']')
+            rows = db.execute(f"""SELECT i.seq, i.ordinal, i.item_no, c.items
                 FROM session_task_item i {_JOIN_COMMIT}
                 WHERE {_TASK_SCOPE} AND i.seq<=? AND (i.seq, i.ordinal, i.item_no)>(?, ?, ?)
                 ORDER BY i.seq, i.ordinal, i.item_no LIMIT ?""", (*scope, task.turn_id, watermark, *position, limit + 1)).fetchall()
             resolve = _TaskFacts(db, task, self._read_revision, self._read_deferred)
-            entries = tuple(resolve.entry(seq, ordinal, item_no, public_change(raw))
+            decode = cache(StoredCommit.model_validate_json)
+            entries = tuple(resolve.entry(seq, ordinal, item_no, decode(raw))
                             for seq, ordinal, item_no, raw in rows[:limit])
             return TaskOutcomeRead(watermark, request, entries, has_more=len(rows) > limit)
 
     @staticmethod
     def _request(db: sqlite3.Connection, task: ParentTaskBinding, scope: Scope, watermark: int) -> TaskRequest:
         row = db.execute(f"""SELECT i.seq, i.ordinal, t.input_text,
-                   json_extract(c.items, '$[' || i.ordinal || '].revision')
+                   c.items
             FROM session_task_item i {_JOIN_COMMIT}
             JOIN turn t ON t.id=i.origin_turn_id AND t.tenant_id=i.tenant_id
                 AND t.user_id=i.user_id AND t.session_id=i.session_id
@@ -121,7 +137,11 @@ class SqliteTaskOutcomeReader:
             ORDER BY i.seq, i.ordinal LIMIT 1""", (*scope, task.turn_id, watermark)).fetchone()
         if row is None:
             raise ConversationOperationNotFound("任务不存在")
-        seq, ordinal, text, revision = row
+        seq, ordinal, text, raw = row
+        origin = StoredCommit.model_validate_json(raw).turn_at(ordinal)
+        if origin.turn_id != task.turn_id or origin.task_origin != task.turn_id or not origin.started:
+            raise ConversationOperationConflict("任务请求与初始轮次不一致")
+        revision = origin.revision
         return TaskRequest(text=text, source=TaskSource(seq=seq, ordinal=ordinal, turn_id=task.turn_id, revision=revision))
 
 
@@ -145,7 +165,8 @@ class _TaskFacts:
         return trace
 
     def entry(self, seq: int, ordinal: int, item_no: int,
-              change: Change) -> TaskTurnFact | TaskWork | TaskSupplement | TaskMessage:
+              batch: StoredCommit) -> TaskTurnFact | TaskWork | TaskSupplement | TaskMessage:
+        change = batch.public_at(ordinal)
         if isinstance(change, TurnChange) and change.task_origin == self._task.turn_id:
             if item_no:
                 return self._message(seq, ordinal, item_no, change)
@@ -154,7 +175,7 @@ class _TaskFacts:
                 return TaskTurnFact(TaskSource(seq=seq, ordinal=ordinal, turn_id=change.turn_id, revision=change.revision),
                     change.task_phase, TurnObservationFact(trace, change.number, change.waiting, change.deferred_closed))
         if isinstance(change, InputChange) and change.state == "bound" and change.mode == "steer":
-            return self._supplement(seq, ordinal, change)
+            return self._supplement(seq, ordinal, change, batch)
         if isinstance(change, DeferredChange) and change.origin_turn_id == self._task.turn_id:
             deferred = self._read_deferred(change.origin_turn_id)
             notice = next((item.notice for item in deferred.deliveries if item.notice.delivery_id == change.delivery_id),
@@ -189,17 +210,13 @@ class _TaskFacts:
         return TaskMessage(source=TaskSource(seq=seq, ordinal=ordinal, item_no=item_no,
                            turn_id=source.turn_id, revision=source.revision), message=message)
 
-    def _supplement(self, seq: int, ordinal: int, item: InputChange) -> TaskSupplement:
+    def _supplement(self, seq: int, ordinal: int, item: InputChange, batch: StoredCommit) -> TaskSupplement:
         if item.bound_turn_id is None:
             raise ConversationOperationConflict("任务补充缺少已绑定轮次")
-        turn = self._db.execute("""SELECT entry.value FROM session_change c, json_each(c.items) entry
-            WHERE c.tenant_id=? AND c.user_id=? AND c.session_id=? AND c.seq=?
-                AND json_extract(entry.value, '$.kind')='turn'
-                AND json_extract(entry.value, '$.turn_id')=?""",
-            (*scope_key(self._task.principal, self._task.session_id), seq, item.bound_turn_id)).fetchone()
-        if turn is None:
+        change = next((ref for ref in batch.items
+                       if isinstance(ref, TurnChange) and ref.turn_id == item.bound_turn_id), None)
+        if change is None:
             raise ConversationOperationConflict("任务补充缺少已绑定轮次的修订")
-        change = TurnChange.model_validate_json(turn[0])
         if change.task_origin != self._task.turn_id:
             raise ConversationOperationConflict("任务补充的来源已经不匹配")
         trace = self._trace(change.turn_id, change.revision)

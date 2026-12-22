@@ -25,11 +25,11 @@
 
 `plan` 使用上游的只读匹配规则。`academic-literature-researcher`、`web-domain-researcher`、`enterprise-data-analyst`、`financial-market-analyst`、`office-report-builder`、`external-workflow-operator` 分别取上游工具白名单和本题实际工具的交集。角色缺少对应服务时不补充其他权限。通过 DSH 的 `persona` 插件挂载角色正文，[运行守卫](roles.mjs) 要求根会话显式选择预设，子会话不能继续派工。主模型可以多次选择同一角色。
 
-接入沿用 DSH 的 SDK 委派和完成协议。工具使用 `mcp__mseval__服务名__操作名`。无文件服务的题额外提供只读目录和文件读取。论文题的网页工具限本地指南。禁用原生终端和 Kimi 本地工具，包括 `python_execute` 和 `claim_done`。任务后台均为隔离的模拟服务。未实现官方 Kimi 全套生命周期，原评分脚本通过和正常提交同时成立也只作为本适配的结果，不计算官方 DA、OU 或 MSQ。
+接入沿用 DSH 的 SDK 委派和完成协议。DSH 的 MCP 工具使用 `mcp__mseval__服务名__操作名`。本地脚本与文件能力见 [MS-26](#ms-26-bash-与文件读写)。论文题的网页工具限本地指南。未接入 Kimi 的 `python_execute` 和 `claim_done`。任务后台均为隔离的模拟服务。未实现官方 Kimi 全套生命周期，原评分脚本通过和正常提交同时成立也只作为本适配的结果，不计算官方 DA、OU 或 MSQ。
 
 ## personalAgent 动态角色验证
 
-MS-8。原 personalAgent 入口只允许论文题，工具组也未启用委派。单题、批量和续跑改用与 MS-5、MS-6 相同的任务清单和评分器，移除独立论文题宿主。使用正式 Web 入口、英文原题与英文指令。评测 Profile 在现有评测插件上增加 `dynamic-role`，启用 `delegation`、`extensions` 和 `conversation_control`。仅开放本地成员和本题隔离的 MCP 服务。模型自主选择普通派工、指定角色与工具或独自处理。禁止注入委派标签、角色建议和答案。
+MS-8。原 personalAgent 入口只允许论文题，工具组也未启用委派。单题、批量和续跑改用与 MS-5、MS-6 相同的任务清单和评分器，移除独立论文题宿主。使用正式 Web 入口、英文原题与英文指令。评测 Profile 在现有评测插件上增加 `dynamic-role`，启用 `delegation`、`extensions` 和 `conversation_control`，工作区能力见 [MS-26](#ms-26-bash-与文件读写)。按 [ADR 0089](../../docs/adr/0089-dynamic-role.md) 由模型选择独自处理或指定角色与工具。预检和实发请求均要求动态启动可用、普通启动不可见。历史双入口运行保留原身份。禁止注入委派标签、角色建议和答案。
 
 MS-9。按[额度依据](../TEST_LIMITS.md#先更新文档再扩大预算)运行一次固定 50 题，最多同时 4 题。预检检查独立环境、正式装配和能力清单，不提交题面。正式运行核对主模型实发工具、派工回执、子请求角色与工具范围、主会话最终答复及上游成绩。技术中断单列，仅补跑缺分或无效题，正常耗尽保留成绩。首批两题出现观察或关闭中断，Web 宿主的 15 秒清理期内仍有模型请求在结束。补跑将本机状态查询的单次 30 秒上限改为剩余观察时间，独立的进程清理上限改为 150 秒，允许在途请求结束。模型请求仍限 60 秒，题目采集仍限 1,800 秒。按上游委派标签分组统计。两端子任务预算和权限不同，各自报告，不能据此推断动态角色的独立收益。[关键结果](../../docs/problems/MS-Eval/README.md)
 
@@ -106,7 +106,96 @@ git -C .tmp/ms-eval/upstream submodule update --init toolathlon_gym
 $gym = (Resolve-Path .tmp/ms-eval/upstream/toolathlon_gym).Path
 docker build --build-context "gym=$gym" -t personal-agent-ms-batch:872ebef -f evals/MS-Eval/Batch.Dockerfile evals/MS-Eval
 docker build -t personal-agent-swarmbench-sdk:0.2.3-alpha.4 -f evals/SwarmBench/Dockerfile evals/SwarmBench
+docker build -t personal-agent-conversation-linux:local -f evals/linux-product.Dockerfile .
+$locks = (Resolve-Path .tmp/ms-eval/upstream/docker/locks).Path
+docker build --build-context "locks=$locks" -t personal-agent-ms-native:0.2.3-alpha.4-ms4c1bbd3 -f evals/MS-Eval/Native.Dockerfile evals/MS-Eval
 ```
+
+## personalAgent 30 分钟全量复测
+
+MS-20。对 [ADR 0120](../../docs/adr/0120-tool-declarations.md) 后的 personalAgent 重新运行固定 50 道原题，包括已做单题诊断的薪资表。每题独立运行一次。模型为 MiniMax-M3.1-Flash，沿用英文、动态角色、原生输出上限、默认子会话并发、无预算插件和四路隔离环境。personalAgent 的 Web 观察与后台任务截止均为 1,800 秒，DSH 保留 MS-18 的 5,400 秒。工具和单次模型超时不变。
+
+先收集题单，核对原题、评分器、配置及论文题预检。按 MS-12 的有效采集时间和 7 次超时估算，四路并行仅采集约需 2.1 小时，另计环境准备、排队和评分。上游有效 0 分和用户指定的 30 分钟超时均保留。只在环境故障排除后补跑受影响题一次，未启动题接续原清单。历史结果不填补本轮缺分。汇总报告有效评分和全题通过数、交付、模型用量、时长及失败原因。
+
+## MS-21 未验证的 50 题
+
+截至选样时，409 份本地运行计划中有 42 份 MS-Eval 计划未明确标为预检，含旧格式的单题预检。核对批量和单题字段后，题号并集与原清单完全相同。新组 `fresh` 使用固定 oracle166，排除原 50 题（包括中断、零分和只运行过一次的题目），再排除 64 道需要终端的题目。与原组相同，按题号 UTF-8 字节的 SHA-256 升序取前 50 题，另外两题不补位。[选样依据](../../.tmp/ms-fresh-50/selection.json)记录历史清单和摘要。样本一经确定不因模型结果、难度或环境故障重抽。默认组 `original` 保留原清单，汇总按计划区分组别。
+
+复用 MS-20 的 personalAgent 代码快照、正式 Web 入口、英文、无预算插件、默认子会话并发 8、四路独立环境、MiniMax-M3.1-Flash 和 1,800 秒观察窗。预计采集和评分约需 2 至 4 小时，上轮已知用量约 3.66 亿 Token。按原上游预处理、题面和独立评分器验收，保留缺分。直接用首题验证模型可用性，成功后只执行其余题。遇到服务商明确报告额度耗尽则暂停派发，核实恢复后再续跑。技术性环境故障修复后只补受影响题一次，不补有效零分或观察超时。
+
+[扩展镜像](Fresh.Dockerfile)基于原镜像安装同一版本 Gym 的本地服务。依照 YAML 解析别名、路径和入口。WooCommerce 还需按 Gym 的 `run_sh_eval/gpt-5.6-sol/spec/runner.sh` 启动 `pg-rest-server.js`。接入模型前只读探测本题的商品接口，响应体不进入模型。工具容器与本题数据库共享无外网的命名空间，网页仅通过预处理解出的模拟页面和题面声明的 localhost 端口提供。仅工具工作区、必要的模拟资料和配置挂载给工具容器，评分资料独立。先收集和预检，核对 50 个唯一新题号、服务清单、模型与时限。新组使用下面的命令，汇总从计划读取组别。原组命令保持不变。
+
+```powershell
+$py = ".\.venv\Scripts\python.exe"
+$src = ".tmp/ms-eval/upstream"
+$gym = (Resolve-Path "$src/toolathlon_gym").Path
+docker build --build-context "gym=$gym" -t personal-agent-ms-fresh:872ebef -f evals/MS-Eval/Fresh.Dockerfile evals/MS-Eval
+$common = @("--agent", "personal", "--no-budget", "--cohort", "fresh", "--jobs", "4", "--upstream", $src)
+& $py -B -X utf8 -m evals.MS-Eval.run @common --collect
+& $py -B -X utf8 -m evals.MS-Eval.run @common --preflight-only --case gsheet-woocommerce-inventory --output .tmp/ms-eval/fresh-check
+& $py -B -X utf8 -m evals.MS-Eval.run @common --output .tmp/ms-eval/fresh-01
+& $py -B -X utf8 -m evals.MS-Eval.summary --upstream $src --output .tmp/ms-eval/fresh-summary.json .tmp/ms-eval/fresh-01
+```
+
+## MS-22 剩余 66 题
+
+固定 [剩余清单](../../.tmp/ms-remaining-66/selection.json)，排除前两组的 100 个不同题号。先运行未入选的 2 题，再运行其余 64 道含终端的题。各部分按题号 UTF-8 字节的 SHA-256 升序排列。使用 `--cohort remaining`，单题与批量共用正式 Web 入口和原评分器。沿用移除翻译限制后的 personalAgent 快照、英文、MiniMax-M3.1-Flash、无预算插件、默认子会话上限 8、工具并发 1、最多 4 题并发和单题 1,800 秒观察窗。依据 MS-21 和定向复测，预计约 3 至 6 小时、约 2 亿 Token。先收集和预检，核实声明的服务和工作区，再按清单各执行一次。服务商额度耗尽时暂停。环境故障修正后只补受影响的无效尝试，保留有效零分、超时和原始记录。
+
+沿用 Gym 的终端命令白名单、路径和超时。仅为声明终端的题提供独立无网容器，挂载本题工作区，不提供数据库连接、模型凭据或评分材料。Fetch 与浏览器限于题面给出的本地站点，静态服务只发布本题模拟页面。第 18 题在绑定目录创建 Linux 符号链接，Windows 封存时无法读取。自第 26 题起，含终端任务在预处理后将输入复制到独立 Docker 卷。工具与评分器共享这个卷，评分时只读。归档中 `workspace/` 保留预处理输入，`workspace.tar` 保存最终文件和链接，宿主机不展开链接。预检与正式运行分别封存。按每题最后一次实际记录核对提交、评分、耗时和已知用量。
+
+先构建 MS-21 的基础镜像，再沿用上节的 `$py`、`$src` 和 `$gym`。工作区归档保留 Linux 权限，终端生成的私有文件可能无法由其他工具读取。
+
+```powershell
+docker build --build-context "gym=$gym" -t personal-agent-ms-remaining:872ebef -f evals/MS-Eval/Remaining.Dockerfile evals/MS-Eval
+$common = @("--agent", "personal", "--no-budget", "--cohort", "remaining", "--jobs", "4", "--upstream", $src)
+& $py -B -X utf8 -m evals.MS-Eval.run @common --collect
+& $py -B -X utf8 -m evals.MS-Eval.run @common --preflight-only --case canvas-quiz-item-analysis-word-gcal-email --output .tmp/ms-eval/remaining-check
+& $py -B -X utf8 -m evals.MS-Eval.run @common --output .tmp/ms-eval/remaining-01
+& $py -B -X utf8 -m evals.MS-Eval.summary --upstream $src --output .tmp/ms-eval/remaining-summary.json .tmp/ms-eval/remaining-01
+```
+
+## MS-24 会话事件等待
+
+MS-20 至 MS-22 中，14 道 DSH 有评分、personalAgent 报 `ReadTimeout` 的题都耗尽了 1,800 秒。原采集器每两秒读一次全部轮次，最后一次状态读取与任务截止竞争。验收目标是消除重复查询并准确区分观察截止和传输异常。任务本身仍可能超时。
+
+参考 DeepSeek Harness `9e7a0955` 的 [SDK 通知与 session/wait](https://github.com/deepseek-ai/deepseek-harness/blob/9e7a0955611d0ce6ad198b8b750cbb90ee1d120b/packages/sdk/server/src/server.ts#L477-L493)。[主循环](https://github.com/deepseek-ai/deepseek-harness/blob/9e7a0955611d0ce6ad198b8b750cbb90ee1d120b/packages/core/agent-loop/src/agent.ts#L256-L261)等待当前活动结束，[子任务管理器](https://github.com/deepseek-ai/deepseek-harness/blob/9e7a0955611d0ce6ad198b8b750cbb90ee1d120b/packages/subagent/subagent/src/manager.ts#L272-L304)等待成员及激活，SDK 再核对根状态和序号。单次 `agent/status` 或 `subagent.finished` 不能证明整树空闲。
+
+personalAgent 复用[正式会话等待](../../docs/adr/0068-web-session-observation.md#会话空闲等待)。[公共 HTTP 入口](../conversation_http.py)校验输入回执，向同一根会话发一次 `POST /wait`。服务端先订阅提交事件再读状态，复核成员结果送达和后续轮次。客户端无需额外订阅 SSE。单题、批量和续跑均由 [personal](agents.py) 保存 `input-receipt.json` 和 `session-wait.json`，按空闲回执的轮次读取一次轨迹，核对会话和轮次后才进入原评分流程。
+
+从提交前开始计时，服务端等待只使用 1,800 秒内的剩余时间。HTTP 读取额外预留 15 秒传递响应，不延长任务执行。观察截止或等待接口返回 408 时记录超时，不送评。连接故障、其他 HTTP 错误和身份错误保留实际异常。以 `arxiv-conference-prep` 验证提交、空闲回执、轨迹和上游评分，检查访问日志中无轮次列表轮询。独立验证短等待截止后会话仍可正常交付。
+
+[采集验证](../../.tmp/ms-wait-1221/verification.json)中，同题原记录有 51 次轮次列表读取。新记录仅提交一次、等待一次、按轮次读取一次轨迹，题目通过上游评分。本次题目没有委派。[独立 Web 验证](../../.tmp/ms-wait-1221/web-probe2/audit.json)实际派发 1 次子任务，短等待返回 408 后，再次等待取得正确结果，重复读取一致，未知会话返回 404。该验证只核对等待协议，不改写 166 题历史成绩。
+
+## MS-25 Playwright 快照
+
+在 `pw-wc-review-analysis-excel-notion` 的复跑中，导航回执只显示了 8 件商品中的 6 件。旧网关手写启动参数，沿用每段 2,000 字符的默认值，仅暴露 `browser_navigate`，模型无法按回执提示读取下一段。
+
+各评测端共用 [Gym 固定版本的 Playwright 配置](https://github.com/Danield21/toolathlon_gym/blob/872ebef73f170a565136d4521ddb02b41872362e/configs/mcp_servers/playwright_with_chunk.yaml)。[服务装配](gym.py)读取 Chromium 启动参数、用户代理、工作与输出目录、每段 5,000 字符和 120 秒会话超时。容器保留镜像内的 Chromium 路径、无沙箱启动参数和本题来源限制。[网关](gateway.py)按题缓存工具清单，只开放本地导航、当前页快照、搜索、按行或分段定位、首段、末段、上一段和下一段。快照工具沿用当前页面，无需提供 URL。其他工具的调用时限和单题观察窗保持原值。
+
+[商品评论题复测](../../docs/problems/MS-Eval/README.md#personalagent-两道超时题复测)中，personalAgent 首次导航已读到全部 8 件商品。该题未触发跨段搜索、翻页和站外导航拒绝，相关行为仍待单独验证。
+
+## MS-26 Bash 与文件读写
+
+`canvas-quiz-performance-gcal-gform` 的两端历史请求均缺少脚本执行和工作区写入。沿用 [LongDS 的实跑依据](../../docs/problems/longds/lite-24-summary.md)和现有插件，在单题、批量、复跑共用的入口开放 Bash 与脚本编写，不修改两个 Agent 的内核。历史成绩沿用原工具环境。
+
+- [工作区装配](gym.py)为每题建立独立 Linux 卷。预处理后将输入复制到卷内，两端各自在自己的运行中使用 `/workspace/shared`。本题 MCP、原生工具和只读评分器共享该目录。保留题目声明的 MCP 终端和文件服务。无文件服务的题给两端补齐目录、读取、写入和编辑。卷结束时封存 `workspace.tar`，宿主目录 `workspace/` 仅保存预处理输入。
+- [personalAgent](agents.py) 使用[通用 Linux Web 宿主](../linux_product.py)，为根会话绑定可写目录，启用 Bash 和文件工具组。MCP 也能写入，故不声明单写者。用文件服务或 Bash 创建和修改脚本，沿用动态角色的授权检查。
+- [DSH](presets.py) 以 [sdk-minimal](https://github.com/deepseek-ai/deepseek-harness/blob/9e7a0955611d0ce6ad198b8b750cbb90ee1d120b/packages/bundle/sdk-minimal/cordis.patch.yml) 为基础，采用 [LongDS 的逐命令 Bash 配置](../deepseek_runtime.py)，启用受沙箱约束的 `read`、`write` 和 `edit`。专家只按上游白名单映射本地能力。两端命令均禁网，单次默认 60 秒。模型与 MCP 由宿主连接，不向命令传入模型凭据。
+
+验收使用上述 Canvas 题。先核对两端能启动、工作区挂载与工具清单，再检查脚本写入、执行、MCP 读取与归档的一致性。单题观察窗和上游评分契约不变。环境预检不计入成绩。
+
+[首次预检](../../.tmp/ms-shell-config/pa1/canvas-quiz-performance-gcal-gform/web.log)中，Web 清单已包含 Bash，执行器却无法启动。该题的 MCP 环境变量在序列化所有默认值时约 143 KB，超过当前 Linux 单个参数的 128 KiB 上限。省略默认值和多余空白后约 69 KB。[按历史工具清单复算](../../.tmp/ms-shell-config/mcp-sizes.json)的 166 题均能还原相同配置。当前预检同时检查启动警告和工具注册。
+
+[personalAgent 预检](../../.tmp/ms-shell-config/pa2/report.json)与 [DSH 预检](../../.tmp/ms-shell-config/ds1/report.json)通过。另以本地固定响应驱动两端真实工具，分别通过 [MCP 写入和原生 Bash](../../.tmp/ms-shell-config/pa-diag.log)、[原生写入、编辑和 Bash](../../.tmp/ms-shell-config/ds-diag.log)运行 Python 脚本。MCP 回读和最终归档均得到相同内容。后续 [personalAgent 两题实跑](../../docs/problems/MS-Eval/README.md#personalagent-两道超时题复测)已覆盖主会话调用 Bash 和真实评分。商品评论题的子会话只查询店铺数据，未验证子会话执行脚本。
+
+## MS-27 脚本环境
+
+[两题复测](../../docs/problems/MS-Eval/README.md#personalagent-两道超时题复测)中，原生 Bash 找不到 `openpyxl` 和 `unzip`。Canvas 题还出现了 Bash 无权覆盖 Excel MCP 新建文件的情况。两题虽已通过，模型仍需额外处理工作簿格式与文件权限。
+
+- [共用镜像](Native.Dockerfile)参照 MS-Eval `4c1bbd3` 的[环境安装](https://github.com/LINs-lab/MS-Eval/blob/4c1bbd3dc0d736623bba563e56cfd8666f85daac/docker/install-runtime.py#L39-L55)和[镜像检查](https://github.com/LINs-lab/MS-Eval/blob/4c1bbd3dc0d736623bba563e56cfd8666f85daac/docker/verify-image.py#L39-L50)。从固定版本的 `docker/locks` 读取 Python 版本和 Harness 依赖，按清单摘要及实际安装版本核验。Bash 优先使用 `/opt/venv/bin`，Web 宿主继续使用 `/opt/runtime/.venv`。MCP 服务、浏览器和评分器保持各自的运行环境。
+- [工作区](gym.py)仅在本题卷内给原生工具与 MCP 服务配置共享读写权限，保留命令禁网和评分阶段只读挂载。评测端不额外注册 `python_execute`。
+
+镜像 `c3aeb939a9da` 已核验 Python 3.13.13 和 81 个锁定依赖。[两端离线诊断](../../.tmp/ms-basic-env/verification.json)使用本地固定响应驱动 Canvas 题的真实工具。personalAgent 和 DSH 均能导入办公与 PDF 库、读写压缩包，并用 `openpyxl 3.1.5` 原地更新 Excel MCP 创建的工作簿。MCP 回读与最终归档均包含写入的标记和 3,920 条 CSV 记录的行数。反向写入、脚本网络接口和指定凭据隔离检查也通过。此次未调用真实模型或评分器，不计入题目成绩。
 
 ## 运行
 

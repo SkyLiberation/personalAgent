@@ -12,6 +12,7 @@ from personal_agent.application.conversation.errors import (
     ConversationOperationConflict,
     ConversationWriterBusy,
 )
+from personal_agent.application.conversation.history_models import HistoryActivation
 from personal_agent.application.conversation.models import (
     ConversationMessage,
     ConversationTurnView,
@@ -22,11 +23,14 @@ from personal_agent.kernel.contracts.scope import (
     SessionId,
     TurnId,
 )
+from personal_agent.plugins.core.session.surface import SessionSurface
 from personal_agent.plugins.core.session_data.journal import (
     ReadonlySessionData,
     SessionData,
     SessionSnapshot,
 )
+
+from .surface import replay_surface
 
 _LOG = logging.getLogger(__name__)
 
@@ -110,6 +114,16 @@ class Session:
             item.receipt is None or item.receipt.status == "unknown" for item in tail.workspace_changes
         )
 
+    def surface(
+        self, branch: tuple[InteractionTrace, ...], *, candidate: HistoryActivation | None = None,
+        origin: InteractionTrace | None = None,
+    ) -> SessionSurface:
+        """Read the selected task branch within this opening, including an optional preview."""
+        self._lease.require()
+        if branch:
+            self._require_member(branch[-1])
+        return replay_surface(branch, candidate=candidate, context_origins=(origin,) if origin is not None else ())
+
     def delivered_history(
         self, tail: InteractionTrace, view: ConversationTurnView | None,
     ) -> tuple[ConversationMessage, ...] | None:
@@ -159,10 +173,14 @@ class SessionStore:
             return session
 
     def current(self, principal: AuthenticatedPrincipal, session_id: SessionId) -> SessionRef:
+        return self.require_active(principal, session_id).ref
+
+    def require_active(self, principal: AuthenticatedPrincipal, session_id: SessionId) -> Session:
+        """Borrow the current writer without opening a new lifetime."""
         session = self._borrow(principal, session_id)
         if session is None:
             raise RuntimeError("当前线程未进入该会话")
-        return session.ref
+        return session
 
     def _require_open(self) -> None:
         if self._closed:

@@ -8,8 +8,8 @@
 
 | 已确认的事实 | 对设计的影响 |
 | --- | --- |
-| `build_mcp_tools()` 同时创建客户端、发现工具和构造工具。客户端由工具闭包持有，现行 Web 关闭入口未调用 MCP 客户端的 `close()`。 | 将连接资源交给组合根管理，处理装配失败与正常退出。[工具工厂](../../src/personal_agent/tools/mcp.py) · [Web 关闭入口](../../src/personal_agent/adapters/web/context.py) |
-| 当前 stdio 客户端启动子进程时复制宿主环境。历史受控探针的 9 个已执行样本都把授权目录外的标记带入模型可见 Observation。 | 工具权限和进程权限分别验收。该探针结果用于定位边界风险，真实 Server 的隔离效果由新运行确认。[客户端](../../src/personal_agent/infra/mcp.py) |
+| 原 `build_mcp_tools()` 同时创建客户端、发现工具和构造工具。客户端由工具闭包持有，旧 Web 关闭入口未调用 MCP 客户端的 `close()`。 | 将连接资源交给组合根管理，处理装配失败与正常退出。[工具工厂](../../src/personal_agent/plugins/mcp/client/tools.py) · [Web 关闭入口](../../src/personal_agent/adapters/web/context.py) |
+| 当前 stdio 客户端启动子进程时复制宿主环境。历史受控探针的 9 个已执行样本都把授权目录外的标记带入模型可见 Observation。 | 工具权限和进程权限分别验收。该探针结果用于定位边界风险，真实 Server 的隔离效果由新运行确认。[客户端](../../src/personal_agent/plugins/mcp/client/infra/rpc.py) |
 | 现有评测通过子进程配置注入测试 MCP。通用 Web 启动辅助以宿主环境的副本为起点。 | 复用启动和 HTTP 交互，Toolathlon 的环境由套件从显式输入生成。[启动辅助](https://github.com/SkyLiberation/personalAgent/blob/b2c34d90e5476a78282b9884e8edc947509525af/evals/e2e_quality/test_release_user_outcomes.py) · [治理评测](https://github.com/SkyLiberation/personalAgent/blob/b2c34d90e5476a78282b9884e8edc947509525af/evals/e2e_quality/test_governance_and_budget.py) |
 | 关闭外部 MCP 后，Conversation 仍会投影获准的本地工具、Artifact 动作和已装配的子智能体。回答测试模式收窄会话本地流程控制和轮次状态报告。 | 区分环境隔离与同工具条件对照。仅当后者成为正式目标时，扩展通用能力限制。[能力投影](../../src/personal_agent/application/conversation/service.py) · [回答测试模式](../topics/runtime.md#回答测试模式) |
 
@@ -32,9 +32,9 @@
 
 | 责任主体 | 拥有的事实或决定 | 直接消费者 |
 | --- | --- | --- |
-| MCP Server | 远端工具名、远端 Schema、调用返回和外部系统状态 | `infra/mcp.py`，以及按独立权限读取终态的评测器 |
+| MCP Server | 远端工具名、远端 Schema、调用返回和外部系统状态 | `plugins/mcp/client/infra/rpc.py`，以及按独立权限读取终态的评测器 |
 | 部署配置 | 稳定的 `server_id`、连接位置、凭据引用、运行隔离和显式工具映射。映射负责本地名、权限范围、副作用及结果契约。 | `AgentRuntime` 装配和能力盘点 |
-| 组合根 | 每个启用 Server 的客户端、连接生命周期和已装配工具 | `AgentRuntime`、Web 和 CLI 的退出入口 |
+| [客户端插件](../adr/0119-mcp-client.md) | 每个启用 Server 的客户端、连接生命周期和已装配工具 | `AgentRuntime`、Web 和 CLI 的退出入口 |
 | Conversation 与治理层 | 业务动作可见性、当前身份和资源范围下的准入、执行审计、用户结果核验 | 模型、执行网关和用户交付 |
 | 评测套件 | 上游任务版本、初始环境、用例输入、工具配置、评分及证据身份 | 评测运行器、评分器和既有证据归档 |
 
@@ -56,13 +56,17 @@ src/personal_agent/
   application/conversation/
     workspace_changes.py        冻结清单、保存决定与回执
   governance/                   评估部署规则、复核派发与审计
-  infra/mcp.py                  调整协议客户端和会话关闭
-  tools/mcp.py                  保留单工具映射与结果转换
-  orchestration/
-    mcp_bindings.py             新增按配置连接、发现和绑定的装配入口
-    workspace_changes.py       绑定工作区专用写入端口
-    service.py                  持有并关闭 MCP 连接资源
-    runtime.py                  消费已绑定的工具并注册
+  plugins/mcp/client/
+    plugin.py                   部署连接与预设贡献
+    source.py                   目录、租约、刷新和重连
+    tools.py                    工具映射、输入校验与受控调用
+    results.py                  结果校验与模型正文
+    loading.py                  按需加载和目录提示
+    infra/rpc.py                握手、分页发现与远端调用
+    infra/transport.py          HTTP 与 stdio
+  plugins/workspace/changes.py  绑定工作区专用写入端口
+  plugins/core/tools/results.py 按模型回执预算内联或外置正文
+  orchestration/providers.py    将部署资源绑定到容器
   adapters/
     web/context.py              服务退出时关闭资源
     cli/main.py                 CLI 退出时关闭资源
@@ -80,7 +84,7 @@ toolServer/Toolathlon/           独立上游 checkout 或评测容器来源
 | --- | --- |
 | 同协议新增 Server | 对应部署或用例的连接配置与映射 |
 | Server 新增写工具 | 对应工具映射、授权及副作用契约，增加有实际意义的结果和拒绝判据 |
-| 新增传输 | `infra/mcp.py` 与连接配置类型，按实际复杂度决定是否拆文件 |
+| 新增传输 | `plugins/mcp/client/infra/rpc.py` 与连接配置类型，按实际复杂度决定是否拆文件 |
 | 上游任务包或评分格式变化 | `evals/Toolathlon/` |
 | 新评测套件 | `evals/<suite>/`。已有两个实际消费者时可抽取共用进程与 HTTP 辅助，保留各自环境构造和评分 |
 
@@ -90,8 +94,8 @@ toolServer/Toolathlon/           独立上游 checkout 或评测容器来源
 
 ### 5.1 装配与关闭
 
-1. [AgentRuntime](../architecture/code-map.md#受信任模块装配) 从 Settings 读取唯一的 `MCPConfig`，创建资源栈并调用 `bind_mcp_tools`。先检查启用配置中的 Server 标识和映射键。只连接具有有效映射的启用 Server，连接资源一经取得即登记关闭。
-2. 每个服务握手、发现并校验目录。必需服务首轮失败会回收已取得的资源并停止装配，可选服务失败时先撤下其目录。Runtime 注册动态来源并检查名称冲突。
+1. [部署容器](../architecture/code-map.md#受信任模块装配) 调用[客户端插件](../../src/personal_agent/plugins/mcp/client/plugin.py)的 `open_sources`，按生效预设和 `Settings.mcp` 创建资源栈。先检查启用配置中的 Server 标识和映射键。只连接具有有效映射的启用 Server，连接资源一经取得即登记关闭。
+2. 每个服务握手、发现并校验目录。必需服务首轮失败会回收已取得的资源并停止装配，可选服务失败时先撤下其目录。工具插件注册各预设获准的动态来源并检查名称冲突。
 3. Web lifespan 和 CLI 命令共享 `AgentService.close()`。Web 在服务创建后、lifespan 接管前装配失败时，由创建方负责关闭。运维脚本和评测辅助按各自的 `AgentService` 构造点持有并释放资源。
 4. 连接按服务、部署配置和凭据隔离。目录变更时暂停该服务的新派发，发布校验通过的完整目录。进程退出或会话失效后以新客户端重新握手。关闭等待 stdio 子进程退出，未确认回收时停止同服务的后续启动。评测容器和账号由 Runner 回收。
 
@@ -99,7 +103,7 @@ toolServer/Toolathlon/           独立上游 checkout 或评测容器来源
 
 基线客户端只读取首页。正式 Web 入口接入双页只读 MCP 服务后，服务只收到首页请求，组合根在名称匹配处报 `does not expose tool 'lookup'`。以相同服务单独请求 `cursor: p2` 可读到 `lookup`。最早的责任边界是客户端丢弃续页游标。 [基线报告](../../.tmp/mcp-tool-pages-20261123/baseline-isolated/report.json)
 
-本工程启动发现沿用 DeepSeek Harness 先聚合后发布的顺序。HTTP 与 stdio 共用客户端的分页循环。客户端在同一连接上从首个 `tools/list` 读起，每次将返回的 `nextCursor` 原样传给下一次请求的 `params.cursor`。末页成功后，组合根按本地配置映射和注册工具。客户端沿用 TypeScript SDK 的 64 页上限及本工程逐请求超时。非列表的 `tools`、非字符串的续页游标、重复游标、第 64 页仍有续页、请求超时或远端错误都使发现失败，由现有资源栈关闭已建连接。重复游标按失败处理，因为本地装配要求完整目录。 [本工程客户端](../../src/personal_agent/infra/mcp.py) · [MCP 分页契约](https://modelcontextprotocol.io/specification/2024-11-05/server/utilities/pagination) · [DeepSeek 聚合后发布](https://github.com/deepseek-ai/deepseek-harness/blob/4b399c39a6d1479cd84ca591b4d7c88e24d38a96/packages/mcp/mcp-client/src/tools.ts#L144-L238) · [SDK 分页实现](https://github.com/modelcontextprotocol/typescript-sdk/blob/dd22ba25ddbe7cd8822e1fe9c738a974996a28f6/packages/client/src/client/client.ts#L1727-L1753)
+本工程启动发现沿用 DeepSeek Harness 先聚合后发布的顺序。HTTP 与 stdio 共用客户端的分页循环。客户端在同一连接上从首个 `tools/list` 读起，每次将返回的 `nextCursor` 原样传给下一次请求的 `params.cursor`。末页成功后，客户端插件按本地配置发布工具，工具插件按预设注册目录。客户端沿用 TypeScript SDK 的 64 页上限及本工程逐请求超时。非列表的 `tools`、非字符串的续页游标、重复游标、第 64 页仍有续页、请求超时或远端错误都使发现失败，由现有资源栈关闭已建连接。重复游标按失败处理，因为本地装配要求完整目录。 [本工程客户端](../../src/personal_agent/plugins/mcp/client/infra/rpc.py) · [MCP 分页契约](https://modelcontextprotocol.io/specification/2024-11-05/server/utilities/pagination) · [DeepSeek 聚合后发布](https://github.com/deepseek-ai/deepseek-harness/blob/4b399c39a6d1479cd84ca591b4d7c88e24d38a96/packages/mcp/mcp-client/src/tools.ts#L144-L238) · [SDK 分页实现](https://github.com/modelcontextprotocol/typescript-sdk/blob/dd22ba25ddbe7cd8822e1fe9c738a974996a28f6/packages/client/src/client/client.ts#L1727-L1753)
 
 验收经 Web 工具清单与执行接口完成。双页 HTTP、双页 stdio、空中间页、单页及接回健康服务后重启共 5 个场景成功注册并调用配置的 `lookup`，未配置的工具均未暴露。第二页协议错误、坏页、非法游标、重复游标、达到上限仍有续页、跨页重名及目录缺少配置工具共 7 个场景按预期拒绝启动，远端 `tools/call` 均为零。基线与目标均禁用工作区 `.env`，使用独立数据库和受控只读服务，每个场景运行一次。证据覆盖 Web 装配和 HTTP、stdio 协议链路。 [验收报告](../../.tmp/mcp-tool-pages-20261123/target-isolated/report.json)
 
@@ -380,7 +384,7 @@ V2 的独立真实协议与组合根探测中，旧客户端断线后拒绝继�
 
 V3 使用锁定 Toolathlon 镜像，在两个各自挂载单一样本目录的容器运行真实文件 Server。两个样本均成功读取自己的标记，越界读取与移动均被拒绝，原文件内容保持。对应报告为运行目录的 `filesystem-boundary/report.json`。该证据只覆盖服务端工作区隔离。升级后的专用镜像复验通过。两个样本的越界读写均被拒绝，同名目标的移动返回 `Destination already exists`，源和原目标内容保持。独立样本确认了列目录、创建目录、移动的参数和正常移动的文件终态。对应归档为 `.tmp/toolathlon-filesystem-upgrade-20261109-210601-534/acceptance.json`，以镜像摘要区分原镜像和升级镜像。V4 的产品写入授权和完整用户任务仍待验证。V5 与 V6 的比较目标或选定传输仍待触发。
 
-V4 准入探针使用 `d2dfc26` 和真实 Filesystem Server，向正式工具 API 提交未确认的高风险移动。Policy 返回 `require_confirmation`，ToolGateway 仍调用了通用 MCP 映射。文件 Server 返回 `EROFS`，样本保持原状。网关把待确认决定交给工具自行生成预览，而通用 MCP 工具直接派发且没有预览契约。正向可写样本停在 Command 与确认边界。原始证据在 MCP 工作树 `.tmp/toolathlon-arrange-v4-20261109-212931-726/approval/`。[网关策略处理](../../src/personal_agent/governance/gateway.py) · [MCP 映射](../../src/personal_agent/tools/mcp.py)
+V4 准入探针使用 `d2dfc26` 和真实 Filesystem Server，向正式工具 API 提交未确认的高风险移动。Policy 返回 `require_confirmation`，ToolGateway 仍调用了通用 MCP 映射。文件 Server 返回 `EROFS`，样本保持原状。网关把待确认决定交给工具自行生成预览，而通用 MCP 工具直接派发且没有预览契约。正向可写样本停在 Command 与确认边界。原始证据在 MCP 工作树 `.tmp/toolathlon-arrange-v4-20261109-212931-726/approval/`。[网关策略处理](../../src/personal_agent/governance/gateway.py) · [MCP 映射](../../src/personal_agent/plugins/mcp/client/tools.py)
 
 派发门禁修复已复验。相同探针在基线与修复版本上使用相同镜像、映射和请求。修复后的远端实收仅一次 `list_directory`，两次移动与拒绝域的建目录均为零次，三项拒绝的错误类型均为 `permission`，审计没有将自报确认记为已确认，工作区内容一致。基线、同脚本目标与最终带审计断言的复验分别为 `.tmp/gate-red-223556/`、`.tmp/gate-green-223756/`、`.tmp/gz-224428/`。真实 Time 对话继续通过，正式工具审计记录模型调用，答复为东京上午 10 点。知识删除 HTTP 回归确认无确认时返回 409，确认后取得原 Command 对应的 Receipt，重复确认返回同一 Receipt。报告分别为 `.tmp/gt-223900/` 和 `.tmp/gk-223948/`。
 

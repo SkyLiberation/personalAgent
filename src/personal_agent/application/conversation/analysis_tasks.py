@@ -118,9 +118,3 @@ def history_input_sources(
                 known_refs.add(item.resource.resource_ref)
     return (*inherited, *((HistoryNode(turn_id=trace.turn_id, kind="feedback", ordinal=index), item)
                           for index, item in enumerate(inputs)))
-
-
-def task_message_indices(trace: InteractionTrace, previous: Sequence[InteractionTrace]) -> tuple[int, ...]:
-    return tuple(index for turn in previous for index in (len(turn.messages) - 1, len(turn.messages))) + (
-        len(trace.messages) - 1,
-    )

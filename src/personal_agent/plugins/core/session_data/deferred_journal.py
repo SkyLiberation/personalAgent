@@ -37,7 +37,8 @@ from personal_agent.kernel.contracts.background import (
 )
 from personal_agent.kernel.contracts.scope import ExecutionScope, TurnId
 
-from .journal import SessionPersistence, validate_trace_change
+from .records import PluginRecord
+from .journal import TurnJournal, validate_trace_change
 
 
 @dataclass(slots=True)
@@ -51,6 +52,7 @@ class DeferredTurnTransaction:
     result_turn_open: Callable[[TurnId], bool] | None = None
     new_result: InteractionTrace | None = None
     goal_source: DeferredTurnTransaction | None = None
+    records: tuple[PluginRecord, ...] = ()
 
     @property
     def source(self) -> InteractionTrace | None:
@@ -290,8 +292,8 @@ class DeferredTurnTransaction:
 class DeferredConversationJournal:
     """Own task reservations, result delivery and settlement in the shared turn transaction."""
 
-    def __init__(self, persistence: SessionPersistence) -> None:
-        self._store = persistence
+    def __init__(self, journal: TurnJournal) -> None:
+        self._store = journal
 
     def get(self, turn_id: TurnId) -> InteractionTrace | None:
         return self._store.readonly.get(turn_id)
@@ -302,10 +304,13 @@ class DeferredConversationJournal:
                 or scope.principal != parent.principal or scope.task_id is not None):
             raise PermissionError("后台结果的任务绑定与会话作用域不一致")
 
-    def enqueue(self, notice: CompletionNotice) -> bool:
+    def enqueue(self, notice: CompletionNotice, *, record: PluginRecord | None = None) -> bool:
         """Accept an immutable receipt once, including receipts arriving after closure."""
         with self._store.turn(notice.parent.turn_id, write=True) as turn:
-            return turn.receive(notice)
+            accepted = turn.receive(notice)
+            if accepted and record is not None:
+                turn.records += (record,)
+            return accepted
 
     def pending_deliveries(self, parent: ParentTaskBinding, *,
                            consumer: TurnId | None = None) -> tuple[CompletionNotice, ...]:
@@ -472,7 +477,7 @@ class DeferredConversationJournal:
     def reserve_work(
         self, parent: ParentTaskBinding, *, work: DeferredWorkRef, limits: DeferredBudgetLimits,
         admit: Callable[[DeferredUsage, DeferredTurnState, DeferredBudgetLimits, DeferredReservation], bool],
-        child_ref: str | None = None, output_paths: tuple[str, ...] = (),
+        child_ref: str | None = None, output_paths: tuple[str, ...] = (), record: PluginRecord | None = None,
     ) -> bool:
         candidate = DeferredReservation(parent=parent, work=work,
                                         child_ref=child_ref, output_paths=output_paths)
@@ -493,6 +498,8 @@ class DeferredConversationJournal:
                     or (turn.workspace_writer is not None and any(
                         turn.workspace_writer(path) not in (None, child_ref) for path in output_paths))):
                 return False
+            if record is not None:
+                turn.records += (record,)
             turn.state = state.model_copy(update={"limits": limits, "reservations": (*state.reservations, candidate)})
             return True
 

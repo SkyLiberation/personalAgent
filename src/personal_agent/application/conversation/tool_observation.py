@@ -15,7 +15,7 @@ from personal_agent.kernel.contracts.resource import ResourceRef
 from personal_agent.kernel.contracts.tool_result import ToolResultView
 
 from .injected_context import InjectedContext
-from .mcp_loading import MCPLoadReceipt
+from personal_agent.kernel.contracts.mcp import MCPLoadReceipt
 from .skills import LOAD_SKILL_CAPABILITY, LoadedSkillIdentity, PublishedSkillScripts
 from .todo import TodoItemRef
 

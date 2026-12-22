@@ -34,7 +34,8 @@ from personal_agent.adapters.web.routes.conversation_errors import (
     conversation_failure_status_code,
 )
 from personal_agent.application.conversation.interaction_views import PlanReviewRequest
-from personal_agent.application.conversation.models import ConversationMessage
+from personal_agent.application.conversation.models import ConversationMessage, ConversationTurnDisposition
+from personal_agent.application.conversation.observation.session_observation import SessionIdle
 from personal_agent.application.conversation.session_inbox import (
     FollowupInput,
     SessionInputReceipt,
@@ -109,6 +110,13 @@ class EvalTurnRequest(FollowupInput):
     session_id: str
 
 
+class EvalSessionIdle(SessionIdle):
+    """An accepted benchmark prompt must have a root turn at settlement."""
+
+    turn_id: TurnId
+    disposition: ConversationTurnDisposition
+
+
 def inputs_path(session_id: str) -> str:
     return "/api/conversation/sessions/" + quote(session_id, safe="") + "/inputs"
 
@@ -118,6 +126,35 @@ def submit_input(base: str, session_id: str, body: FollowupInput | SteerInput, *
     return httpx.post(base + inputs_path(session_id),
         json=body.model_dump(mode="json", exclude={"session_id"}),
         headers={"Authorization": f"Bearer {api_key}"}, timeout=timeout)
+
+
+def submit_session_input(base: str, body: EvalTurnRequest, *, timeout: float, api_key: str) -> SessionInputReceipt:
+    """Submit one prompt for a session-tree run, including inputs initially queued."""
+    response = submit_input(base, body.session_id, body, timeout=timeout, api_key=api_key)
+    receipt = SessionInputReceipt.model_validate_json(response.raise_for_status().content)
+    if (receipt.session_id, receipt.client_request_id, receipt.mode) != (
+        body.session_id, body.client_request_id, body.mode,
+    ):
+        raise ValueError("输入回执与提交请求不匹配")
+    if receipt.state in {"withdrawn", "undelivered"}:
+        raise RuntimeError(receipt.reason or receipt.state)
+    return receipt
+
+
+def wait_for_session(base: str, receipt: SessionInputReceipt, *, timeout: float, api_key: str) -> EvalSessionIdle:
+    """Join the root and its managed work. A child delivery may start a later root turn."""
+    if timeout <= 0:
+        raise TimeoutError("会话等待超过期限")
+    path = "/api/conversation/sessions/" + quote(receipt.session_id, safe="") + "/wait"
+    # The server owns the wait deadline. Allow its final response to reach the client.
+    response = httpx.post(base + path, headers={"Authorization": f"Bearer {api_key}"},
+                          params={"timeout_seconds": timeout}, timeout=timeout + 15)
+    if response.status_code == 408:
+        raise TimeoutError("会话等待超过期限")
+    idle = EvalSessionIdle.model_validate_json(response.raise_for_status().content)
+    if idle.session_id != receipt.session_id or idle.disposition == "waiting_results":
+        raise ValueError("会话空闲回执缺少本题已收尾的根轮次")
+    return idle
 
 
 def observation_frames(base: str, session_id: str, *, deadline: float, api_key: str) -> Iterator[dict]:

@@ -6,14 +6,18 @@ from dataclasses import dataclass
 
 from personal_agent.application.conversation.errors import ConversationOperationConflict
 from personal_agent.application.conversation.models import InteractionTrace
-from personal_agent.plugins.core.session_data.commits import Change, TurnChange
 from personal_agent.application.conversation.observation.visible_messages import (
-    MessageSlot, VisibleMessage, VisibleMessageSource, visible_message_drafts,
+    MessageSlot,
+    VisibleMessage,
+    VisibleMessageSource,
+    visible_message_drafts,
 )
 from personal_agent.kernel.contracts.scope import TurnId
-
-from .sqlite_session_inbox import scope_key
-
+from personal_agent.plugins.core.session_data.commits import (
+    Change,
+    TurnChange,
+    scope_key,
+)
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS session_turn_message (

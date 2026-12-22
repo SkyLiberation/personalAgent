@@ -18,7 +18,7 @@ from starlette.routing import Route
 from tau2.environment.toolkit import ToolType
 from tau2.domains.telecom.utils import TELECOM_TECH_SUPPORT_POLICY_MANUAL_PATH
 
-from personal_agent.infra.mcp import MCPJsonRpcClient, MCPToolReportedError
+from personal_agent.plugins.mcp.client.infra.rpc import MCPJsonRpcClient, MCPToolReportedError
 from personal_agent.kernel.config_models import MCPServerConfig, MCPToolConfig
 
 from .bridge import SessionAgent

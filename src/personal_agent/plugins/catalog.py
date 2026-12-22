@@ -3,12 +3,10 @@
 from personal_agent.application.conversation.budget_plugin import (
     BudgetConfig,
 )
-from personal_agent.application.conversation.deferred_controls import MemberPolicy
 from personal_agent.application.conversation.history_tool_pruning import (
     PruningConfig,
     ToolResultPruner,
 )
-from personal_agent.application.conversation.mcp_loading import MCPToolLoading
 from personal_agent.application.conversation.skills import SkillProvider
 from personal_agent.application.conversation.tool_result_spill import spill_policy
 from personal_agent.governance.default_tool_policies import (
@@ -59,19 +57,23 @@ from personal_agent.plugins.session.session_projection.plugin import (
     PLUGIN as session_projection_plugin,
 )
 from personal_agent.plugins.session.sqlite_persistence import sqlite_persistence
-from personal_agent.plugins.subagent.communication import (
-    PeerChannel,
-    communication_tools,
-    member_access,
-    peer_channel,
+from personal_agent.plugins.subagent.agent_team.plugin import PLUGIN as team_plugin
+from personal_agent.plugins.subagent.agent_team.plugin import TOOLS as team_tools_plugin
+from personal_agent.plugins.subagent.dynamic_role.plugin import PLUGIN as role_plugin
+from personal_agent.plugins.subagent.gpt_researcher.plugin import (
+    PLUGIN as researcher_plugin,
 )
-from personal_agent.plugins.subagent.delegation import (
-    child_sessions,
-    delegation,
-    delegation_tools,
+from personal_agent.plugins.subagent.subagent.plugin import PLUGIN as subagent_plugin
+from personal_agent.plugins.subagent.subagent_external.plugin import (
+    PLUGIN as external_plugin,
 )
-from personal_agent.plugins.subagent.dynamic_role import dynamic_role
-from personal_agent.plugins.subagent.team import agent_team, team_policy, team_tools
+from personal_agent.plugins.subagent.subagent_spawn.plugin import PLUGIN as spawn_plugin
+from personal_agent.plugins.subagent.tool_subagent.plugin import (
+    PLUGIN as delegation_plugin,
+)
+from personal_agent.plugins.subagent.tool_subagent_control.plugin import (
+    PLUGIN as communication_plugin,
+)
 from personal_agent.plugins.workspace.changes import workspace_changes, workspace_tools
 from personal_agent.plugins.workspace.content import (
     FileToolsConfig,
@@ -83,10 +85,9 @@ from personal_agent.plugins.workspace.content import (
 )
 
 from .context.history import history
-from .execution.mcp import mcp_tools
 from .interaction.budget import budget
 from .interaction.goal import goal_commands, goal_tools
-from .subagent.gpt_researcher import gpt_researcher
+from .mcp.client.plugin import PLUGIN as mcp_plugin
 
 CORE = {
     "agent": agent_plugin,
@@ -132,13 +133,14 @@ EXTENSIONS = {
     "plan-mode": Plugin(plan_mode),
     "tool-ask-user": Plugin(ask_user),
     "tool-restrict-execution": Plugin(restrictions),
-    "dynamic-role": Plugin(dynamic_role, requires=("delegation",)),
-    "delegation": Plugin(
-        delegation_tools, host_services=(child_sessions, delegation), collects=(PeerChannel, MemberPolicy),
-    ),
-    "agent-communication": Plugin(communication_tools, host_services=(member_access,), services=(peer_channel,)),
-    "agent-team": Plugin(host_services=(agent_team,)),
-    "tool-agent-team": Plugin(team_tools, services=(team_policy,)),
-    "gpt-researcher": Plugin(host_services=(gpt_researcher,)),
-    "mcp": Plugin(mcp_tools, services=(MCPToolLoading,)),
+    "subagent": subagent_plugin,
+    "subagent-spawn": spawn_plugin,
+    "subagent-external": external_plugin,
+    "dynamic-role": role_plugin,
+    "delegation": delegation_plugin,
+    "agent-communication": communication_plugin,
+    "agent-team": team_plugin,
+    "tool-agent-team": team_tools_plugin,
+    "gpt-researcher": researcher_plugin,
+    "mcp": mcp_plugin,
 }

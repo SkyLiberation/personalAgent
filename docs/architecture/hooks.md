@@ -133,16 +133,18 @@ with registry.subscribe(principal, session_id, handle, listener=report) as poll:
 
 未提供 `StateSchema` 时只在当前读取器保留进度。提供后，[读取器](../../src/personal_agent/plugins/session/session_projection/replay.py)在成功追平后保存检查点，重开按键恢复，补读后续提交。状态结构或含义、转换规则改变时须提升版本。临时定义用 `with registry.register(definition) as handle`，不能声明持久缓存。故障处理见 [ADR 0111](../adr/0111-projection-recovery.md)。
 
-[内置投影](../../src/personal_agent/plugins/session/session_projection/commit_views.py)还支持只计算一页提交的变化。观察增量选择每轮和每个输入的最后引用，并保留首次出现顺序。生命周期页保留每轮各个影响事件的修订。两者在 SQLite 原读事务内完成选择和取数。订阅回调在读事务结束后执行。审批、工具执行和输入领取只认各自的原始记录。
+[Agent](../../src/personal_agent/plugins/core/agent/projections.py)按轮次保留最后一次提交的引用，另为生命周期保留每个有效修订。[主循环](../../src/personal_agent/plugins/core/agent_loop/projections.py)读取输入、规划选择和目标引用。[会话存储](../../src/personal_agent/plugins/core/session_store/projections.py)读取沙箱选择。审批、工具执行和输入领取各自回查原始记录。
+
+[完整快照与分页](../../src/personal_agent/plugins/session/session_projection/replay.py)都由存储端在同一读事务内提供提交和原件。完整快照按键恢复到固定上限。观察增量从空状态计算本页，每轮和每个输入只返回最后引用，保留首次出现顺序。游标超过当前上限时返回重置快照。发现提交缺口时拒绝恢复，避免用最新轮次掩盖中间丢失的修订。
 
 ### 观察读取与恢复
 
 1. [`AgentRuntime.project_session()`](../../src/personal_agent/orchestration/runtime.py)在进入和每次轮询时鉴权，只读主体的 Web 根会话。退出释放消费者与位置，关闭后拒绝轮询。`observe_live` 和 `project_session` 均可用 `EventSelection` 对会话、轮次和事件名取交集，不能扩大权限。
 2. [SQLite 读取实现](../../src/personal_agent/infra/storage/sqlite_session_observation.py)通过 `LifecycleSource` 提供会话最新提交序号和分页结果。它与 Web 观察共用 [`SessionCommit` 和 `TurnChange`](../../src/personal_agent/plugins/core/session_data/commits.py)。每页在同一读事务中筛选影响生命周期的引用，按提交顺序读取相应修订。读事务结束后才调用观察者。一个观察者抛错会被记录，其余观察者继续消费。读取某个会话失败时，读者处理其余会话后汇总错误。
 3. [轮次活动事实](../../src/personal_agent/application/conversation/observation/activity.py)优先采用最终消息的状态。没有最终消息且没有待处理交互时，未应用的工作区回执或后台等待关闭也可形成限制结果。等待答复、审阅、审批或后台结果期间保留轮次位置。后台状态可在轮次修订号不变时结束，读者仍按会话提交序号处理。
-4. 读者保存每个会话已读的提交序号、已结束的最大轮次号及尚未结束的轮次位置。提交序号不连续时从当前时间线重建，跳过已处理的终态。终态后释放单轮位置。新读者从头读取，跨进程去重由消费者负责。观察者异常不会触发单独重投。
+4. 读者保存每个会话已读的提交序号、已结束的最大轮次号及尚未结束的轮次位置。读取遇到提交缺口时报告冲突，保留已消费位置。终态后释放单轮位置。新读者从头读取，跨进程去重由消费者负责。观察者异常不会触发单独重投。
 
-[session-projection 插件](../../src/personal_agent/plugins/session/session_projection/plugin.py)为观察帧和任务结果提供同源的游标与轮次投影，生命周期读取器按订阅独立推进。Web 的[提交提示](../../src/personal_agent/infra/storage/sqlite_session_observation.py)只唤醒等待读取的订阅者，提示本身不携带状态。[页面观察路由](../../src/personal_agent/adapters/web/routes/conversation.py)先订阅再读，按签名游标获取 `snapshot` 或 `changes`。提示丢失时，路由会在超时后再查。评测读取端直接轮询提交索引，二者独立推进。
+[Web 装配](../../src/personal_agent/orchestration/session_views.py)为观察帧和任务结果绑定同源游标和轮次展示逻辑。[Agent 的生命周期读取器](../../src/personal_agent/plugins/core/agent/plugin.py)按订阅独立推进。Web 的[提交提示](../../src/personal_agent/infra/storage/sqlite_session_observation.py)只唤醒等待读取的订阅者，提示本身不携带状态。[页面观察路由](../../src/personal_agent/adapters/web/routes/conversation.py)先订阅再读，按签名游标获取 `snapshot` 或 `changes`。提示丢失时，路由会在超时后再查。评测读取端直接轮询提交索引，二者独立推进。
 
 ### 决策准备与终答前检查
 
@@ -178,14 +180,14 @@ with registry.subscribe(principal, session_id, handle, listener=report) as poll:
 
 ## 模型请求准备与历史压缩
 
-[`ConversationContextHooks`](../../src/personal_agent/application/conversation/request_hooks.py) 的 `plugins` 提供请求准备和窗口恢复实现。`read_history` 与 `validate_history_resource` 是独立字段。[`AgentEvents`](../../src/personal_agent/plugins/core/agent/events.py) 把 `plugins` 中的实现注册到 Pluggy，两个请求阶段各取首个非空结果。
+[`ConversationContextHooks`](../../src/personal_agent/application/conversation/request_hooks.py) 的 `plugins` 提供请求准备和窗口恢复实现。`project_summary` 与 `validate_history_resource` 是独立字段。[`AgentEvents`](../../src/personal_agent/plugins/core/agent/events.py) 把 `plugins` 中的实现注册到 Pluggy，两个请求阶段各取首个非空结果。
 
 [预设贡献](../../src/personal_agent/orchestration/plugin_api.py)在启用 [`history`](../../src/personal_agent/plugins/context/history.py) 且有固定模型时提供唯一的上下文工厂。[循环插件](../../src/personal_agent/plugins/core/agent_loop/plugin.py)分别为主驱动和每次本地子激活调用 [`bind_history_context()`](../../src/personal_agent/application/conversation/history_compaction.py)，把下列操作绑定到该驱动的压缩器。只有同预设提供 [`compaction-tool-result-pruner`](../../src/personal_agent/application/conversation/history_tool_pruning.py) 时才先尝试裁剪。未提供工厂时使用默认历史读取和普通请求构造。子驱动不取得主服务。[装配依据](../adr/0101-agent-context.md)
 
 | 操作 | 调用与失败边界 |
 | --- | --- |
 | `prepare_decision` | 登记新请求前测量容量，必要时验证裁剪或摘要候选。没有插件返回投影时，直接构造并测量请求 |
-| `read_history` | 读取有效消息、工具交换和附加上下文，默认使用 `read_loop_history` |
+| `project_summary` | 仅在摘要生效时校验原件并返回保留的输入和恢复提示。普通请求、容量预览与超窗恢复统一使用[会话消息视图](../adr/0123-session-surface.md)与 `project_loop_history` |
 | `validate_history_resource` | 压缩器校验历史原件引用。未配置时该回调为 `None` |
 | `recover_overflow` | [步骤准备器](../../src/personal_agent/plugins/core/agent_loop/requests.py)在服务方明确拒绝超窗后尝试缩减输入。替换请求须保留本步工具声明。没有可用投影时保留原失败，已替换的调用不能再次替换 |
 

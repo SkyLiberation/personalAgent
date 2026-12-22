@@ -12,7 +12,7 @@ from personal_agent.application.conversation.models import (
     InteractionTrace,
 )
 from personal_agent.application.conversation.session_inbox import submitted_turn_id
-from personal_agent.application.delegation import ChildActivation
+from personal_agent.plugins.subagent.subagent.contracts import ChildActivation
 from personal_agent.kernel.config_models import DeferredWorkConfig
 from personal_agent.kernel.contracts.derivation import canonical_digest
 from personal_agent.kernel.contracts.tool import ToolDefinition

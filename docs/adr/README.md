@@ -36,6 +36,12 @@
 - [ADR 0115　统一会话驱动与步骤准入](0115-loop-scheduling.md)
 - [ADR 0116　工具预设、按名解析和派发绑定](0116-tool-dispatch.md)
 - [ADR 0117　统一模型生成与单次传输](0117-llm-generation.md)
+- [ADR 0118　会话提交格式与业务事务](0118-session-transactions.md)
+- [ADR 0119　MCP 客户端插件与模型回执](0119-mcp-client.md)
+- [ADR 0120　工具声明与系统指令分工](0120-tool-declarations.md)
+- [ADR 0121　业务插件拥有会话投影](0121-projection-owners.md)
+- [ADR 0122　子会话的身份、调度与控制](0122-subagent-runtime.md)
+- [ADR 0123　会话的模型消息视图](0123-session-surface.md)
 
 ## 身份、授权与审计
 

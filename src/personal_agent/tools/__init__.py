@@ -14,10 +14,7 @@ from personal_agent.tools.base import (
 from personal_agent.tools.write_artifact import build_write_artifact_tool
 from personal_agent.tools.retrieval_experiment import build_retrieval_experiment_tool
 from personal_agent.tools.bash import build_bash_tool
-from personal_agent.tools.mcp_capability import (
-    capability_from_tool,
-    mcp_capability_from_tool,
-)
+from personal_agent.tools.capability import capability_from_tool
 from personal_agent.tools.web_search import build_web_search_tool
 from personal_agent.tools.web_read import build_web_read_tool
 
@@ -28,7 +25,6 @@ __all__ = [
     "build_retrieval_experiment_tool",
     "build_bash_tool",
     "capability_from_tool",
-    "mcp_capability_from_tool",
     "build_web_search_tool",
     "build_web_read_tool",
     "governance_extras",

@@ -5,10 +5,6 @@ from dataclasses import dataclass
 
 from personal_agent.application.conversation.answer_results import DirectAnswerResult
 from personal_agent.application.conversation.errors import ConversationOperationConflict
-from personal_agent.application.conversation.model_actions import (
-    build_model_action_definitions,
-    project_test_mode_tools,
-)
 from personal_agent.application.conversation.models import (
     ActionObservation,
     DecisionFeedback,
@@ -27,6 +23,7 @@ from personal_agent.plugins.core.session_data.journal import ReadonlySessionData
 
 from .admission import turn_allows_tool
 from .durable_tools import DurableTools
+from .requests import build_model_action_definitions, project_test_mode_tools
 from .step import ToolStep, ToolStepHandlers
 
 BatchGuard = Callable[[tuple[ToolCallProposal, ...]], tuple[DecisionFeedback, ...]]

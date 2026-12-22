@@ -12,6 +12,8 @@ ClawArena-Team 用同一条命令运行一个或全部场景。默认配对运�
 
 LongDS、Toolathlon 及后续采集 Conversation 用户结果的评测复用 [conversation_http.py](../../evals/conversation_http.py) 启动正式 HTTP 应用、检查就绪并提交对话。各数据集入口保留自己的题目、材料、工具环境和评分，不维护第二套产品对话执行链。
 
+[MS-Eval](../../evals/MS-Eval/README.md#ms-24-会话事件等待) 和 [CooperBench](../../evals/CooperBench/README.md) 需要等待整棵会话树收尾。两者共用 `submit_session_input` 校验输入回执，再由 `wait_for_session` 调用一次根会话的 `POST /wait`。服务端依据[会话提交事件和空闲条件](../adr/0068-web-session-observation.md#会话空闲等待)返回最后一轮及答复。等待超时由各数据集按各自评分契约处理。需要跟随指定轮次或中途交互的评测继续使用会话观察流。
+
 [Marathon 运行入口](../../evals/marathon/README.md)复用该流程执行 212 轮公开用例，并使用相同资料和工具镜像执行 DeepSeek Harness 对照。
 
 [Skill-Use-Bench 运行入口](../../evals/Skill-Use-Bench/README.md)并行执行 `SF03_t1_merge_unordered`，保留两边的原生调用、交付件、上游评分和逐页校验结果。

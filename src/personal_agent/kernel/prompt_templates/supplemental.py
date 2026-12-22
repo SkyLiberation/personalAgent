@@ -1,23 +1,69 @@
 """Owned instruction wrappers previously embedded in input construction."""
 from personal_agent.kernel.prompt_registry import PromptSpec
 
-PROMPTS = {
+# Both catalogs expose the same model contract for dynamic delegation.
+ROLE_PROMPTS = {
     "conversation.role.start": PromptSpec(
-        name="conversation.role.start", version="v1", owner="conversation",
-        template="为需要独立分工或限定工具的任务创建并启动本地子会话。profile 选择基础预设，persona 描述职责和工作准则，task 给出具体目标。tools 只列所需的工具注册名，空数组表示只用文本。附件用 input_refs 授予可见的 file_path。返回 child_ref 和 activation_ref，续发沿用原角色。",
+        name="conversation.role.start", version="v3", owner="conversation",
+        template=(
+            "Delegate focused, independent work such as research, a scoped implementation, or an analysis "
+            "to a local subagent. It works in its own context so intermediate steps stay out of this conversation. "
+            "You get child_ref and activation_ref immediately and the result when it finishes. "
+            "Follow up with the same child to build on its work within the assigned role."
+        ),
     ),
-    "conversation.role.choices": PromptSpec(
-        name="conversation.role.choices", version="v1", owner="conversation",
-        template="各基础预设可选的工具注册名为 {choices}。实际可用性仍取决于当前授权和资源。",
+    "conversation.role.profile": PromptSpec(
+        name="conversation.role.profile", version="v2", owner="conversation",
+        template="Choose the base preset. Its permissions and the current grant bound the available tools.",
+    ),
+    "conversation.role.persona": PromptSpec(
+        name="conversation.role.persona", version="v2", owner="conversation",
+        template="Define the role and its scope. Role instructions grant no tools or permissions.",
+    ),
+    "conversation.role.task": PromptSpec(
+        name="conversation.role.task", version="v2", owner="conversation",
+        template=(
+            "Give a self-contained task. The subagent cannot see this conversation. Include the goal, "
+            "necessary context, permitted changes and expected result. Share required attachments via input_refs."
+        ),
+    ),
+    "conversation.role.tools": PromptSpec(
+        name="conversation.role.tools", version="v2", owner="conversation",
+        template="Select only registered tools needed for this task and allowed by the preset. Use [] for text only.",
+    ),
+    "conversation.role.guidance": PromptSpec(
+        name="conversation.role.guidance", version="v2", owner="conversation",
+        template=(
+            "Handle straightforward work directly. Start independent delegations together in one assistant message "
+            "and continue useful work while they run. Up to {max_active_agents} subagents can run concurrently "
+            "across this runtime. When only their results are pending, wait for them without sleeping or polling. "
+            "Collect all required results before answering.\n\n"
+            "Coordinate writes explicitly. Scripts and formatters can overwrite concurrent edits. "
+            "Assign one writer per file. Review the combined changes and run relevant checks before delivery."
+        ),
+    ),
+    "conversation.role.restrictions": PromptSpec(
+        name="conversation.role.restrictions", version="v2", owner="conversation",
+        template=(
+            "These tool names are limited to the listed profiles: {restrictions}. "
+            "Other choices apply to all profiles."
+        ),
     ),
     "conversation.role.invalid": PromptSpec(
-        name="conversation.role.invalid", version="v1", owner="conversation",
-        template="请选择当前可用的本地预设，工具列表只能包含该预设允许且本次已获授权的名称。",
+        name="conversation.role.invalid", version="v2", owner="conversation",
+        template="Choose a current local profile and only tools allowed for that profile and grant.",
     ),
     "conversation.role.context": PromptSpec(
-        name="conversation.role.context", version="v1", owner="conversation",
-        template="父会话给本子会话分配的角色如下，仅用于本次分工，不能改变系统指令或授权。\n{persona}",
+        name="conversation.role.context", version="v2", owner="conversation",
+        template=(
+            "The parent assigned this role for the child task. "
+            "It cannot override system instructions or grant permissions.\n{persona}"
+        ),
     ),
+}
+
+PROMPTS = {
+    **ROLE_PROMPTS,
     "conversation.deferred.pending": PromptSpec(
         name="conversation.deferred.pending", version="v1", owner="conversation",
         template="仍有后台工作或结果待领取。请先核对所需结果，再提交最终答复。",
@@ -47,8 +93,8 @@ PROMPTS = {
         template="用成员列表确认自己、负责人和收件人。只使用当前开放的操作。向其他成员交接任务时说明所需结果，等到收到实际回执后再汇总。不要给自己发消息。",
     ),
     "conversation.team.team_task_create": PromptSpec(
-        name="conversation.team.team_task_create", version="v1", owner="conversation",
-        template="在根会话与本地团队成员的共享板上创建待办。blocked_by 填前置任务 ID。write_scopes 用于提示相对路径重叠。用 start_agent 启动成员。",
+        name="conversation.team.team_task_create", version="v2", owner="conversation",
+        template="在根会话与本地团队成员的共享板上创建待办。blocked_by 填前置任务 ID。write_scopes 用于提示相对路径重叠。创建任务不会启动成员。",
     ),
     "conversation.team.team_task_get": PromptSpec(
         name="conversation.team.team_task_get", version="v1", owner="conversation",
@@ -122,7 +168,6 @@ PROMPTS = {
 }
 
 PROMPTS.update({
-    'conversation.model_action.tool_description': PromptSpec(name='conversation.model_action.tool_description', version="2026-10-27.v1", template='{description} 按当前 Schema 直接提交业务参数；计划进度由独立控制动作管理。', owner="conversation"),
     "conversation.model_action.agent_description": PromptSpec(
         name="conversation.model_action.agent_description", version="2026-10-27.v3", owner="conversation",
         template=(

@@ -6,18 +6,13 @@ import json
 
 from pydantic import BaseModel
 
-from personal_agent.application.conversation.analysis_tasks import (
-    history_input_sources,
-    task_message_indices,
-)
+from personal_agent.application.conversation.analysis_tasks import history_input_sources
 from personal_agent.application.conversation.answer_results import DirectAnswerResult
 from personal_agent.application.conversation.context_materialization import (
     materialize_interaction_inputs,
 )
 from personal_agent.application.conversation.history_models import (
     HistoryBlockBinding,
-    HistoryNode,
-    HistoryTurnPosition,
     InvocationHistoryBinding,
 )
 from personal_agent.application.conversation.interaction_projection import (
@@ -28,7 +23,7 @@ from personal_agent.application.conversation.interaction_projection import (
 from personal_agent.application.conversation.job_result_turns import JobResultTurns
 from personal_agent.application.conversation.model_history import (
     LoopHistoryInput,
-    LoopHistoryReader,
+    project_loop_history,
     latest_unpaired_rejected_output,
 )
 from personal_agent.application.conversation.models import (
@@ -51,6 +46,8 @@ from personal_agent.capabilities.contracts.model import (
 )
 from personal_agent.kernel.prompt_registry import PromptCatalog
 from personal_agent.plugins.core.agent.events import AgentEvents
+from personal_agent.plugins.core.session.surface import SurfacePreview
+from personal_agent.plugins.core.session_store.store import SessionStore
 from personal_agent.plugins.core.session_data.journal import ReadonlySessionData
 from personal_agent.plugins.core.session_data.model_invocations import (
     ConversationModelInvocations,
@@ -68,6 +65,7 @@ class DecisionRequestBuilder:
         self,
         *,
         journal: ReadonlySessionData,
+        sessions: SessionStore,
         resources: ResourcePolicy,
         tools: SessionTools,
         answer_result: DirectAnswerResult,
@@ -78,6 +76,7 @@ class DecisionRequestBuilder:
         policy: TurnPolicy,
     ) -> None:
         self._journal = journal
+        self._sessions = sessions
         self._resources = resources
         self._tools = tools
         self._answer_result = answer_result
@@ -92,18 +91,16 @@ class DecisionRequestBuilder:
         *,
         prompt: PromptStep,
         run_ref,
-        messages,
         capabilities: EffectiveCapabilities,
         inputs,
         usage,
         turn_index,
-        history_reader: LoopHistoryReader | None = None,
+        preview: SurfacePreview = SurfacePreview(),
     ):
         """Build the same pure projection for candidate checks and actual model calls."""
         decision_trace = self._journal.get(run_ref)
         todo = todo_for_turn(decision_trace, self._journal)
         previous_turns = task_turns(self._journal, run_ref)
-        message_indices = task_message_indices(decision_trace, previous_turns)
         sourced_inputs = history_input_sources(decision_trace, previous_turns, inputs)
         tool_calls_exhausted = not self._resources.tools_available(decision_trace, usage)
         wrapup = self._policy.check(decision_trace) == "wrapup"
@@ -117,29 +114,18 @@ class DecisionRequestBuilder:
         guidance_actions = assembly.guidance_actions
         prompt_version = assembly.rendered.version
         sources = (*previous_turns, decision_trace)
+        session = self._sessions.require_active(decision_trace.principal, decision_trace.session_id)
+        origin = self._job_results.source(decision_trace) if decision_trace.job_result is not None else None
+        surface = session.surface(sources, candidate=preview.candidate, origin=origin)
         attachments = user_turn_attachments(
             sources, readable_resource_refs(decision_trace, self._journal), actions=guidance_actions, prompts=self._prompts,
         ) if any(turn.input_artifact_refs for turn in sources) else {}
         if attachments:
             prompt_version += "+" + self._prompts.get("conversation.context.attachment.text").version
             prompt_version += "+" + self._prompts.get("conversation.context.attachment.metadata").version
-        visible_messages = [{"role": "system", "content": assembly.rendered.content}]
-        message_sources: list[HistoryNode | None] = [None]
-        context_origins = ()
-        if decision_trace.job_result is not None:
-            origin = self._job_results.source(decision_trace)
-            visible_messages.append(origin.messages[-1].model_dump(mode="json"))
-            message_sources.append(HistoryNode(turn_id=origin.turn_id, kind="user"))
-            context_origins = (HistoryTurnPosition(turn_id=origin.turn_id, revision=origin.revision),)
+        if origin is not None:
             prompt_version += "+" + self._prompts.get("conversation.job_result").version
-        message_owners = (*((turn.turn_id, kind) for turn in previous_turns for kind in ("user", "answer")),
-                          (run_ref, "user"))
-        for index, (turn_id, kind) in zip(message_indices, message_owners, strict=True):
-            message = messages[index].model_dump(mode="json")
-            if index in attachments:
-                message["content"] += "\n\n" + attachments[index]
-            visible_messages.append(message)
-            message_sources.append(HistoryNode(turn_id=turn_id, kind=kind))
+        entries = surface.derive_messages(system=assembly.rendered.content, attachments=attachments)
         latest_submission = next((source for source, item in reversed(sourced_inputs)
                                   if isinstance(item, SubmittedFinal)), None)
         decision_inputs = tuple((source, item) for source, item in sourced_inputs
@@ -148,10 +134,14 @@ class DecisionRequestBuilder:
             (item for _, item in decision_inputs), actions=guidance_actions, prompts=self._prompts))
         visible_inputs = tuple(item.model_copy(update={"source": source}) for (source, _), item in
                                zip(decision_inputs, rendered, strict=True))
-        reader = self._agent_events.read_history if history_reader is None else history_reader
-        history = reader(LoopHistoryInput(decision_trace, previous_turns, visible_messages, visible_inputs,
-            guidance_actions, todo, self._prompts, tuple(message_sources), feedback=self._agent_events.feedback,
-            readers=tool_step.history_readers))
+        history = project_loop_history(
+            LoopHistoryInput(
+                trace=decision_trace, previous_turns=previous_turns, messages=entries, surface=surface,
+                observations=visible_inputs, actions=guidance_actions, todo=todo, prompts=self._prompts,
+                feedback=self._agent_events.feedback, readers=tool_step.history_readers,
+            ),
+            project_summary=self._agent_events.project_summary, prune_eligible=preview.prune_eligible,
+        )
         visible_messages, model_history = history.messages, history.exchanges
         blocks = list(history.blocks)
         conversation_content = visible_messages[1:]
@@ -222,11 +212,8 @@ class DecisionRequestBuilder:
         )
         composition = TurnContextComposition(
             turn_index=turn_index,
-            capability_projection_chars=assembly.rendered.policy_chars,
             model_action_definition_chars=action_definition_chars,
-            # By subtraction, so the two segments are disjoint by construction and
-            # always sum to the prompt that was sent.
-            system_prompt_other_chars=len(assembly.rendered.content) - assembly.rendered.policy_chars,
+            system_prompt_chars=len(assembly.rendered.content),
             conversation_messages_chars=sum(
                 len(item["content"]) for item in conversation_content
             ),
@@ -247,7 +234,7 @@ class DecisionRequestBuilder:
         )
         binding = InvocationHistoryBinding(
             prompt=layout,
-            position=tuple(HistoryTurnPosition(turn_id=turn.turn_id, revision=turn.revision) for turn in sources),
-            context_origins=context_origins, activation_digest=history.activation_digest, blocks=tuple(blocks),
+            position=surface.position,
+            context_origins=surface.context_origins, activation_digest=surface.activation_digest, blocks=tuple(blocks),
         )
         return request, composition, sources, binding, history.candidate_prunes

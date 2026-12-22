@@ -149,20 +149,20 @@ class InvocationHistory:
         return None
 
     def _project(self, history, node, search, options, load) -> InvocationHistoryView:
-        fold = history.fold
+        surface = history.surface
         replaced = defaultdict(list)
         referenced = defaultdict(list)
-        for before, after in fold.replaced_by.items():
+        for before, after in surface.replaced_by.items():
             replaced[after].append(before)
-        for after, sources in fold.source_refs.items():
+        for after, sources in surface.source_refs.items():
             for before in sources:
                 referenced[before].append(after)
         selected = deque(item for row in history.parts for item in row.sources)
         allowed = set(selected)
         while selected:
             item = selected.popleft()
-            neighbors = (*replaced[item], *referenced[item], *fold.source_refs.get(item, ()))
-            if newer := fold.replaced_by.get(item):
+            neighbors = (*replaced[item], *referenced[item], *surface.source_refs.get(item, ()))
+            if newer := surface.replaced_by.get(item):
                 neighbors = (*neighbors, newer)
             for nearby in neighbors:
                 if nearby not in allowed:
@@ -170,18 +170,18 @@ class InvocationHistory:
                     selected.append(nearby)
 
         nodes = {item.id: HistoryNodeView(id=item.id, turn_id=item.turn_id, kind=item.kind, step_no=item.step_no,
-            call_id=item.call_id, active=fold.active(item)) for item in fold.nodes.values() if item in allowed}
+            call_id=item.call_id, active=surface.active(item)) for item in surface.by_id.values() if item in allowed}
         relation = None
         if node is not None:
             if node not in nodes:
                 raise ConversationOperationNotFound("历史来源不存在")
-            item = fold.nodes[node]
+            item = surface.by_id[node]
             chain = []
             next_node = item
-            while (next_node := fold.replaced_by.get(next_node)) is not None:
+            while (next_node := surface.replaced_by.get(next_node)) is not None:
                 chain.append(next_node.id)
             relation = HistoryRelation(node=nodes[node], chain=tuple(chain), replaced_by=chain[0] if chain else None,
-                replaces=tuple(ref.id for ref in replaced[item]), source_refs=tuple(ref.id for ref in fold.source_refs.get(item, ())),
+                replaces=tuple(ref.id for ref in replaced[item]), source_refs=tuple(ref.id for ref in surface.source_refs.get(item, ())),
                 referenced_by=tuple(ref.id for ref in referenced[item]), excerpt=self._node_excerpt(item, history.branch, load))
 
         blocks = []

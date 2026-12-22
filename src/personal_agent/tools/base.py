@@ -216,15 +216,14 @@ def tool_definition(
             return ToolArtifact.model_validate(artifact)
         return tool_failure(str(getattr(message, "content", prompts.render("tools.execution_failed"))))
 
-    mcp = extras.get("mcp")
     return ToolDefinition(
         approval_visible_arguments=extras.get("approval_visible_arguments"),
         name=name, description=description, input_schema=schema, governance=governance,
         binding=identity, validate_arguments=validate, execute=execute, group=declared_group,
         strict=strict, model_integer_string_fields=integer_fields, result_contract=result_contract,
-        aliases=aliases, tool_loading=extras.get("mcp_tool_loading"),
+        aliases=aliases, tool_loading=extras.get("tool_loading"),
         conversation_only=extras.get("conversation_only", False),
-        resource_locator_arg=getattr(mcp, "resource_locator_arg", None),
+        resource_locator_arg=extras.get("resource_locator_arg"),
     )
 
 

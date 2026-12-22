@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from contextlib import closing, contextmanager
+import json
 from pathlib import Path
 import socket
 import subprocess
@@ -14,11 +15,11 @@ import httpx
 
 from evals.Toolathlon.confirmation_probe import mapping
 
-from personal_agent.infra.mcp import MCPJsonRpcClient
+from personal_agent.plugins.mcp.client.infra.rpc import MCPJsonRpcClient
 from personal_agent.kernel.config_models import MCPServerConfig
 
 from .agents import SERVER_ID
-from .gateway import READS
+from .gateway import READS, tool_timeout_seconds
 
 
 DB_IMAGE = "postgres:16-alpine"
@@ -41,6 +42,8 @@ def mount(source: Path, target: str, *, readonly: bool = True) -> str:
 
 @contextmanager
 def gateway(container_id: str, log_path: Path, services: Path):
+    timeouts = {prefix: tool_timeout_seconds(definition)
+                for prefix, definition in json.loads(services.read_bytes()).items()}
     with socket.socket() as listener:
         listener.bind(("0.0.0.0", 0))
         port = listener.getsockname()[1]
@@ -60,13 +63,17 @@ def gateway(container_id: str, log_path: Path, services: Path):
 
             ready(listening, seconds=180)
             base = MCPServerConfig(server_id=SERVER_ID, endpoint=endpoint, headers={"Authorization": f"Bearer {token}"},
-                                   protocol_version="2025-03-26", timeout_seconds=90)
+                                   protocol_version="2025-03-26", timeout_seconds=max(timeouts.values()))
             with closing(MCPJsonRpcClient(base)) as client:
                 catalog = [tool.raw for tool in client.list_tools()]
-            tools = tuple(mapping(row["name"], "read", "read_local", business_effect="read", timeout_seconds=90)
-                          if row["name"] in READS else
-                          mapping(row["name"], "update", "write_local", business_effect="write", timeout_seconds=90)
-                          for row in catalog)
+            tools = []
+            for row in catalog:
+                name = row["name"]
+                timeout = timeouts[name.partition("__")[0]]
+                if name in READS:
+                    tools.append(mapping(name, "read", "read_local", business_effect="read", timeout_seconds=timeout))
+                else:
+                    tools.append(mapping(name, "update", "write_local", business_effect="write", timeout_seconds=timeout))
             config = MCPServerConfig.model_validate({**base.model_dump(), "tools": tools})
             yield config, catalog
         finally:

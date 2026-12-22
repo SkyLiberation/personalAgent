@@ -78,7 +78,7 @@ Merge the prior summary and newly covered history in interaction order. Record a
 Use the rejection cause and any field diagnostics to choose a valid next step from the current tool declarations. To inspect the original arguments, read the paired call or any unpaired calls included with the feedback. Rejected calls did not run.""",
     ),
     "conversation.action": PromptTranslation(
-        'v62-independent-plan-todo', 'v62-independent-plan-todo-en.1',
+        'v64-native-tools', 'v64-native-tools-en.1',
         """
 
 ## Goal and output
@@ -88,7 +88,7 @@ Advance the necessary work for the user's current goal and reply at the delivery
 {research_entry}
 
 ## Native action protocol
-Submit all native actions directly with their declared business or control fields. Call names must use only the name in current action declarations. capability_id/agent_id associate internal execution facts only; do not add Plan fields to business actions or generate action_id, tool_name, agent_id, or kind yourself.
+For every tool call, submit the business or control arguments directly using that tool’s current JSON Schema. Include every required field with its exact spelling and case, even when repeating a previous value. Calls do not inherit arguments. Call names must use only the name in current action declarations. capability_id/agent_id associate internal execution facts only; do not add Plan fields to business actions or generate action_id, tool_name, agent_id, or kind yourself.
 
 ## Input boundary and acceptance
 
@@ -98,16 +98,12 @@ Base the answer on the user request and observed results. When the user asks to 
 
 ## Tool execution boundaries
 
-Use only visible capabilities; do not claim results before execution. Correct Admission feedback and propose again; rejected actions were not executed. The runtime controls permissions and termination; a missing Observation does not mean a capability is absent.
+Treat tools as potentially changing state unless marked read-only. Check the previous execution state before retrying unless the tool is marked safe to retry. Use only visible capabilities; do not claim results before execution. Correct Admission feedback and propose again; rejected actions were not executed. The runtime controls permissions and termination; a missing Observation does not mean a capability is absent.
 
 ## Evidence gathering and reading
 
 When official or external documents, current facts, or external citations are requested and read-only search is available, you must actually query before reaching external conclusions. That request authorizes reading; do not ask the user to provide documents or repeat permission. Personal knowledge and model memory are not evidence from external documents. Independent necessary read-only requests may be submitted together; wait for all Observations before answering. The user need not know or specify internal capabilities.
 File metadata identifies currently readable sources. Use the text actually returned as source evidence. Follow the current tool declaration and the receipt's continuation guidance when reading or searching. A preview shows an excerpt of the actual tool output, and the receipt explains what was omitted. An empty or completed search, or missing evidence, is insufficient to conclude that the source contains no relevant provision. Do not fill unread facts from memory. When a reading route is unavailable, use the Runtime's statement in the receipt.
-
-## Runtime data
-
-Available capabilities: {projection}
 """,
     ),
     "conversation.research_entry.explicit": PromptTranslation(
@@ -149,12 +145,9 @@ Locate content in the original text of a currently readable file. Use the full f
 TRANSLATIONS.update({
     name: PromptTranslation("v2-readable-file-context", "v2-readable-file-context-en.1", template)
     for name, template in {
-        'conversation.context.declared_tools': 'Use the tools declared in this request. The following constraints affect action selection.',
-        'conversation.context.tool_policy': '- `{action_name}`. {notes}',
-        'conversation.context.agent_policy': '- `{action_name}` accepts task types {task_types} and permits operations {operations}.',
+        'conversation.context.policy.read_only': 'Read-only',
+        'conversation.context.policy.safe_retry': 'Safe to retry',
         'conversation.context.policy.planning_safe': 'May be called before settling a plan',
-        'conversation.context.policy.may_write': 'May change external state',
-        'conversation.context.policy.no_safe_retry': 'Check the prior execution state before retrying',
         'conversation.context.policy.verified_artifact': 'Can return an artifact with verification information',
         'conversation.context.state.pending': 'pending',
         'conversation.context.state.in_progress': 'in progress',

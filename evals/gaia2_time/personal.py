@@ -23,7 +23,7 @@ from personal_agent.application.conversation.models import CommittedUsage, Conve
 from personal_agent.application.conversation.session_goal_tools import SESSION_GOAL_TOOLS
 from personal_agent.application.conversation.session_inbox import SessionInputReceipt
 from personal_agent.capabilities.inventory import RuntimeCapabilityInventory
-from personal_agent.infra.mcp import MCPJsonRpcClient
+from personal_agent.plugins.mcp.client.infra.rpc import MCPJsonRpcClient
 from personal_agent.kernel.config_models import MCPServerConfig, MCPToolConfig, ModelCapacityConfig
 from personal_agent.kernel.mcp_names import mcp_tool_name
 

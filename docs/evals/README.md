@@ -26,7 +26,7 @@
 | [Marathon 对照](../problems/marathon/marathon-0.md) | [CTXAgent 公开用例 `marathon:0`](https://github.com/MatthiasHBusch/CTXAgent/blob/77ec7a9e9127e3258b035af32dc7f13730979902/bench/tasks_mix.py) |
 | [Skill-Use-Bench 对照](../problems/Skill-Use-Bench/SF03_t1_merge_unordered.md) | [公开 PDF 合并用例 `SF03_t1_merge_unordered`](https://github.com/JinyiHan99/Skill-Use-Bench/blob/1a80e93479e1a9f5ce4be2e27550edaf7f9d6ffc/benchmark/pdftk-server/tasks/t1_merge_unordered.yaml) |
 | [BrowseComp-Plus 对照](../../evals/BrowseComp-Plus/README.md) | [公开检索问答、语料及预计算向量](https://huggingface.co/collections/Tevatron/browsecomp-plus) |
-| [MS-Eval 50 题、动态角色、DSH 七种预设和 Deep Agents 单题诊断](../../evals/MS-Eval/README.md) | [Toolathlon-Gym 原题和评分器](https://github.com/Danield21/toolathlon_gym/tree/872ebef73f170a565136d4521ddb02b41872362e/tasks/finalpool) · [覆盖与成绩](../problems/MS-Eval/README.md) |
+| [MS-Eval 原 50 题、新 50 题与剩余 66 题、personalAgent 动态角色与会话事件等待、DSH 七种预设和 Deep Agents 单题诊断](../../evals/MS-Eval/README.md) | [Toolathlon-Gym 原题和评分器](https://github.com/Danield21/toolathlon_gym/tree/872ebef73f170a565136d4521ddb02b41872362e/tasks/finalpool) · [Playwright 快照](../../evals/MS-Eval/README.md#ms-25-playwright-快照) · [Bash 与文件读写](../../evals/MS-Eval/README.md#ms-26-bash-与文件读写) · [脚本环境](../../evals/MS-Eval/README.md#ms-27-脚本环境) · [覆盖与成绩](../problems/MS-Eval/README.md) |
 
 [Toolathlon MCP 接线、文件隔离与 PDF 交付](04-running-and-release.md#toolathlon-mcp-验证)使用上游工具配置和镜像，按实际边界记录支持证据。工作区和 PDF 用例共享[对话预算配置](04-running-and-release.md#对话预算)，可通过[并行入口](04-running-and-release.md#多用例并行执行)批量调度。
 
@@ -74,7 +74,7 @@ LongDS 可通过[评测 Hook](04-running-and-release.md#评测-hook-装配)采�
 | [LongDS](../problems/longds/README.md) | `Netflix task3` | 交付 2/2 轮，判对 0/2 轮 |
 | [LongMemEval-S](../problems/LongMemEval-S/README.md) | `6a1eabeb` | 判定正确 |
 | [Marathon](../problems/marathon/README.md) | `marathon:0` | 仅首轮，评分 1/1 |
-| [MS-Eval](../problems/MS-Eval/README.md) | `arxiv-survey-presentation` | 表格和演示文稿 37/37 |
+| [MS-Eval](../../.tmp/eval-plugins-1213/ms-ready/report.json) | `arxiv-survey-presentation` | 表格和演示文稿 37/37 |
 | [Skill-Use-Bench](../problems/Skill-Use-Bench/README.md) | `SF03_t1_merge_unordered` | 926 页，检查 11/11 |
 | [SwarmBench](../problems/SwarmBench/README.md) | `bd_preview_015` | 文件 F1 为 0.324324 |
 | [Toolathlon](../problems/toolathlon/README.md) | `read` | 仅 MCP 读取和生命周期通过 |

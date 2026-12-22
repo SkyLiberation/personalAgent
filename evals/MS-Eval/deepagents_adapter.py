@@ -19,7 +19,7 @@ def run_graph(python: Path, out: Path, cfg: MCPServerConfig, question: str | Non
     options = {"packages": PACKAGES, "model": model.model, "base_url": str(model.base_url), "key": secret,
                "endpoint": str(cfg.endpoint), "headers": cfg.headers, "names": [t.remote_name for t in cfg.tools],
                "question": question, "budget": TREE_BUDGET.model_dump(), "timeout": DEEPAGENTS_TIMEOUT_SECONDS,
-               "output_tokens": OUTPUT_TOKENS}
+               "output_tokens": OUTPUT_TOKENS, "mcp_timeout": cfg.timeout_seconds}
     worker = Path(__file__).with_name("deepagents_worker.py")
     env = {k: v for k, v in os.environ.items() if k.upper() in {
         "SYSTEMROOT", "PATH", "USERPROFILE", "TEMP", "TMP", "APPDATA", "LOCALAPPDATA", "HOME",

@@ -117,8 +117,8 @@ class ReadonlySessionData(TaskHistorySource, Protocol):
     def get_revision(self, turn_id: TurnId, revision: int) -> InteractionTrace | None: ...
 
 
-class SessionPersistence(Protocol):
-    """Physical leases and the atomic read/modify/commit boundary for one turn."""
+class TurnJournal(Protocol):
+    """Guarded turn transactions used by revision, interaction and deferred services."""
 
     @property
     def readonly(self) -> ReadonlySessionData: ...
@@ -136,10 +136,10 @@ class SessionPersistence(Protocol):
 class SessionData:
     """Session history and guarded revision writes for one deployment."""
 
-    def __init__(self, persistence: SessionPersistence) -> None:
-        self._store = persistence
-        self.readonly = persistence.readonly
-        self.subscriptions = persistence.subscriptions
+    def __init__(self, journal: TurnJournal) -> None:
+        self._store = journal
+        self.readonly = journal.readonly
+        self.subscriptions = journal.subscriptions
 
     @contextmanager
     def open_writer(self, principal: AuthenticatedPrincipal, session_id: SessionId) -> Iterator[ReadonlySessionData]:

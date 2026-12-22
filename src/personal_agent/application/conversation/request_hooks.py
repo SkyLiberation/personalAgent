@@ -14,8 +14,10 @@ from personal_agent.capabilities.contracts.model import (
 from personal_agent.kernel.contracts.resource import ResourceRef
 from personal_agent.kernel.contracts.scope import TurnId
 
+from personal_agent.plugins.core.session.surface import SurfacePreview
+
 from .history_models import HistoryPrune, InvocationHistoryBinding
-from .model_history import LoopHistoryReader, read_loop_history
+from .model_history import SummaryProjector
 from .models import CommittedUsage, InteractionTrace, TurnContextComposition
 
 PROJECT = "personal_agent"
@@ -39,7 +41,7 @@ class LoopDecisionProjection:
 
 
 class LoopDecisionBuilder(Protocol):
-    def __call__(self, *, history_reader: LoopHistoryReader | None = None,
+    def __call__(self, *, preview: SurfacePreview = SurfacePreview(),
                  refresh_inputs: bool = False) -> LoopDecisionProjection: ...
 
 
@@ -78,7 +80,7 @@ class ContextPlugin(Protocol):
 @dataclass(frozen=True, slots=True)
 class ConversationContextHooks:
     plugins: tuple[ContextPlugin, ...] = ()
-    read_history: LoopHistoryReader = read_loop_history
+    project_summary: SummaryProjector | None = None
     validate_history_resource: Callable[[InteractionTrace, ResourceRef], None] | None = None
 
 

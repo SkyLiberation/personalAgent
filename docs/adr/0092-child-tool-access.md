@@ -14,7 +14,7 @@ DSH [Agent 循环](https://github.com/deepseek-ai/deepseek-harness/blob/5cbf6b8d
 
 | 需求 | 责任、调用和失效条件 | 验收 |
 | --- | --- | --- |
-| C1 一次清单一次捕获 | [会话工具](../../src/personal_agent/plugins/core/tools/session_tools.py)向装配的策略取得本次可见性判断函数。普通和动态成员均由[本地激活](../../src/personal_agent/plugins/subagent/local_child.py)检查租约、父子状态、期限和资源。[委派授权](../../src/personal_agent/orchestration/deferred_tool_access.py)用同一父轮及预设在内存筛选。函数不跨清单保存。 | 同一轮 131 个 MCP 工具的枚举不再逐项续租或解码父轮。用真实归档对照工具范围、读取次数及耗时。 |
+| C1 一次清单一次捕获 | [会话工具](../../src/personal_agent/plugins/core/tools/session_tools.py)向装配的策略取得本次可见性判断函数。普通和动态成员均由[本地激活](../../src/personal_agent/plugins/subagent/subagent_spawn/host.py)检查租约、父子状态、期限和资源。[委派授权](../../src/personal_agent/orchestration/deferred_tool_access.py)用同一父轮及预设在内存筛选。函数不跨清单保存。 | 同一轮 131 个 MCP 工具的枚举不再逐项续租或解码父轮。用真实归档对照工具范围、读取次数及耗时。 |
 | C2 授权取自当前事实 | [父轮日志](../../src/personal_agent/plugins/core/session_data/deferred_journal.py)在一个读事务内核对原身份、终态和关闭记录，返回该版轨迹。入口权限由 [DeferredWorkAuthorization](../../src/personal_agent/application/conversation/deferred_authorization.py)检查。无权或已关闭时拒绝。仅有实际输入引用时才解析可读资源。 | 对照已封存父轮的开放、关闭或终态，核对同一主体的不同轮不可替换。 |
 | C3 声明不授予执行权 | [循环装配](../../src/personal_agent/plugins/core/agent_loop/plugin.py)保留模型发出前检查，重新投影、准入和网关派发独立取当前授权，复核具体参数及原有角色、工作区和定义约束。恢复从原绑定重新取得服务。 | 检查失效后拒绝、动态角色实发范围和正常工具执行。拒绝不得放行或复用旧授权。 |
 

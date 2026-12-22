@@ -10,7 +10,8 @@ from personal_agent.kernel.contracts.scope import ExecutionScope
 from personal_agent.kernel.contracts.tool import AgentPreset
 from personal_agent.kernel.prompt_registry import PromptCatalog
 
-from .deferred_controls import AwaitResults, pending_results_feedback
+from personal_agent.plugins.core.session_data.records import PluginRecord
+from .deferred_wait import AwaitResults, pending_results_feedback
 from personal_agent.plugins.core.session_data.deferred_journal import DeferredConversationJournal
 from .deferred_results import AWAIT_RESULTS, DeferredWait, can_finish_with_jobs, parent_task, result_owner
 from personal_agent.plugins.core.session_data.model_invocations import ConversationModelInvocations
@@ -43,9 +44,6 @@ class DeferredConversation:
             raise PermissionError("Deferred work requires its original parent turn")
         return trace
 
-    def read_only(self, parent: ParentTaskBinding) -> bool:
-        return bool(self.parent_trace(parent).execution_restrictions)
-
     def step(self, trace: InteractionTrace) -> DeferredStep:
         parent = result_owner(trace)
         notices = self.journal.pending_deliveries(parent, consumer=trace.turn_id)
@@ -62,12 +60,13 @@ class DeferredConversation:
         return self._resolve(trace.agent_binding).shared_limits(trace).deadline_at
 
     def reserve(self, parent: ParentTaskBinding, work: DeferredWorkRef, *,
-                child_ref: str | None = None, output_paths: tuple[str, ...] = ()) -> bool:
+                child_ref: str | None = None, output_paths: tuple[str, ...] = (),
+                record: PluginRecord | None = None) -> bool:
         trace = self.parent_trace(parent)
         policy = self._resolve(trace.agent_binding)
         return self.journal.reserve_work(
             parent, work=work, limits=policy.shared_limits(trace),
-            admit=policy.admits_reservation, child_ref=child_ref, output_paths=output_paths,
+            admit=policy.admits_reservation, child_ref=child_ref, output_paths=output_paths, record=record,
         )
 
     def delivery_feedback(self, trace: InteractionTrace, usage: CommittedUsage,

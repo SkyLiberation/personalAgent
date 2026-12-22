@@ -3,35 +3,48 @@
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
+from functools import partial
 from threading import Lock
 from types import MappingProxyType
 
 from personal_agent.application.conversation.errors import ConversationOperationConflict
 from personal_agent.application.conversation.models import InteractionTrace
+from personal_agent.application.conversation.observation.lifecycle_reader import (
+    LifecycleReader,
+    LifecycleSource,
+)
 from personal_agent.application.conversation.service import ConversationService
-from personal_agent.application.delegation import ChildActivation
+from personal_agent.application.conversation.session_events import SessionConsumer
 from personal_agent.capabilities.events import CapabilityEvent, CapabilityEvents
+from personal_agent.kernel.contracts.background import ParentTaskBinding
 from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal, SessionId
 from personal_agent.kernel.contracts.tool import AgentPreset
+from personal_agent.kernel.prompt_registry import PromptCatalog
 from personal_agent.kernel.subscriptions import EventSelection
 from personal_agent.orchestration.agent_roles import AgentRoles
-from personal_agent.orchestration.plugin_api import Plugin
+from personal_agent.orchestration.plugin_api import Plugin, SessionContributions
+from personal_agent.orchestration.session_host import SessionHost
 from personal_agent.plugins.core.session_data.journal import (
     ReadonlySessionData,
     SessionSnapshot,
 )
 from personal_agent.plugins.core.session_store.store import SessionStore
-from personal_agent.plugins.session.session_projection.commit_views import TURN_HEADS
+from personal_agent.plugins.core.tools.plugin import BindToolAccess
 
 from .events import AgentEvent, AgentEvents, AgentExtension
 from .identity import AgentHandle
 from .lifecycle import AgentLifecycle
+from .projections import REVISIONS, TURN_HEADS, AgentTurns
 from .registry import AgentRegistry
 
 
 @dataclass(frozen=True, slots=True)
 class ChildRequest:
-    activation: ChildActivation
+    """Construction inputs scoped to one invocation of the local driver."""
+
+    parent: ParentTaskBinding
+    bind_access: BindToolAccess
+    specialize: Callable[[SessionContributions], SessionContributions] | None
     checkpoint: Callable[[], InteractionTrace]
 
     def check_active(self) -> None:
@@ -136,16 +149,12 @@ class Agents:
 
     @contextmanager
     def child(
-        self, activation: ChildActivation, checkpoint: Callable[[], InteractionTrace],
+        self, binding: AgentPreset, request: ChildRequest,
     ) -> Iterator[ConversationService]:
-        binding = activation.session.agent_preset
-        if binding is None:
-            raise PermissionError("本地委派缺少预设绑定")
-        available = self._roles.roots if activation.profile == "local" else self._roles.children
-        if available.get(binding.id) != binding:
+        if binding not in (self._roles.roots.get(binding.id), self._roles.children.get(binding.id)):
             raise ValueError("子会话的插件或工具授权已变化")
         deployment = self._drivers()
-        setup = DriverSetup(binding, AgentLifecycle(deployment.registry), ChildRequest(activation, checkpoint))
+        setup = DriverSetup(binding, AgentLifecycle(deployment.registry), request)
         with setup.install(deployment.build) as driver:
             yield driver.service
 
@@ -192,4 +201,29 @@ class Agents:
             yield
 
 
-PLUGIN = Plugin(host_services=(Agents,), session_projections=(TURN_HEADS,))
+class AgentHistory:
+    """Create an independently authorized lifecycle cursor for each subscriber group."""
+
+    def __init__(self, lifecycle: LifecycleSource, prompts: PromptCatalog, host: SessionHost, turns: AgentTurns) -> None:
+        self._lifecycle = lifecycle
+        self._prompts = prompts
+        self._authorize = host.preflight_web
+        self._turns = turns
+
+    @contextmanager
+    def reader(
+        self, principal: AuthenticatedPrincipal, consumers: tuple[SessionConsumer, ...], *, selection: EventSelection,
+    ) -> Iterator[LifecycleReader]:
+        authorize = partial(self._authorize, principal)
+        authorize()
+        reader = LifecycleReader(
+            self._lifecycle, principal, consumers=consumers, prompts=self._prompts,
+            authorize=authorize, selection=selection, select=self._turns.lifecycle,
+        )
+        try:
+            yield reader
+        finally:
+            reader.close()
+
+
+PLUGIN = Plugin(host_services=(Agents, AgentTurns, AgentHistory), session_projections=(TURN_HEADS, REVISIONS))

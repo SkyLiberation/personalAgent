@@ -15,7 +15,7 @@ from starlette.applications import Starlette
 from starlette.responses import Response
 from starlette.routing import Route
 
-from personal_agent.infra.mcp import MCPJsonRpcClient
+from personal_agent.plugins.mcp.client.infra.rpc import MCPJsonRpcClient
 from personal_agent.kernel.config_models import MCPServerConfig, MCPToolConfig
 
 

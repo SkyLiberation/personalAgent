@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from contextlib import ExitStack
 from dataclasses import dataclass
 
@@ -19,6 +19,9 @@ from dishka import (
 )
 
 from personal_agent.agents import AgentGateway, ExternalAgent
+from personal_agent.infra.storage.postgres_continuable_agent_store import PostgresContinuableAgentStore
+from personal_agent.plugins.subagent.subagent.contracts import ActivationStore
+from personal_agent.plugins.subagent.subagent.provider import SubagentProvider
 from personal_agent.application.artifacts import ArtifactService
 from personal_agent.application.conversation.answer_results import DirectAnswerResult
 from personal_agent.application.conversation.artifact_read_tool import (
@@ -59,7 +62,7 @@ from personal_agent.plugins.core.session_data.journal import ReadonlySessionData
 from personal_agent.plugins.core.tools.plugin import ToolAuthorization, ToolHost, Tools
 from personal_agent.plugins.execution.bash import bash_backend, bash_service
 from personal_agent.plugins.execution.experiment import experiment
-from personal_agent.plugins.execution.mcp import MCPToolSource, bind_mcp_tools
+from personal_agent.plugins.mcp.client.plugin import open_sources
 from personal_agent.plugins.llm.llm.plugin import MODEL_EXTENSIONS
 from personal_agent.plugins.workspace.content import workspace_files
 
@@ -70,6 +73,7 @@ from .goal_host import InstalledGoal
 from .plugin_api import InstalledContribution, SessionContributions
 from .plugin_loader import HOST_SESSION_INTERNALS, install_host, install_preset
 from .session_host import SessionHost
+from .session_views import WebSessionViews
 from .workspace_sandbox import WorkspaceSandbox
 
 
@@ -102,16 +106,18 @@ class CoreProvider(Provider):
     workers = from_context(ExitStack)
     roles = from_context(AgentRoles)
     external_agents = collect(ExternalAgent)
+    subagent_providers = collect(SubagentProvider)
+
+    @provide
+    def child_store(self, settings: Settings) -> ActivationStore:
+        return PostgresContinuableAgentStore(settings.postgres_url)
+
     tool_policies = collect(ToolPolicy)
+    web_views = provide(WebSessionViews)
 
     @provide
     def account(self, deployment: Deployment) -> WebAccount | None:
         return deployment.web_account
-
-    @provide
-    def sources(self, settings: Settings) -> Iterator[tuple[MCPToolSource, ...]]:
-        with ExitStack() as resources:
-            yield bind_mcp_tools(settings.mcp, resources) if "mcp" in settings.active_plugins else ()
 
     @provide
     def policy(self, settings: Settings, prompts: PromptCatalog) -> PolicyEngine:
@@ -205,7 +211,7 @@ def build_container(settings: Settings, prompts: PromptCatalog, deployment: Depl
         builtins.alias(source, provides=port)
 
     # Bash also needs the experiment deployment when no experiment tool is selected.
-    for factory in (experiment, bash_backend, bash_service, workspace_files):
+    for factory in (experiment, bash_backend, bash_service, workspace_files, open_sources):
         builtins.provide(factory)
     packages = install_host(builtins, settings)
     roles = AgentRoles.compile(settings)
@@ -221,7 +227,7 @@ def build_container(settings: Settings, prompts: PromptCatalog, deployment: Depl
         for shared in host:
             for source in (*shared.factories, *shared.aliases, *shared.context_vars):
                 # Deployment extensions are private to the service that assembles them.
-                if source.provides.type_hint not in (ExternalAgent, *MODEL_EXTENSIONS, *HOST_SESSION_INTERNALS, ToolPolicy, ToolHost):
+                if source.provides.type_hint not in (ExternalAgent, SubagentProvider, ActivationStore, *MODEL_EXTENSIONS, *HOST_SESSION_INTERNALS, ToolPolicy, ToolHost):
                     provider.alias(source.provides.type_hint, component="")
         binding = roles.roots.get(preset.id) or roles.children[preset.id]
         install_preset(provider, preset, binding, packages, settings.profile.tool_plugins)

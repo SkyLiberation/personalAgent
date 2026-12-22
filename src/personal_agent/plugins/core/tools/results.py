@@ -58,7 +58,7 @@ class ToolResults:
                 rendering = contract.render(data)
             except Exception as error:
                 rendering = ToolResultRendering(
-                    inline_data=fallback_data,
+                    inline_data=fallback_data if fallback_data is not None else {},
                     offloaded_data=fallback_data,
                     view=ToolResultView(presentation_error=f"Tool result presentation failed ({type(error).__name__})."),
                 )
@@ -69,14 +69,17 @@ class ToolResults:
         inline = payload if rendering.inline_data is None else {**payload, "data": rendering.inline_data}
         if rendering.uses_stream_limits:
             return inline, view
-        original_bytes = serialized_utf8_size(payload)
+        # A projected text receipt has one body, independent of the size of the protocol envelope.
+        text_receipt = view is not None and view.data_as_text
+        original = inline if text_receipt or (view and view.presentation_error) else payload
+        original_bytes = serialized_utf8_size(original)
         if original_bytes <= MAX_TOOL_OBSERVATION_BYTES and serialized_utf8_size(inline) <= tool_payload_max_bytes(view):
             return inline, view
 
-        body = rendering.offload_body if rendering.offload_body is not None else select_offload_text(payload)
+        body = rendering.offload_body if rendering.offload_body is not None else select_offload_text(original)
         retrieval: dict[str, JsonValue] = {
             "original_bytes": original_bytes,
-            "original_chars": serialized_length(payload),
+            "original_chars": serialized_length(original),
         }
         if self._spill is None:
             retrieval["unavailable_reason"] = "未启用工具原文保存，无法重新读取省略内容。"
@@ -99,7 +102,7 @@ class ToolResults:
             fitted["data"] = rendering.offloaded_data
         fitted["retrieval"] = retrieval
         if view is not None:
-            view = view.model_copy(update={"text": None, "native_only": False})
+            view = view.model_copy(update={"text": None, "native_only": False, "data_as_text": False})
             if not view.model_dump(exclude_defaults=True):
                 view = None
         preview = rendering.preview or body

@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import TypedDict
 from uuid import uuid4
 
-from personal_agent.infra.mcp import MCPError, MCPJsonRpcClient
+from personal_agent.plugins.mcp.client.infra.rpc import MCPError, MCPJsonRpcClient
 from personal_agent.kernel.config_models import MCPServerConfig
 
 from evals.Toolathlon.runner import container, docker

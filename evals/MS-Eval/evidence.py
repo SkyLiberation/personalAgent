@@ -3,13 +3,19 @@
 from collections import Counter
 import json
 from pathlib import Path
+import tarfile
 
 from personal_agent.kernel.config_models import MCPServerConfig
 
-from .presets import CONTROLS, ROSTER, Role
+from .presets import CONTROLS, NATIVE_TOOLS, ROSTER, Role
 
 
 ARTIFACTS = ("Survey_Data.xlsx", "NLP_Survey.pptx")
+
+
+def has_output(directory: Path, name: str) -> bool:
+    with tarfile.open(directory / "workspace.tar", "r|") as archive:
+        return any(item.isfile() and item.name.removeprefix("./") == name for item in archive)
 
 
 def model_steps(out: Path) -> int:
@@ -75,7 +81,7 @@ def audit(out: Path, root: str, config: MCPServerConfig, roster: tuple[Role, ...
     }
     profiles = {role.name: role for role in roster}
     prefix = f"mcp__{config.server_id}__"
-    lead = set(CONTROLS) | {prefix + tool.remote_name for tool in config.tools}
+    lead = set(CONTROLS) | NATIVE_TOOLS | {prefix + tool.remote_name for tool in config.tools}
     sessions = {}
     calls = Counter()
     for sid, (header, events) in tree.items():

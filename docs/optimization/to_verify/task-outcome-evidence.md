@@ -67,7 +67,7 @@ SQLite 在同一读事务确定水位并取该水位下的范围及修订。索�
 
 ### 4.1 让历史构造器留下可以重放的替换关系
 
-改造前，剪枝先记录可处理的步骤上界，随后由渲染决定哪些回执发生变化。`HistoryCompactionCheckpoint.sources` 记录累计覆盖范围。范围或前代指纹无法表达一条回执实际换了几次，或某次请求是否仍保留另一份原话。[剪枝规则](../../../src/personal_agent/application/conversation/history_tool_pruning.py) · [历史折叠](../../../src/personal_agent/application/conversation/history_fold.py)
+改造前，剪枝先记录可处理的步骤上界，随后由渲染决定哪些回执发生变化。`HistoryCompactionCheckpoint.sources` 记录累计覆盖范围。范围或前代指纹无法表达一条回执实际换了几次，或某次请求是否仍保留另一份原话。[剪枝规则](../../../src/personal_agent/application/conversation/history_tool_pruning.py) · [历史折叠](../../../src/personal_agent/plugins/core/session_store/surface.py)
 
 在 Journal 边界持久化**仅针对模型历史**的追加和替换记录。每个有效历史节点指向原消息、工具回执或摘要原件，正文按已有资源与内容摘要复用。一个节点的稳定标识可用 `(turn_id, 创建修订, 修订内序号)`，其读取范围还绑定主体、会话和可见前驱。相同调用 ID 在其他轮次或步骤复用时仍有不同身份。入口接受“原节点和替换节点”或“摘要及其输入”，前端无需模拟写入逻辑。
 

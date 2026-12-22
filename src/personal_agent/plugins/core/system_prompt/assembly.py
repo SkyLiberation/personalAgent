@@ -1,4 +1,4 @@
-"""Assemble one decision's instructions from the same visible actions as its tool declaration."""
+"""Assemble global instructions and select step guidance from visible actions."""
 
 import json
 from collections.abc import Callable, Iterator
@@ -11,9 +11,6 @@ from personal_agent.application.conversation.history_models import (
     HistoryNode,
     PromptLayout,
     PromptSpan,
-)
-from personal_agent.application.conversation.model_actions import (
-    model_visible_capability_policy,
 )
 from personal_agent.application.conversation.models import (
     EffectiveCapabilities,
@@ -42,12 +39,11 @@ from .sections import PromptContext, PromptProvider, RenderedSections, render_se
 class PromptContent:
     content: str
     version: str
-    policy_chars: int
     step_text: str
     step_versions: tuple[str, ...]
 
     @classmethod
-    def restore(cls, request: StructuredModelRequest, layout: PromptLayout, policy_chars: int) -> "PromptContent":
+    def restore(cls, request: StructuredModelRequest, layout: PromptLayout) -> "PromptContent":
         def message(index: int, role: str) -> str:
             if index < len(request.messages):
                 item = request.messages[index]
@@ -60,7 +56,7 @@ class PromptContent:
             text = message(span.index, "user")[span.start:span.start + span.length]
             if len(text) != span.length or canonical_digest(text) != span.digest:
                 raise ValueError("步骤提示位置与原请求不符")
-        return cls(message(0, "system"), layout.system_version, policy_chars, text, layout.step_versions)
+        return cls(message(0, "system"), layout.system_version, text, layout.step_versions)
 
 
 @dataclass(frozen=True, slots=True)
@@ -136,7 +132,7 @@ class DriverPrompt:
                 or original.history is None or original.history.prompt is None):
             raise ValueError("窗口恢复缺少原步骤的提示绑定")
         layout = original.history.prompt
-        content = PromptContent.restore(request, layout, original.prepared_composition.capability_projection_chars)
+        content = PromptContent.restore(request, layout)
         return PromptStep(self, trace.turn_scope, original.invocation_id, (), None, restored=(layout, content))
 
 
@@ -172,15 +168,13 @@ class PromptStep:
             if context.visibility() != layout.visibility:
                 raise ValueError("窗口恢复不能改变原请求的提示可见范围")
         else:
-            content = self._render(primary, context, capabilities, definitions)
+            content = self._render(primary, context)
         return PromptAssembly(context, guidance_actions, primary, content)
 
-    def _render(self, primary: PromptSpec, context: PromptContext, capabilities: EffectiveCapabilities,
-                definitions: tuple[ModelActionDefinition, ...]) -> PromptContent:
+    def _render(self, primary: PromptSpec, context: PromptContext) -> PromptContent:
         task = self.catalog.get("conversation.analysis.direct_task")
         test = self.catalog.get("conversation.test_mode") if context.test_mode else None
-        policy = model_visible_capability_policy(capabilities, definitions=definitions, prompts=self.catalog)
-        head = primary.render(research_entry=self.entry.template if self.entry else "", projection=policy) + task.template
+        head = primary.render(research_entry=self.entry.template if self.entry else "") + task.template
         if self._sections is None or self._sections[0] != context:
             names = {item.name for item in (primary, task, self.entry, test) if item is not None}
             self._sections = context, render_sections(self.providers, context, names)
@@ -189,7 +183,7 @@ class PromptStep:
         return PromptContent(
             content="\n\n".join([head, *(block.template for block in instructions)]),
             version="+".join(block.version for block in (primary, task, *instructions)),
-            policy_chars=len(policy), step_text="\n\n".join(block.template for block in sections.context),
+            step_text="\n\n".join(block.template for block in sections.context),
             step_versions=sections.versions,
         )
 

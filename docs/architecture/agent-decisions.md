@@ -20,7 +20,7 @@
 **长期稳定的权限差异由预设表达，单次任务的分工由负责人决定。** 两者可以独立变化。
 
 - **按预设分配工作。** 在[双仓查询验证](../adr/0087-plugin-runtime.md#独立预设验证)中，东仓和西仓的负责人各自只能选择获准的成员。两次中文请求分别取得东仓和西仓的库存结果。库存由诊断插件提供，验证覆盖成员选择和访问范围。
-- **在同一预设内细分职责。** 启用动态角色后，负责人可用 `start_role_agent` 指定本地成员的职责和工具子集。在[两次真实模型验证](../adr/0089-dynamic-role.md#2026-12-16-验收记录)中，心算复核员没有工具，附件核对员只获得 `read_file`。后者回送批次编号后，负责人又读取原件复核。两项任务都得到正确答复。
+- **在同一预设内细分职责。** 预设启用动态角色后，负责人仍可自行处理。启动成员统一通过 `start_role_agent` 指定本地成员的职责和工具子集。在[两次真实模型验证](../adr/0089-dynamic-role.md#2026-12-16-验收记录)中，心算复核员没有工具，附件核对员只获得 `read_file`。后者回送批次编号后，负责人又读取原件复核。两项任务都得到正确答复。
 
 动态角色只绑定本次创建的子会话。负责人提供的职责说明作为任务上下文进入成员请求，不能覆盖部署方的系统指令。工具范围只能收窄，负责人无权临时安装插件或扩大授权。
 
@@ -48,5 +48,5 @@
 | 阅读问题 | 代码与契约 |
 | --- | --- |
 | 预设如何选择插件并限制可委派成员？ | [预设装配](../../src/personal_agent/orchestration/plugin_loader.py) · [角色选择](../../src/personal_agent/orchestration/agent_roles.py) |
-| 谁向负责人说明可选成员，谁限制子会话的工具？ | [派工工具](../../src/personal_agent/application/conversation/deferred_controls.py) · [动态角色](../../src/personal_agent/plugins/subagent/dynamic_role.py) · [派发授权](../../src/personal_agent/orchestration/deferred_tool_access.py) |
-| 成员结果如何回到原任务，负责人如何继续追问？ | [子会话与后台结果](../adr/0064-continuable-agents-and-background-results.md#决定) · [委派与续发](../../src/personal_agent/application/delegation.py) |
+| 谁向负责人说明可选成员，谁限制子会话的工具？ | [派工工具](../../src/personal_agent/plugins/subagent/tool_subagent/start.py) · [动态角色](../../src/personal_agent/plugins/subagent/dynamic_role/plugin.py) · [派发授权](../../src/personal_agent/orchestration/deferred_tool_access.py) |
+| 成员结果如何回到派工任务，负责人如何跨轮次追问？ | [子会话和激活](../adr/0122-subagent-runtime.md) · [委派与续发](../../src/personal_agent/plugins/subagent/subagent/runtime.py) |

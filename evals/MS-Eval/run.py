@@ -5,8 +5,8 @@ from pathlib import Path
 import subprocess
 
 from . import batch
-from .gym import BATCH_IMAGE
-from .presets import HARNESS_IMAGE
+from .gym import BATCH_IMAGE, FRESH_IMAGE, REMAINING_IMAGE
+from .presets import NATIVE_IMAGE
 from .runtime import CASE
 
 
@@ -33,14 +33,17 @@ def main() -> int:
     modes.add_argument("--preflight-only", action="store_true")
     parser.add_argument("--output", type=Path)
     parser.add_argument("--model-env", type=Path, default=Path(".env"))
-    parser.add_argument("--task-image", default=BATCH_IMAGE)
+    parser.add_argument("--cohort", choices=("original", "fresh", "remaining"), default="original")
+    parser.add_argument("--task-image")
     parser.add_argument("--case", action="append")
     parser.add_argument("--jobs", type=int, choices=(1, 2, 3, 4))
-    parser.add_argument("--harness-image", default=HARNESS_IMAGE)
+    parser.add_argument("--agent-image", default=NATIVE_IMAGE)
     parser.add_argument("--no-budget", action="store_true", help="Omit the budget plugin for personalAgent")
     parser.add_argument("--agent", choices=ARMS, default="deepseek")
     parser.add_argument("--deepagents-python", type=Path)
     args = parser.parse_args()
+    if args.task_image is None:
+        args.task_image = {"original": BATCH_IMAGE, "fresh": FRESH_IMAGE, "remaining": REMAINING_IMAGE}[args.cohort]
     if args.agent == "deepagents":
         if not args.deepagents_python or not args.deepagents_python.is_file():
             parser.error("Deep Agents requires --deepagents-python")

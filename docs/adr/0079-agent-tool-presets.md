@@ -10,7 +10,7 @@
 
 | 需要 | 参考实现 | 本工程决定 |
 | --- | --- | --- |
-| 派工选择 | [tool-subagent](../../evals/agents/deepseek-harness/packages/subagent/tool-subagent/src/index.ts) 解析预设，[childSessionMeta](../../evals/agents/deepseek-harness/packages/subagent/subagent/src/child-agent.ts) 保存选择 | 部署限定候选，模型在 `start_agent.profile` 中选用获准的成员。预设的声明与会话绑定见 [ADR 0087](0087-plugin-runtime.md)。 |
+| 派工选择 | [tool-subagent](../../evals/agents/deepseek-harness/packages/subagent/tool-subagent/src/index.ts) 解析预设，[childSessionMeta](../../evals/agents/deepseek-harness/packages/subagent/subagent/src/child-agent.ts) 保存选择 | 部署限定候选，模型在当前启动工具的 `profile` 中选用获准的成员。预设的声明与会话绑定见 [ADR 0087](0087-plugin-runtime.md)。 |
 | 绑定与恢复 | [注册表](../../evals/agents/deepseek-harness/packages/preset/agent-preset-registry/src/index.ts) 将选择装配到会话作用域，启动后锁定。[会话投影](../../evals/agents/deepseek-harness/packages/preset/agent-preset-registry/src/session.ts) 恢复选择 | `ChildSession` 在首次准入保存不可变的预设及其工具范围，纳入原意图摘要和 PostgreSQL 会话记录。再次激活和领取时核对部署，撤销或同名变更即拒绝。不新增存储或迁移旧记录。 |
 | 可见性与执行 | [Harness 角色插件](../../evals/SwarmBench/roles.mjs) 限制继承工具，[Harness 派发流水线](../../evals/agents/deepseek-harness/packages/core/tools/src/pipeline.ts) 复查定义 | 投影和派发都检查工具组、名称、资源、租约和父任务限制。各预设的工具注册表按 [ADR 0097](0097-tool-runtime.md) 装配。 |
 

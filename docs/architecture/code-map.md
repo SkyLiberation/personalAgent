@@ -31,8 +31,8 @@
 | [tools](../../src/personal_agent/plugins/core/tools/plugin.py) | [会话绑定](../../src/personal_agent/plugins/core/tools/session_tools.py) · [步骤](../../src/personal_agent/plugins/core/tools/step.py) · [批次](../../src/personal_agent/plugins/core/tools/batch.py) | 约束可用工具，派发和结算调用。具体工具在 [业务工具包](../../src/personal_agent/tools/)，通用执行策略在 [governance](../../src/personal_agent/governance/) |
 | [llm](../../src/personal_agent/plugins/llm/llm/plugin.py) | [驱动绑定](../../src/personal_agent/plugins/llm/llm/driver_models.py) · [准备与恢复](../../src/personal_agent/plugins/llm/llm/infra/runtime.py) · [生成](../../src/personal_agent/plugins/llm/llm/infra/generation.py) | 准备单次调用，解码原件。独立安装[提供方](../../src/personal_agent/plugins/llm/providers/)和[重试策略](../../src/personal_agent/plugins/llm/retry.py) |
 | [system-prompt](../../src/personal_agent/plugins/core/system_prompt/plugin.py) | [区块协议](../../src/personal_agent/plugins/core/system_prompt/sections.py) · [组装](../../src/personal_agent/plugins/core/system_prompt/assembly.py) | 管理指令组装。预设内容由[提示贡献方](../../src/personal_agent/plugins/context/instructions.py)提供 |
-| [session-data](../../src/personal_agent/plugins/core/session_data/plugin.py) | [修订](../../src/personal_agent/plugins/core/session_data/journal.py) · [扩展记录](../../src/personal_agent/plugins/core/session_data/records.py) · [提交](../../src/personal_agent/plugins/core/session_data/commits.py) | 定义会话读写和恢复端口。[SQLite 后端](../../src/personal_agent/plugins/session/sqlite_persistence.py)独立提供实现 |
-| [session-store](../../src/personal_agent/plugins/core/session_store/plugin.py) | [活跃会话](../../src/personal_agent/plugins/core/session_store/store.py) | 在部署作用域登记会话，管理写入租约和关闭 |
+| [session-data](../../src/personal_agent/plugins/core/session_data/plugin.py) | [修订](../../src/personal_agent/plugins/core/session_data/journal.py) · [扩展记录](../../src/personal_agent/plugins/core/session_data/records.py) · [提交](../../src/personal_agent/plugins/core/session_data/commits.py) | 在[存储契约](../../src/personal_agent/plugins/core/session_data/storage.py)上实现[轮次事务](../../src/personal_agent/plugins/core/session_data/transactions.py)、输入接收、[规划与模型步骤](../../src/personal_agent/plugins/core/session_data/steps.py)。[SQLite 后端](../../src/personal_agent/plugins/session/sqlite_persistence.py)独立提供实现 |
+| [session-store](../../src/personal_agent/plugins/core/session_store/plugin.py) | [活跃会话](../../src/personal_agent/plugins/core/session_store/store.py) · [消息视图契约](../../src/personal_agent/plugins/core/session/surface.py) · [回放](../../src/personal_agent/plugins/core/session_store/surface.py) | 在部署作用域登记会话，管理写入租约和关闭，按冻结分支派生只读消息视图 |
 | [session-projection](../../src/personal_agent/plugins/session/session_projection/plugin.py) | [注册](../../src/personal_agent/plugins/session/session_projection/registry.py) · [状态](../../src/personal_agent/plugins/session/session_projection/state.py) · [重放](../../src/personal_agent/plugins/session/session_projection/replay.py) | 根据已提交记录恢复派生状态，支持订阅与缓存 |
 
 ### 新增插件放在哪里
@@ -46,7 +46,8 @@
 | 注册工具执行策略 | [策略实现](../../src/personal_agent/governance/default_tool_policies.py) · [工具基础扩展声明](../../src/personal_agent/plugins/catalog.py) | `tool_plugins` |
 | 增加提示、技能或历史策略 | [context](../../src/personal_agent/plugins/context/) | `plugins` 与具体预设 |
 | 增加子智能体、通信或团队能力 | [subagent](../../src/personal_agent/plugins/subagent/) | `plugins` 与具体预设 |
-| 接入命令、作业、实验或 MCP | [execution](../../src/personal_agent/plugins/execution/) | `plugins` 与具体预设 |
+| 接入命令、作业或实验 | [execution](../../src/personal_agent/plugins/execution/) | `plugins` 与具体预设 |
+| 接入 MCP 服务 | [mcp/client/plugin.py](../../src/personal_agent/plugins/mcp/client/plugin.py) · [插件内分工](../adr/0119-mcp-client.md) | `mcp` 扩展与具体预设 |
 | 增加文件、网页、产物或工作区工具 | [workspace](../../src/personal_agent/plugins/workspace/) | `plugins` 与具体预设 |
 | 增加目标、交互控制或预算 | [interaction](../../src/personal_agent/plugins/interaction/) | `plugins` 与具体预设 |
 
@@ -54,7 +55,30 @@
 
 **装配顺序。** [内置清单](../../src/personal_agent/plugins/catalog.py)分别登记核心服务和扩展。[加载器](../../src/personal_agent/orchestration/plugin_loader.py)按部署配置选择内置声明或外部入口，重名或缺项时拒绝启动。[容器](../../src/personal_agent/orchestration/providers.py)分别装配宿主与预设服务。扩展声明使用 [Plugin 和 PluginContribution](../../src/personal_agent/orchestration/plugin_api.py)。
 
-**目录与分层。** 插件包中的 `plugin.py` 和 `host/` 负责装配，`infra/` 实现适配器，其余实现属于应用层。功能域下的单文件入口负责装配。模型提供方和重试策略按基础设施层检查。各层沿用下文的依赖检查。业务用例和共享的会话事实留在 `application/`，跨层的模型、工具和身份契约仍从 `capabilities/`、`kernel/` 读取。
+**目录与分层。** 插件包中的 `plugin.py`、`host.py` 和 `host/` 负责装配，`infra/` 实现适配器。MCP 客户端的 `source.py`、`tools.py` 和 `results.py` 属于工具适配层，插件内其余实现属于应用层。功能域下的单文件入口负责装配。模型提供方和重试策略按基础设施层检查。各层沿用下文的依赖检查。业务用例和共享的会话事实留在 `application/`，跨层的模型、工具和身份契约仍从 `capabilities/`、`kernel/` 读取。
+
+### MCP 客户端插件
+
+扩展名为 `mcp`，入口在 [plugins/mcp/client/plugin.py](../../src/personal_agent/plugins/mcp/client/plugin.py)。下图中箭头从调用方指向直接依赖。部署容器为盘点和工作区审批提供同一组来源，未启用时为空。预设通过 `PLUGIN` 取得加载器和已授权目录。共享的[选择回执与目录契约](../../src/personal_agent/kernel/contracts/mcp.py)不依赖客户端实现。
+
+```mermaid
+flowchart LR
+    subgraph Client["plugins/mcp/client"]
+        Entry["plugin.py"] --> Load["loading.py"]
+        Entry --> Source["source.py"]
+        Source --> Mapping["tools.py"]
+        Mapping --> Output["results.py"]
+        Source --> RPC["infra/rpc.py"]
+        RPC --> Wire["infra/transport.py"]
+    end
+    Host["orchestration/providers.py"] --> Entry
+    Catalog["plugins/catalog.py"] --> Entry
+    Mapping --> Base["tools/base.py"]
+    Output --> Contract["kernel/contracts/tool_result.py"]
+    Receipt["plugins/core/tools/results.py"] --> Contract
+```
+
+[分层检查](../../scripts/check_layers.py)限制产品包从外部直接导入客户端内部实现。组合根和内置清单访问插件入口，盘点和审批通过来源访问当前绑定。评测环境的独立 MCP 客户端直接使用协议适配器，不取得生产会话的权限。[设计与验收](../adr/0119-mcp-client.md)
 
 ## 2. 从功能进入代码
 
@@ -66,11 +90,12 @@
 
 | 修改目标 | 主要入口与直接协作者 | 详细契约 |
 | --- | --- | --- |
-| 会话输入与收件箱 | [Web 路由](../../src/personal_agent/adapters/web/routes/conversation.py)、[输入契约](../../src/personal_agent/application/conversation/session_inbox.py)、[SQLite 收件箱](../../src/personal_agent/infra/storage/sqlite_session_inbox.py)、[循环收件箱](../../src/personal_agent/plugins/core/agent_loop/host/inbox.py)、[唤醒调度](../../src/personal_agent/plugins/core/agent_loop/host/coordinator.py)、[会话仲裁](../../src/personal_agent/plugins/core/agent_loop/host/drive.py) | 同轮补充绑定目标轮次，领取时登记所接续的步骤。后续任务排队开启新轮。[ADR 0067](../adr/0067-web-session-input-inbox.md) |
+| 会话输入与收件箱 | [Web 路由](../../src/personal_agent/adapters/web/routes/conversation.py)、[输入契约](../../src/personal_agent/application/conversation/session_inbox.py)、[接收与领取](../../src/personal_agent/plugins/core/session_data/inputs.py)、[SQLite 收件箱](../../src/personal_agent/infra/storage/sqlite_session_inbox.py)、[循环收件箱](../../src/personal_agent/plugins/core/agent_loop/host/inbox.py)、[唤醒调度](../../src/personal_agent/plugins/core/agent_loop/host/coordinator.py)、[会话仲裁](../../src/personal_agent/plugins/core/agent_loop/host/drive.py) | 同轮补充绑定目标轮次，领取时登记所接续的步骤。后续任务排队开启新轮。[ADR 0067](../adr/0067-web-session-input-inbox.md) |
 | 对话历史、Turn 与 Step | [`ConversationService.respond`](../../src/personal_agent/application/conversation/service.py)、[`InteractionTrace` 与 `ModelDecisionRecord`](../../src/personal_agent/application/conversation/models.py)、[`SessionData`](../../src/personal_agent/plugins/core/session_data/journal.py)、[`SqliteSessionPersistence`](../../src/personal_agent/infra/storage/sqlite_conversation_journal.py)、[原生历史](../../src/personal_agent/application/conversation/model_history.py) | [会话管理](../../src/personal_agent/plugins/core/session_store/store.py)按主体和会话取得写锁并拼接已交付历史。[只读查询](../../src/personal_agent/infra/storage/sqlite_session_reader.py)按轮次与修订读取。[会话坐标](core-architecture-current-state.md#32-会话运行与主决策的现状) |
 | 对话决策、执行与交付 | [入口](../../src/personal_agent/application/conversation/service.py)、[主循环](../../src/personal_agent/plugins/core/agent_loop/turn_loop.py)、[步骤请求](../../src/personal_agent/plugins/core/agent_loop/requests.py)、[模型决策](../../src/personal_agent/plugins/core/agent_loop/model_decision.py)、[工具批次](../../src/personal_agent/plugins/core/tools/batch.py)、[步骤提交](../../src/personal_agent/plugins/core/agent_loop/step_settlement.py)、[交付](../../src/personal_agent/application/conversation/final_delivery.py) | [职责与依赖](core-architecture-current-state.md#31-会话主循环的职责) · [运行链](../topics/runtime.md) |
 | 对话预算治理 | [资源策略契约](../../src/personal_agent/application/conversation/resource_policy.py)、[运行约束](../../src/personal_agent/application/conversation/execution_resources.py)、[可选预算插件](../../src/personal_agent/application/conversation/budget_plugin.py)、[装配工厂](../../src/personal_agent/plugins/catalog.py) | 每个预设可选一个策略插件。步骤、模型请求、工具执行与共享任务消费同步决定。[ADR 0088](../adr/0088-budget-plugin.md) |
 | 会话控制工具 | [步骤绑定](../../src/personal_agent/plugins/core/tools/step.py)、[本地控制](../../src/personal_agent/plugins/core/tools/control_tools.py)、[Plan Mode](../../src/personal_agent/application/conversation/plan_mode.py)、[Todo](../../src/personal_agent/application/conversation/todo.py)、[插件装配](../../src/personal_agent/orchestration/plugin_api.py) | Plan 保存审阅状态，Todo 保存进度。[审阅与进度协议](../adr/0075-plan-mode-and-todo.md) |
+| 原生工具声明 | [本步工具范围](../../src/personal_agent/plugins/core/tools/session_tools.py)、[构造与分支绑定](../../src/personal_agent/plugins/core/tools/requests.py)、[动态角色候选](../../src/personal_agent/plugins/subagent/dynamic_role/plugin.py) | 工具插件把约束随动作发送，应用层解码提议。见 [ADR 0120](../adr/0120-tool-declarations.md) |
 | 用户交互 | [问题记录](../../src/personal_agent/application/conversation/user_questions.py)、[交互投影](../../src/personal_agent/application/conversation/interaction_views.py)、[Web 路由](../../src/personal_agent/adapters/web/routes/conversation.py) | 按请求绑定原轮和答复。[ADR 0077](../adr/0077-conversation-user-interactions.md) |
 | 单次工具审批与续跑 | [普通 MCP 命令](../../src/personal_agent/application/conversation/mcp_approvals.py)、[Conversation 工作区用例](../../src/personal_agent/application/conversation/workspace_changes.py)、[部署装配](../../src/personal_agent/plugins/workspace/changes.py) | [用户交互](../adr/0077-conversation-user-interactions.md) · [工作区授权](../adr/0076-session-workspace-sandbox.md) |
 | 答复候选与交付 | [回答内容](../../src/personal_agent/application/conversation/answer_results.py)、[交付检查](../../src/personal_agent/application/conversation/final_delivery.py)、[提交守卫](../../src/personal_agent/plugins/core/session_data/journal.py) | 普通正文形成 `FinalMessage` 候选。新补充可以阻止终答提交。[主循环](core-architecture-current-state.md#31-会话主循环的职责) |
@@ -90,20 +115,35 @@
 | 模型协议、提供方与重试 | [模型生成](../../src/personal_agent/plugins/llm/llm/infra/generation.py)、[协议与原件恢复](../../src/personal_agent/plugins/llm/llm/infra/chat_protocol.py)、[模型观测](../../src/personal_agent/plugins/llm/llm/infra/observation.py)、[单次传输](../../src/personal_agent/plugins/llm/llm/infra/sdk.py)、[Provider 策略与错误解释](../../src/personal_agent/infra/model_providers/)、[重试插件](../../src/personal_agent/plugins/llm/retry.py)、[物理派发执行器](../../src/personal_agent/plugins/llm/llm/infra/dispatch.py)、[模型失败契约](../../src/personal_agent/capabilities/contracts/model_failure.py)、[单次等待计时器](../../src/personal_agent/plugins/llm/llm/infra/timeout.py)、[请求内 HTTP 诊断](../../src/personal_agent/plugins/llm/llm/infra/http_transport.py) | [调用顺序与恢复](cross-cutting.md#2-模型调用的实际组合) |
 | 模型响应登记与恢复 | [调用协调](../../src/personal_agent/plugins/core/agent_loop/model_calls.py)、[模型调用记录](../../src/personal_agent/plugins/core/session_data/model_invocations.py)、[文件原件](../../src/personal_agent/infra/storage/model_invocation_originals.py) | 原件适配器保存请求与响应，调用记录组件凭已提交引用恢复并登记用量。[ADR 0045](../adr/0045-native-intent-loop-and-recorded-model-output.md) |
 
+### 子智能体插件
+
+[部署目录](../../src/personal_agent/plugins/catalog.py)为委派预设安装以下服务。预设仍逐项授予模型工具。身份、恢复与验收见 [ADR 0122](../adr/0122-subagent-runtime.md)。
+
+| 源码目录 | 责任 |
+| --- | --- |
+| [subagent](../../src/personal_agent/plugins/subagent/subagent/) | runtime 负责派工和续发，provider 管理受信实现与成员绑定，scheduler 管理租约及回送，projections 恢复目录和活动，messaging 根据成员可见范围投递消息。contracts 提供共享协议 |
+| [subagent_spawn](../../src/personal_agent/plugins/subagent/subagent_spawn/) | 将持久化激活转换为 [ChildRequest](../../src/personal_agent/plugins/core/agent/plugin.py)，经 Agents.child 创建驱动，逐步核对执行权限。核心插件不读取子任务表或导入子智能体插件 |
+| [subagent_external](../../src/personal_agent/plugins/subagent/subagent_external/) | 单次外部提交、查询、取消和不确定结果通过 AgentGateway 处理 |
+| [tool_subagent](../../src/personal_agent/plugins/subagent/tool_subagent/) | delegation 预设工具装配和创建请求 |
+| [dynamic_role](../../src/personal_agent/plugins/subagent/dynamic_role/) | 在本预设屏蔽普通启动，提供动态角色工具、分工指导与候选工具范围 |
+| [tool_subagent_control](../../src/personal_agent/plugins/subagent/tool_subagent_control/) | 发消息、等待、关闭和可选的成员发现 |
+| [agent_team](../../src/personal_agent/plugins/subagent/agent_team/) | 团队服务和任务板工具 |
+| [gpt_researcher](../../src/personal_agent/plugins/subagent/gpt_researcher/) | 注册外部成员适配器 |
+
 ### 工具与委派
 
 | 修改目标 | 主要入口与直接协作者 | 详细契约 |
 | --- | --- | --- |
-| 工具范围与成员授权 | [会话工具](../../src/personal_agent/plugins/core/tools/session_tools.py)、[委派工具](../../src/personal_agent/application/conversation/deferred_controls.py)、[授权检查](../../src/personal_agent/orchestration/deferred_tool_access.py)、[预设角色](../../src/personal_agent/orchestration/agent_roles.py) | [服务绑定与准入](#受信任模块装配) · [子会话授权](../adr/0092-child-tool-access.md) |
+| 工具范围与成员授权 | [会话工具](../../src/personal_agent/plugins/core/tools/session_tools.py)、[委派工具](../../src/personal_agent/plugins/subagent/tool_subagent/start.py)、[授权检查](../../src/personal_agent/orchestration/deferred_tool_access.py)、[预设角色](../../src/personal_agent/orchestration/agent_roles.py) | [服务绑定与准入](#受信任模块装配) · [子会话授权](../adr/0092-child-tool-access.md) |
 | 工具与委派接入 | [`ToolExecutor`](../../src/personal_agent/governance/registry.py)、[`ToolGateway`](../../src/personal_agent/governance/gateway.py)、[`AgentGateway`](../../src/personal_agent/agents/gateway.py)、[Conversation Port](../../src/personal_agent/application/conversation/ports.py) | [工具专题](../topics/tools.md)、[A2A 链路](../workflow/gpt-researcher-a2a-workflow.md) |
 | 工具准入与轮次执行记录 | [步骤组装](../../src/personal_agent/plugins/core/tools/step.py)、[文件来源](../../src/personal_agent/application/conversation/file_tools.py)、[持久策略索引](../../src/personal_agent/plugins/core/tools/durable_tools.py)、[各工具策略](../../src/personal_agent/application/conversation/tools/)、[工具准入](../../src/personal_agent/plugins/core/tools/admission.py)、[结果预算](../../src/personal_agent/plugins/core/tools/results.py)、[派发与恢复](../../src/personal_agent/plugins/core/tools/execution.py) | 准入核对原绑定和本轮约束。各策略在受理时冻结所需输入。[装配决定](../adr/0083-tool-contributions.md) |
 | 持久工具回执 | [Artifact](../../src/personal_agent/application/conversation/artifact_records.py)、[Bash](../../src/personal_agent/application/conversation/bash_records.py)、[工作区](../../src/personal_agent/application/conversation/workspace_records.py)、[实验](../../src/personal_agent/application/conversation/experiment_records.py)、[MCP](../../src/personal_agent/application/conversation/mcp_records.py) | [持久请求](../../src/personal_agent/application/conversation/records/)按操作保存命令、派发与回执。[会话职责决定](../adr/0054-session-run-step-journal.md#存储启用与验收) |
-| MCP 发现、映射与关闭 | [MCP 来源](../../src/personal_agent/plugins/execution/mcp.py)、[单工具转换](../../src/personal_agent/tools/mcp.py)、[客户端](../../src/personal_agent/infra/mcp.py)、[按需加载](../../src/personal_agent/application/conversation/mcp_loading.py) | [步骤绑定和目录生命周期 ADR](../adr/0060-tool-binding-and-mcp-source.md) |
+| MCP 发现、映射与关闭 | [MCP 来源](../../src/personal_agent/plugins/mcp/client/source.py)、[单工具转换](../../src/personal_agent/plugins/mcp/client/tools.py)、[回执](../../src/personal_agent/plugins/mcp/client/results.py)、[客户端](../../src/personal_agent/plugins/mcp/client/infra/rpc.py)、[按需加载](../../src/personal_agent/plugins/mcp/client/loading.py) | [步骤绑定和目录生命周期 ADR](../adr/0060-tool-binding-and-mcp-source.md) |
 | 技能发现与加载 | [技能包读取](../../src/personal_agent/infra/skill_files.py)、[作用域选择](../../src/personal_agent/application/conversation/skills.py)、[按名加载](../../src/personal_agent/tools/load_skill.py)、[技能装配](../../src/personal_agent/plugins/context/skills.py) | 按作用域选包，Journal 记录加载结果，Artifact 保留字节。Bash 从成功回执冻结只读输入。[技能契约](../context/skill.md) |
 | 网页搜索和正文读取 | [供应商选择](../../src/personal_agent/plugins/workspace/web.py)、[搜索与读取端口](../../src/personal_agent/application/capture/ports.py)、[网络实现](../../src/personal_agent/infra/web/)、[`CaptureService`](../../src/personal_agent/application/capture/service.py) | 按部署注入搜索与正文提供方。长结果保存为文件，续读时检查权限。[网页来源正文保留与重读](../topics/context-engineering.md#网页来源正文保留与重读) |
-| 子会话与后台回送 | [子会话](../../src/personal_agent/application/delegation.py)、[延迟工作授权](../../src/personal_agent/application/conversation/deferred_authorization.py)、[子会话接纳](../../src/personal_agent/application/conversation/deferred_runtime.py)、[Bash 作业](../../src/personal_agent/application/bash_execution/background.py)、[结果收件和领取](../../src/personal_agent/plugins/core/session_data/deferred_journal.py)、[会话仲裁](../../src/personal_agent/plugins/core/agent_loop/host/drive.py) | 按父轮授权占用并发名额，按[整树实际用量](../adr/0100-child-activation.md)检查预算，记录原轮、同源目标轮或独立结果轮的领取。[ADR 0064](../adr/0064-continuable-agents-and-background-results.md) |
-| 成员通信 | [通信装配](../../src/personal_agent/plugins/subagent/communication.py)、[成员工具](../../src/personal_agent/application/conversation/member_tools.py)、[成员消息](../../src/personal_agent/application/conversation/team_messaging.py)、[收件箱](../../src/personal_agent/infra/storage/sqlite_context_inbox.py) | 通信插件提供成员发现、等待和同伴消息通道。运行中的成员从收件箱领取消息，空闲成员由委派服务受理新激活。 |
-| 团队任务板 | [插件装配](../../src/personal_agent/plugins/subagent/team.py)、[四个任务工具](../../src/personal_agent/application/conversation/team_tools.py)、[任务板服务](../../src/personal_agent/application/agent_team.py)、[状态转换](../../src/personal_agent/application/team_board.py)、[任务修订](../../src/personal_agent/infra/storage/sqlite_team_tasks.py) | 服务按[成员身份](../../src/personal_agent/application/team_members.py)定位共享板，校验改派与租约。SQLite 在同一事务保存任务版本和回执。[ADR 0078](../adr/0078-agent-teams.md) |
+| 子会话与后台回送 | [子会话](../../src/personal_agent/plugins/subagent/subagent/runtime.py)、[延迟工作授权](../../src/personal_agent/application/conversation/deferred_authorization.py)、[子会话接纳](../../src/personal_agent/application/conversation/deferred_runtime.py)、[Bash 作业](../../src/personal_agent/application/bash_execution/background.py)、[结果收件和领取](../../src/personal_agent/plugins/core/session_data/deferred_journal.py)、[会话仲裁](../../src/personal_agent/plugins/core/agent_loop/host/drive.py) | 按父轮授权占用并发名额，按[整树实际用量](../adr/0100-child-activation.md)检查预算，记录原轮、同源目标轮或独立结果轮的领取。[ADR 0064](../adr/0064-continuable-agents-and-background-results.md) |
+| 成员通信 | [通信装配](../../src/personal_agent/plugins/subagent/tool_subagent_control/plugin.py)、[成员工具](../../src/personal_agent/plugins/subagent/tool_subagent_control/members.py)、[通信服务](../../src/personal_agent/plugins/subagent/subagent/messaging.py)、[消息契约](../../src/personal_agent/application/conversation/team_messaging.py)、[收件箱](../../src/personal_agent/infra/storage/sqlite_context_inbox.py) | 通信插件提供成员发现、等待和同伴消息通道。运行中的成员从收件箱领取消息，空闲成员由委派服务受理新激活。 |
+| 团队任务板 | [插件装配](../../src/personal_agent/plugins/subagent/agent_team/plugin.py)、[四个任务工具](../../src/personal_agent/plugins/subagent/agent_team/tools.py)、[任务板服务](../../src/personal_agent/application/agent_team.py)、[状态转换](../../src/personal_agent/application/team_board.py)、[任务修订](../../src/personal_agent/infra/storage/sqlite_team_tasks.py) | 服务按[成员身份](../../src/personal_agent/application/team_members.py)定位共享板，校验改派与租约。SQLite 在同一事务保存任务版本和回执。[ADR 0078](../adr/0078-agent-teams.md) |
 
 ### 工作区与作业
 
@@ -121,12 +161,13 @@
 
 | 修改目标 | 主要入口与直接协作者 | 详细契约 |
 | --- | --- | --- |
-| 会话投影注册和重建 | [提交契约](../../src/personal_agent/plugins/core/session_data/commits.py)、[注册表](../../src/personal_agent/plugins/session/session_projection/registry.py)、[内置投影](../../src/personal_agent/plugins/session/session_projection/commit_views.py)、[宿主装配](../../src/personal_agent/plugins/session/session_projection/plugin.py) | 插件声明[状态](../../src/personal_agent/plugins/session/session_projection/state.py)，订阅每次提交的变化。[增量读取](../../src/personal_agent/plugins/session/session_projection/replay.py)按键恢复[检查点](../../src/personal_agent/infra/storage/sqlite_projection_cache.py)。观察页和生命周期页只选择本页引用。[ADR 0111](../adr/0111-projection-recovery.md) |
-| 会话变更追加 | [SQLite 事务与批次](../../src/personal_agent/infra/storage/sqlite_session_observation.py)、[Turn Journal](../../src/personal_agent/infra/storage/sqlite_conversation_journal.py)、[Goal Store](../../src/personal_agent/infra/storage/sqlite_session_goal.py) | 同一事务提交变更与索引，提交后唤醒订阅者。[ADR 0074](../adr/0074-session-append-transaction.md) |
+| 会话投影注册和重建 | [提交契约](../../src/personal_agent/plugins/core/session_data/commits.py)、[注册表](../../src/personal_agent/plugins/session/session_projection/registry.py)、[宿主装配](../../src/personal_agent/plugins/session/session_projection/plugin.py) | 插件声明[状态](../../src/personal_agent/plugins/session/session_projection/state.py)，订阅每次提交的变化。[增量读取](../../src/personal_agent/plugins/session/session_projection/replay.py)按键恢复[检查点](../../src/personal_agent/infra/storage/sqlite_projection_cache.py)。[ADR 0111](../adr/0111-projection-recovery.md) |
+| 业务投影与消费 | [Agent](../../src/personal_agent/plugins/core/agent/projections.py)、[主循环](../../src/personal_agent/plugins/core/agent_loop/projections.py)、[会话存储](../../src/personal_agent/plugins/core/session_store/projections.py) | 各插件声明并读取自己的状态。[Web 装配](../../src/personal_agent/orchestration/session_views.py)组合观察帧。历史只读轮次，生命周期按页保留不同修订。[ADR 0121](../adr/0121-projection-owners.md) |
+| 会话变更追加 | [批次与版本](../../src/personal_agent/plugins/core/session_data/commits.py)、[SQLite 事实操作](../../src/personal_agent/infra/storage/sqlite_session_facts.py)、[提交和索引](../../src/personal_agent/infra/storage/sqlite_session_observation.py)、[Goal Store](../../src/personal_agent/infra/storage/sqlite_session_goal.py) | 同一事务提交变更与索引，提交后唤醒订阅者。[ADR 0074](../adr/0074-session-append-transaction.md) |
 | Web 会话观察与 SSE | [读取用例](../../src/personal_agent/application/conversation/observation/session_observation.py)、[共享消息投影](../../src/personal_agent/application/conversation/observation/visible_messages.py)、[SQLite 会话索引](../../src/personal_agent/infra/storage/sqlite_session_observation.py)、[Web 路由](../../src/personal_agent/adapters/web/routes/conversation.py) | 按签名游标读取快照和增量。[SSE 协议](../api.md#sse-响应) · [会话等待](../adr/0068-web-session-observation.md#会话空闲等待) |
 | 运行中的会话活动 | [活动投影](../../src/personal_agent/application/conversation/observation/activity.py)、[会话变更选择](../../src/personal_agent/application/conversation/observation/turn_updates.py)、[模型调用登记](../../src/personal_agent/plugins/core/session_data/model_invocations.py) | 从既有尝试和已接手工具生成活动。SQLite 原事务发布来源修订，恢复由业务记录和专门的派发保护决定。[ADR 0071](../adr/0071-session-activity.md) |
 | 原任务交付查询 | [任务读取用例](../../src/personal_agent/application/conversation/observation/task_outcome.py)、[SQLite 派生索引](../../src/personal_agent/infra/storage/sqlite_task_outcome.py) | 从原任务绑定读取固定水位的补充、作业回执与轮次交付，复用会话消息条目。[ADR 0069](../adr/0069-task-outcome-evidence.md) |
-| 冻结调用历史 | [历史折叠](../../src/personal_agent/application/conversation/history_fold.py)、[调用登记](../../src/personal_agent/plugins/core/session_data/model_invocations.py)、[请求区块来源](../../src/personal_agent/application/conversation/observation/frozen_request.py)、[历史诊断](../../src/personal_agent/application/conversation/observation/invocation_history.py) | 以 Journal 的显式替换折叠主模型历史。步骤查询和授权下钻复用冻结请求的区块解释。[ADR 0070](../adr/0070-observation-read-model.md) |
+| 冻结调用历史 | [视图回放](../../src/personal_agent/plugins/core/session_store/surface.py)、[调用登记](../../src/personal_agent/plugins/core/session_data/model_invocations.py)、[请求区块来源](../../src/personal_agent/application/conversation/observation/frozen_request.py)、[历史诊断](../../src/personal_agent/application/conversation/observation/invocation_history.py) | 以 Journal 的显式替换折叠主模型历史。步骤查询和授权下钻复用冻结请求的区块解释。[ADR 0070](../adr/0070-observation-read-model.md) |
 | 模型与工具的运行指标 | [诊断用例](../../src/personal_agent/application/conversation/observation/diagnostics.py)、[指标查询](../../src/personal_agent/application/conversation/observation/runtime_metrics.py)、[指标定义](../../src/personal_agent/application/conversation/observation/metric_definitions.py)、[归档 CLI](../../scripts/read_conversation_metrics.py) | 按主体与指定修订关联模型、工具和网关样本。Web 与评测共用计算。[ADR 0070](../adr/0070-observation-read-model.md) |
 | 策略审计归属 | [`PolicyDecisionRecorder`](../../src/personal_agent/kernel/observability.py)、[策略事件](../../src/personal_agent/kernel/contracts/policy.py)、[PostgreSQL 写入口](../../src/personal_agent/infra/storage/postgres_tool_governance_store.py) | [审计装配与错误隔离](cross-cutting.md#4-横切实现的强制边界) · [观测与治理](../topics/observability-governance.md) |
 
@@ -191,8 +232,18 @@ flowchart TD
     Agents --> Factory["agent-loop 注册的驱动构造函数"]
     Loop --> Factory
     Factory --> Main["每个主预设共享一个驱动"]
-    Main --> Delegation["本地委派"]
-    Delegation --> Agents
+    Main --> Delegation["委派与控制工具"]
+    Delegation --> Subagents["subagent 运行时"]
+    Subagents --> Registry["Provider 注册表"]
+    Subagents --> MemberCatalog["成员目录和活动投影"]
+    Subagents --> Queue["持久化激活"]
+    LoopHost --> SchedulerChild["子任务调度器"]
+    SchedulerChild --> Queue
+    SchedulerChild --> Registry
+    Registry --> Spawn["独立本地会话"]
+    Registry --> External["外部单次执行"]
+    Spawn --> Agents
+    External --> Gateway["AgentGateway"]
     Factory --> Child["每次子激活独立构造驱动"]
     Preset -.-> Main
     Preset -.-> Child
@@ -212,25 +263,25 @@ flowchart TD
 | 工具装配 | [tools 插件](../../src/personal_agent/plugins/core/tools/plugin.py)按预设注册工具，为每个驱动返回 `BoundTools` | [会话工具](../../src/personal_agent/plugins/core/tools/session_tools.py)提供当前能力，捕获或恢复[步骤声明](../../src/personal_agent/plugins/core/tools/step.py)。循环使用同一绑定的[批次执行器](../../src/personal_agent/plugins/core/tools/batch.py)恢复和执行调用。[决定与验证](../adr/0108-tool-steps.md) |
 | 循环装配 | [agent-loop 插件](../../src/personal_agent/plugins/core/agent_loop/plugin.py)装配 [TurnLoop](../../src/personal_agent/plugins/core/agent_loop/turn_loop.py)，向 Agent 插件注册驱动构造函数 | [AgentLoop](../../src/personal_agent/plugins/core/agent_loop/host/coordinator.py)管理收件箱、[统一调度](../adr/0115-loop-scheduling.md)与仲裁。会话服务通过注入的运行入口推进已恢复的轮次。[决定与验证](../adr/0107-agent-loop.md) |
 | 模型与提示 | [llm](../../src/personal_agent/plugins/llm/llm/plugin.py)使用[提供方插件](../../src/personal_agent/plugins/llm/providers/)发布的适配器，按驱动提供[会话和固定模型绑定](../adr/0109-llm-bindings.md)。[system-prompt](../../src/personal_agent/plugins/core/system_prompt/assembly.py)管理[预设和临时提示提供方](../adr/0105-system-prompt.md)与[步骤快照](../adr/0113-prompt-assembly.md) | 驱动绑定本次激活的来源和检查点。请求使用同一步的工具和模型绑定 |
-| 会话 | [session-data](../../src/personal_agent/plugins/core/session_data/plugin.py)装配[修订服务](../../src/personal_agent/plugins/core/session_data/journal.py)、只读历史、[输入与步骤端口](../../src/personal_agent/plugins/core/session_data/operations.py)和模型原件。部署从[存储插件](../adr/0110-session-events.md)取得各端口，受信插件可声明私有会话记录。[session-projection](../../src/personal_agent/plugins/session/session_projection/plugin.py)按插件声明注册投影，从已提交记录[增量恢复并发布变化](../adr/0111-projection-recovery.md) | [session-store](../../src/personal_agent/plugins/core/session_store/store.py)管理[活跃实例的发布和释放](../adr/0112-session-lifecycle.md)、写入作用域和已交付历史。agent-loop 的 [SessionDrive](../../src/personal_agent/plugins/core/agent_loop/host/drive.py)在该作用域内仲裁就绪工作。[会话管理](../adr/0104-session-store.md) · [数据边界](../adr/0103-session-data.md) |
+| 会话 | [session-data](../../src/personal_agent/plugins/core/session_data/plugin.py)装配[修订服务](../../src/personal_agent/plugins/core/session_data/journal.py)、只读历史、[输入与步骤端口](../../src/personal_agent/plugins/core/session_data/operations.py)和模型原件。插件在[同一事务](../adr/0118-session-transactions.md)内执行领域规则，受信插件可声明[私有会话记录](../adr/0110-session-events.md)。[session-projection](../../src/personal_agent/plugins/session/session_projection/plugin.py)按插件声明注册投影，从已提交记录[增量恢复并发布变化](../adr/0111-projection-recovery.md) | [session-store](../../src/personal_agent/plugins/core/session_store/store.py)管理[活跃实例的发布和释放](../adr/0112-session-lifecycle.md)、写入作用域、已交付历史和[模型消息视图](../adr/0123-session-surface.md)。agent-loop 的 [SessionDrive](../../src/personal_agent/plugins/core/agent_loop/host/drive.py)在该作用域内仲裁就绪工作。[会话管理](../adr/0104-session-store.md) · [数据边界](../adr/0103-session-data.md) |
 | 主会话 | 每个主预设在启动时构造一份 `ConversationService`。该预设下的会话共享此服务 | `PluginContribution.parent` 提供 [`ParentServices`](../../src/personal_agent/application/conversation/contributions.py)。同一职责只接受同一实例。Goal 提供轮次策略，实验部署同时提供材料绑定、指令和交付检查。Bash 与委派共用延迟执行服务 |
 | 本地子激活 | 每次激活进入循环插件的子驱动作用域，传入激活和检查点，从 Journal 核对活跃名额和父轮共享规则。退出时释放该次服务 | 按已绑定预设构造子服务，绑定自身的工具和扩展。子服务使用固定模型和空的 `ParentServices` |
 
 **资源策略。** 每个预设的 `Plugin.services` 最多提供一个 `ResourcePolicy`。省略时组合根提供 `ExecutionResources`，保留授权与调度约束。加载器检查数量，启动时解析主、子预设。共享任务按原父轮的预设取策略，子激活按父轮共享规则和工具授权派生局部实例。[预算规则](../budge/README.md)
 
-**从插件到工具。** [选择清单](../env.md#按能力选择内置插件)区分默认能力、显式依赖和[按需启用的提示](../../src/personal_agent/plugins/context/instructions.py)。 [`build_tools()`](../../src/personal_agent/plugins/core/tools/plugin.py) 按声明注册 `ToolGroup` 和动态来源，核对本地操作名称并保留静态绑定。受信宿主可通过[注册表](../../src/personal_agent/governance/tool_registry.py)追加和撤销挂载。工具组关联定义与步骤行为。[会话控制](../../src/personal_agent/plugins/interaction/controls.py)提供控制工厂，[Goal](../../src/personal_agent/plugins/interaction/goal.py) 和[工作区确认](../../src/personal_agent/plugins/workspace/changes.py)提供主会话本地操作，[MCP](../../src/personal_agent/plugins/execution/mcp.py)提供动态目录。主服务与子激活按各自预设绑定[同步扩展](hooks.md#决策准备与终答前检查)。MCP 插件提供目录和指引。循环插件选择父子授权工厂，工具插件以当前预设的注册表绑定查询入口。
+**从插件到工具。** [选择清单](../env.md#按能力选择内置插件)区分默认能力、显式依赖和[按需启用的提示](../../src/personal_agent/plugins/context/instructions.py)。 [`build_tools()`](../../src/personal_agent/plugins/core/tools/plugin.py) 按声明注册 `ToolGroup` 和动态来源，核对本地操作名称并保留静态绑定。受信宿主可通过[注册表](../../src/personal_agent/governance/tool_registry.py)追加和撤销挂载。工具组关联定义与步骤行为。[会话控制](../../src/personal_agent/plugins/interaction/controls.py)提供控制工厂，[Goal](../../src/personal_agent/plugins/interaction/goal.py) 和[工作区确认](../../src/personal_agent/plugins/workspace/changes.py)提供主会话本地操作，[MCP](../../src/personal_agent/plugins/mcp/client/plugin.py)提供动态目录。主服务与子激活按各自预设绑定[同步扩展](hooks.md#决策准备与终答前检查)。MCP 插件提供目录和指引。循环插件选择父子授权工厂，工具插件以当前预设的注册表绑定查询入口。
 
 **工具组可以声明哪些规则。** 同一操作需要按输入选择多个目标时，相关工具组通过 `ToolGroup.actions` 共享一个[动作投影](../../src/personal_agent/plugins/core/tools/requests.py)。例如文件与附件共用[文件操作](../../src/personal_agent/application/conversation/file_tools.py)。投影只能组合本步可见的本组目标，分支的身份、权限、并发和处理器必须与原目标一致。恢复时按冻结声明选择同一分支。普通单目标工具走直接绑定。
 
 `ToolGroup.check_batch` 在分段执行前查看本组的完整调用，只能拒绝本组唯一对应的原调用。委派用它拦截重复等待。`ToolStepHandler.history_feedback` 为每轮可见历史创建独立的读取器。技能用它判断重复加载，其他工具调用、插话或历史缺口中断计数。具体顺序见[步骤上下文](../context/systemPrompt.md#从预设到模型请求)。
 
-**选择与恢复。** [`AgentRoles`](../../src/personal_agent/orchestration/agent_roles.py) 将第一个主预设设为默认值。[`Agents`](../../src/personal_agent/plugins/core/agent/plugin.py) 优先读取最近轮次的绑定，没有轮次时读取队首任务。原绑定与当前配置冲突时拒绝续用，驱动发现队首绑定失效时将输入标为 `preset_changed`。本地成员由父预设限定，`local` 继承父预设。[委派服务](../../src/personal_agent/application/delegation.py)在首次派工时绑定子会话，续发和领取时核对。主预设可选的外部成员由[委派装配](../../src/personal_agent/plugins/subagent/delegation.py)统一计算，供工具声明、派工和恢复使用。
+**选择与恢复。** [`AgentRoles`](../../src/personal_agent/orchestration/agent_roles.py) 将第一个主预设设为默认值。[`Agents`](../../src/personal_agent/plugins/core/agent/plugin.py) 优先读取最近轮次的绑定，没有轮次时读取队首任务。原绑定与当前配置冲突时拒绝续用，驱动发现队首绑定失效时将输入标为 `preset_changed`。本地成员由父预设限定，`local` 继承父预设。[委派服务](../../src/personal_agent/plugins/subagent/subagent/runtime.py)在首次派工时绑定子会话，续发和领取时核对。主预设可选的成员由[Provider 注册表](../../src/personal_agent/plugins/subagent/subagent/provider.py)统一计算，供工具声明、派工和恢复使用。
 
-**动态角色。** [可选插件](../../src/personal_agent/plugins/subagent/dynamic_role.py)在发起本地委派时收窄可用工具，并为子激活提供角色上下文。派工与续发共用 [ChildSession](../../src/personal_agent/application/delegation.py)。[职责与验证](../adr/0089-dynamic-role.md)
+**动态角色。** [可选插件](../../src/personal_agent/plugins/subagent/dynamic_role/plugin.py)在预设生命周期内屏蔽普通启动，按 `start_role_agent` 的可见性提供分工指导。[角色声明](../../src/personal_agent/plugins/subagent/dynamic_role/declaration.py)负责参数说明和各预设的候选工具。执行前插件按实际授权复核所选范围。派工与续发共用 [ChildSession](../../src/personal_agent/plugins/subagent/subagent/contracts.py)。[职责与验证](../adr/0089-dynamic-role.md)
 
 **盘点与授权。** [部署清单](../../src/personal_agent/orchestration/capability_inventory.py)按预设读取根注册表的条目。`tools` 插件在部署组件注册 `ToolHost`，收集各预设的 `Tools`，循环、清单和委派共用这份映射。[加载器](../../src/personal_agent/orchestration/plugin_loader.py)为贡献工厂分配私有 Dishka 类型键，将实际返回值与插件名绑定。清单按插件统计工具和扩展。`prompt_providers` 与 `hooks` 分别统计提示提供方和 Agent 同步扩展，实际区块取决于步骤。技能来源通过[预设内收集](../../src/personal_agent/plugins/context/skills.py)交给同一个目录。`AgentRuntime.list_tools()` 和 `AgentRuntime.execute_tool()` 使用默认主预设。[`SessionTools`](../../src/personal_agent/plugins/core/tools/session_tools.py) 每步按轮次状态投影可用工具。子激活通过 `child_grant` 检查本地工具，远端 MCP 工具另查资源范围。[派发授权](../../src/personal_agent/orchestration/deferred_tool_access.py)还要核对父轮限制、预设和租约。结果轮只开放标记为 `result_reader` 的只读操作。
 
-**停止与释放。** 正常退出与构造失败共用资源栈。宿主先停止所有预设接收新工具派发，再停驱动、委派执行池和后台作业。工具网关等待同步调用和策略退出，工具池等待超时后仍在运行的工作和审计写入结束，最后关闭容器。工具超时不会中断线程，插件自身须限制阻塞时间。插件可在生成器的 `finally` 中释放资源。MCP 连接由 `CoreProvider.sources()` 的资源栈关闭。
+**停止与释放。** 正常退出与构造失败共用资源栈。宿主先停止所有预设接收新工具派发，再停驱动、委派执行池和后台作业。工具网关等待同步调用和策略退出，工具池等待超时后仍在运行的工作和审计写入结束，最后关闭容器。工具超时不会中断线程，插件自身须限制阻塞时间。插件可在生成器的 `finally` 中释放资源。MCP 连接由[插件的部署工厂](../../src/personal_agent/plugins/mcp/client/plugin.py)随容器关闭。
 
 ## 4. 依赖检查的权威来源与覆盖
 

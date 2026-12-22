@@ -21,6 +21,7 @@ from personal_agent.kernel.contracts.tool import AgentPreset
 from personal_agent.kernel.prompt_registry import PromptCatalog
 from personal_agent.orchestration.workspace_sandbox import WorkspaceSandbox
 from personal_agent.plugins.catalog import CORE, EXTENSIONS
+from personal_agent.plugins.subagent.subagent.provider import SubagentProvider
 from personal_agent.plugins.core.session_data.deferred_journal import (
     DeferredConversationJournal,
 )
@@ -62,7 +63,7 @@ def _register(provider: Provider, factory: Callable, *, provides: NewType | None
             raise ValueError("模型适配器与恢复处理器只能由部署提供")
         if provider.component and declaration.provides.type_hint is ToolPolicy:
             raise ValueError("网关策略只能由部署提供")
-        if provider.component and declaration.provides.type_hint is ExternalAgent:
+        if provider.component and declaration.provides.type_hint in (ExternalAgent, SubagentProvider):
             raise ValueError("外部 Agent 只能由部署提供")
         if declaration.provides.type_hint in (PluginContribution, InstalledContribution):
             raise ValueError("会话贡献须通过 Plugin.contribute 提供")
@@ -98,6 +99,12 @@ def install_host(provider: Provider, settings: Settings) -> dict[str, Plugin]:
         start = len(provider.factories)
         for factory in plugin.host_services:
             _register(provider, factory)
+        is_subagent_provider = name in settings.profile.subagent_plugins
+        if is_subagent_provider and (plugin.contribute or plugin.config or plugin.requires or plugin.services or plugin.collects):
+            raise ValueError(f"子 Agent Provider {name} 只能声明部署服务")
+        offers = sum(item.provides.type_hint is SubagentProvider for item in provider.factories[start:])
+        if offers != int(is_subagent_provider):
+            raise ValueError(f"每个 subagent_plugins 插件必须提供唯一 Provider，检查 {name}")
         backends = sum(item.provides.type_hint is SessionBackend for item in provider.factories[start:])
         if backends != int(persistence):
             raise ValueError(f"只有 session_persistence 指定的插件可提供且必须提供唯一的 SessionBackend，检查 {name}")

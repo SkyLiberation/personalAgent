@@ -12,7 +12,7 @@ from evals.run_deepseek_harness import sha256
 from . import personal_audit
 from .batch import inputs
 from .gym import sample
-from .evidence import ARTIFACTS, _sessions, _successful, model_steps
+from .evidence import ARTIFACTS, _sessions, _successful, has_output, model_steps
 from .run import ARMS, GYM_REVISION, SUITE_REVISION, source
 from .runtime import CASE
 
@@ -46,7 +46,7 @@ def paper_writers(directory: Path, audit: dict) -> dict:
         writers = {sid for sid, _ in actions}
         owners.update(writers)
         result[name] = (len(writers) == 1 and writers <= audit["selected"].keys()
-                        and any(ok for _, ok in actions) and (directory / "workspace" / name).is_file())
+                        and any(ok for _, ok in actions) and has_output(directory, name))
     result["distinct_children"] = all(result.values()) and len(owners) == len(writes)
     return result
 
@@ -97,7 +97,8 @@ def aggregate(records: list[dict]) -> dict:
 
 def summarize(upstream: Path, runs: list[Path]) -> dict:
     gym, _ = source(upstream.resolve())
-    expected = sample(gym)
+    cohort = read(runs[0] / "plan.json").get("cohort", "original")
+    expected = sample(gym, cohort)
     needed = set((upstream / "data/task_categories/cluster_by_delegation/need_subagent/need_subagent.txt"
                   ).read_text(encoding="utf-8").splitlines())
     rows = {}
@@ -121,7 +122,7 @@ def summarize(upstream: Path, runs: list[Path]) -> dict:
         if len(planned) != len(plan["tasks"]) or not planned.keys() <= set(expected):
             raise ValueError("Invalid task manifest")
         for name, task in planned.items():
-            if task != inputs(gym, name):
+            if task != inputs(gym, name, cohort, plan["agent"]):
                 raise ValueError(f"Task input mismatch: {name}")
         for result in read(run / "report.json")["rows"]:
             name = result["id"]

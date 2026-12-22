@@ -24,10 +24,7 @@ from personal_agent.capabilities.contracts.model_failure import (
 from personal_agent.kernel.config import Settings
 from personal_agent.kernel.observability import PolicyDecisionRecorder
 from personal_agent.kernel.prompt_registry import PromptCatalog
-from personal_agent.orchestration.deferred_tool_access import (
-    DeferredToolAccess,
-    specialize_child,
-)
+from personal_agent.orchestration.deferred_tool_access import DeferredToolAccess
 from personal_agent.orchestration.goal_host import InstalledGoal
 from personal_agent.orchestration.plugin_api import Plugin, SessionContributions
 from personal_agent.orchestration.session_host import SessionHost
@@ -42,13 +39,13 @@ from personal_agent.plugins.core.session_store.store import SessionStore
 from personal_agent.plugins.core.system_prompt.assembly import SystemPrompt
 from personal_agent.plugins.core.tools.plugin import BindToolAccess, ToolHost, Tools
 from personal_agent.plugins.llm.llm.plugin import ModelBindings
-from personal_agent.plugins.session.session_projection.commit_views import INPUT_HEADS
 
 from .decision_request import (
     DecisionRequestBuilder,
 )
 from .model_calls import ModelCalls
 from .model_decision import ModelDecisions
+from .projections import GOAL, INPUT_HEADS, PLAN, LoopProjections
 from .requests import LoopRequests
 from .step_settlement import StepSettlement
 from .turn_loop import TurnLoop
@@ -83,11 +80,10 @@ def agent_loop(
         if request is None:
             services = bindings.parent
         else:
-            activation = request.activation
-            if activation.session.role is not None:
-                bindings = specialize_child(bindings, activation.session.role)
+            if request.specialize is not None:
+                bindings = request.specialize(bindings)
             services = ParentServices()
-            resources = resources.for_child(activation.parent, unscoped=access.uses_unscoped_tools)
+            resources = resources.for_child(request.parent, unscoped=access.uses_unscoped_tools)
 
         bash = sandbox.bash_authorization if request is None or access.uses_unscoped_tools else None
         profiles = ExecutionProfiles(journal.readonly, bash, services.deployment, prompts)
@@ -101,7 +97,7 @@ def agent_loop(
             runtime_checkpoint=request.check_active if request is not None else None,
         )
         bind_access = (partial(access.parent_access, local_access=goal.allows_parent) if request is None
-                       else partial(access.child_access, request.activation, request.checkpoint))
+                       else request.bind_access)
         return _build_driver(
             bind_access=bind_access, storage=storage,
             setup=setup, sessions=sessions, calls=calls, system_prompt=system_prompt,
@@ -157,7 +153,7 @@ def _build_driver(
         entry=profiles.instruction, wrapup_notice=rounds.wrapup_notice,
     )
     builder = DecisionRequestBuilder(
-        journal=journal.readonly, resources=resources, tools=tools, answer_result=answer, prompts=prompts,
+        sessions=sessions, journal=journal.readonly, resources=resources, tools=tools, answer_result=answer, prompts=prompts,
         model_invocations=invocations, job_results=jobs,
         agent_events=events, policy=rounds,
     )
@@ -180,6 +176,6 @@ def _build_driver(
 
 
 PLUGIN = Plugin(
-    host_services=(LoopStorage, agent_loop, request_recovery),
-    session_projections=(INPUT_HEADS,),
+    host_services=(LoopStorage, agent_loop, request_recovery, LoopProjections),
+    session_projections=(INPUT_HEADS, PLAN, GOAL),
 )

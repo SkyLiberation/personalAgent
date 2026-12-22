@@ -7,11 +7,12 @@ from collections.abc import Callable
 from contextlib import closing
 from typing import TYPE_CHECKING
 
-from personal_agent.plugins.core.session_data.commits import SessionSandboxModeChanged
 from personal_agent.application.workspace.sandbox import SandboxSelection
 from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal, SessionId
-
-from .sqlite_session_inbox import scope_key
+from personal_agent.plugins.core.session_data.commits import (
+    SessionSandboxModeChanged,
+    scope_key,
+)
 
 if TYPE_CHECKING:
     from .sqlite_session_observation import Scope, SqliteSessionObservation

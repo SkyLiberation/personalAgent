@@ -2,101 +2,213 @@
 
 ## 整体表现
 
-personalAgent 在 MS-10、MS-12 移除预算插件后，按这两次运行的每题最新记录统计，固定 50 题中 **36 题通过（72%）**，7 题有效零分，7 题观察超时。43 道有效评分题均有最终答复，通过率为 83.72%。
+DSH 和 personalAgent 均已运行 oracle166 的全部 166 题。**DSH 通过 116 题，personalAgent 通过 111 题。** 两边都有有效评分的 128 题中，DSH 通过 103 题，personalAgent 通过 105 题。缺分单列，未计入有效零分。
 
-2026 年 12 月 18 日先[复测出现过超时的 10 题](#流式等待超时复测)。销售趋势、员工满意度和管理层演示文稿通过，其余 7 题未在 1,800 秒内取得 Web 终态。未重跑的 40 题沿用 12 月 17 日至 18 日的归档。随后对成绩汇总题[取消子激活累计配额](#取消子激活累计配额)，又在[修复子会话历史压缩后复测](#子会话历史压缩修复后复测)。两次都超时。随后[两端均按默认并发 8 复测](#默认子会话并发复测)，DSH 得 0 分，personalAgent 超时。最新一次[移除 DSH 整树预算](#dsh-移除整树预算复测)后，DSH 也超时。总表不代表新版完整 50 题的发布成绩。
+| 指标 | DSH | personalAgent |
+| --- | ---: | ---: |
+| 已运行／计划题数 | 166/166 | 166/166 |
+| **通过／全部题目** | **116/166（69.88%）** | **111/166（66.87%）** |
+| 有效零分 | 37 | 25 |
+| 缺分 | 13 | 30 |
+| 通过／有效评分 | 116/153（75.82%） | 111/136（81.62%） |
+| 通过且有终答／有效评分 | 113/153（73.86%） | 110/136（80.88%） |
+| 原组 50 题（通过／零分／缺分） | 36／14／0 | 34／7／9 |
+| 新组 50 题（通过／零分／缺分） | 34／12／4 | 35／9／6 |
+| 剩余组 66 题（通过／零分／缺分） | 46／11／9 | 42／9／15 |
+| **双方均有评分的 128 题** | **103/128（80.47%）** | **105/128（82.03%）** |
+| 仅本方通过、对方为零分 | 8 | 10 |
+| 共同评分题的已知 Token | 504,663,366 | 416,143,732 |
+| 共同评分题的单题耗时中位数 | 154.21 秒 | 197.08 秒 |
+| **各自有效评分题数** | **153** | **136** |
+| 有终答的题数 | 137 | 134 |
+| 有委派的题数 | 113 | 35 |
+| 选角与装配一致的子会话 | 300/300 个预设子会话 | 47/47 个动态子会话 |
+| 已知输入与输出 Token 合计 | 921,128,007 | 438,831,640 |
+| 输入／输出 Token | 909,608,648／11,519,359 | 433,987,971／4,843,669 |
+| 缓存读取／输入 Token | 862,415,886（94.81%） | 412,534,833（95.06%） |
+| 单题采集时长中位数 | 189.91 秒 | 204.25 秒 |
+| 各题采集时长之和 | 16.0853 小时 | 13.4032 小时 |
+| 模型活动记录 | 11,466 个模型步骤 | 6,104 个 HTTP 请求 |
+| **全部 166 题的已知 Token，含缺分题** | **1,431,199,546** | **1,063,877,225** |
+| 全部 166 题中缺少用量的记录 | 30 条 | 45 条 |
 
-| 指标 | personalAgent 插件配置 | DSH 七种预设 64 步 | DSH 七种预设 160 步 | personalAgent 动态角色 160 步 | personalAgent 动态角色，移除预算插件（逐题最新） | personalAgent 按清单授权，定向 2 题 | Deep Agents 0.7.53，定向 1 题 | personalAgent 无子激活累计配额，压缩修复后定向 1 题 | DSH 默认并发 8，160 步，定向 1 题 | personalAgent 默认并发 8，无预算插件，定向 1 题 | DSH 默认并发 8，移除整树预算，定向 1 题 |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 有效评分题数／计划题数 | 1/1 | 1/1 | 50/50 | 46/50 | 43/50 | 1/2 | 0/1 | 0/1 | 1/1 | 0/1 | 0/1 |
-| 上游评分通过／有效评分 | 1/1（100%） | 1/1（100%） | 36/50（72%） | 33/46（71.74%） | 36/43（83.72%） | 1/1（100%） | 无有效评分 | 无有效评分 | 0/1 | 无有效评分 | 无有效评分 |
-| 通过且有最终答复／有效评分 | 未汇总 | 0/1 | 34/50（68%） | 33/46（71.74%） | 36/43（83.72%） | 1/1（100%） | 无有效评分 | 无有效评分 | 0/1 | 无有效评分 | 无有效评分 |
-| 论文题文件检查 | 37/37 | 37/37 | 37/37 | 31 项通过，1 项失败 | 36 项通过，1 项失败 | 未测 | 未测 | 未测 | 未测 | 未测 | 未测 |
-| 独自得分最高的题数 | 不适用 | 不适用 | 不适用 | 不适用 | 不适用 | 不适用 | 不适用 | 不适用 | 不适用 | 不适用 | 不适用 |
-| 已知输入与输出 token 合计 | 1,295,807 | 1,041,781 | 164,938,659 | 117,365,905 | 151,870,146 | 4,101,325 | 无有效题 | 无有效题 | 9,329,106 | 无有效题 | 无有效题 |
-| 输入／输出 tokens | 1,286,968／8,839 | 1,013,556／28,225 | 162,430,559／2,508,100 | 115,559,602／1,806,303 | 149,524,143／2,346,003 | 4,073,953／27,372 | 无有效题 | 无有效题 | 9,201,996／127,110 | 无有效题 | 无有效题 |
-| 缓存读取／输入 tokens | 1,248,640（97.02%） | 940,032（92.75%） | 149,113,987（91.80%） | 108,642,931（94.01%） | 142,111,205（95.04%） | 3,889,536（95.47%） | 无有效题 | 无有效题 | 7,588,932（82.47%） | 无有效题 | 无有效题 |
-| 单题采集时长中位数 | 4.19 分钟 | 3.35 分钟 | 2.16 分钟 | 3.59 分钟 | 3.54 分钟 | 4.41 分钟 | 无有效题 | 无有效题 | 1.98 分钟 | 无有效题 | 无有效题 |
-| 各题采集时长之和 | 0.0698 小时 | 0.0558 小时 | 3.8072 小时 | 4.6983 小时 | 4.8225 小时 | 0.0736 小时 | 无有效题 | 无有效题 | 0.0330 小时 | 无有效题 | 无有效题 |
-| 模型活动记录 | 49 个 HTTP 请求 | 64 个模型步骤 | 2,821 个模型步骤 | 1,654 个 HTTP 请求 | 1,872 个 HTTP 请求 | 31 个 HTTP 请求 | 无有效题 | 无有效题 | 84 个模型步骤 | 无有效题 | 无有效题 |
-| 独立评分 tokens | 不适用 | 不适用 | 不适用 | 不适用 | 不适用 | 不适用 | 不适用 | 不适用 | 不适用 | 不适用 | 不适用 |
-| 有效题中选角与装配一致 | 未测 | 2/2 个子会话 | 68/68 个子会话 | 17/17 个动态子会话 | 9/9 个动态子会话 | 有效题未委派 | 无有效题 | 无有效题 | 8/8 个子会话 | 无有效题 | 无有效题 |
-| 论文题文件由唯一子会话写入 | 未测 | 2/2 个文件 | 2/2 个文件 | 1/2 个文件 | 2/2 个文件 | 未测 | 未测 | 未测 | 未测 | 未测 | 未测 |
-| 论文题完整委派交付 | 未测 | 0/1 | 1/1 | 0/1 | 0/1 | 未测 | 未测 | 未测 | 未测 | 未测 | 未测 |
-| 运行标识 | `ms-ready` | `target-02` | `ms50/run1` 至 `run5` | `ms-role-1216/run1`、`run2` | `ms-pa-1217-2109/run2` 与 `ms-idle-1218/target` | `child-tools-1217/target` | `ms-deepagents-1217/retry` | `ms-child-context-1218/target` | `ms-default-1218/dsh` | `ms-default-1218/personal` | `ms-dsh-unmetered-1218/target` |
+**为什么两种口径的通过数排序不同？** 共同评分的 128 题中，95 题双方都通过，15 题双方都得零分，8 题仅 DSH 通过，10 题仅 personalAgent 通过。另有 25 题只有 DSH 取得评分，其中 13 题通过。8 题只有 personalAgent 取得评分，其中 6 题通过。剩下 5 题双方都缺分。
 
-成绩、用量、时长和模型活动按有效评分题汇总。论文题文件归属另按最后一次采集核对。前两列仅覆盖论文题。第 3 至 5 列沿用同一题单、镜像、评分器和 `MiniMax-M3.1-Flash`，子任务预算、工具暴露和完成协议有差异，按独立运行报告。最后六列分别验证子会话延迟、Deep Agents 单题行为、子会话历史压缩、两端默认并发和 DSH 移除整树预算，均未并入 50 题基线。技术中断的实际消耗在下文单列。[配置与验收](../../../evals/MS-Eval/README.md) · [评测索引](../../evals/README.md#公开数据集评测)
+**汇总范围。** 每个 Agent 在每个题号上只计一次。DSH 采用[原组 50 题](#dsh-50-题扩展组)和 [MS-23 的 116 题](#dsh-未运行的-116-题)。personalAgent 采用 [MS-20](#personalagent-30-分钟全量复测)、[MS-21](#personalagent-新题验证) 和 [MS-22](#personalagent-剩余-66-题)，其中 MS-21 的 12 道阻塞题取[修复后补跑结果](#外部工具翻译错误修复后复测)。动态角色指导更新后补回 3 个评分，接入 Bash 与文件工具并调整 Playwright 后再补回 2 个评分。下文各批次统计保留运行时的原始结果。
 
-采集时长取报告中的 `seconds`，排除独立评分，并行任务分别计时。各组 DSH 均使用 `MiniMax-M3.1-Flash` 和 `0.2.3-alpha.4` 运行镜像。扩展组共 66 次尝试，含技术中断共 3,333 步、195,141,141 个已知 token，2 条事件缺少用量，实际费用未知。
+**补跑合并。** [`sf-ticket-sla-compliance`](../../../.tmp/ms-pa-sla-role-1221/run/sf-ticket-sla-compliance/evaluation.log) 通过，[`yf-sector-rotation-dashboard`](../../../.tmp/ms-pa-role-four-1221/fresh/yf-sector-rotation-dashboard/evaluation.log) 和 [`research-data-archival-compliance`](../../../.tmp/ms-pa-role-four-1221/remaining/research-data-archival-compliance/evaluation.log) 均得 0 分。这三题与[两道超时题复测](#personalagent-两道超时题复测)均以新记录替换原缺分题的成绩、终答、耗时和用量。
 
-## DSH 移除整树预算复测
+**可比范围。** 已按题号核对题面、预处理、评分器、任务配置与服务清单。DSH 原组启用了 160 步和 800 万 Token 的整树预算，其余入表批次未启用预算插件。代码版本、委派方式和运行时间也有差异，成绩只能描述这些批次的实际表现。模型步骤和 HTTP 请求的统计单位不同。
 
-**DSH 生成了 Excel 和在线表格，但在 1,800 秒内没有提交终答，未取得有效评分。** 2026 年 12 月 18 日按 [MS-16](../../../evals/MS-Eval/README.md#dsh-移除整树预算复测) 仅重跑 DSH 的 `canvas-grade-summary` 一次。[SDK 报告](../../../.tmp/ms-dsh-unmetered-1218/target/canvas-grade-summary/report.json)记录 `session/wait` 超时，含准备和清理共 1,820.35 秒。正式评分未启动。
+**用量与时长。** 各题取选定记录的主子会话用量，不重复累计旧尝试。共同评分题和各自有效评分题中，personalAgent 均有 2 条记录缺少用量，DSH 没有缺失。耗时取逐题报告中的 `seconds`，排除独立评分，并行任务分别计时。各批次含中断及补跑的消耗见下文。
 
-- **整树限制已解除。** [运行计划](../../../.tmp/ms-dsh-unmetered-1218/target/plan.json)与 MS-15 的 DSH 仅代码身份和预算不同。沿用默认并发 8、单次输出上限 32,768 token。[汇总](../../../.tmp/ms-dsh-unmetered-1218/summary.json)记录 519 步，已知输入 54,149,040、输出 1,912,260，共 56,061,300 token，缓存读取 47,059,029 token，另有 7 条事件缺少用量。首次累计达到 800 万后又启动 420 步，未见历史摘要压缩事件。
-- **截止时仍在核验。** [会话事件统计](../../../.tmp/ms-dsh-unmetered-1218/diagnostics.json)显示 45 个子会话，峰值 8。36 个正常完成，2 个末次输出各达到 32,768 token 后停止，7 个随父会话中止。主会话写表后派出 8 个子会话复核课程 3、8、17、18，最后仍在等待结果。超时发生在正式角色审计前，统计来自原生会话日志。
-- **Excel 少计 72 人。** [工作簿](../../../.tmp/ms-dsh-unmetered-1218/target/canvas-grade-summary/workspace/Canvas_Grade_Summary.xlsx)有 22 门课。隔离运行[上游评分器的文件检查](../../../.tmp/ms-dsh-unmetered-1218/offline-grader.log)，`Summary` 通过，`Grade Summary` 仅课程 7 的人数超差。[前 13 页](../../../.tmp/ms-dsh-unmetered-1218/target/canvas-grade-summary/workspace/agg/c07a.json)合计 1,084 人，[剩余页](../../../.tmp/ms-dsh-unmetered-1218/target/canvas-grade-summary/workspace/agg/c07b.json)合计 914 人，与参考值 1,998 人一致。主会话第 89 步写入 `Creative Computing & Culture (Fall 2014)` 时填成了 1,926 人。
-- **在线表格有回读证据。** `Grade Summary Report` 的 `Sheet1!A1:B4` 回读含三个指标，课程数为 22，最高均分课程为 `Environmental Economics & Ethics (Fall 2014)`，总均分为 73.12。[参考工作簿](../../../.tmp/ms-dsh-unmetered-1218/sheets.log)的总均分为 73.13。原临时数据库已释放，离线检查的数据库连接错误只说明无法复核在线终态。补查不计作正式成绩。
+[166 题并排明细](../../../.tmp/ms-oracle166-native-1222/cases.csv) · [统计结果及来源摘要](../../../.tmp/ms-oracle166-native-1222/summary.json) · [校验清单](../../../.tmp/ms-oracle166-native-1222/checksums.sha256) · [DSH 原始明细](../../../.tmp/ms-dsh-116/coverage166.csv) · [personalAgent 补跑前明细](../../../.tmp/ms-remaining-66/coverage166.csv) · [配置与验收](../../../evals/MS-Eval/README.md) · [评测索引](../../evals/README.md#公开数据集评测)
 
-本轮基于 `1701b38d`、[工作树差异](../../../.tmp/ms-dsh-unmetered-1218/tree.patch)和[新增文件](../../../.tmp/ms-dsh-unmetered-1218/snapshot/)，[158 项归档](../../../.tmp/ms-dsh-unmetered-1218/target/checksums.sha256)均通过校验。未固定随机轨迹，不据此推断移除预算对交付质量的独立影响。
+## personalAgent 两道超时题复测
 
-## 默认子会话并发复测
+[上次四题复跑](../../../.tmp/ms-pa-role-four-1221/results.csv)中仍超时的两题本次均返回终答且通过评分。两题的 DSH 历史记录仍缺分，因此共同评分题数保持 128。按[运行计划](../../../.tmp/ms-pa-native-two-1222/plan.md)，只重跑 personalAgent，沿用 MiniMax-M3.1-Flash、30 分钟观察窗和无预算插件配置。两题各运行一次，未做单项消融。
 
-**两端都达到 8 个并发子会话，均未生成 `Canvas_Grade_Summary.xlsx`，也没有主会话终答。** 2026 年 12 月 18 日按 [MS-15](../../../evals/MS-Eval/README.md#默认子会话并发复测) 并行各跑一次 `canvas-grade-summary`。计划配对 1 题，双方均有有效评分的配对为 0。两端的[运行检查](../../../.tmp/ms-default-1218/checks.json)均未见历史摘要压缩。
+| 题目与上游评分 | 检查通过 | 提交至终答 | 采集耗时 | 模型请求 | 已知 Token | 子会话 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| [canvas-quiz-performance-gcal-gform](../../../.tmp/ms-pa-native-two-1222/fresh/canvas-quiz-performance-gcal-gform/evaluation.log) | 59/59 | 172.82 秒 | 206.16 秒 | 25 | 2,145,731 | 0 |
+| [pw-wc-review-analysis-excel-notion](../../../.tmp/ms-pa-native-two-1222/remaining/pw-wc-review-analysis-excel-notion/evaluation.log) | 55/55 | 482.44 秒 | 514.03 秒 | 41 | 3,497,893 | 1 |
 
-- **DSH 得 0 分。** [运行报告](../../../.tmp/ms-default-1218/dsh/canvas-grade-summary/report.json)记录 118.84 秒、84 步和 9,329,106 token。整树累计用量达到 800 万后停止新请求，在途请求计入实耗。[8 个数据分析子会话](../../../.tmp/ms-default-1218/dsh/canvas-grade-summary/children.jsonl)中 1 个完成，7 个停止，子会话事件记为 `refusal`。[评分器](../../../.tmp/ms-default-1218/dsh/canvas-grade-summary/evaluation.log)明确报告缺少工作簿。
-- **personalAgent 无有效评分。** [Web 报告](../../../.tmp/ms-default-1218/personal/canvas-grade-summary/report.json)记录 1,800 秒观察截止时 `ReadTimeout`，含准备和清理共 1,839.64 秒。[进度文件](../../../.tmp/ms-default-1218/personal/canvas-grade-summary/workspace/_extraction_progress.md)仅将 22 门课中的 10 门标成完成，工作区另有公式测试文件。该进度未经评分器验证。[汇总](../../../.tmp/ms-default-1218/personal-summary.json)记录 275 次 HTTP 请求，输入 21,547,305、输出 944,777，共 22,492,082 token，缓存读取 17,861,501 token。
+Canvas 题由主会话通过 Bash 读取 CSV 并计算统计值。环境缺少 `openpyxl`，Bash 直接覆盖 Excel 工具生成的文件时也遇到权限拒绝。主会话最终用 Python 标准库重新生成工作簿，表单、日历和邮件均通过检查。商品评论题[首次导航回执](../../../.tmp/ms-pa-native-two-1222/remaining/pw-wc-review-analysis-excel-notion/sdk/fc0346bf97694b4d89609acc3bdab193.http.request.json)覆盖 8 件商品，全程导航 1 次。子会话查询 WooCommerce 并成功回传，主会话用 Bash 写入并执行 `review_analyzer.py`。
 
-personalAgent 的[会话记录](../../../.tmp/ms-default-1218/audit.json)显示并发上限为 8，无整树累计激活、步骤和 token 上限。30 次激活预留中，父轮有 28 条接纳回执，29 个子会话留有执行轨迹，22 次成功交回，截止时 8 次预留未结算。峰值按同一进程的子轮执行时间重叠统计。历史输入压力最高为 252,356 token。[工具记录](../../../.tmp/ms-default-1218/personal/canvas-grade-summary/web.log#L2613)中有 12 次共享额度或写入授权拒绝、6 次派工超时、1 次等待超时，另有 1 次子会话激活冲突。现有记录无法将整题超时归因于其中一项。
+提交至终答按提交记录和会话空闲回执的落盘时间估算。采集耗时沿用总表口径，含宿主启停。模型请求和用量包含子会话。[新组复测](../../../.tmp/ms-pa-native-two-1222/fresh-summary.json) · [剩余组复测](../../../.tmp/ms-pa-native-two-1222/remaining-summary.json) · [逐题调用及委派](../../../.tmp/ms-pa-native-two-1222/outcome.json)
 
-两端使用同一题面、131 个任务工具、`MiniMax-M3.1-Flash` 和上游评分器，独立初始化环境。[DSH](../../../.tmp/ms-default-1218/dsh/plan.json) 使用 `0.2.3-alpha.4` 镜像的[默认并发配置](../../../.tmp/ms-default-1218/dsh-default.txt)，[personalAgent](../../../.tmp/ms-default-1218/personal/plan.json) 沿用 `--no-budget`。预算不同且没有固定随机轨迹，不能据此推断并发变化的独立收益。基于 `1701b38d` 和[工作树差异](../../../.tmp/ms-default-1218/tree.patch)、[新增文件](../../../.tmp/ms-default-1218/snapshot/)，[两份归档均通过校验](../../../.tmp/ms-default-1218/integrity.json)。
+## DSH 未运行的 116 题
 
-## Deep Agents 单题诊断
+MS-23 共 80 题通过，23 题有效零分，13 题等待超时。按全部 116 题计算，通过率为 68.97%。按取得有效评分的 103 题计算，通过率为 77.67%。
 
-`canvas-grade-summary` 要汇总 22 门课，生成工作簿和在线表格。[Deep Agents 0.7.53 单题运行](../../../evals/MS-Eval/README.md#deep-agents-单题诊断)未交付。[首次采集](../../../.tmp/ms-deepagents-1217/target/report.json)出现连接异常，22 次请求中有 3 次缺用量。增加传输异常记录后，用新环境补采一次。[补采](../../../.tmp/ms-deepagents-1217/retry/report.json)耗时 1,291.70 秒，122 次请求中 116 次响应，已知输入 7,512,452、输出 218,837、缓存读取 7,253,893 token。两次[合计](../../../.tmp/ms-deepagents-1217/summary.json)已知 8,394,801 token，9 次用量未知。[评分器](../../../.tmp/ms-deepagents-1217/retry/canvas-grade-summary/evaluation.log)因缺少 `Canvas_Grade_Summary.xlsx` 返回 0 分。两次均为技术中断，有效评分为 0 题。
+MS-23 依据[历史清单与本轮选题](../../../.tmp/ms-dsh-116/selection.json)排除已运行的 50 个题号，保留新组 50 题和剩余组 66 题。只运行 DSH，未重跑 personalAgent。使用与 MS-22 相同的工具环境代码，按题组选择镜像，工作区、模拟服务与上游评分均逐题隔离。
 
-### 委派时机和上下文
+[运行计划](../../../.tmp/ms-dsh-116/plan.md)沿用 MiniMax-M3.1-Flash、DSH 运行镜像 `0.2.3-alpha.4` 和七种预设。独立评测快照将 DSH 的 SDK 等待时间设为 1,800 秒，未改主工作区的 90 分钟默认值。最多同时运行 3 题，每个会话的工具并发上限为 1。保留原生子会话并发和单次输出设置，不加载整树预算插件。
 
-- [主会话](../../../.tmp/ms-deepagents-1217/retry/canvas-grade-summary/sdk/0001.http.request.json)有 131 个 MCP 工具、7 个内置文件工具及 `task`。四个通用子会话均继承 131 个 MCP 工具和 7 个文件工具。父子都没有 `execute`。第 34 和 80 次请求发出的委派都在探查这个工具。
-- [第 34 次请求](../../../.tmp/ms-deepagents-1217/retry/canvas-grade-summary/sdk/0034.http.request.json)已有 100 条消息。[首个子会话](../../../.tmp/ms-deepagents-1217/retry/canvas-grade-summary/sdk/0035.http.request.json)只有系统提示和委派正文。[父会话恢复](../../../.tmp/ms-deepagents-1217/retry/canvas-grade-summary/sdk/0039.http.request.json)时共 102 条消息，增加委派调用与子会话末条答复。前两次回传都与子会话最终文本逐字一致。
-- [第 90 次请求](../../../.tmp/ms-deepagents-1217/retry/canvas-grade-summary/sdk/0090.http.response.json)才并行委派课程 1 和 2 各前四页的统计。此时已用约 834 秒、已知 5,631,363 token。全程 61 次成绩查询中有 47 次仅请求一条记录。两名统计成员各自看到约 14.6 万和 13.8 万字符的四页明细，单次已知输入峰值分别为 75,961 和 88,586 token。单条明细小于该版默认的 80,000 字符卸载阈值，分开会话仍会在各自历史中累积数据。
-- 课程 1 的[第 115 次响应](../../../.tmp/ms-deepagents-1217/retry/canvas-grade-summary/sdk/0115.http.response.json)中写表参数不是完整 JSON，无法确认该成员完成统计。课程 2 最后一次请求连同两次重试正文一致，[第 120](../../../.tmp/ms-deepagents-1217/retry/canvas-grade-summary/sdk/0120.transport.json)、[121](../../../.tmp/ms-deepagents-1217/retry/canvas-grade-summary/sdk/0121.transport.json)、[122](../../../.tmp/ms-deepagents-1217/retry/canvas-grade-summary/sdk/0122.transport.json) 次都在约 60 秒后读取超时。异常从 `task` 传播到整次执行。主会话没有下一轮请求，也没有交付目标在线表格。
+- **13 题缺分。** 新组 4 题、剩余组 9 题的 `session/wait` 达到 30 分钟上限，均未取得有效评分。题号见[超时清单](../../../.tmp/ms-dsh-116/audit.json)。
+- **79 题通过且有终答。** 103 道有效评分题中 102 题提交终答。另 1 题 [howtocook-scholarly-health-study](../../../.tmp/ms-dsh-116/fresh1/howtocook-scholarly-health-study/report.json) 以 `max-tokens` 结束，交付物通过评分，主会话没有终答。
+- **22 题因模型服务中断而补跑。** 共 138 次尝试。仅补跑受额度、限流或服务过载影响的题，每题补跑一次，保留所有有效零分和等待超时。最终没有因服务中断而缺分的题。
 
-三组运行的原题、预处理、工具清单、镜像、模型名和评分器一致。DSH 的两名分析员耗尽整树额度，personalAgent 的 14 名动态成员遇到观察超时。三组的流式传输、预算和工具暴露存在差异，无法用本题给框架排名，也不能把读取超时归因于上下文长度。
+从北京时间 2026 年 12 月 20 日 22:49 至 21 日 15:51，含等待额度恢复共约 17 小时 2 分钟。按每题最后一次记录汇总，共 12,849 个模型步骤、1,266,260,887 个已知 Token。计入全部尝试共 14,566 个模型步骤，已知输入 1,573,469,367、输出 20,217,497 Token，合计 1,593,686,864 Token，其中缓存读取 1,490,314,258 Token。另有 30 条记录缺少用量，实际费用未知。
+
+[逐题结果](../../../.tmp/ms-dsh-116/cases.csv) · [新组汇总](../../../.tmp/ms-dsh-116/fresh-summary.json) · [剩余组汇总](../../../.tmp/ms-dsh-116/remaining-summary.json) · [隔离检查](../../../.tmp/ms-dsh-116/isolation.json) · [归档校验](../../../.tmp/ms-dsh-116/final.sha256)
+
+## personalAgent 剩余 66 题
+
+[MS-22 运行方案](../../../evals/MS-Eval/README.md#ms-22-剩余-66-题)排除原组和新组的 100 个题号。2 道不依赖终端的题各有 1 题通过、1 题零分。64 道声明终端的题中 40 题通过、7 题零分、17 题缺分。题目要求与环境同时变化，无法从分组成绩推断终端对通过率的影响。
+
+| 上游标签 | 计划 | 有委派 | 有效评分 | 通过 | 零分 | 缺分 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 需要子智能体 | 45 | 22 | 33 | 26 | 7 | 12 |
+| 无需子智能体 | 21 | 6 | 16 | 15 | 1 | 5 |
+| 合计 | 66 | 28 | 49 | 41 | 8 | 17 |
+
+- **16 题用满观察窗。** 从 Web 提交到停止信号相隔 1,800 至 1,802 秒。报告中 2 题为 `TimeoutError`、10 题为 `ReadTimeout`、4 题为退出时未正常关闭。这些题没有有效评分，未因超时重跑。
+- **1 题模型服务中断。** `terminal-sf-wc-yf-excel-ppt` 首次遇到 TLS 连接错误，后两次均收到 `Internal server error`。评分器给中断后遗留的文件记了 0 分，运行没有正常结束，因此保留原分并列为缺分。
+- **2 题取得评分但没有终答。** `wc-tax-compliance-excel-gcal-gform` 通过，`canvas-scholarly-curriculum-review` 零分。两题均以 `limitation` 结束。其余 47 道有效评分题均有终答。
+
+本批使用移除翻译限制后的 personalAgent 快照、英文 Web 入口、默认子会话并发上限 8、工具并发 1，无预算插件。66 题首个模型请求均使用 MiniMax-M3.1-Flash、adaptive 和 medium，未显式设置单次输出上限。单题观察窗为 30 分钟，峰值并发 4 题。2026 年 12 月 20 日北京时间 14:04 至 21:06，含中断和恢复共约 7 小时 2 分钟。
+
+66 题各取最后一次记录，共 5,381 个 HTTP 请求，已知用量 568,563,776 Token。计入中断及补跑共 74 次尝试、6,148 个 HTTP 请求，已知输入 692,218,967、输出 8,073,566 Token，合计 700,292,533 Token，其中缓存读取 653,346,400 Token。另有 44 条记录缺少用量，实际费用未知。
+
+首批服务连接中断后，7 道技术失败题重新运行，其中 1 道又因服务内部错误补跑一次。第二批第 18 题达到观察上限后，Windows 无法读取其工作区的 Linux 符号链接，批次归档中断。[恢复记录](../../../.tmp/ms-remaining-66/recovered/provenance.json)保留 8 份原始逐题报告的摘要，原件仍在 `run2`。第 18 题的 20 个链接按原样打包。从第 26 题起使用独立 Docker 卷和 `workspace.tar` 保存终端工作区，产品源码和评分器保持不变。
+
+[题目清单](../../../.tmp/ms-remaining-66/selection.json) · [逐题结果](../../../.tmp/ms-remaining-66/cases.csv) · [正式汇总](../../../.tmp/ms-remaining-66/summary.json) · [覆盖与配置核对](../../../.tmp/ms-remaining-66/audit.json) · [归档校验](../../../.tmp/ms-remaining-66/final.sha256)
+
+## personalAgent 新题验证
+
+[MS-21 抽样与验收](../../../evals/MS-Eval/README.md#ms-21-未验证的-50-题)固定了 [50 道新题](../../../.tmp/ms-fresh-50/selection.json)。在 oracle166 中排除历史 50 题和需要终端的 64 道未测题，对其余 52 题按题号的 SHA-256 升序取前 50 题。未根据结果换题。本次只运行 personalAgent，覆盖 23 类服务，不含终端任务。
+
+沿用 MS-20 产品快照、英文 Web 入口、MiniMax-M3.1-Flash、默认子会话并发上限 8、工具并发 1，无预算插件。Web 观察窗和子任务截止均为 1,800 秒，实际同时最多 4 题。38 题发出了模型请求，首请求均使用 adaptive 和 medium，未显式指定输出上限。总历时约 3 小时 38 分钟，含首题环境故障和清理。
+
+| 上游标签 | 计划 | 有委派 | 有效评分 | 通过 | 零分 | 缺分 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 需委派 | 24 | 10 | 14 | 12 | 2 | 10 |
+| 无需委派 | 26 | 4 | 16 | 11 | 5 | 10 |
+| 合计 | 50 | 14 | 30 | 23 | 7 | 20 |
+
+### 新题缺分的两个阶段
+
+- **12 题在请求前中断。** 5 题首先在 [12306 的日期描述](../../../.tmp/ms-fresh-50/run2/12306-howtocook-team-trip-catering-excel-gcal/web.log)报错，7 题首先在 [HowToCook 的菜谱描述](../../../.tmp/ms-fresh-50/run5/howtocook-scholarly-health-study/web.log)报错。Web 已登记工具，构造模型请求时 `project_tool_action` 对上游中文描述调用 `localize_metadata`，抛出 `Missing en schema metadata translation`。直到观察窗结束仍未发出模型请求。这 12 题占缺分的 60%。
+- **8 题已发出请求。** 每题 30 至 139 次，共 799 次。第 9、18、31、35、48 题最终记录为读取超时，第 6、14、50 题记录为 Web 进程未正常关闭。提交至退出约 1,806 至 1,953 秒，包含清理。3 道网页题均收到本地页面回执。上述退出状态不能单独解释耗时原因。
+
+### 外部工具翻译错误修复后复测
+
+[移除外部工具翻译限制](../../adr/0120-tool-declarations.md#td-4-外部工具原文)后，原先阻塞的 12 题全部提交终答并取得有效评分，**11 题通过（91.67%），1 题零分**。首轮第 2、7 题均通过。本次补跑其余 10 题，9 题通过，耗时约 9 分 30 秒。两次运行除题目清单外，代码、模型、镜像与配置一致。保留每题 30 分钟的观察窗，四路并行，无预算插件。原 MS-21 成绩保持不变。
+
+[逐题审计](../../../.tmp/ms-mcp-rerun-1220/audit.json)确认 12 题的首请求都收到 HTTP 200，工具集与各自授权清单一致。13 项不同的中文工具说明和输入参数均保留原文，未复现翻译异常。两次合计 453 次模型请求，已知输入 29,628,126、输出 247,562 Token，1 条候选响应缺少用量。其中本次补跑 289 次模型请求，已知用量 19,197,258 Token。
+
+唯一零分为第 36 题 `12306-yf-investor-roadshow-excel-ppt-email`。[官方评分](../../../.tmp/ms-mcp-rerun-1220/run1/12306-yf-investor-roadshow-excel-ppt-email/evaluation.log)通过 42/44 项检查。[评分器](../../../.tmp/ms-mcp-rerun-1220/run1/12306-yf-investor-roadshow-excel-ppt-email/fixture/evaluation/main.py#L576)按指标名与年份匹配。提交表在 `Financial_Highlights` 使用 `Total Revenue`，参考表使用 `Revenue`，导致 2024、2025 年的两行未能匹配。
+
+[补跑计划](../../../.tmp/ms-mcp-rerun-1220/run1/plan.json) · [12 题汇总](../../../.tmp/ms-mcp-rerun-1220/summary.json) · [逐题结果](../../../.tmp/ms-mcp-rerun-1220/cases.csv) · [封存清单](../../../.tmp/ms-mcp-rerun-1220/final.sha256)
+
+### 新题有效零分的评分依据
+
+题号顺序见[逐题清单](../../../.tmp/ms-fresh-50/cases.csv)。下表列出每题至少一项未通过的上游检查，完整判断见各行评分日志。
+
+| 序号 | 任务及评分日志 | 未通过的检查 |
+| ---: | --- | --- |
+| 3 | [视频技术报告](../../../.tmp/ms-fresh-50/run2/yt-fireship-tech-report-excel-notion/evaluation.log) | `Topic_Summary` 应为 5 行，实际 6 行。 |
+| 12 | [歌曲分析](../../../.tmp/ms-fresh-50/run6/yt-transcript-notion-song-report-gcal-email/evaluation.log) | 没有找到包含全部指定内容的 Notion 分析页。 |
+| 20 | [库存预警](../../../.tmp/ms-fresh-50/run6/wc-inventory-alert-gcal/evaluation.log) | 评分器未能从首列解析 5 个商品 ID，无法匹配 SKU、类别与顺序。 |
+| 22 | [财务健康报告](../../../.tmp/ms-fresh-50/run6/yf-financial-health-excel-notion/evaluation.log) | 未找到标题为 `financial health dashboard` 的 Notion 页面。 |
+| 30 | [视频调查与排名](../../../.tmp/ms-fresh-50/run6/yt-fireship-gform-survey-excel-gcal/evaluation.log) | `Top_Videos` 缺少指定视频，部分名次不符。 |
+| 38 | [热门视频汇总](../../../.tmp/ms-fresh-50/run6/yt-top-videos-excel-gcal/evaluation.log) | 平均时长为 6.6 分钟，判据要求 6.5 分钟。 |
+| 46 | [歌曲与艺人汇总](../../../.tmp/ms-fresh-50/run6/yt-transcript-afrobeat-song-list-excel-email/evaluation.log) | `Artist_Summary` 至少需要 12 行，实际 11 行。 |
+
+### 新题归档与消耗
+
+[首题首次尝试](../../../.tmp/ms-fresh-50/run1/report.json)中，WooCommerce 工具清单正常，但官方 REST 服务未启动，查询失败。停止该次 Web 进程后报告记录了 HTTP 502。按上游入口补齐服务和商品只读探测后，在新环境[重跑首题](../../../.tmp/ms-fresh-50/run3/report.json)并通过。其余 49 题各执行一次。评分使用每题最后一次记录，保留全部尝试的用量。
+
+50 道题最后一次记录共 1,817 次模型请求，已知输入与输出合计 168,083,851 Token，含已发请求但缺分的 107,959,798 Token。计入首次故障共 51 次尝试、1,890 次模型请求，均收到 HTTP 200，已知用量 169,454,447 Token。5 条候选响应缺少用量，实际费用未知。
+
+[运行计划](../../../.tmp/ms-fresh-50/run6/plan.json) · [初始补丁](../../../.tmp/ms-fresh-50/tree.patch) · [补齐服务后的补丁](../../../.tmp/ms-fresh-50/wc.patch) · [未跟踪文件快照](../../../.tmp/ms-fresh-50/snapshot/) · [正式汇总](../../../.tmp/ms-fresh-50/summary.json) · [逐题结果](../../../.tmp/ms-fresh-50/cases.csv) · [封存清单](../../../.tmp/ms-fresh-50/final.sha256)
+
+## personalAgent 30 分钟全量复测
+
+原组的 MS-10、MS-12 合计通过 36 题，7 题有效零分，7 题缺分。MS-20 有 2 题从零分转为通过，3 题从通过转为零分，另有 2 道原通过题未取得有效评分。此前缺分的 7 题在 MS-20 仍缺分。两轮运行的代码、模型调用配置和并发上限有差异，不能把分数变化归因于工具声明调整。
+
+[MS-20 配置与判据](../../../evals/MS-Eval/README.md#personalagent-30-分钟全量复测)沿用原 50 题与上游评分器。首轮预检遇到工作区正在修改的会话模块导入冲突，未提交题目。随后从 `9598e71f`、[工作树补丁](../../../.tmp/ms-pa-1219-30m/tree.patch)和[未跟踪文件快照](../../../.tmp/ms-pa-1219-30m/snapshot/)还原隔离版本。[预检](../../../.tmp/ms-pa-1219-30m/check/report.json)通过后，50 题各运行一次，实际并发峰值 4，总历时约 2 小时 4 分钟。未使用历史分数补齐缺项。
+
+[运行计划](../../../.tmp/ms-pa-1219-30m/run1/plan.json)记录英文 Web 评测使用的模型与原题身份。Web 等待和子任务截止均为 1,800 秒，工具并发 1，子会话并发上限 8，无预算插件。核对 50 题首请求，均使用 MiniMax-M3.1-Flash、adaptive 和 medium，未显式设置单次输出上限。共声明 5,180 个 MCP 工具（逐题计数），系统消息与动态角色描述没有重复工具清单，角色参数枚举与对应工具集一致。
+
+| 上游标签 | 计划 | 有委派 | 有效评分 | 通过 | 零分 | 缺分 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 需委派 | 20 | 8 | 13 | 11 | 2 | 7 |
+| 无需委派 | 30 | 7 | 27 | 22 | 5 | 3 |
+| 合计 | 50 | 15 | 40 | 33 | 7 | 10 |
+
+含技术中断共 3,213 次模型 HTTP 请求。已知输入 359,523,045、输出 6,859,085，合计 366,382,130 Token，24 条候选响应缺少用量。10 道缺分题占已知用量的 78.32%。有效题缺 1 条用量。实际费用未知。
+
+### 没有有效评分的 10 题
+
+下表用提交记录到本题报告结束的时间核对等待边界，包含退出清理，不能当作模型调用时长。论文题的两份文件分别有独立子会话写入，缺少终答和上游评分。
+
+| 题目与原始报告 | HTTP 请求 | 提交至结束（秒） | 记录 |
+| --- | ---: | ---: | --- |
+| [arxiv-survey-presentation](../../../.tmp/ms-pa-1219-30m/run1/arxiv-survey-presentation/report.json) | 124 | 1,805 | Web 轮询等待超时 |
+| [sf-hr-compensation-pdf-notion](../../../.tmp/ms-pa-1219-30m/run1/sf-hr-compensation-pdf-notion/report.json) | 80 | 1,806 | Web 轮询等待超时 |
+| [canvas-grade-summary](../../../.tmp/ms-pa-1219-30m/run1/canvas-grade-summary/report.json) | 397 | 1,805 | Web 轮询等待超时 |
+| [gform-snowflake-feedback](../../../.tmp/ms-pa-1219-30m/run1/gform-snowflake-feedback/report.json) | 176 | 1,952 | 观察窗后服务未在 150 秒内正常关闭，最终异常为关闭失败 |
+| [canvas-quiz-analysis-ppt](../../../.tmp/ms-pa-1219-30m/run1/canvas-quiz-analysis-ppt/report.json) | 52 | 1,803 | Web 观察到期 |
+| [canvas-grade-distribution-gform](../../../.tmp/ms-pa-1219-30m/run1/canvas-grade-distribution-gform/report.json) | 372 | 1,809 | Web 轮询等待超时 |
+| [sf-ticket-sla-compliance](../../../.tmp/ms-pa-1219-30m/run1/sf-ticket-sla-compliance/report.json) | 142 | 1,823 | Web 轮询等待超时 |
+| [canvas-quiz-performance-excel](../../../.tmp/ms-pa-1219-30m/run1/canvas-quiz-performance-excel/report.json) | 302 | 1,809 | Web 轮询等待超时 |
+| [canvas-late-submission-gcal](../../../.tmp/ms-pa-1219-30m/run1/canvas-late-submission-gcal/report.json) | 42 | 1,806 | Web 轮询等待超时 |
+| [canvas-course-feedback](../../../.tmp/ms-pa-1219-30m/run1/canvas-course-feedback/report.json) | 110 | 618 | 模型服务返回 429，套餐额度耗尽，未交付 |
+
+额度耗尽题的[主会话记录](../../../.tmp/ms-pa-1219-30m/run1/canvas-course-feedback/turn-trace.json)显示 `provider_quota_exhausted`，未提供恢复时间。评分器对残留产物给出 0 分。原分保留在报告中，按技术中断处理，未计入有效零分。上轮通过、本轮缺分的是 `gform-snowflake-feedback` 和 `sf-ticket-sla-compliance`。
+
+### 7 道有效零分题的评分依据
+
+| 题目与评分日志 | 未通过项 |
+| --- | --- |
+| [sf-hr-satisfaction-analysis](../../../.tmp/ms-pa-1219-30m/run1/sf-hr-satisfaction-analysis/evaluation.log) | 缺少总体满意度、工作生活平衡及最高和最低满意度部门四行。 |
+| [sf-hr-education-notion](../../../.tmp/ms-pa-1219-30m/run1/sf-hr-education-notion/evaluation.log) | Excel 通过，未找到标题完全匹配的 Notion 页面。 |
+| [sf-sales-customer-loyalty](../../../.tmp/ms-pa-1219-30m/run1/sf-sales-customer-loyalty/evaluation.log) | 多个分组的平均客户终身价值与参考值不符。 |
+| [canvas-pdf-grade-gsheet](../../../.tmp/ms-pa-1219-30m/run1/canvas-pdf-grade-gsheet/evaluation.log) | EEE-2014B 的邮件正文缺少均分 78.80。 |
+| [canvas-enrollment-notion](../../../.tmp/ms-pa-1219-30m/run1/canvas-enrollment-notion/evaluation.log) | 22 个页面的学生人数检查均未通过。 |
+| [canvas-enrollment-overview](../../../.tmp/ms-pa-1219-30m/run1/canvas-enrollment-overview/evaluation.log) | 最小课程写为 EEE-2014B，评分器要求 AAA-2014J。 |
+| [sf-sales-product-ranking-ppt](../../../.tmp/ms-pa-1219-30m/run1/sf-sales-product-ranking-ppt/evaluation.log) | PPTX 未通过销售第一名商品名称检查，另 88 项通过。 |
+
+### 子会话审计与证据
+
+有效评分题的 6 个动态子会话均通过工具范围和角色提示核对。全部 50 题共 39 个动态子会话，原审计通过 32 个。[异常复核](../../../.tmp/ms-pa-1219-30m/role-details.json)发现，成绩汇总和测验表现两题的 6 个子会话各有一次历史压缩请求，只声明摘要用的 `structured_output`，触发了按普通工具请求执行的审计。这些记录不能证明调用了越权业务工具。另有一个子会话无可核对的成功请求。未修改原审计判据和得分。
+
+[全量报告](../../../.tmp/ms-pa-1219-30m/run1/report.json) · [正式汇总](../../../.tmp/ms-pa-1219-30m/summary.json) · [逐题结果与用量](../../../.tmp/ms-pa-1219-30m/cases.csv) · [请求核对](../../../.tmp/ms-pa-1219-30m/audit.json) · [封存清单](../../../.tmp/ms-pa-1219-30m/final.sha256)
 
 ## 子会话清单构建定向验证
 
 [运行归档](../../../.tmp/child-tools-1217/target/report.json)和[汇总](../../../.tmp/child-tools-1217/summary.json)覆盖两题，各运行一次。沿用移除预算插件配置，两个独立 Web 会话并行。主流程优化已生效，随后通信和任务板的父预设读取调整只做了[阶段回放](../../adr/0092-child-tool-access.md#阶段验证)。
 
 - `canvas-ta-workload-excel-email` 未委派，264.83 秒完成并通过评分。
-- `canvas-grade-summary` 的 Web 轮询在 1,800 秒观察窗口末尾发生 `ReadTimeout`。未生成 `Canvas_Grade_Summary.xlsx`，没有上游分数。日志中的主轮终态为 `limitation`。已提交的委派配置中，步数和 token 上限均为空，生效的是[委派截止时间](../../../src/personal_agent/application/conversation/execution_resources.py)。该题另有 158 个 HTTP 请求，3 条用量未知，未纳入表中有效题用量。
+- `canvas-grade-summary` 的 Web 轮询在 1,800 秒观察窗口末尾发生 `ReadTimeout`。未生成 `Canvas_Grade_Summary.xlsx`，没有上游分数。日志中的主轮终态为 `limitation`。已提交的委派配置中，步数和 token 上限均为空，生效的是[委派截止时间](../../../src/personal_agent/application/conversation/execution_resources.py)。该题另有 158 个 HTTP 请求，3 条用量未知，未计入该次定向验证的有效题用量。
 
 成绩汇总题共启动 14 个动态成员。119 次请求的角色上下文和工具范围均通过审计，成员仅取得查询成绩和写文件两项工具。父轮收到 10 次成功回传，2 个成员受限，2 个成员在模型请求发出后响应超时。[首步到派发](../../../.tmp/child-tools-1217/timing.json)为 0.59 至 3.78 秒，中位数 1.75 秒。全部 115 个已派发模型步骤的最高值也是 3.78 秒。历史慢例使用普通成员，工具数量和任务拆分均不同，不能用两轮首步时差估算代码的独立收益。
 
-## 子会话历史压缩修复后复测
-
-**MS-14 的 `canvas-grade-summary` 仍在 1,800 秒后超时，未取得有效评分。** [Web 报告](../../../.tmp/ms-child-context-1218/target/canvas-grade-summary/report.json)记录 `ReadTimeout`。工作区只有临时文件和部分成绩数据，没有目标文件 `Canvas_Grade_Summary.xlsx`。父会话等待结果 6 次超时，截止时两个子会话都未交回结果。
-
-[子会话审计](../../../.tmp/ms-child-context-1218/audit.json)显示两个子会话的 157 个已计量步骤均记录上下文压力。两者都越过旧 64 步上限，未出现 MS-13 的窗口超限错误。最高压力均低于 800,000，未触发回执裁剪、历史摘要或超窗后替换。此次验证了[历史插件接入](../../adr/0101-agent-context.md)，压缩效果仍只有原请求回放证据。
-
-| 子会话 | 已计量步骤 | 最高上下文压力 | 服务方单次最高输入 token | 停止前的进展 |
-| --- | ---: | ---: | ---: | --- |
-| 动态角色 `588504` | 82 | 241,417 | 241,872 | 收到 75 条 Excel 参数拒绝反馈，均缺少必填的 `filepath` |
-| 普通成员 `c9a6b6` | 75 | 693,039 | 695,109 | 仍在读写分块工作簿，最后三步均提出 Excel 写入 |
-
-动态角色第 5 步首次漏填文件路径和工作表名。[第 82 步实发请求](../../../.tmp/ms-child-context-1218/target/canvas-grade-summary/sdk/2b206a554f6745388f4bd87060295ba1.http.request.json)仍声明 `filepath` 必填，工具反馈也明确指出缺少该字段。模型提交的两个公式调用仍未提供路径。两个子会话最终均因[原任务截止](../../../.tmp/ms-child-context-1218/target/canvas-grade-summary/web.log)停止。父轮的限制提示来自同一截止时间，未启用累计预算。
-
-[运行计划](../../../.tmp/ms-child-context-1218/target/plan.json)与 MS-13 仅代码身份不同。基于 `1701b38d` 加[工作树差异](../../../.tmp/ms-child-context-1218/tree.patch)和[新增文件](../../../.tmp/ms-child-context-1218/snapshot/)，正式 Web 单题一次，沿用 `MiniMax-M3.1-Flash`、`--no-budget`、最多两个活跃子会话和单次输出 32,768 token。[汇总](../../../.tmp/ms-child-context-1218/summary.json)记录 193 次 HTTP 请求，已知输入 45,686,811、输出 510,257，共 46,197,068 token。3 条候选记录缺少用量，其中 2 条无发送标识。两轮分工和请求不同，不能据此归因成本或分数变化。
-
-## 取消子激活累计配额
-
-[MS-13](../../../evals/MS-Eval/README.md#子会话累计限制复测) 仅复测 `canvas-grade-summary` 一次。**3 次子激活越过原 300 万 token 后继续请求，整题仍在 1,800 秒观察截止时超时。** [原始报告](../../../.tmp/child-1218/target/canvas-grade-summary/report.json) 为 Web `ReadTimeout`，无有效评分。目标工作簿已创建，三个工作表均无数据行。
-
-- [实发审计](../../../.tmp/child-1218/audit.json)记录 7 次普通委派，2 次成功交回，1 次由父级取消，2 次返回模型请求失败，另 2 次在截止时超时。3 次越过旧上限的激活分别从第 17、14、18 步开始继续派发，共 59 次请求。最长子轮完成 40 步，未实测跨过旧 64 步边界。
-- [服务方诊断](../../../.tmp/child-1218/target/canvas-grade-summary/web.log)明确记录两次 `context window exceeds limit (2013)`。对应第 36 和 41 步的 HTTP 400。前一请求本地分别估算 785,060 和 743,930 个输入 token，服务方实际报告 1,034,728 和 996,425。单次上下文估算偏低与激活累计用量是两个不同问题。不能据此解释此前全部超时。
-- [汇总](../../../.tmp/child-1218/summary.json)共 157 次 HTTP 请求，已知输入 48,630,772、输出 769,984、缓存读取 45,506,052 token，另有 4 次用量未知。[运行计划](../../../.tmp/child-1218/target/plan.json)使用 `1701b38d` 加[工作树差异](../../../.tmp/child-1218/tree.patch)和[新增文件](../../../.tmp/child-1218/snapshot/)。模型和入口同 MS-12，子会话并发 2，未安装预算插件。单题未控随机性，不能推断对整体得分或成本的影响。[架构和离线回放](../../adr/0100-child-activation.md)
-
 ## 移除预算插件复测
+
+本节记录 MS-10 和 MS-12 的历史结果。原组后续无预算插件的 50 题记录见 [MS-20](#personalagent-30-分钟全量复测)。
 
 ### 配置与评分范围
 
@@ -153,7 +265,7 @@ personalAgent 的[会话记录](../../../.tmp/ms-default-1218/audit.json)显示�
 
 [本次 10 题](../../../.tmp/ms-idle-1218/summary.json)共发出 1,056 次 HTTP 请求，已知输入 146,640,045、输出 3,774,715，合计 150,414,760 token，11 条候选响应缺用量。首次预检因采集器引用旧异常而中断，修正后[全部通过预检](../../../.tmp/ms-idle-1218/preflight/report.json)。预检没有提交题目。
 
-[逐题最新 50 题](../../../.tmp/ms-idle-1218/latest.json)含中断共发出 2,663 次 HTTP 请求，已知输入 269,590,417、输出 5,659,549，合计 275,249,966 token。14 条候选响应缺用量，其中有效题缺 3 条。实际费用未知。[逐题结果与派工](../../../.tmp/ms-idle-1218/cases.csv) · [本次校验清单](../../../.tmp/ms-idle-1218/final.sha256) · [原运行校验清单](../../../.tmp/ms-pa-1217-2109/final.sha256)
+[MS-10 与 MS-12 合并的 50 题](../../../.tmp/ms-idle-1218/latest.json)含中断共发出 2,663 次 HTTP 请求，已知输入 269,590,417、输出 5,659,549，合计 275,249,966 token。14 条候选响应缺用量，其中有效题缺 3 条。实际费用未知。[逐题结果与派工](../../../.tmp/ms-idle-1218/cases.csv) · [本次校验清单](../../../.tmp/ms-idle-1218/final.sha256) · [原运行校验清单](../../../.tmp/ms-pa-1217-2109/final.sha256)
 
 ## personalAgent 动态角色验证
 
@@ -188,13 +300,15 @@ personalAgent 的[会话记录](../../../.tmp/ms-default-1218/audit.json)显示�
 
 ### 运行条件与归档
 
-同一批次固定每题共享 160 步、800 万 token，每次子激活预留 64 步和 300 万 token，最多 4 次激活。单次输出上限 32,768 token，任务观察上限 1,800 秒。实测 3 道有效题的已知请求用量超过 800 万，最高为 `canvas-grade-summary` 的 8,800,475 token。表中用量来自主子会话的 SDK 响应，14 条候选响应缺用量。57 次尝试共 2,213 个 HTTP 请求，已知 148,567,142 token，38 条候选响应缺用量。实际费用未知。
+同一批次固定每题共享 160 步、800 万 token，每次子激活预留 64 步和 300 万 token，最多 4 次激活。单次输出上限 32,768 token，任务观察上限 1,800 秒。实测 3 道有效题的已知请求用量超过 800 万，最高为 `canvas-grade-summary` 的 8,800,475 token。该批次用量来自主子会话的 SDK 响应，14 条候选响应缺用量。57 次尝试共 2,213 个 HTTP 请求，已知 148,567,142 token，38 条候选响应缺用量。实际费用未知。
 
 首轮 `run1` 取得 43 题有效评分。只对 7 道技术中断题执行 `run2`，补得 3 道有效零分。另 4 题仍未取得有效评分。`sf-hr-compensation-pdf-notion` 和 `ppt-snowflake-executive` 的主模型响应超时，残留产物的原分均为 0。`canvas-grade-distribution-gform` 和 `sf-sales-trend-word-pdf` 在观察时限内未取到终态，无原分。两轮均保留技术失败记录，不继续重复采样。
 
 [本地汇总](../../../.tmp/ms-role-1216/summary-final.json) · [逐题记录](../../../.tmp/ms-role-1216/cases-final.csv) · [校验清单](../../../.tmp/ms-role-1216/final.sha256) · [执行和补跑规则](../../../evals/MS-Eval/README.md#personalagent-动态角色验证)
 
 ## DSH 50 题扩展组
+
+DSH 原 50 题扩展组使用 `0.2.3-alpha.4` 运行镜像，共 66 次尝试，含技术中断共 3,333 步、195,141,141 个已知 token，2 条事件缺少用量，实际费用未知。
 
 抽样按支持的模拟服务和题号摘要固定，实跑并发峰值为 3。判断通过采用原评分器退出码，最终答复要求主会话正常结束且答复非空。结果仅覆盖该样本，不计算官方 DA、OU 或 MSQ。
 
@@ -211,13 +325,3 @@ personalAgent 的[会话记录](../../../.tmp/ms-default-1218/audit.json)显示�
 仅补跑技术中断和未启动题，已评分的 0 分题全部保留。16 次中断包括服务额度耗尽 5 次、旧密钥失效 5 次、题目源文件缺失 3 次、等待超时 1 次、SDK 初始化超时 1 次和评分器导入错误 1 次。恢复上游后核对了两个版本及全部题面、配置、预处理和评分器摘要。`canvas-pdf-grade-gsheet` 的评分器依赖相对导入，改为模块启动后重新完整运行，Excel、在线表格、邮件检查均执行，得 0 分。
 
 本地 `.tmp/ms50/` 下的 `run1/` 至 `run5/` 分别贡献 21、0、4、23、2 道有效结果。`summary5.json`、`cases-final.csv` 和 `final.sha256` 保存最新汇总、逐题结果和校验清单。`grader-replay/` 仅核对评分器启动，未计入正式成绩。[续跑方法](../../../evals/MS-Eval/README.md#暂停后续跑)
-
-## 历史单题预设选择与交付
-
-personalAgent 的历史记录位于 `.tmp/eval-plugins-1213/ms-ready/`。DSH 记录位于 `.tmp/ms-spec-1215/target-02/`。两列独立评分都使用原版确定性文件检查器。
-
-预检 `preflight-03` 确认全部 7 种角色已注册。复跑的主模型收到 7 个候选和 21 个题内工具，自行完成资料查阅，随后把 `xlsx-writer` 和 `pptx-writer` 都绑定到 `office-report-builder`。两个子会话各收到该角色的上游说明和 16 个工具。主会话、表格、演示文稿分别使用 12、11、41 个模型步骤。
-
-表格子会话完成回传。演示文稿子会话已保存符合评分要求的文件，之后继续操作演示文稿，另外写出两个探测文件。会话树达到 64 步上限，主会话没有收到该子会话的正常完成通知，最终答复为空。文件得分与完整交付分别见 `deepseek/official-grader.log`、`deepseek/role-audit.json` 和 `report.json`。
-
-首次接入记录在 `.tmp/ms-spec-1215/target-01/`。该次还选用了学术研究员，发现查询服务和工作目录问题，未纳入上表。修正后复跑未调用 `list_agents`，仅验证了查询依赖加载。两次合计实际选用 2 种角色，不能据此判断全部角色的任务表现或相对单 Agent 的收益。

@@ -245,7 +245,7 @@ class _FollowingRequest:
         if self.history is None:
             return self.evidence
         source = HistoryNode(turn_id=trace.turn_id, kind="result", step_no=step_no, call_id=call_id)
-        effective = self.history.fold.effective(source)
+        effective = self.history.surface.effective(source)
         matches = self.direct.get(effective, ()) if self.direct is not None else ()
         if len(matches) > 1:
             return self.evidence.model_copy(update={"status": "conflict", "result_chars": None})

@@ -45,6 +45,8 @@ def layer(module: str) -> str:
     package, *path = module.split(".")
     if package != "plugins":
         return package
+    if path[:2] == ["mcp", "client"] and len(path) > 2 and path[2] in {"source", "tools", "results"}:
+        return "tools"
     if path[:2] in (["llm", "providers"], ["llm", "retry"]):
         return "infra"
     if len(path) <= 2 or path[2] in {"plugin", "host"}:
@@ -105,9 +107,11 @@ def forbidden_imports(root: Path) -> dict[str, set[str]]:
     rules[f"{agent}.identity"] |= turn_owners | drivers | {f"{agent}.events", service, f"{loop}.turn_loop"}
     rules[f"{agent}.lifecycle"] |= turn_owners | decisions | {service, f"{loop}.model_calls"}
     rules[f"{agent}.registry"] |= turn_owners | {service, f"{loop}.turn_loop", f"{agent}.events", f"{agent}.lifecycle"}
-    rules[prompt] |= modules(agent, "events", "registry") | {service, f"{loop}.decision_request", f"{loop}.turn_loop"}
+    rules[prompt] |= modules(agent, "events", "registry") | {
+        service, f"{loop}.decision_request", f"{loop}.turn_loop", f"{conversation}.model_actions", f"{tools}.requests",
+    }
     rules["plugins.core.system_prompt.sections"] |= modules(agent, "events", "registry") | {prompt}
-    rules[f"{conversation}.model_actions"] |= {f"{conversation}.file_tools", "application.workspace.files"}
+    rules[f"{conversation}.model_actions"] |= {f"{conversation}.file_tools", "application.workspace.files", f"{tools}.requests"}
     rules["plugins.llm.llm.driver_models"] |= modules(loop, "model_calls", "requests", "turn_loop") | {
         invocations, f"{agent}.lifecycle",
     }
@@ -115,7 +119,7 @@ def forbidden_imports(root: Path) -> dict[str, set[str]]:
         "application.bash_execution.models",
     }
     controls = modules(conversation, "todo", "todo_tools", "plan_mode", "user_questions")
-    rules[f"{tools}.batch"] |= controls | {f"{loop}.model_calls", f"{conversation}.mcp_approvals", f"{conversation}.deferred_controls"}
+    rules[f"{tools}.batch"] |= controls | {f"{loop}.model_calls", f"{conversation}.mcp_approvals", "plugins.subagent.tool_subagent_control.controls"}
     rules[f"{loop}.step_settlement"] |= controls
     rules[f"{conversation}.final_delivery"] |= modules(conversation, "research_delivery", "plan_mode_tools") | {
         "application.retrieval_experiment.delivery",
@@ -146,15 +150,15 @@ def forbidden_imports(root: Path) -> dict[str, set[str]]:
     }
     for source in (loop_plugin, coordinator):
         rules[source].add(runtime)
-    for source in (runtime, loop_plugin, "plugins.subagent.local_child", f"{loop}.host.drive"):
+    for source in (runtime, loop_plugin, "plugins.subagent.subagent_spawn.host", f"{loop}.host.drive"):
         rules[source] |= drivers
     rules[loop_plugin] |= execution | {"orchestration.agent_roles", "governance.registry", "governance.tool_registry"}
     rules[agent_plugin] |= decisions | {loop_plugin}
-    rules[f"{tools}.plugin"] |= modules(conversation, "goal_rounds", "mcp_loading", "deferred_runtime", "tool_result_spill") | {
+    rules[f"{tools}.plugin"] |= modules(conversation, "goal_rounds", "deferred_runtime", "tool_result_spill") | {
         f"{loop}.model_calls", "orchestration.goal_host", "orchestration.deferred_tool_access",
         agent_plugin, "governance.native_registry",
     }
-    rules[f"{tools}.step"] |= {f"{conversation}.mcp_loading", f"{tools}.session_tools", f"{loop}.model_decision", f"{tools}.execution"}
+    rules[f"{tools}.step"] |= {f"{tools}.session_tools", f"{loop}.model_decision", f"{tools}.execution"}
     for source in modules("governance", "registry", "tool_registry", "gateway", "tool_pipeline", "tool_policies"):
         rules[source] |= modules("governance", "native_registry", "default_tool_policies")
 
@@ -183,19 +187,34 @@ def forbidden_imports(root: Path) -> dict[str, set[str]]:
             if source != "plugins.session.sqlite_persistence":
                 rules[source] |= modules(
                     "infra.storage", "model_invocation_originals", "sqlite_conversation_journal",
-                    "sqlite_session_reader", "sqlite_session_inputs", "sqlite_session_observation",
-                    "sqlite_projection_cache", "sqlite_session_steps",
+                    "sqlite_session_reader", "sqlite_session_facts", "sqlite_session_observation",
+                    "sqlite_projection_cache",
                 )
-    rules["plugins.core.session_data.plugin"] |= {"plugins.session.sqlite_persistence", "infra.storage"}
+    for path in (root / "plugins/core/session_data").glob("*.py"):
+        rules[module_name(path.relative_to(root))] |= {"plugins.session.sqlite_persistence", "infra.storage"}
+    for name in ("sqlite_conversation_journal", "sqlite_session_facts", "sqlite_session_inbox", "sqlite_context_inbox"):
+        rules[f"infra.storage.{name}"] |= modules(
+            "plugins.core.session_data", "inputs", "steps", "transactions", "operations", "deferred_journal",
+        ) | {f"{conversation}.plan_transitions"}
     rules["plugins.core.session_store.store"] |= {
         service, f"{loop}.turn_loop", f"{loop}.decision_request", f"{agent}.registry",
         f"{conversation}.turn_interactions", f"{conversation}.goal_rounds",
     }
+    # Session history replay is independent of drivers, persistence and compaction policy.
+    surface = "plugins.core.session.surface"
+    replay = "plugins.core.session_store.surface"
+    rules[surface] |= {replay, "plugins.core.session_store.store"}
+    for module in (surface, replay):
+        rules[module] |= decisions | drivers | {
+            journal, invocations, prompt, f"{conversation}.model_history", f"{conversation}.history_compaction",
+        }
+    rules[f"{loop}.decision_request"] |= {replay}
     readers = modules(f"{conversation}.observation", "session_observation", "lifecycle_reader", "task_outcome")
-    for source in modules(views, "registry", "replay", "state", "cache"):
-        rules[source] |= readers | {f"{views}.commit_views"}
-    rules["infra.storage.sqlite_projection_cache"] |= modules(views, "registry", "replay", "state", "commit_views")
-    rules["infra.storage.sqlite_session_observation"] |= modules(views, "commit_views", "plugin")
+    owners = {f"{agent}.projections", f"{loop}.projections", "plugins.core.session_store.projections"}
+    for path in (root / "plugins/session/session_projection").glob("*.py"):
+        rules[module_name(path.relative_to(root))] |= readers | owners | {"orchestration.session_views"}
+    rules["infra.storage.sqlite_projection_cache"] |= modules(views, "registry", "replay", "state") | owners
+    rules["infra.storage.sqlite_session_observation"] |= modules(views, "registry", "plugin", "state") | owners
     return rules
 
 
@@ -254,7 +273,7 @@ def assignments(path: Path) -> dict[str, ast.expr]:
 
 
 def plugin_layout_errors(root: Path) -> list[str]:
-    """Check core declarations against the deployment without importing the runtime."""
+    """Check plugin declarations against the deployment without importing the runtime."""
     names = ast.literal_eval(assignments(root / "kernel/config_models.py")["CORE_PLUGINS"])
     catalog = root / "plugins/catalog.py"
     declarations = assignments(catalog)
@@ -266,6 +285,12 @@ def plugin_layout_errors(root: Path) -> list[str]:
     if required & extensions:
         errors.append(f"duplicate core and extension names: {sorted(required & extensions)}")
     imports = imports_for(catalog, "plugins.catalog")
+    if "mcp" not in extensions or f"{ROOT_PKG}.plugins.mcp.client.plugin.PLUGIN" not in imports:
+        errors.append("mcp must register the MCP client plugin")
+    for name in ("subagent", "subagent-spawn", "subagent-external"):
+        module = f"{ROOT_PKG}.plugins.subagent.{name.replace('-', '_')}.plugin.PLUGIN"
+        if name not in extensions or module not in imports:
+            errors.append(f"missing subagent declaration: {name}")
     for name in names:
         entries = list((root / "plugins").glob(f"*/{name.replace('-', '_')}/plugin.py"))
         if len(entries) != 1:
@@ -275,6 +300,14 @@ def plugin_layout_errors(root: Path) -> list[str]:
         if f"{ROOT_PKG}.{module}.PLUGIN" not in imports:
             errors.append(f"missing core declaration import: {module}.PLUGIN")
     return errors
+
+
+# The RPC adapter is shared with eval environments. Production consumers use
+# only the deployment entry or the live catalog, never the wire or the renderer.
+MCP_CLIENT_CONSUMERS = {
+    "plugin": {"plugins.catalog", "orchestration.providers"},
+    "source": {"orchestration.runtime", "plugins.workspace.changes"},
+}
 
 
 def build_graph(root: Path, packages: set[str]):
@@ -293,6 +326,20 @@ def build_graph(root: Path, packages: set[str]):
             item.removeprefix(f"{ROOT_PKG}.") for item in imports if item.startswith(f"{ROOT_PKG}.")
         }
         forbidden = rules.pop(source, set()) & dependencies
+        if source.startswith(("plugins.core.", "application.", "plugins.subagent.subagent.")):
+            for dependency in dependencies:
+                if not dependency.startswith("plugins.subagent."):
+                    continue
+                if source.startswith("plugins.subagent.subagent.") and dependency.startswith("plugins.subagent.subagent."):
+                    continue
+                forbidden.add(dependency)
+        if not source.startswith("plugins.mcp.client."):
+            for dependency in dependencies:
+                if not dependency.startswith("plugins.mcp.client."):
+                    continue
+                entry = dependency.split(".")[3]
+                if source not in MCP_CLIENT_CONSUMERS.get(entry, ()):
+                    forbidden.add(dependency)
         if source in SDK_FREE and "openai" in {item.partition(".")[0] for item in imports}:
             forbidden.add("openai")
         for destination in sorted(forbidden):

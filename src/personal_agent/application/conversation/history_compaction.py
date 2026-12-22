@@ -2,15 +2,14 @@
 import json
 import re
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, replace
-from functools import partial
+from dataclasses import dataclass
 from hashlib import sha256
 
 from pydantic import ValidationError
 
 from personal_agent.application.artifacts.models import artifact_file_path
 from personal_agent.capabilities.contracts.model import (
-    ModelActionDefinition, ModelAssistantMessage, ModelCapacityCheck, ModelCapacityRefused, ModelInvocationUnavailable, StructuredModelRequest,
+    ModelAssistantMessage, ModelCapacityCheck, ModelCapacityRefused, ModelInvocationUnavailable, StructuredModelRequest,
     StructuredModelResponse, StructuredOutputFailure, sealed_context_projection_ref,
 )
 from personal_agent.kernel.contracts.resource import ResourceRef
@@ -18,7 +17,10 @@ from personal_agent.kernel.contracts.scope import ExecutionScope
 from personal_agent.kernel.prompt_registry import PromptCatalog
 from personal_agent.kernel.prompts import DEFAULT_PROMPTS
 
-from .analysis_tasks import task_message_indices, task_traces
+from personal_agent.plugins.core.session.surface import SessionSurface, SurfacePreview, step_nodes
+from personal_agent.plugins.core.session_store.surface import replay_surface
+
+from .analysis_tasks import task_traces
 from .artifact_sources import input_resource_refs, tool_result_artifact_refs
 from .context_materialization import FILE_READ_CAPABILITIES, READ_FILE_CAPABILITY, file_read_actions
 from .errors import ConversationFailure, ConversationOperationConflict
@@ -27,23 +29,17 @@ from .history_compaction_source import (
     history_digest, main_decisions, render_history_run, run_source, select_coverage,
     snapshot_json, snapshot_result_positions,
 )
-from .history_fold import HistoryFold, fold_history, step_nodes
 from .history_models import (
     HistoryActivation, HistoryBlockBinding, HistoryCompactionCheckpoint, HistoryNode, HistoryRunCoverage,
-    HistorySummary, HistorySummaryLayout, HistoryTurnPosition, InvocationHistoryBinding,
+    HistorySummary, HistorySummaryLayout, InvocationHistoryBinding,
 )
 from .history_tool_pruning import ToolResultPruner
-from .interaction_projection import ProjectedInteractionInput
 from .model_history import (
-    HistoryPromptAddition,
+    HistoryProjection,
     LoopHistoryInput,
-    LoopHistoryView,
-    active_history_checkpoint,
     decision_input_indices,
-    history_summary_context,
     input_identity,
     prior_analysis_turns,
-    read_loop_history,
 )
 from .models import ActionObservation, DecisionFeedback, InteractionTrace, ModelDecisionRecord
 from .ports import ConversationRevisionStore, InteractionArtifactPort
@@ -86,12 +82,6 @@ def history_input_pressure(capacity: ModelCapacityCheck, sources: Sequence[Inter
             or previous.estimator_version != capacity.estimator_version):
         return estimate
     return estimate + max(0, latest.input_tokens - previous.estimated_input_tokens)
-
-
-@dataclass(frozen=True, slots=True)
-class HistoryProjection:
-    inputs: tuple[ProjectedInteractionInput, ...]
-    recovery: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -139,7 +129,7 @@ def bind_history_context(
         record_usage=record_usage, prompts=prompts, pruner=pruner)
     return ConversationContextHooks(
         plugins=(plugin,),
-        read_history=plugin.read_decision_history,
+        project_summary=plugin.project_summary,
         validate_history_resource=plugin.validate_history_resource,
     )
 
@@ -170,7 +160,7 @@ class HistoryCompactor:
             if pressure >= history_pressure_limit(capacity) and attempt == 0:
                 eligible = self.pruner.candidates(current.sources) if self.pruner else frozenset()
                 if eligible:
-                    pruned = build(history_reader=partial(self.read_decision_history, prune_eligible=eligible))
+                    pruned = build(preview=SurfacePreview(prune_eligible=eligible))
                     if pruned.candidate_prunes:
                         reduced, reduced_refusal = self._measure_candidate(pruned, measure)
                         if reduced is not None and reduced.estimated_input_tokens < capacity.estimated_input_tokens:
@@ -186,8 +176,8 @@ class HistoryCompactor:
                 baseline = capacity.estimated_input_tokens
 
                 def verify_reduction(candidate: HistoryActivation) -> None:
-                    reader = partial(self.read_decision_history, candidate=candidate)
-                    reduced, _ = self._measure_candidate(build(history_reader=reader, refresh_inputs=True), measure)
+                    preview = SurfacePreview(candidate=candidate)
+                    reduced, _ = self._measure_candidate(build(preview=preview, refresh_inputs=True), measure)
                     if reduced is None or reduced.estimated_input_tokens >= baseline:
                         raise ValueError(self._prompts.render("conversation.history.summary_incomplete"))
 
@@ -221,7 +211,7 @@ class HistoryCompactor:
             return reduced(current)
         eligible = self.pruner.candidates(current.sources) if self.pruner else frozenset()
         if eligible:
-            pruned = build(history_reader=partial(self.read_decision_history, prune_eligible=eligible))
+            pruned = build(preview=SurfacePreview(prune_eligible=eligible))
             if pruned.candidate_prunes and reduced(pruned) is not None:
                 owner = pruned.sources[-1]
                 activation = HistoryActivation(predecessor=pruned.history.activation_digest,
@@ -232,8 +222,8 @@ class HistoryCompactor:
             return None
 
         def verify_reduction(activation: HistoryActivation) -> None:
-            reader = partial(self.read_decision_history, candidate=activation)
-            if reduced(build(history_reader=reader, refresh_inputs=True)) is None:
+            preview = SurfacePreview(candidate=activation)
+            if reduced(build(preview=preview, refresh_inputs=True)) is None:
                 raise ValueError(self._prompts.render("conversation.history.summary_incomplete"))
 
         self.compact(run_ref, verify_reduction=verify_reduction)
@@ -251,24 +241,8 @@ class HistoryCompactor:
                 raise
             return error.check, error
 
-    def read_decision_history(
-        self, context: LoopHistoryInput, *, candidate: HistoryActivation | None = None,
-        prune_eligible: frozenset[tuple[str, int]] = frozenset(),
-    ) -> LoopHistoryView:
-        surface = fold_history((*context.previous_turns, context.trace), candidate=candidate)
-        if surface.summary is None:
-            return read_loop_history(context, surface=surface, prune_eligible=prune_eligible)
-        context = self._project_messages(context, surface.summary)
-        projection = self.project(context.trace, context.observations, surface=surface, actions=context.actions)
-        additions = ()
-        if projection.recovery:
-            prompt = self._prompts.get("conversation.history.result_locations")
-            additions = (HistoryPromptAddition(prompt.version, projection.recovery, surface.summary.node),)
-        return read_loop_history(replace(context, observations=projection.inputs),
-            surface=surface, prune_eligible=prune_eligible, prompt_additions=additions)
-
     def validate_history_resource(self, trace: InteractionTrace, ref: ResourceRef) -> None:
-        checkpoint = active_history_checkpoint(trace, self._sources(trace)[:-1])
+        checkpoint = replay_surface(self._sources(trace)).checkpoint
         if checkpoint is not None and ref in (*checkpoint.prior_snapshot_refs, checkpoint.snapshot_ref):
             self.validate(trace)
 
@@ -293,7 +267,7 @@ class HistoryCompactor:
                 return current
             if current.revision != trace.revision:
                 raise ConversationOperationConflict(self._prompts.render("conversation.history.activation_conflict"))
-            fold_history((*branch[:-1], current), candidate=edit)
+            replay_surface((*branch[:-1], current), candidate=edit)
             return current.model_copy(update={
                 "revision": edit.revision, "history_activations": (*current.history_activations, edit),
                 "model_decisions": tuple(record.model_copy(update={"consumed": True})
@@ -312,7 +286,7 @@ class HistoryCompactor:
         self, trace: InteractionTrace, candidate: HistoryCompactionCheckpoint | None,
     ) -> _ValidatedHistory | None:
         sources = self._sources(trace)
-        checkpoint = candidate or active_history_checkpoint(trace, sources[:-1])
+        checkpoint = candidate or replay_surface(sources).checkpoint
         if checkpoint is None:
             return None
         by_run = {source.turn_id: source for source in sources}
@@ -342,32 +316,9 @@ class HistoryCompactor:
             raise ConversationOperationConflict(self._prompts.render("conversation.history.snapshot_digest_invalid"))
         return _ValidatedHistory(checkpoint, exported, snapshot.content)
 
-    def _summary_context(self, checkpoint: HistoryCompactionCheckpoint) -> str:
-        return history_summary_context(checkpoint, self._prompts)
-
-    def _project_messages(self, context: LoopHistoryInput, summary: HistorySummaryLayout) -> LoopHistoryInput:
-        trace = context.trace
-        turns = (*context.previous_turns, trace)
-        sources = {source.turn_id: source for source in turns}
-        indices = task_message_indices(trace, turns[:-1])
-        result = [dict(message) for message in context.messages]
-        mapping = list(context.message_sources)
-        for ordinal, key in enumerate(summary.answer_slots):
-            original = len(sources[key].messages)
-            index = indices.index(original) + 1
-            if index >= len(result) or result[index]["role"] != "assistant":
-                raise ConversationOperationConflict(self._prompts.render("conversation.history.source_invalid"))
-            uses_summary = summary.partial_turn is None and ordinal == len(summary.answer_slots) - 1
-            result[index]["content"] = (self._summary_context(summary.checkpoint) if uses_summary
-                                        else self._prompts.get("conversation.history.covered_answer").template)
-            if mapping:
-                mapping[index] = summary.node if uses_summary else summary.node.model_copy(
-                    update={"kind": "placeholder", "ordinal": ordinal})
-        return replace(context, messages=result, message_sources=tuple(mapping))
-
-    def project(self, trace: InteractionTrace, visible: Sequence[ProjectedInteractionInput],
-                *, surface: HistoryFold,
-                actions: Sequence[ModelActionDefinition] = ()) -> HistoryProjection:
+    def project_summary(self, context: LoopHistoryInput) -> HistoryProjection:
+        trace, surface = context.trace, context.surface
+        visible, actions = context.observations, context.actions
         if surface.summary is None:
             raise ConversationOperationConflict("历史摘要投影缺少已绑定布局")
         validated = self._validated_history(trace, surface.summary.checkpoint)
@@ -480,7 +431,7 @@ class HistoryCompactor:
             raise ValueError(self._prompts.render("conversation.history.no_closed_progress"))
         old = {item.run_ref: item for item in previous.sources} if previous else {}
         by_run = {source.turn_id: source for source in sources}
-        surface = fold_history(sources)
+        surface = replay_surface(sources)
         exported = [run_source(by_run[item.run_ref], item.through_turn, item.includes_final) for item in coverage]
         new_history = "\n\n".join(render_history_run(by_run[item.run_ref], item,
             after_turn=old[item.run_ref].through_turn if item.run_ref in old else 0,
@@ -518,8 +469,8 @@ class HistoryCompactor:
             metadata={"component": "conversation_history", "prompt_name": prompt.name})
         selection = _summary_selection(sources, surface, coverage, old)
         binding = InvocationHistoryBinding(
-            position=tuple(HistoryTurnPosition(turn_id=turn.turn_id, revision=turn.revision) for turn in sources),
-            activation_digest=surface.digest,
+            position=surface.position,
+            activation_digest=surface.activation_digest,
             blocks=(HistoryBlockBinding(section="messages", index=1, sources=selection.inputs),),
         )
         try:
@@ -560,7 +511,7 @@ class _SummarySelection:
 
 
 def _summary_selection(
-    branch: tuple[InteractionTrace, ...], surface: HistoryFold, selected_coverage: tuple[HistoryRunCoverage, ...],
+    branch: tuple[InteractionTrace, ...], surface: SessionSurface, selected_coverage: tuple[HistoryRunCoverage, ...],
     prior: dict[str, HistoryRunCoverage],
 ) -> _SummarySelection:
     coverage = {item.run_ref: item for item in selected_coverage}
@@ -600,16 +551,16 @@ def _summary_selection(
             if read_new:
                 sources.append(answer)
     target_set = frozenset(targets)
-    return _SummarySelection(tuple(node for node in surface.order if node in target_set),
+    return _SummarySelection(tuple(node for node in surface.nodes if node in target_set),
                              tuple(dict.fromkeys(sources)), tuple(answer_slots))
 
 
 def summary_activation(
-    owner: InteractionTrace, surface: HistoryFold, checkpoint: HistoryCompactionCheckpoint, selection: _SummarySelection,
+    owner: InteractionTrace, surface: SessionSurface, checkpoint: HistoryCompactionCheckpoint, selection: _SummarySelection,
 ) -> HistoryActivation:
     tail = checkpoint.sources[-1]
     summary_node = HistoryNode(turn_id=owner.turn_id, kind="summary", created_revision=owner.revision + 1)
     layout = HistorySummaryLayout(node=summary_node, targets=selection.targets,
         sources=selection.inputs, checkpoint=checkpoint, answer_slots=selection.answer_slots,
         partial_turn=None if tail.includes_final else tail.run_ref)
-    return HistoryActivation(predecessor=surface.digest, revision=owner.revision + 1, summary=layout)
+    return HistoryActivation(predecessor=surface.activation_digest, revision=owner.revision + 1, summary=layout)

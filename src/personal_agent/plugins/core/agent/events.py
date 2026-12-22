@@ -227,7 +227,7 @@ class AgentEvents:
             self._manager.register(plugin)
         self._manager.check_pending()
         self._hooks = self._manager.hook
-        self.read_history = context.read_history
+        self.project_summary = context.project_summary
         self._dispatch = dispatch
         self._lock = Lock()
         self._subscriptions = subscriptions

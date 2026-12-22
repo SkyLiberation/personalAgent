@@ -9,18 +9,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from threading import local
 
-from personal_agent.plugins.core.session_data.deferred_journal import (
-    DeferredTurnTransaction,
-)
 from personal_agent.application.conversation.deferred_results import DeferredTurnState
 from personal_agent.application.conversation.errors import (
     ConversationOperationConflict,
     ConversationOperationNotFound,
-)
-from personal_agent.plugins.core.session_data.journal import (
-    SESSION_TITLE_LENGTH,
-    SessionSnapshot,
-    validate_turn_ref,
 )
 from personal_agent.application.conversation.models import (
     ConversationMessage,
@@ -39,6 +31,15 @@ from personal_agent.kernel.contracts.scope import (
     AuthenticatedPrincipal,
     SessionId,
     TurnId,
+)
+from personal_agent.plugins.core.session_data.commits import scope_key
+from personal_agent.plugins.core.session_data.deferred_journal import (
+    DeferredTurnTransaction,
+)
+from personal_agent.plugins.core.session_data.journal import (
+    SESSION_TITLE_LENGTH,
+    SessionSnapshot,
+    validate_turn_ref,
 )
 
 from . import sqlite_session_inbox
@@ -181,7 +182,7 @@ class SqliteSessionReader:
     @staticmethod
     def tail_row(db: sqlite3.Connection, principal: AuthenticatedPrincipal,
                  session_id: SessionId) -> tuple[TurnId, int] | None:
-        return db.execute(TAIL, sqlite_session_inbox.scope_key(principal, session_id)).fetchone()
+        return db.execute(TAIL, scope_key(principal, session_id)).fetchone()
 
     def get_revision(self, turn_id: TurnId, revision: int) -> InteractionTrace | None:
         """Open a consistent snapshot for an independent diagnostics read."""
@@ -267,7 +268,7 @@ class SqliteSessionReader:
 
     def require_session(self, principal: AuthenticatedPrincipal, session_id: SessionId) -> None:
         with self.snapshot() as db:
-            self.check_session(db, sqlite_session_inbox.scope_key(principal, session_id))
+            self.check_session(db, scope_key(principal, session_id))
 
     def input_receipt(self, db, principal, session_id, row, tail_row) -> SessionInputReceipt:
         trace = self.latest(db, row[5]) if row[5] is not None else None

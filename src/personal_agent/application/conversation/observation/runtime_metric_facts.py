@@ -54,7 +54,7 @@ class ContextCompositionChars(_Fact):
     @classmethod
     def from_composition(cls, composition: TurnContextComposition) -> "ContextCompositionChars":
         return cls(
-            system=composition.capability_projection_chars + composition.system_prompt_other_chars,
+            system=composition.system_prompt_chars,
             tools=composition.model_action_definition_chars,
             messages=(composition.conversation_messages_chars + composition.typed_inputs_chars
                       + composition.native_history_chars),

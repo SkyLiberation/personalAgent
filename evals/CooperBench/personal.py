@@ -8,16 +8,12 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from uuid import uuid4
 
-import httpx
-
-from evals.conversation_http import EvalTurnRequest, product, submit_input, wait_for_product
+from evals.conversation_http import EvalTurnRequest, product, submit_session_input, wait_for_product, wait_for_session
 from evals.longDS.run_longds_harness import write_record
 from evals.mcp_harness_profile import ModelSettings, OUTPUT_LIMIT
 from evals.SwarmBench.personal import source_digest
 from evals.Toolathlon.runner import container, postgres_url, product_environment
 from personal_agent.adapters.web.auth import WEB_OWNER_PRINCIPAL
-from personal_agent.application.conversation.observation.session_observation import SessionIdle
-from personal_agent.application.conversation.session_inbox import SessionInputReceipt
 from personal_agent.infra.storage.model_invocation_originals import FileModelInvocationOriginals
 from personal_agent.infra.storage.sqlite_session_reader import SqliteSessionReader
 from personal_agent.kernel.config_models import DeferredWorkConfig, ModelCapacityConfig
@@ -81,20 +77,13 @@ def team_trace(out, root):
 def submit_and_wait(base, owner, prompt, out, root):
     body = EvalTurnRequest(session_id=root, text=prompt, client_request_id=uuid4().hex, create_session=True)
     write_record(out / "request.json", body.model_dump(mode="json"))
-    submitted = submit_input(base, root, body, api_key=owner, timeout=15).raise_for_status()
-    receipt = SessionInputReceipt.model_validate_json(submitted.content)
+    receipt = submit_session_input(base, body, api_key=owner, timeout=15)
     write_record(out / "input-receipt.json", receipt.model_dump(mode="json"))
-    if (receipt.session_id, receipt.client_request_id) != (root, body.client_request_id):
-        raise ValueError("输入回执与提交请求不匹配")
-    response = httpx.post(f"{base}/api/conversation/sessions/{root}/wait",
-                          headers={"Authorization": f"Bearer {owner}"}, params={"timeout_seconds": TIMEOUT},
-                          timeout=TIMEOUT + 15)
-    if response.status_code == 408:
+    try:
+        idle = wait_for_session(base, receipt, api_key=owner, timeout=TIMEOUT)
+    except TimeoutError:
         return {"finish_reason": "timeout", "answer": ""}
-    idle = SessionIdle.model_validate_json(response.raise_for_status().content)
     write_record(out / "session-wait.json", idle.model_dump(mode="json"))
-    if idle.session_id != root or idle.turn_id is None:
-        raise ValueError("会话空闲回执缺少本题根轮次")
     return {"finish_reason": idle.disposition, "answer": idle.answer}
 
 

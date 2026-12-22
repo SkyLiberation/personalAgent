@@ -9,13 +9,13 @@ from psycopg import OperationalError
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
-from personal_agent.application.delegation import (
+from personal_agent.plugins.subagent.subagent.contracts import (
     AcceptedActivation,
     ActivationLease,
     ChildActivation,
     ChildAdmissionUnknown,
     ChildSession,
-    LocalAgentResult,
+    ActivationResult,
     PendingChildDelivery,
 )
 from personal_agent.infra.storage.postgres_common import PostgresStoreBase
@@ -48,6 +48,7 @@ class PostgresContinuableAgentStore(PostgresStoreBase):
                     admitted BOOLEAN,
                     available_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
                     lease_until TIMESTAMPTZ,
+                    interrupted BOOLEAN NOT NULL DEFAULT FALSE,
                     lease_version INTEGER NOT NULL DEFAULT 0,
                     result JSONB,
                     delivered_at TIMESTAMPTZ
@@ -119,6 +120,15 @@ class PostgresContinuableAgentStore(PostgresStoreBase):
                     (activation.child_ref,),
                 ).fetchone()
                 session = _owned_session(row, activation.parent)
+                if session.creator != activation.parent and session.output_paths:
+                    raise PermissionError("跨任务不能继承文件写入权限")
+                if conn.execute(
+                    """SELECT 1 FROM child_agent_activations WHERE child_ref = %s
+                       AND definition->'parent' <> %s AND admitted IS DISTINCT FROM FALSE
+                       AND delivered_at IS NULL""",
+                    (activation.child_ref, Jsonb(activation.parent.model_dump(mode="json"))),
+                ).fetchone():
+                    raise PermissionError("子会话尚有其他父任务未完成的工作")
                 if session != activation.session:
                     raise PermissionError("子 Agent 会话的授权范围已变更。")
                 if row["closed_at"] is not None:
@@ -161,16 +171,17 @@ class PostgresContinuableAgentStore(PostgresStoreBase):
         for (activation_id,) in rows:
             self._admit_registered(activation_id, reserve)
 
-    def local_members(self, parent: ParentTaskBinding) -> tuple[ChildSession, ...]:
+    def members(self, parent: ParentTaskBinding) -> tuple[ChildSession, ...]:
         self.ensure_schema()
         with self._connect() as conn:
             rows = conn.execute(
                 """SELECT child.definition FROM child_agent_sessions AS child
-                   WHERE child.closed_at IS NULL AND child.definition->'parent' = %s
+                   WHERE child.closed_at IS NULL AND child.definition->'creator'->'principal' = %s
+                     AND child.definition->'creator'->>'session_id' = %s
                      AND child.definition->>'protocol' = 'local'
                      AND EXISTS (SELECT 1 FROM child_agent_activations AS work
                                  WHERE work.child_ref = child.child_ref AND work.admitted)
-                   ORDER BY child.child_ref""", (Jsonb(parent.model_dump(mode="json")),))
+                   ORDER BY child.child_ref""", (Jsonb(parent.principal.model_dump(mode="json")), parent.session_id))
             return tuple(ChildSession.model_validate(row[0]) for row in rows)
 
     def require_child(self, parent: ParentTaskBinding, child_ref: str) -> ChildSession:
@@ -206,16 +217,32 @@ class PostgresContinuableAgentStore(PostgresStoreBase):
                 (child_ref,),
             )
 
-    def is_closed(self, child_ref: str) -> bool:
+    def interrupt(self, parent: ParentTaskBinding, child_ref: str) -> bool:
         self.ensure_schema()
         with self._connect(row_factory=dict_row) as conn:
             row = conn.execute(
-                "SELECT closed_at FROM child_agent_sessions WHERE child_ref = %s",
-                (child_ref,),
+                "SELECT definition FROM child_agent_sessions WHERE child_ref = %s FOR UPDATE", (child_ref,),
+            ).fetchone()
+            _owned_session(row, parent)
+            result = conn.execute(
+                """UPDATE child_agent_activations SET interrupted = TRUE, available_at = NOW()
+                   WHERE child_ref = %s AND definition->'parent' = %s AND admitted AND result IS NULL""",
+                (child_ref, Jsonb(parent.model_dump(mode="json"))),
+            )
+            return result.rowcount > 0
+
+    def stopping(self, activation: ChildActivation) -> bool:
+        self.ensure_schema()
+        with self._connect(row_factory=dict_row) as conn:
+            row = conn.execute(
+                """SELECT child.closed_at IS NOT NULL OR work.interrupted AS stopping
+                   FROM child_agent_sessions child JOIN child_agent_activations work USING (child_ref)
+                   WHERE child.child_ref = %s AND work.activation_id = %s""",
+                (activation.child_ref, activation.id),
             ).fetchone()
         if row is None:
-            raise KeyError(f"Unknown child session {child_ref!r}")
-        return row["closed_at"] is not None
+            raise KeyError(f"Unknown activation {activation.id!r}")
+        return row["stopping"]
 
     def claim(self, *, lease_seconds: float) -> ActivationLease | None:
         self.ensure_schema()
@@ -274,7 +301,7 @@ class PostgresContinuableAgentStore(PostgresStoreBase):
                 (delay_seconds, lease.activation.id, lease.version),
             )
 
-    def finish(self, lease: ActivationLease, result: LocalAgentResult) -> None:
+    def finish(self, lease: ActivationLease, result: ActivationResult) -> None:
         with self._connect() as conn:
             conn.execute(
                 """
@@ -299,7 +326,7 @@ class PostgresContinuableAgentStore(PostgresStoreBase):
         return tuple(
             PendingChildDelivery(
                 ChildActivation.model_validate(row["definition"]),
-                LocalAgentResult.model_validate(row["result"]),
+                ActivationResult.model_validate(row["result"]),
                 row["sequence"],
             )
             for row in rows
@@ -319,6 +346,6 @@ class PostgresContinuableAgentStore(PostgresStoreBase):
 def _owned_session(row: dict[str, Any] | None, parent: ParentTaskBinding) -> ChildSession:
     if row is not None:
         session = ChildSession.model_validate(row["definition"])
-        if session.parent == parent:
-            return session
+        session.require_owner(parent)
+        return session
     raise PermissionError("当前父任务无权访问该子 Agent 会话。")

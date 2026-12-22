@@ -1,5 +1,7 @@
 # ADR 0064 可继续的子会话与后台结果
 
+子会话身份、跨轮续发和停止语义已由 [ADR 0122](0122-subagent-runtime.md) 更新。
+
 ## 背景
 
 同步委派把父 Conversation 锁在远端轮询里。MS-Eval 的正式入口也缺少能独立写入两份成果的本地子会话。后台 Bash 还需要在原 HTTP 响应返回后交回结果。[基线、范围与验收](../optimization/to_verify/continuable-agents-and-background-results.md)

@@ -1,6 +1,6 @@
 # Agent loop 上下文模式
 
-主模型调用在持久登记时固定历史来源位置，包含有序前驱、当前 Turn 修订和来源到请求区块的映射。工具回执剪枝与摘要在 Journal 中提交直接替换，构造器和授权诊断以同一折叠解释该位置。来源标签只在诊断读取时使用，模型输入继续使用原消息和工具配对。[任务及历史来源设计](../optimization/to_verify/task-outcome-evidence.md#4-r2-从一次模型调用追到原消息)
+[会话消息视图](../adr/0123-session-surface.md)将系统提示放在首位，再接入获准的后台来源和对话消息。会话按冻结轮次提供消息位置与来源，原生工具交换插入、答复去重和摘要替换共用同一组答复位置。主模型调用在持久登记时固定历史来源位置，包含有序前驱、当前 Turn 修订和来源到请求区块的映射。工具回执剪枝与摘要在 Journal 中提交直接替换，构造器和授权诊断以同一折叠解释该位置。来源标签只在诊断读取时使用，模型输入继续使用原消息和工具配对。[任务及历史来源设计](../optimization/to_verify/task-outcome-evidence.md#4-r2-从一次模型调用追到原消息)
 
 主模型读取本轮输入、冻结的会话前驱和获准工具。普通问题首步可直接交付正文或调用工具。Web 宿主为需要跨轮的工作装配会话 Goal。模型决定何时使用目标工具，Runtime 负责授权、版本和执行状态。[会话 Goal 决定](../adr/0066-session-goal.md)
 
@@ -26,7 +26,7 @@
 
 两份布局对照均通过，第 34 轮保留 34 条用户原话。第 5 轮的三份实际目标补丁均绑定了第 4 轮来源。[离线验收结果](../../.tmp/nyc3-user-source-dedupe-20261120/report.json)
 
-MCP 工具将 Server 的 `inputSchema` 交给模型工具定义和动作解码。可选字段可直接省略，校验错误仍通过现有动作反馈交给下一轮。[上游参数契约](../mcpDesign/README.md#524-沿用上游输入-schema)
+MCP 工具保留服务端的说明原文和 `inputSchema`，包括参数标题和嵌套说明。英文入口仅翻译本工程自有声明，执行约束仍按工具追加。[声明语言边界](../adr/0120-tool-declarations.md#td-4-外部工具原文)与动作解码共用同一份参数契约。可选字段可直接省略，校验错误仍通过现有动作反馈交给下一轮。[上游参数契约](../mcpDesign/README.md#524-沿用上游输入-schema)
 
 MCP 工具结果在请求内展示一份正文。工具调用与结果按原顺序配对。[普通 MCP 回执投影](tool.md#普通-mcp-回执正文去重)
 
@@ -52,7 +52,7 @@ MCP 工具结果在请求内展示一份正文。工具调用与结果按原顺�
 
 普通工具次数上限为 `0` 或已用尽时，若主决策仍可继续，Conversation 根据 Journal 的已提交用量，在请求末尾的 Step Context 追加 `conversation.context.tool_calls_exhausted`。该消息使用 `user` 角色，来源是 Runtime。它要求主模型依据已有结果直接作答，并指出尚无法核实的部分。恢复后重建请求使用届时的已提交用量。配置 `unlimited` 时，普通工具次数不触发这条反馈。[请求构造](../../src/personal_agent/plugins/core/agent_loop/decision_request.py) · [执行边界与验收](../budge/README.md#主决策与工具额度独立)
 
-普通工具声明保留，以免耗尽状态本身改写工具表和首条 System Prompt 的能力说明。原有调用与回执继续按历史规则配对。技能目录和原件续读指引按本步可执行的工具生成。权限、目标阶段、执行控制和压缩仍可影响请求前缀。模型再次提议普通工具时，执行预算在派发前拦截并按原调用回传拒绝。[拦截反馈](runtime-feedback.md#4-工具与委托准入)
+普通工具声明保留，以免耗尽状态本身改写工具表和首条 System Prompt 的通用指令。原有调用与回执继续按历史规则配对。技能目录和原件续读指引按本步可执行的工具生成。权限、目标阶段、执行控制和压缩仍可影响请求前缀。模型再次提议普通工具时，执行预算在派发前拦截并按原调用回传拒绝。[拦截反馈](runtime-feedback.md#4-工具与委托准入)
 
 BrowseComp-Plus `773` 从 Web 入口提交题目，要求用 2014 至 2018 年的多次失踪报道核实人物。首轮第 1 步已完成两次检索。对原第 2 步的真实阶段按两次工具上限重建主请求，并用同一 MiniMax 模型实发一次。原请求和回放的 5 项 `tools` 及 `messages[0..4]` 逐项一致。回放只追加了 `messages[5]`。[原第 2 步请求](../../.tmp/browsecomp-plus-2026-11-26/personal-10m-773-r1/capture/773/personal/sdk/19ca3f0018fd42f3a2f36cecd4d57c15.http.request.json) · [收尾实发请求](../../.tmp/tool-call-exhausted-feedback/live/sdk/90d18119c70047bfb0d43d45895fe5d0.http.request.json)
 

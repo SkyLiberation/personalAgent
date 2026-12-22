@@ -90,7 +90,7 @@ from personal_agent.orchestration.workspace_sandbox import WorkspaceSandbox
 from personal_agent.plugins.core.agent.events import (
     AgentExtension,
 )
-from personal_agent.plugins.core.agent.plugin import Agents, LiveEvent
+from personal_agent.plugins.core.agent.plugin import AgentHistory, Agents, LiveEvent
 from personal_agent.plugins.core.agent_loop.host.coordinator import AgentLoop
 from personal_agent.plugins.core.session_data.journal import ReadonlySessionData
 from personal_agent.plugins.core.session_data.model_invocations import (
@@ -103,13 +103,14 @@ from personal_agent.plugins.core.session_store.store import SessionStore
 from personal_agent.plugins.core.system_prompt.assembly import SystemPrompt
 from personal_agent.plugins.core.tools.plugin import ToolHost
 from personal_agent.plugins.execution.bash import InstalledBash
-from personal_agent.plugins.execution.mcp import MCPToolSource
+from personal_agent.plugins.mcp.client.source import MCPToolSource
 from personal_agent.plugins.llm.llm.session_model import SessionModels
-from personal_agent.plugins.session.session_projection.plugin import SessionProjections
+from .session_views import WebSessionViews
 from personal_agent.plugins.session.session_projection.registry import (
     ProjectionRegistry,
 )
-from personal_agent.plugins.subagent.delegation import Delegation
+from personal_agent.plugins.subagent.subagent.runtime import SubagentRuntime
+from personal_agent.plugins.subagent.subagent.scheduler import SubagentScheduler
 
 from .agent_roles import AgentRoles
 from .providers import Deployment, build_container
@@ -175,11 +176,11 @@ class AgentRuntime:
             if not isinstance(get(ResourcePolicy, component=name), ResourcePolicy):
                 raise TypeError(f"预设 {name} 的资源策略实现不完整")
         gateway = get(AgentGateway) if "delegation" in settings.root_plugins else None
-        delegation = get(Delegation) if gateway is not None else None
+        self.subagents = get(SubagentRuntime) if gateway is not None else None
         bash = get(InstalledBash)
         self._bash_lifecycle = bash.lifecycle
         self._workspace_files = get(WorkspaceFileContribution | None)
-        agents = delegation.agents if delegation else None
+        scheduler = get(SubagentScheduler | None) if self.subagents is not None else None
         jobs = bash.background
         originals = get(ModelInvocationOriginals)
         self.diagnostics = ConversationDiagnostics(
@@ -196,12 +197,13 @@ class AgentRuntime:
         self._tools = get(ToolHost)
         self._inventory = partial(
             build_runtime_capability_inventory, settings=self.settings, roles=roles, tools=self._tools.presets,
-            gateway=gateway, profiles=delegation.profiles if delegation is not None else {},
+            gateway=gateway, profiles=self.subagents.profiles if self.subagents is not None else {},
         )
         self.session_projections = get(ProjectionRegistry)
-        self._projections = get(SessionProjections)
+        self._views = get(WebSessionViews)
+        self._agent_history = get(AgentHistory)
         resources.enter_context(self.agent_loop.host(
-            web_sessions=host_web_sessions, pump_agents=agents.pump if agents is not None else None,
+            web_sessions=host_web_sessions, pump_agents=scheduler.pump if scheduler is not None else None,
             start_jobs=jobs.start if jobs is not None else None,
         ))
 
@@ -316,27 +318,27 @@ class AgentRuntime:
 
     def observe_session(self, principal: AuthenticatedPrincipal, session_id: SessionId, cursor: str | None):
         self.authorize_entry(principal, "web", preflight=True)
-        return self._projections.observation.frame(principal, session_id, cursor)
+        return self._views.observation.frame(principal, session_id, cursor)
 
     async def wait_session(self, principal: AuthenticatedPrincipal, session_id: SessionId):
         self.authorize_entry(principal, "web", preflight=True)
-        idle = await self._projections.observation.wait(principal, session_id)
+        idle = await self._views.observation.wait(principal, session_id)
         self.authorize_entry(principal, "web", preflight=True)
         return idle
 
     def read_task_outcome(self, task: ParentTaskBinding, *, at: str | None, after: str | None,
                           limit: int) -> TaskOutcomePage:
         self.authorize_entry(task.principal, "web", preflight=True)
-        return self._projections.outcomes.read(task, at=at, after=after, limit=limit)
+        return self._views.outcomes.read(task, at=at, after=after, limit=limit)
 
     def subscribe_session(self, principal: AuthenticatedPrincipal, session_id: SessionId, hint):
-        return self._projections.observation.subscribe(principal, session_id, hint)
+        return self._views.observation.subscribe(principal, session_id, hint)
 
     def project_session(
         self, principal: AuthenticatedPrincipal, consumers: tuple[SessionConsumer, ...],
         *, selection: EventSelection = EventSelection(),
     ) -> AbstractContextManager[LifecycleReader]:
-        return self._projections.reader(principal, consumers, selection=selection)
+        return self._agent_history.reader(principal, consumers, selection=selection)
 
     @property
     def session_goal_enabled(self) -> bool:
@@ -390,7 +392,7 @@ class AgentRuntime:
         self.authorize_entry(principal, "web", preflight=True)
         if session_id.startswith("child_"):
             raise ConversationOperationNotFound("conversation session not found")
-        return self._projections.observation.history(principal, session_id)
+        return self._views.observation.history(principal, session_id)
 
     def answer_plan_review(self, *, principal: AuthenticatedPrincipal, session_id: SessionId,
                            turn_id: TurnId, request_id: str, vote: PlanReviewVote):

@@ -29,7 +29,7 @@ rg -n 'ConversationService\(|AgentRegistry\(|AgentFactory\(' orchestration
 
 A1 至 A3 使用[双仓归档](../../.tmp/plugin-boundaries-1215/live/checked.json)核对队列恢复、请求一致性、跨主体隔离和释放顺序。部署关闭后再取主服务必须拒绝，防止容器清空缓存后重建服务。实际运行逐仓检查成员授权、一次查询和答复数量。若出现重复工厂或越权，停止切换并撤回相关改动。
 
-历史库存验证包的 `system_prompts` 已退役，隔离副本用 `PromptExtension` 贡献相同原文。首轮 Web 沿用历史插件名时，东仓得到 731，调用了两次库存查询。西仓被错误的跨仓合计计数中止。保留 [首次记录](../../.tmp/agent-plugin-1217/live-web.log)。核对原始和本次请求，原负责人有四个工具，现有预设缺少由 [成员通信](../../src/personal_agent/plugins/subagent/communication.py) 提供的等待与列举工具。缺少工具是否导致重复查询仍未证明。
+历史库存验证包的 `system_prompts` 已退役，隔离副本用 `PromptExtension` 贡献相同原文。首轮 Web 沿用历史插件名时，东仓得到 731，调用了两次库存查询。西仓被错误的跨仓合计计数中止。保留 [首次记录](../../.tmp/agent-plugin-1217/live-web.log)。核对原始和本次请求，原负责人有四个工具，现有预设缺少由 [成员通信](../../src/personal_agent/plugins/subagent/tool_subagent_control/plugin.py) 提供的等待与列举工具。缺少工具是否导致重复查询仍未证明。
 
 只修正验证配置，负责人显式装配 `agent-communication` 和 `budget`，恢复历史工具集合与预定每例上限。按相同输入和原判据复验一次，主预设最多 12 次调用，每个成员激活最多 4 步。逐仓核对实际调用、每仓仅一次查询、服务退出和结果。保留首次结果，配置不同不作收益对照。
 

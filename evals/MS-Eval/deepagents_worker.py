@@ -103,7 +103,7 @@ class Trace(AsyncCallbackHandler):
 
 async def invoke(options: dict, trace: Trace) -> dict:
     client = MultiServerMCPClient({"mseval": {"transport": "streamable_http", "url": options["endpoint"],
-                                              "headers": options["headers"], "timeout": 90}})
+                                              "headers": options["headers"], "timeout": options["mcp_timeout"]}})
     tools = await client.get_tools()
     if len(tools) != len(trace.names) or {t.name for t in tools} != trace.names:
         raise ValueError("MCP tool inventory mismatch")

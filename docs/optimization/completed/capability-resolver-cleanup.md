@@ -38,9 +38,9 @@
 - `CapabilityRequirement`：`execution/contracts/invocation.py`、`capabilities/contracts/procedure.py`。
 - `CapabilityCoverage`：`runtime/contracts/task.py`。
 - 2026-12-04：`CapabilityRequirement`、`CapabilityCoverage` 及其上述消费者随 Procedure 与执行回放管理接口一并删除，见[删除记录](procedure-replay-admin-removal.md)。
-- `Capability`、`MCPCapability`：`tools/mcp.py`、`tools/mcp_capability.py`、`orchestration/capability_inventory.py`。
+- `Capability`、`MCPCapability` 的当前调用方见 [MCP 客户端插件](../../architecture/code-map.md#mcp-客户端插件)与[能力盘点](../../../src/personal_agent/orchestration/capability_inventory.py)。
 
-责任主体不变：能力契约归 `capabilities`，工具能力登记归 `tools/mcp_capability.py`，派生摘要归 `kernel/contracts/derivation.py`。
+责任主体不变：能力契约归 `capabilities`，远端工具映射归 `plugins/mcp/client/tools.py`，本地能力投影归 `tools/capability.py`，派生摘要归 `kernel/contracts/derivation.py`。
 
 ## 验收结果
 

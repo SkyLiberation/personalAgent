@@ -39,12 +39,6 @@ def queued(db: sqlite3.Connection, scope: Scope) -> PlanModeSelection | None:
     return PlanModeSelection.model_validate_json(row[0]) if row else None
 
 
-def latest_selection(db: sqlite3.Connection, scope: Scope) -> PlanModeSelection | None:
-    row = db.execute(f"SELECT result FROM session_plan_selection WHERE {_SCOPE} ORDER BY sequence DESC LIMIT 1",
-                     scope).fetchone()
-    return PlanModeSelection.model_validate_json(row[0]) if row else None
-
-
 def record(db: sqlite3.Connection, scope: Scope, command: PlanModeCommand, result: PlanModeSelection) -> None:
     db.execute("""INSERT INTO session_plan_selection(tenant_id,user_id,session_id,request_id,command,result)
                   VALUES(?,?,?,?,?,?)""", (*scope, command.client_request_id, command.model_dump_json(), result.model_dump_json()))

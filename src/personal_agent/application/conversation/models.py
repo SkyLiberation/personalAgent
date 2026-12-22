@@ -33,7 +33,7 @@ from personal_agent.application.artifacts.models import (
     ArtifactResourceItem,
     ContentDigest,
 )
-from .mcp_loading import MCPToolDirectory
+from personal_agent.kernel.contracts.mcp import MCPToolDirectory
 from .history_models import (
     HistoryActivation, HistoryCompactionCheckpoint, HistoryItemKey, InvocationHistoryBinding,
 )
@@ -317,9 +317,8 @@ class TurnContextComposition(_StrictModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     turn_index: int = Field(ge=0)
-    capability_projection_chars: int = Field(ge=0)
     model_action_definition_chars: int = Field(default=0, ge=0)
-    system_prompt_other_chars: int = Field(ge=0)
+    system_prompt_chars: int = Field(ge=0)
     conversation_messages_chars: int = Field(ge=0)
     typed_inputs_chars: int = Field(ge=0)
     native_history_chars: int = Field(default=0, ge=0)
@@ -333,9 +332,8 @@ class TurnContextComposition(_StrictModel):
     @property
     def total_chars(self) -> int:
         return (
-            self.capability_projection_chars
-            + self.model_action_definition_chars
-            + self.system_prompt_other_chars
+            self.model_action_definition_chars
+            + self.system_prompt_chars
             + self.conversation_messages_chars
             + self.typed_inputs_chars
             + self.native_history_chars

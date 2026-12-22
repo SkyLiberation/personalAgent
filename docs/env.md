@@ -46,6 +46,7 @@ PERSONAL_AGENT_PROFILE={"plugins":["budget","files","tool-fs-search","tool-todo"
 - `model_plugins` 选择部署级模型插件。省略时启用 `llm-retry`、`llm-openai-compatible`、`llm-deepseek`、`llm-minimax` 和 `llm-mimo`。显式提供时整组替换，不能同时写入 `plugins` 或角色预设。主会话、子会话和历史摘要共享部署选择。示例见[提供方选择](#provider-选择与参数绑定)。
 - `plugins` 列出[内置名称](../src/personal_agent/plugins/catalog.py)或已安装包的入口名。省略用默认清单，显式提供时整份替换。省略全部角色配置时，清单按顺序组成唯一的主预设 `profile`。
 - 声明 `presets` 后，用 `roots` 发布主预设。其余预设必须至少被一个主预设选作成员，同一成员可供多组使用。首次提交 [Web 输入](api.md) 时可用 `"preset":"editor"` 选择主预设，省略使用 `roots` 第一项。后续输入复用原绑定。配置或授权变化导致绑定不一致时，恢复原配置或新建会话。
+- 部署安装 `delegation` 后自动装配 `subagent` 服务。`Profile.subagent_plugins` 默认包含 `subagent-spawn` 和 `subagent-external`。前者需要开启 `deferred_work.local_agents` 才提供本地成员，后者使用 AgentGateway 已安装的外部成员。自定义 Provider 通过部署级工厂返回一个 `SubagentProvider`，不能把执行插件放入角色权限列表。参考[子智能体插件](architecture/code-map.md#子智能体插件)。
 - 在启用 `delegation` 的主预设内用 `children` 指定本地委派可选的[成员预设](context/local-tools.md#本地子会话工具预设)。省略时 `local` 继承实际父预设。空数组关闭本地派工。`external_agents` 单独限制外部派工，省略时允许选择全部启用的提供方，空数组关闭，显式名单只能引用已启用且不重复的身份。例如 `"external_agents":["gpt_researcher"]`。成员不得继续指定下级。主预设的工具上限与 `PERSONAL_AGENT_CONVERSATION_TOOLS` 取交集。成员另须通过父任务限制和本次激活授权。`tools.allow` 为空数组时只保留文本答复。
 - 本地团队按需选择插件。纯通信部署用 `["agent-communication","delegation"]`。使用任务板的部署用 `["agent-communication","agent-team","tool-agent-team","delegation"]`。`agent-team` 提供部署级服务，显式角色只需选择其余三个插件。开启 `deferred_work.local_agents`，若指定工具组则包含 `conversation_control`、`delegation` 和 `agent_teams`。[父子预设示例](context/local-tools.md#本地子会话工具预设)
 - 预设中 `"files"` 等价于 `{"name":"files","config":{}}`。`include_workspace` 默认开启，仍须满足工作区部署和访问条件。关闭只移除 files 贡献的工作区操作。插件自己的 Pydantic 模型校验配置，未知字段会阻止启动。MCP 地址和凭据由[连接器](#mcp-工具接入)管理。
@@ -127,7 +128,7 @@ plugin = Plugin(contribute, services=(Audit,), config=AuditConfig)
 
 同一预设需要多个同类服务时，消费插件在 `collects` 中声明服务类型 `T`，工厂通过 `list[T]` 接收所有实现。各提供方在 `services` 中注册返回 `T` 的工厂。每种类型只声明一次收集规则。例如，`tool-skill` 收集 [SkillProvider](../src/personal_agent/application/conversation/skills.py)，其他插件通过 `services` 增加[技能来源](context/skill.md)，无需另写加载工具。[插件装配](../src/personal_agent/orchestration/plugin_loader.py)
 
-只发布服务可写成 `Plugin(services=(Audit,), config=AuditConfig)`。同预设内的其他插件可按参数类型注入 Audit。不同预设拥有各自的实例，同预设的会话共享实例。会话状态应按主体、会话和轮次区分。需要跨预设共享时，通过 `host_services` 发布不依赖预设私有对象的工厂。宿主按部署清单注册，Dishka 按需构造。插件工厂通过参数类型声明所需服务，禁止直接注入容器或指定其他组件。同一预设内不同插件的配置应使用各自的模型类型。工具用 [ToolGroup](../evals/plugins/pa_eval_plugins/cooper.py) 关联定义和处理器。提示提供方也可接收[只读步骤上下文](context/systemPrompt.md#从预设到模型请求)，例如[按可见动作生成协作指引](../src/personal_agent/application/conversation/deferred_controls.py)。长期资源可用带返回类型的同步生成器提供，产出一次并在 `finally` 清理。[装配和退出](architecture/code-map.md#受信任模块装配) · [扩展时机](architecture/hooks.md#决策准备与终答前检查)
+只发布服务可写成 `Plugin(services=(Audit,), config=AuditConfig)`。同预设内的其他插件可按参数类型注入 Audit。不同预设拥有各自的实例，同预设的会话共享实例。会话状态应按主体、会话和轮次区分。需要跨预设共享时，通过 `host_services` 发布不依赖预设私有对象的工厂。宿主按部署清单注册，Dishka 按需构造。插件工厂通过参数类型声明所需服务，禁止直接注入容器或指定其他组件。同一预设内不同插件的配置应使用各自的模型类型。工具用 [ToolGroup](../evals/plugins/pa_eval_plugins/cooper.py) 关联定义和处理器。提示提供方也可接收[只读步骤上下文](context/systemPrompt.md#从预设到模型请求)，例如[按可见动作生成协作指引](../src/personal_agent/plugins/subagent/tool_subagent/guidance.py)。长期资源可用带返回类型的同步生成器提供，产出一次并在 `finally` 清理。[装配和退出](architecture/code-map.md#受信任模块装配) · [扩展时机](architecture/hooks.md#决策准备与终答前检查)
 
 ## 对话运行预算
 
@@ -259,7 +260,7 @@ PERSONAL_AGENT_STRUCTURED_MAX_RETRIES=2
 
 ### Prompt 语言与独立 LongDS 评分
 
-`PERSONAL_AGENT_PROMPT_LANGUAGE=zh` 为默认，`en` 选择完整英文资源；Root 显式装配不可变 Catalog，重建 Runtime 后生效。新增语言只扩展资源注册，业务调用方不按语言分支。资源失配或英文缺元数据说明时拒绝，不能静默混回中文。用户题面、历史回答和执行事实不翻译。
+`PERSONAL_AGENT_PROMPT_LANGUAGE=zh` 为默认，`en` 选择完整英文资源；Root 显式装配不可变 Catalog，重建 Runtime 后生效。新增语言只扩展资源注册，业务调用方不按语言分支。本工程自有资源失配或英文元数据缺失时拒绝。用户题面、历史回答、执行事实和 [MCP 服务提供的工具说明及参数](adr/0120-tool-declarations.md#td-4-外部工具原文)保留原文。
 
 LongDS 通过 `LONGDS_JUDGE_*` 独立装配评分器。默认使用中国区 MiniMax 接口的 `MiniMax-M3.1-Flash`，思考档位为 `adaptive + medium`，凭据引用 `MINIMAX_API_KEY`。输出额度、超时和容量见 [.env.example](../.env.example)。
 

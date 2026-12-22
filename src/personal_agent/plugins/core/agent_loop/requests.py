@@ -20,7 +20,6 @@ from personal_agent.application.conversation.final_delivery import FinalDelivery
 from personal_agent.application.conversation.history_models import (
     InvocationHistoryBinding,
 )
-from personal_agent.application.conversation.model_history import LoopHistoryReader
 from personal_agent.application.conversation.models import (
     ActionObservation,
     CommittedUsage,
@@ -44,6 +43,7 @@ from personal_agent.capabilities.contracts.model import (
 from personal_agent.kernel.contracts.derivation import canonical_digest
 from personal_agent.kernel.logging_utils import log_event
 from personal_agent.plugins.core.agent.events import AgentEvents
+from personal_agent.plugins.core.session.surface import SurfacePreview
 from personal_agent.plugins.core.session_data.operations import SessionInputs
 from personal_agent.plugins.core.system_prompt.assembly import DriverPrompt
 from personal_agent.plugins.core.tools.session_tools import SessionTools
@@ -126,13 +126,13 @@ class LoopRequests:
             nonlocal usage, capabilities
             usage, capabilities = current_runtime_inputs()
 
-        def build(*, history_reader: LoopHistoryReader | None = None,
+        def build(*, preview: SurfacePreview = SurfacePreview(),
                   refresh_inputs: bool = False) -> LoopDecisionProjection:
             cost, tools = current_runtime_inputs() if refresh_inputs else (usage, capabilities)
             inputs = (*work.inputs, *deferred.inputs) if deferred is not None else tuple(work.inputs)
             return LoopDecisionProjection(*self.builder.build_decision_request(
-                prompt=prompt, run_ref=run_ref, messages=trace.messages, capabilities=tools, inputs=inputs, usage=cost,
-                turn_index=work.usage.model_turns, history_reader=history_reader,
+                prompt=prompt, run_ref=run_ref, capabilities=tools, inputs=inputs, usage=cost,
+                turn_index=work.usage.model_turns, preview=preview,
             ))
 
         try:
@@ -158,14 +158,14 @@ class LoopRequests:
         prepared = self.calls.prepare(trace, original.step_binding)
         frozen = self.calls.restore_request(run_ref, original)
 
-        def build(*, history_reader: LoopHistoryReader | None = None,
+        def build(*, preview: SurfacePreview = SurfacePreview(),
                   refresh_inputs: bool = False) -> LoopDecisionProjection:
             current = self.calls.journal.get(run_ref)
             request, composition, sources, history, prunes = self.builder.build_decision_request(
-                prompt=prompt, run_ref=run_ref, messages=trace.messages, inputs=current.inputs[:original.input_start],
+                prompt=prompt, run_ref=run_ref, inputs=current.inputs[:original.input_start],
                 usage=current.usage, turn_index=work.usage.model_turns,
                 capabilities=self.tools.effective_capabilities(run_ref=run_ref, source_platform=source_platform),
-                history_reader=history_reader)
+                preview=preview)
             if request.action_definitions != frozen.action_definitions:
                 raise ConversationOperationConflict("窗口恢复无法保留本步骤绑定的工具")
             request = replace(frozen, version=request.version, messages=request.messages, model_history=request.model_history,

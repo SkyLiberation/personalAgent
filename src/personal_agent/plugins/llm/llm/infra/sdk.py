@@ -247,8 +247,8 @@ class OpenAIModelClient:
                     "type": "function",
                     "function": {
                         "name": definition.name,
-                        "description": self._prompts.localize_metadata(definition.description),
-                        "parameters": self._prompts.localize_schema(definition.input_schema),
+                        "description": definition.description,
+                        "parameters": deepcopy(definition.input_schema),
                         "strict": definition.strict,
                     },
                 }

@@ -24,11 +24,11 @@ from ..models import ActionObservation, ArtifactSourceInput, ConversationTurnDis
 from ..plan_mode import PlanModeSelection, PlanReview, PlanReviewResolution
 from ..session_goal import SessionGoalView
 from ..session_inbox import SessionInputReceipt
-from personal_agent.plugins.core.session_data.records import PluginRecord
 from ..session_goal import GoalRoundSource
 from ..task_identity import is_task_origin
 from ..todo import TodoSnapshot
 from .activity import TurnActivity, TurnActivityFacts
+from personal_agent.plugins.session.session_projection.replay import CommitWindow, ProjectionLog
 from personal_agent.plugins.core.session_data.commits import GoalChange, InputChange, PublicChange, SessionCommit, TurnChange
 from .visible_messages import VisibleMessage
 from ..interaction_views import PendingInteraction
@@ -182,7 +182,7 @@ class ObservedCommit(_Record):
     @classmethod
     def project(cls, commit: SessionCommit) -> "ObservedCommit":
         # Preserve the cursor even when all items belong to a private extension.
-        return cls(seq=commit.seq, items=tuple(item for item in commit.items if not isinstance(item, PluginRecord)))
+        return cls(seq=commit.seq, items=commit.public_items)
 
 
 class ObservationChanges(_Record):
@@ -211,7 +211,9 @@ class ObservationCursors(Protocol):
 
 
 @dataclass(frozen=True, slots=True)
-class ObservationDelta:
+class ObservationRefs:
+    """Latest references in the requested prefix or cursor window."""
+
     turns: tuple[TurnChange, ...]
     inputs: tuple[InputChange, ...]
     goal: GoalChange | None
@@ -219,21 +221,25 @@ class ObservationDelta:
     sandbox_mode: SandboxSelection | None
 
 
-SelectChanges = Callable[[int, tuple[SessionCommit, ...]], ObservationDelta]
+SelectObservation = Callable[[ProjectionLog | CommitWindow], ObservationRefs]
+SelectTurns = Callable[[ProjectionLog], tuple[TurnChange, ...]]
 
 
 class SessionObservationPort(Protocol):
     def idle(self, principal: AuthenticatedPrincipal, session_id: SessionId) -> IdleSessionFact | None: ...
     def read(self, principal: AuthenticatedPrincipal, session_id: SessionId, after: int | None,
-             select: SelectChanges) -> SessionObservationRead: ...
-    def history(self, principal: AuthenticatedPrincipal, session_id: SessionId) -> tuple[TurnObservationFact, ...]: ...
+             select: SelectObservation) -> SessionObservationRead: ...
+    def history(self, principal: AuthenticatedPrincipal, session_id: SessionId,
+                select: SelectTurns) -> tuple[TurnObservationFact, ...]: ...
     def subscribe(self, principal: AuthenticatedPrincipal, session_id: SessionId,
                   hint: Callable[[], None]) -> AbstractContextManager[None]: ...
 
 
 class SessionObservation:
     def __init__(self, storage: SessionObservationPort, *, cursors: ObservationCursors,
-                 project: Callable[[TurnObservationFact], ObservedTurn], select: SelectChanges):
+                 project: Callable[[TurnObservationFact], ObservedTurn], select: SelectObservation,
+                 history: SelectTurns):
+        self._history = history
         self._select = select
         self._storage = storage
         self._project = project
@@ -263,7 +269,7 @@ class SessionObservation:
                     continue
 
     def history(self, principal: AuthenticatedPrincipal, session_id: SessionId) -> tuple[ObservedTurn, ...]:
-        return tuple(self._project(fact) for fact in self._storage.history(principal, session_id))
+        return tuple(self._project(fact) for fact in self._storage.history(principal, session_id, self._history))
 
     def frame(self, principal: AuthenticatedPrincipal, session_id: SessionId,
               cursor: str | None) -> ObservationSnapshot | ObservationChanges | None:

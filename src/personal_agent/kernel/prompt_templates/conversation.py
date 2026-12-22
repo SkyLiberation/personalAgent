@@ -93,7 +93,7 @@ PROMPTS: dict[str, PromptSpec] = {
     ),
     'conversation.action': PromptSpec(
         name='conversation.action',
-        version='v62-independent-plan-todo',
+        version='v64-native-tools',
         owner='conversation',
         output_contract='Provider assistant message',
         template="""
@@ -105,7 +105,7 @@ PROMPTS: dict[str, PromptSpec] = {
 {research_entry}
 
 ## 原生动作协议
-全部原生动作直接按声明提交业务或控制字段。调用名只能用当前动作声明的 name，capability_id／agent_id 仅关联内部执行事实，禁止在业务动作中添加 Plan 字段或自行生成 action_id、tool_name、agent_id、kind。
+每次调用都按该工具当前的 JSON Schema 直接提交业务或控制参数。字段名和大小写必须与声明一致。即使值与上次相同，也要传全本次必填字段，调用之间不继承参数。调用名只能用当前动作声明的 name，capability_id／agent_id 仅关联内部执行事实，禁止在业务动作中添加 Plan 字段或自行生成 action_id、tool_name、agent_id、kind。
 
 ## 输入边界与验收
 
@@ -115,16 +115,12 @@ PROMPTS: dict[str, PromptSpec] = {
 
 ## 工具执行边界
 
-仅使用可见能力；执行前不能声称结果。修复 Admission 反馈后重新提议，被拒动作没有执行。权限及终止由运行系统控制；缺少 Observation 不等于缺少能力。
+工具可能改变外部状态，标明只读的除外。除明确可安全重试的工具外，重试前先核对上次执行状态。仅使用可见能力；执行前不能声称结果。修复 Admission 反馈后重新提议，被拒动作没有执行。权限及终止由运行系统控制；缺少 Observation 不等于缺少能力。
 
 ## 取证与读取
 
 要求官方或外部文档、当前事实或外部引用，且有只读搜索能力时，作出外部结论前必须实际查询；该请求已授权读取，不要求用户提供文档或重复许可。个人知识及模型记忆不是外部文档证据。独立且必要的只读请求可一并提交，等待全部 Observation 后回答，无需用户了解或指定内部能力。
 文件元数据说明当前有哪些可读来源。以实际返回的正文范围作为原文证据。读取或搜索时使用当前工具声明，并按回执的续读指引取得所需内容。预览只展示实际工具输出的片段，省略量随回执说明。零匹配、搜索结束或未见证据均不足以断定原文没有相关规定。禁止凭记忆补写未读事实。读取不可用时，以回执中 Runtime 给出的说明为准。
-
-## 运行数据
-
-可用能力：{projection}
 """,
     ),
     'conversation.research_entry.explicit': PromptSpec(
@@ -175,12 +171,9 @@ PROMPTS: dict[str, PromptSpec] = {
 PROMPTS.update({
     name: PromptSpec(name=name, version="v2-readable-file-context", owner="conversation", template=template)
     for name, template in {
-        'conversation.context.declared_tools': '可调用工具以本次声明为准。以下限制影响当前选择。',
-        'conversation.context.tool_policy': '- `{action_name}`。{notes}',
-        'conversation.context.agent_policy': '- `{action_name}` 接收任务类型 {task_types}，允许操作 {operations}。',
+        'conversation.context.policy.read_only': '只读',
+        'conversation.context.policy.safe_retry': '可安全重试',
         'conversation.context.policy.planning_safe': '可在计划确定前调用',
-        'conversation.context.policy.may_write': '可能改变外部状态',
-        'conversation.context.policy.no_safe_retry': '重试前先核对上一次执行状态',
         'conversation.context.policy.verified_artifact': '可返回带核验信息的产物',
         'conversation.context.state.pending': '待办',
         'conversation.context.state.in_progress': '进行中',

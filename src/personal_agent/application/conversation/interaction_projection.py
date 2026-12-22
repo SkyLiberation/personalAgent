@@ -116,6 +116,11 @@ def _render_observation(
     view = observation.result_view
     if view is not None and view.text is not None and (native_tool_result or not view.native_only):
         return f"{view.leading_text}\n\n{view.text}" if view.leading_text else view.text
+    plain_text = view is not None and view.data_as_text and observation.status == "succeeded"
+    if plain_text and not isinstance(data, str):
+        raise ValueError("工具声明了纯文本展示，但回执正文不是字符串")
+    if plain_text and native_tool_result:
+        return data
     if observation.status == "unknown":
         parts = [prompts.render("conversation.context.tool.outcome_unknown", tool_name=observation.capability_id)]
     else:
@@ -128,6 +133,8 @@ def _render_observation(
     if observation.todo_item is not None:
         parts.append(prompts.render("conversation.context.tool.todo_item", item_id=observation.todo_item.item_id))
     payload = dict(observation.payload)
+    if plain_text:
+        payload.pop("data")
     payload.pop("dispatch_settled", None)
     if view is not None:
         if view.hide_evidence:
@@ -187,6 +194,8 @@ def _render_observation(
     elif view is not None and view.query is not None:
         parts.append(prompts.render("conversation.context.tool.query",
             query=json.dumps(view.query, ensure_ascii=False, separators=(",", ":"))))
+    if plain_text:
+        parts.append(data)
     if isinstance(preview, str) and preview:
         parts.append(prompts.render("conversation.tool_result.preview", preview=preview))
     return "\n\n".join(parts)

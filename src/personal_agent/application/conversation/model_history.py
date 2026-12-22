@@ -1,7 +1,7 @@
 """Native model exchanges projected from the run's canonical decision facts."""
 import json
 from bisect import bisect_left
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -19,10 +19,10 @@ from personal_agent.kernel.contracts.resource import ResourceRef
 from personal_agent.kernel.contracts.scope import ExecutionScope
 from personal_agent.kernel.prompt_registry import PromptCatalog
 
-from .analysis_tasks import task_message_indices
+from personal_agent.plugins.core.session.surface import SessionSurface, SurfaceMessage, history_digest_text, step_nodes
+
 from .artifact_sources import tool_result_artifact_refs
 from .errors import ConversationOperationConflict
-from .history_fold import HistoryFold, fold_history, history_digest_text, step_nodes
 from .history_models import (
     HistoryBlockBinding,
     HistoryBlockRole,
@@ -59,12 +59,12 @@ StepFeedback = Callable[[ExecutionScope, int], tuple[str, ...]]
 class LoopHistoryInput:
     trace: InteractionTrace
     previous_turns: tuple[InteractionTrace, ...]
-    messages: list[dict[str, Any]]
+    messages: tuple[SurfaceMessage, ...]
+    surface: SessionSurface
     observations: tuple[ProjectedInteractionInput, ...]
     actions: tuple[ModelActionDefinition, ...]
     todo: TodoSnapshot | None
     prompts: PromptCatalog
-    message_sources: tuple[HistoryNode | None, ...] = ()
     feedback: StepFeedback | None = None
     readers: HistoryReaders = ()
 
@@ -85,43 +85,76 @@ class LoopHistoryView:
     prompt_additions: tuple[HistoryPromptAddition, ...]
     blocks: tuple[HistoryBlockBinding, ...]
     candidate_prunes: tuple[HistoryPrune, ...]
-    activation_digest: str
     plan_review_visible: bool = False
 
 
-LoopHistoryReader = Callable[[LoopHistoryInput], LoopHistoryView]
+@dataclass(frozen=True, slots=True)
+class HistoryProjection:
+    inputs: tuple[ProjectedInteractionInput, ...]
+    recovery: str
 
 
-def read_loop_history(
-    context: LoopHistoryInput, *, surface: HistoryFold | None = None,
-    prune_eligible: frozenset[tuple[str, int]] = frozenset(),
-    prompt_additions: tuple[HistoryPromptAddition, ...] = (),
+SummaryProjector = Callable[[LoopHistoryInput], HistoryProjection]
+
+
+def _summary_messages(context: LoopHistoryInput, answers: Mapping[str, int]) -> tuple[SurfaceMessage, ...]:
+    summary = context.surface.summary
+    if summary is None:
+        return context.messages
+    result = list(context.messages)
+    for ordinal, key in enumerate(summary.answer_slots):
+        if key not in answers or result[answers[key]].role != "assistant":
+            raise ConversationOperationConflict(context.prompts.render("conversation.history.source_invalid"))
+        if summary.partial_turn is None and ordinal == len(summary.answer_slots) - 1:
+            text = history_summary_context(summary.checkpoint, context.prompts)
+            source = summary.node
+        else:
+            text = context.prompts.get("conversation.history.covered_answer").template
+            source = summary.node.model_copy(update={"kind": "placeholder", "ordinal": ordinal})
+        result[answers[key]] = SurfaceMessage("assistant", text, source)
+    return tuple(result)
+
+
+def project_loop_history(
+    context: LoopHistoryInput, *, project_summary: SummaryProjector | None,
+    prune_eligible: frozenset[tuple[str, int]],
 ) -> LoopHistoryView:
-    trace, previous = context.trace, context.previous_turns
-    if surface is None:
-        surface = fold_history((*previous, trace))
+    """Derive normal and preview requests through the same surface and source mapping."""
+    trace, previous, surface = context.trace, context.previous_turns, context.surface
+    observations = context.observations
+    prompt_additions = ()
+    if surface.summary is not None and project_summary is not None:
+        projection = project_summary(context)
+        observations = projection.inputs
+        if projection.recovery:
+            prompt = context.prompts.get("conversation.history.result_locations")
+            prompt_additions = (HistoryPromptAddition(prompt.version, projection.recovery, surface.summary.node),)
+    answers = {message.source.turn_id: index for index, message in enumerate(context.messages)
+               if message.source is not None and message.source.kind == "answer"}
+    entries = _summary_messages(context, answers) if project_summary is not None else context.messages
     rendering = _HistoryRendering(surface, prune_eligible, trace.revision + 1, [], [], context.feedback, context.readers)
     exchanges, unpaired, todo_visible = project_conversation_history(
-        trace, previous, context.observations, prompts=context.prompts,
+        trace, previous, observations, answers=answers, prompts=context.prompts,
         todo=context.todo, rendering=rendering,
     )
-    messages, exchanges, omitted = omit_replayed_delivered_answers(trace, previous, context.messages, exchanges)
+    wire = [{"role": entry.role, "content": entry.content} for entry in entries]
+    messages, exchanges, omitted = omit_replayed_delivered_answers(previous, answers, wire, exchanges)
     blocks = [HistoryBlockBinding(section="messages", index=index - bisect_left(omitted, index), sources=(source,),
                                   role="summary_body" if source.kind == "summary" else "source")
-              for index, source in enumerate(context.message_sources) if source is not None and index not in omitted]
+              for index, entry in enumerate(entries) if (source := entry.source) is not None and index not in omitted]
     blocks.extend(rendering.blocks)
     latest_review = trace.plan_mode.reviews[-1] if trace.plan_mode is not None and trace.plan_mode.reviews else None
     review_node = (HistoryNode(turn_id=trace.turn_id, kind="result", step_no=latest_review.step_no,
                                call_id=latest_review.call_id) if latest_review is not None else None)
     return LoopHistoryView(messages, exchanges, unpaired, todo_visible, prompt_additions, tuple(blocks),
-                           tuple(rendering.prunes), surface.digest,
+                           tuple(rendering.prunes),
                            plan_review_visible=review_node is not None
                            and any(review_node in block.sources for block in rendering.blocks))
 
 
 @dataclass(slots=True)
 class _HistoryRendering:
-    surface: HistoryFold
+    surface: SessionSurface
     prune_eligible: frozenset[tuple[str, int]]
     revision: int
     blocks: list[HistoryBlockBinding]
@@ -466,7 +499,7 @@ def prior_analysis_turns(
 
 def project_conversation_history(
     trace: InteractionTrace, previous: Sequence[InteractionTrace], visible: Sequence[ProjectedInteractionInput],
-    *, prompts: PromptCatalog, rendering: _HistoryRendering,
+    *, answers: Mapping[str, int], prompts: PromptCatalog, rendering: _HistoryRendering,
     todo: TodoSnapshot | None = None,
 ) -> tuple[tuple[ModelHistoryEntry, ...], tuple[ProjectedInteractionInput, ...], bool]:
     """Place prior complete exchanges before their displayed final answer."""
@@ -474,7 +507,6 @@ def project_conversation_history(
     remaining = tuple(visible)
     predecessor_todo_visible = False
     snapshots = control_todo_snapshots((*previous, trace), todo)
-    indices = task_message_indices(trace, previous)
     for source in previous:
         # These Runtime facts are from an already scoped, exact predecessor.
         # Keep them on their original exchange, never in current pending feedback.
@@ -488,8 +520,7 @@ def project_conversation_history(
         history = _with_prefix_summary(history, source.turn_id, rendering, len(exchanges), prompts)
         previous_feedback = {item.source for item in feedback}
         remaining = tuple(item for item in projected if item.source not in previous_feedback)
-        # The request's stable system prefix occupies position zero.
-        position = indices.index(len(source.messages)) + 1
+        position = answers[source.turn_id]
         exchanges.extend(item.model_copy(update={"before_message_index": position}) for item in history)
     history, remaining, todo_visible = project_model_history(trace, remaining, prompts=prompts,
         todo=todo, todo_snapshots=snapshots, rendering=rendering, offset=len(exchanges))
@@ -512,15 +543,14 @@ def _delivered_native_answer(trace: InteractionTrace) -> ModelAssistantMessage |
 
 
 def omit_replayed_delivered_answers(
-    trace: InteractionTrace, previous: Sequence[InteractionTrace],
+    previous: Sequence[InteractionTrace], answers: Mapping[str, int],
     messages: list[dict[str, Any]], history: tuple[ModelHistoryEntry, ...],
 ) -> tuple[list[dict[str, Any]], tuple[ModelHistoryEntry, ...], tuple[int, ...]]:
     """Keep one visible delivered answer, preferring its original native message."""
-    positions = {index: position for position, index in enumerate(task_message_indices(trace, previous), 1)}
     delivered_answers: dict[int, ModelAssistantMessage] = {}
     for source in previous:
         assistant = _delivered_native_answer(source)
-        position = positions[len(source.messages)]
+        position = answers[source.turn_id]
         if assistant is not None and messages[position] == {"role": "assistant", "content": assistant.visible_text}:
             delivered_answers[position] = assistant
 
@@ -558,11 +588,3 @@ def _with_prefix_summary(history, run_ref, rendering: _HistoryRendering, offset:
     first = history[0].model_copy(update={"context_before": (
         history_summary_context(summary.checkpoint, prompts), *history[0].context_before)})
     return (first, *history[1:])
-
-
-def active_history_checkpoint(
-    trace: InteractionTrace, previous: Sequence[InteractionTrace],
-) -> HistoryCompactionCheckpoint | None:
-    """The most recent scoped projection covers all predecessor runs together."""
-    active = fold_history((*previous, trace)).summary
-    return active.checkpoint if active is not None else None

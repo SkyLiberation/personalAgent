@@ -29,7 +29,8 @@ from personal_agent.plugins.session.session_projection.replay import ProjectionS
 
 from .commits import CommitCodec
 from .deferred_journal import DeferredConversationJournal
-from .journal import ReadonlySessionData, SessionData, SessionPersistence
+from .inputs import InputDelivery
+from .journal import ReadonlySessionData, SessionData, TurnJournal
 from .model_invocations import (
     ConversationModelInvocations,
     ModelInvocationOriginals,
@@ -40,22 +41,13 @@ from .operations import (
     SessionRecoverySource,
     StepReservations,
 )
-from .records import RecordSchemas, RecordSink, SessionRecords
+from .records import RecordSchemas, SessionRecords
+from .steps import ModelSteps, PlanSelections
+from .storage import SessionSignals, SessionStorage
+from .transactions import SessionTransactions
 
 
-class Journal(SessionPersistence, SessionRecoverySource, Protocol):
-    pass
-
-
-class Inputs(SessionInputs, TeamInbox, Protocol):
-    pass
-
-
-class Steps(SessionModelPort, StepReservations, Protocol):
-    pass
-
-
-class Observations(SessionObservationPort, LifecycleSource, ProjectionSource, Protocol):
+class Observations(SessionObservationPort, LifecycleSource, ProjectionSource, SessionSignals, Protocol):
     cursors: ObservationCursors
 
 
@@ -63,13 +55,9 @@ class Observations(SessionObservationPort, LifecycleSource, ProjectionSource, Pr
 class SessionBackend:
     """One deployment supplies mutually consistent ports, all in the same commit domain."""
 
-    journal: Journal
-    inputs: Inputs
-    plans: PlanModeStore
-    steps: Steps
+    storage: SessionStorage
     observations: Observations
     projection_cache: ProjectionCache
-    records: RecordSink
     tasks: TaskOutcomeReader
     sandbox: SandboxSelectionStore
     goals: Callable[[], SessionGoalStore]
@@ -77,27 +65,27 @@ class SessionBackend:
 
 
 # Only deployment services can assemble a backend or append a private record.
-SESSION_INTERNALS = (SessionBackend, ProjectionCache, RecordSchemas, CommitCodec, SessionRecords)
+SESSION_INTERNALS = (SessionBackend, SessionStorage, SessionTransactions, ProjectionCache, RecordSchemas, CommitCodec, SessionRecords)
 
 
-def persistence(backend: SessionBackend) -> AnyOf[SessionPersistence, SessionRecoverySource]:
-    return backend.journal
+def transactions(backend: SessionBackend) -> AnyOf[SessionTransactions, TurnJournal, SessionRecoverySource]:
+    return SessionTransactions(backend.storage)
 
 
-def session_data(store: SessionPersistence) -> AnyOf[SessionData, ConversationRevisionStore]:
+def session_data(store: TurnJournal) -> AnyOf[SessionData, ConversationRevisionStore]:
     return SessionData(store)
 
 
-def session_inputs(backend: SessionBackend) -> AnyOf[SessionInputs, TeamInbox]:
-    return backend.inputs
+def session_inputs(backend: SessionBackend, store: SessionTransactions) -> AnyOf[SessionInputs, TeamInbox]:
+    return InputDelivery(store, backend.observations)
 
 
-def plans(backend: SessionBackend) -> PlanModeStore:
-    return backend.plans
+def plans(store: SessionTransactions) -> PlanModeStore:
+    return PlanSelections(store)
 
 
-def model_steps(backend: SessionBackend) -> AnyOf[SessionModelPort, StepReservations]:
-    return backend.steps
+def model_steps(store: SessionTransactions) -> AnyOf[SessionModelPort, StepReservations]:
+    return ModelSteps(store)
 
 
 def model_originals(backend: SessionBackend) -> ModelInvocationOriginals:
@@ -120,7 +108,7 @@ def task_reader(backend: SessionBackend) -> TaskOutcomeReader:
     return backend.tasks
 
 
-def readonly_data(store: SessionPersistence) -> ReadonlySessionData:
+def readonly_data(store: TurnJournal) -> ReadonlySessionData:
     return store.readonly
 
 
@@ -133,7 +121,7 @@ def goal_store(backend: SessionBackend) -> Callable[[], SessionGoalStore]:
 
 
 def session_records(backend: SessionBackend, host: SessionHost) -> Iterator[SessionRecords]:
-    records = SessionRecords(backend.records, host.authorize_web)
+    records = SessionRecords(backend.storage, host.authorize_web)
     try:
         yield records
     finally:
@@ -141,7 +129,7 @@ def session_records(backend: SessionBackend, host: SessionHost) -> Iterator[Sess
 
 
 SESSION_DATA_SERVICES = (
-    CommitCodec, session_records, persistence, session_data, DeferredConversationJournal, TurnInteractions,
+    CommitCodec, session_records, transactions, session_data, DeferredConversationJournal, TurnInteractions,
     session_inputs, plans, model_steps, readonly_data, sandbox_store, goal_store, model_originals,
     session_readers, projection_cache, observation_cursors, task_reader, ConversationModelInvocations,
 )

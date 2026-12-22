@@ -3,6 +3,7 @@
 import logging
 from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager
+from dataclasses import dataclass
 from typing import Any, Protocol
 
 from personal_agent.application.conversation.errors import ConversationOperationConflict
@@ -22,6 +23,25 @@ from .state import (
 _LOG = logging.getLogger(__name__)
 
 
+ReadPage = Callable[[int, int], tuple[SessionCommit, ...]]
+
+
+@dataclass(frozen=True, slots=True)
+class ProjectionLog:
+    """A complete prefix pinned by the caller's authorized read transaction."""
+
+    head: ProjectionHead
+    page: ReadPage
+
+
+@dataclass(frozen=True, slots=True)
+class CommitWindow:
+    """Only changes since the observation cursor. No state from earlier pages."""
+
+    after: int
+    commits: tuple[SessionCommit, ...]
+
+
 class ProjectionSource(Protocol):
     def projection_head(self, principal: AuthenticatedPrincipal, session_id: SessionId, *, cold: bool) -> ProjectionHead: ...
 
@@ -36,13 +56,12 @@ class ProjectionSource(Protocol):
 
 class ProjectionReader:
     def __init__(
-        self, source: ProjectionSource, cache: ProjectionCache, principal: AuthenticatedPrincipal,
-        session_id: SessionId, handles: Handles, check: Callable[[], None],
+        self, head: Callable[[bool], ProjectionHead], page: ReadPage, cache: ProjectionCache,
+        handles: Handles, check: Callable[[], None],
     ) -> None:
-        self._source = source
+        self._head = head
+        self._page = page
         self._cache = cache
-        self._principal = principal
-        self._session_id = session_id
         self._handles = handles
         self._cached = {h.definition.key: h for h in handles if h.definition.cache is not None}
         self._check = check
@@ -90,7 +109,7 @@ class ProjectionReader:
 
     def _commits(self, after: int, through: int) -> Iterator[SessionCommit]:
         while after < through:
-            page = self._source.projection_page(self._principal, self._session_id, after, through)
+            page = self._page(after, through)
             if not page or page[-1].seq > through:
                 raise ConversationOperationConflict("会话投影读取位置失效")
             yield from page
@@ -104,7 +123,7 @@ class ProjectionReader:
     def refresh(self, changes: list[ProjectionChange] | None = None) -> ProjectionSnapshot:
         self._check()
         current = self._current
-        head = self._source.projection_head(self._principal, self._session_id, cold=current is None)
+        head = self._head(current is None)
         positions = {}
         if current is None:
             values = {handle: handle.definition.initial() for handle in self._handles}

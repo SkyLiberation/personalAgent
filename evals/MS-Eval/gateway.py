@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 from contextlib import AsyncExitStack, asynccontextmanager
+from datetime import timedelta
 from pathlib import Path
 
 import uvicorn
@@ -16,18 +17,26 @@ from starlette.applications import Starlette
 from starlette.routing import Route
 
 
-WORKSPACE = "/task/workspace"
-GUIDES = {"http://localhost:30231", "http://localhost:30231/", "http://localhost:30231/guide.html"}
+WORKSPACE = "/workspace/shared"
+DEFAULT_TOOL_TIMEOUT_SECONDS = 90
+PLAYWRIGHT_TOOLS = (
+    "browser_navigate", "browser_snapshot", "browser_snapshot_search",
+    "browser_snapshot_navigate_to_span", "browser_snapshot_navigate_to_line",
+    "browser_snapshot_navigate_to_first_span", "browser_snapshot_navigate_to_last_span",
+    "browser_snapshot_navigate_to_prev_span", "browser_snapshot_navigate_to_next_span",
+)
+
 READS = {
     "arxiv__search_papers", "arxiv-latex__list_paper_sections", "arxiv-latex__get_paper_section",
-    "arxiv-latex__get_paper_prompt", "playwright_with_chunk__browser_navigate",
+    "arxiv-latex__get_paper_prompt",
+    *(f"playwright_with_chunk__{name}" for name in PLAYWRIGHT_TOOLS),
     "filesystem__read_file", "filesystem__list_directory", "excel__get_workbook_metadata",
     "excel__read_data_from_excel", "pptx__get_presentation_info", "pptx__extract_presentation_text",
 }
-BROWSER = (("node", "/opt/ms/playwright-mcp/cli.js", "--headless", "--isolated", "--no-sandbox",
-                     "--executable-path", "/root/.cache/ms-playwright/chromium-1182/chrome-linux/chrome",
-                     "--image-responses", "omit", "--allowed-origins", "localhost:30231"),
-                    ("browser_navigate",))
+
+
+def tool_timeout_seconds(definition: dict) -> int:
+    return definition.get("client_session_timeout_seconds", DEFAULT_TOOL_TIMEOUT_SECONDS)
 
 
 def app(container: str, token: str, services: dict) -> Starlette:
@@ -42,9 +51,17 @@ def app(container: str, token: str, services: dict) -> Starlette:
 
     @server.call_tool()
     async def call_tool(name: str, arguments: dict) -> types.CallToolResult:
-        if name.startswith("playwright_with_chunk__") and arguments.get("url") not in GUIDES:
-            return denied("Only the task-local guide is available.")
+        prefix = name.partition("__")[0]
         client, upstream_name = clients[name]
+        if prefix == "fetch" or (prefix == "playwright_with_chunk" and upstream_name == "browser_navigate"):
+            origin = "http://localhost:" + services[prefix]["port"]
+            url = arguments.get("url")
+            if not isinstance(url, str) or not (url == origin or url.startswith(origin + "/")):
+                return denied("Only the task-local site is available.")
+        # Mixed tasks share one HTTP endpoint, but only the browser gets its longer deadline.
+        if "playwright_with_chunk" in services and prefix != "playwright_with_chunk":
+            return await client.call_tool(upstream_name, arguments,
+                                          read_timeout_seconds=timedelta(seconds=DEFAULT_TOOL_TIMEOUT_SECONDS))
         return await client.call_tool(upstream_name, arguments)
 
     @asynccontextmanager
@@ -52,9 +69,14 @@ def app(container: str, token: str, services: dict) -> Starlette:
         async with AsyncExitStack() as stack:
             for prefix, definition in services.items():
                 options = [arg for k, v in definition.get("env", {}).items() for arg in ("-e", f"{k}={v}")]
-                params = StdioServerParameters(command="docker", args=["exec", "-i", *options, container, *definition["command"]])
+                if "cwd" in definition:
+                    options.extend(["--workdir", definition["cwd"]])
+                target = definition["container"] if prefix == "terminal" else container
+                params = StdioServerParameters(command="docker", args=["exec", "-i", *options, target, *definition["command"]])
                 read, write = await stack.enter_async_context(stdio_client(params))
-                client = await stack.enter_async_context(ClientSession(read, write))
+                seconds = definition.get("client_session_timeout_seconds")
+                timeout = timedelta(seconds=seconds) if seconds is not None else None
+                client = await stack.enter_async_context(ClientSession(read, write, read_timeout_seconds=timeout))
                 await client.initialize()
                 catalog = {tool.name: tool for tool in (await client.list_tools()).tools}
                 expected = definition.get("expected", sorted(catalog))

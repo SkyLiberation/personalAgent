@@ -11,15 +11,15 @@ from .approvals import ApprovalClosure, ApprovalDecisionReceipt, apply_approval_
 from .budget import deadline_elapsed
 from personal_agent.plugins.core.session_data.deferred_journal import DeferredTurnTransaction
 from .errors import ConversationFailureDetail, ConversationOperationConflict, ConversationOperationNotFound
-from personal_agent.plugins.core.session_data.journal import SessionPersistence
+from personal_agent.plugins.core.session_data.journal import TurnJournal
 from .models import ConversationAnswerSegment, DecisionFeedback, FinalMessage, InteractionTrace, ToolCallInterval
 from .user_questions import ClarificationReply, QuestionClosure
 from .workspace_changes import WORKSPACE_CHANGES, WorkspaceChangeReceipt
 
 
 class TurnInteractions:
-    def __init__(self, persistence: SessionPersistence) -> None:
-        self._store = persistence
+    def __init__(self, journal: TurnJournal) -> None:
+        self._store = journal
 
     def stop_waiting_turn(self, scope: ExecutionScope) -> InteractionTrace:
         # The storage write is the arbitration boundary with recording a dispatch permit.

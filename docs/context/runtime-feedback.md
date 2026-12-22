@@ -110,7 +110,7 @@ Toolathlon `detect-revised-terms` 再次运行时，第 10、11 轮在原生工�
 
 [工具执行与读搜](../../src/personal_agent/plugins/core/tools/execution.py) · [读取窗口](../../src/personal_agent/application/conversation/file_reading.py) · [搜索窗口](../../src/personal_agent/application/conversation/file_search.py) · [读搜文案](../../src/personal_agent/kernel/prompt_templates/reading_feedback.py) · [文稿约束](../../src/personal_agent/application/artifacts/text_coordinates.py) · [Bash 回执](../../src/personal_agent/tools/bash.py) · [工具网关](../../src/personal_agent/governance/gateway.py) · [权限判定](../../src/personal_agent/governance/policy/engine.py)
 
-[网页读取](../../src/personal_agent/tools/web_read.py) · [MCP 输出检查](../../src/personal_agent/tools/mcp.py) · [Agent 执行](../../src/personal_agent/agents/gateway.py) · [实验执行](../../src/personal_agent/application/retrieval_experiment/service.py) · [实验边界](../../src/personal_agent/application/retrieval_experiment/rules.py)
+[网页读取](../../src/personal_agent/tools/web_read.py) · [MCP 输出检查](../../src/personal_agent/plugins/mcp/client/results.py) · [Agent 执行](../../src/personal_agent/agents/gateway.py) · [实验执行](../../src/personal_agent/application/retrieval_experiment/service.py) · [实验边界](../../src/personal_agent/application/retrieval_experiment/rules.py)
 
 ## 6. 回答与研究交付拦截
 

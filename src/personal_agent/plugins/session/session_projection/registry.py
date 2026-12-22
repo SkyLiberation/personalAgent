@@ -9,10 +9,9 @@ from typing import Any, TypeVar
 
 from personal_agent.application.conversation.errors import ConversationOperationNotFound
 from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal, SessionId
-from personal_agent.plugins.core.session_data.commits import SessionCommit
 
 from .cache import ProjectionCache
-from .replay import ProjectionReader, ProjectionSource
+from .replay import CommitWindow, ProjectionLog, ProjectionReader, ProjectionSource
 from .state import (
     Handles,
     ProjectionChange,
@@ -152,12 +151,19 @@ class ProjectionRegistry:
             raise ValueError("请选择非空且不重复的会话投影")
         self._require_active(handles)
 
-    def window(self, after: int, commits: tuple[SessionCommit, ...], *handles: ProjectionHandle[Any]) -> ProjectionSnapshot:
-        """Fold one authorized delta without carrying over a cumulative checkpoint."""
+    def project(
+        self, source: ProjectionLog | CommitWindow, *handles: ProjectionHandle[Any],
+    ) -> ProjectionSnapshot:
+        """Consume an already authorized snapshot without opening a second storage transaction."""
         self._validate(handles)
-        snapshot = fold({h: h.definition.initial() for h in handles}, after, commits)
-        self._require_active(handles)
-        return snapshot
+        if isinstance(source, CommitWindow):
+            snapshot = fold({h: h.definition.initial() for h in handles}, source.after, source.commits)
+            self._require_active(handles)
+            return snapshot
+        reader = ProjectionReader(
+            lambda cold: source.head, source.page, self._cache, handles, lambda: self._require_active(handles),
+        )
+        return reader.refresh()
 
     def _open(self, principal: AuthenticatedPrincipal, session_id: SessionId, handles: Handles) -> ProjectionReader:
         self._authorize(principal)
@@ -169,7 +175,11 @@ class ProjectionRegistry:
             self._authorize(principal)
             self._require_active(handles)
 
-        return ProjectionReader(self._source, self._cache, principal, session_id, handles, check)
+        return ProjectionReader(
+            lambda cold: self._source.projection_head(principal, session_id, cold=cold),
+            lambda after, through: self._source.projection_page(principal, session_id, after, through),
+            self._cache, handles, check,
+        )
 
     @contextmanager
     def reader(

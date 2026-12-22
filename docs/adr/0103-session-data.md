@@ -1,6 +1,6 @@
 # ADR 0103　会话修订服务与存储后端分离
 
-2026-12-18 接受设计。部署插件和提交扩展由 [ADR 0110](0110-session-events.md) 调整。调整 [ADR 0099](0099-session-services.md) 的数据边界，沿用 [ADR 0102](0102-session-projections.md) 的投影协议。内部破坏式重构，维持 Web、模型输入、权限、事务和恢复语义，不提供迁移或兼容层。
+2026-12-18 接受设计。部署插件和提交扩展由 [ADR 0110](0110-session-events.md) 调整。业务事务和存储契约见 [ADR 0118](0118-session-transactions.md)。调整 [ADR 0099](0099-session-services.md) 的数据边界，沿用 [ADR 0102](0102-session-projections.md) 的投影协议。内部破坏式重构，维持 Web、模型输入、权限、事务和恢复语义，不提供迁移或兼容层。
 
 ## 证据与目标
 

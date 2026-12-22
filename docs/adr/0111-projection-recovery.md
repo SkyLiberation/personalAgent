@@ -2,6 +2,8 @@
 
 2026-12-18。更新 [ADR 0102](0102-session-projections.md) 的注册和读取方式，沿用 [ADR 0110](0110-session-events.md) 的已提交记录。替换内部装配接口，不迁移旧数据。保持 Web 帧、权限、游标和执行恢复规则。
 
+内置状态归属、观察快照和缺口处理已由 [ADR 0121](0121-projection-owners.md) 更新。
+
 ## 现状和目标
 
 在 1701b38d 加[本轮改前源码](../../.tmp/projections-1218/before/personal_agent/)的 `src/personal_agent` 下，`rg -n 'registry.register' application/conversation/observation/commit_views.py` 有四个注册位置。`ProjectionRegistry.reader` 为每个新读者从位置 0 开始。宿主插件注册临时规则后还需自行组合提交提示、刷新、比较和释放。对[双仓追问库](../../.tmp/session-1218/recall/product-data/conversation_journal/)和[已有插件记录](../../.tmp/events-1218/records.py)，同一规则重开时没有复用已确认前缀的入口。目标是让插件独立发布派生状态，重启后只处理所缺提交，按实际变化接收通知。没有吞吐量或模型质量收益主张。

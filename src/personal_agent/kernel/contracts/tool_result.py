@@ -15,6 +15,7 @@ class ToolResultView(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     text: str | None = None
+    data_as_text: bool = False
     native_only: bool = False
     leading_text: str | None = None
     query: dict[str, JsonValue] | None = None

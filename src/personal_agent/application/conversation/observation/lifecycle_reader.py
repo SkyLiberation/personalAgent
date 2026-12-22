@@ -102,7 +102,7 @@ class LifecycleReader:
                     raise ConversationOperationConflict("轮次不在当前会话的观察范围")
                 if self._selection.turn_id is not None and self._selection.turn_id != scope.turn_id:
                     continue
-                # A gap can replay the full timeline. Only unfinished turns retain individual positions.
+                # Only unfinished turns retain individual positions.
                 if revision.number <= position.closed_through and scope not in position.active:
                     continue
                 turn = position.active.setdefault(scope, TurnLifecycle())

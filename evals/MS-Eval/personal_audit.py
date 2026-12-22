@@ -13,7 +13,7 @@ from personal_agent.application.conversation.models import ConversationMessage
 from personal_agent.infra.storage.conversation_revision import decode_revision
 from personal_agent.kernel.prompts import create_prompt_catalog
 
-from .evidence import ARTIFACTS
+from .evidence import ARTIFACTS, has_output
 
 
 def usage(directory: Path) -> Counter:
@@ -121,7 +121,11 @@ def audit(directory: Path, *, paper: bool = False) -> dict:
         notice = item.get("deferred_notice")
         if notice and notice["status"] == "succeeded":
             returned.add(notice["work"]["id"])
-        if name not in {"start_agent", "start_role_agent", "send_to_agent"} or item.get("status") != "succeeded":
+        if item.get("status") != "succeeded":
+            continue
+        if name == "start_agent":
+            raise ValueError("动态角色预设执行了普通委派")
+        if name not in {"start_role_agent", "send_to_agent"}:
             continue
         data = item["payload"]["data"]
         if data.get("status") != "accepted":
@@ -131,8 +135,7 @@ def audit(directory: Path, *, paper: bool = False) -> dict:
             continue
         child = data["child_ref"]
         selected[child] = name
-        if name == "start_role_agent":
-            roles[child] = json.loads(actions[item["action_id"]]["arguments"])
+        roles[child] = json.loads(actions[item["action_id"]]["arguments"])
     sdk = directory / "sdk"
     wire = {}
     for path in sdk.glob("*.http.response.json"):
@@ -173,7 +176,7 @@ def audit(directory: Path, *, paper: bool = False) -> dict:
         writers = {sid for sid, _ in entries}
         owners.update(writers)
         paper_files[name] = (len(writers) == 1 and writers <= selected.keys()
-                             and any(ok for _, ok in entries) and (directory / "workspace" / name).is_file())
+                             and any(ok for _, ok in entries) and has_output(directory, name))
     if paper:
         paper_files["distinct_children"] = all(paper_files.values()) and len(owners) == len(writes)
     dynamic = {key: {"tools": value["tools"], "requests": requests[key], "verified": key in checked}

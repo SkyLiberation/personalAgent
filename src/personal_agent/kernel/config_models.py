@@ -101,6 +101,7 @@ class Profile(_StrictBase):
     model_config = ConfigDict(extra="forbid", frozen=True, hide_input_in_errors=True)
     tool_plugins: tuple[PluginName, ...] = DEFAULT_TOOL_PLUGINS
     model_plugins: tuple[PluginName, ...] = DEFAULT_MODEL_PLUGINS
+    subagent_plugins: tuple[PluginName, ...] = ("subagent-spawn", "subagent-external")
     session_persistence: PluginName = "session-persistence-sqlite"
     plugins: tuple[PluginName, ...] = DEFAULT_PLUGINS
     presets: tuple[Preset, ...] = ()
@@ -117,6 +118,11 @@ class Profile(_StrictBase):
         if set(self.model_plugins).intersection((*CORE_PLUGINS, *self.plugins)):
             raise ValueError("模型插件须独立装配，不能重复声明为核心或角色插件")
         AgentPreset.unique_plugins(self.plugins)
+        AgentPreset.unique_plugins(("subagent", *self.subagent_plugins))
+        if set(("subagent", *self.subagent_plugins)).intersection(
+            (*CORE_PLUGINS, *self.plugins, *self.model_plugins, *self.tool_plugins, self.session_persistence)
+        ):
+            raise ValueError("子 Agent 运行时与执行插件须由部署独立装配")
         if "tool-agent-team" in self.plugins and "agent-team" not in self.plugins:
             raise ValueError("tool-agent-team 需要部署安装 agent-team")
         if "agent-team" in self.plugins and "agent-communication" not in self.plugins:
@@ -144,6 +150,8 @@ class Profile(_StrictBase):
     def installed_plugins(self) -> tuple[PluginName, ...]:
         """Host infrastructure is always installed, independent of preset grants."""
         packages = (*CORE_PLUGINS, *self.model_plugins, *self.tool_plugins, self.session_persistence, *self.plugins)
+        if "delegation" in self.plugins:
+            packages = (*packages, "subagent", *self.subagent_plugins)
         return tuple(dict.fromkeys(packages))
 
     @property

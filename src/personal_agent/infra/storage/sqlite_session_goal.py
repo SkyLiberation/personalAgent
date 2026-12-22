@@ -1,17 +1,23 @@
 """Durable session goal changes and goal-round admission in the conversation database."""
 
+import sqlite3
 from collections.abc import Callable, Iterator
 from contextlib import closing, contextmanager
-import sqlite3
 
-from personal_agent.application.conversation.errors import ConversationOperationConflict
 from personal_agent.application.conversation.session_goal import (
-    GoalRoundSource, GoalScope, GoalToolCall, SessionGoal, SessionGoalError, SessionGoalView,
+    GoalRoundSource,
+    GoalScope,
+    GoalToolCall,
+    SessionGoal,
+    SessionGoalError,
+    SessionGoalView,
 )
-from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal, SessionId, TurnId
-from personal_agent.kernel.contracts.background import ParentTaskBinding
-from . import sqlite_session_observation as observation
+from personal_agent.kernel.contracts.scope import (
+    TurnId,
+)
+from personal_agent.plugins.core.session_data.commits import SessionAppend
 
+from . import sqlite_session_observation as observation
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS session_goal_change (
@@ -34,8 +40,8 @@ CREATE TABLE IF NOT EXISTS session_goal_round (
 _SCOPE = "tenant_id=? AND user_id=? AND session_id=?"
 
 
-class _SqliteGoalTransaction:
-    def __init__(self, db: sqlite3.Connection, scope: GoalScope, session: observation.SessionAppend | None = None):
+class SqliteGoalTransaction:
+    def __init__(self, db: sqlite3.Connection, scope: GoalScope, session: SessionAppend | None = None):
         self.db = db
         principal, session_id = scope
         self.scope = (principal.tenant_id, principal.user_id, session_id)
@@ -135,26 +141,8 @@ class SqliteSessionGoalStore:
             db.executescript(_SCHEMA)
 
     @contextmanager
-    def transaction(self, scope: GoalScope, *, write: bool) -> Iterator[_SqliteGoalTransaction]:
+    def transaction(self, scope: GoalScope, *, write: bool) -> Iterator[SqliteGoalTransaction]:
         principal, session_id = scope
         with self._sessions.transaction(write=write) as tx:
             session = tx.session((principal.tenant_id, principal.user_id, session_id)) if write else None
-            yield _SqliteGoalTransaction(tx.db, scope, session)
-
-
-def admit_goal_round(db: sqlite3.Connection, principal: AuthenticatedPrincipal, session_id: SessionId,
-                     source: GoalRoundSource, turn_id: TurnId, job_origin: ParentTaskBinding | None,
-                     *, session: observation.SessionAppend) -> None:
-    """Called immediately after inserting the new Turn, in the same write transaction."""
-    tx = _SqliteGoalTransaction(db, (principal, session_id))
-    goal = tx.current()
-    if (not goal or goal.phase != "active" or goal.rounds_started >= goal.max_goal_rounds
-            or source != goal.round_source(goal.rounds_started + 1)):
-        raise ConversationOperationConflict("当前 Goal 的目标、修订或轮号已经变化")
-    definition = tx.definition_turn(goal.id)
-    if job_origin is not None and (job_origin.turn_id != definition or not tx.direct_user_turn(job_origin.turn_id)
-            or (job_origin.principal, job_origin.session_id) != (principal, session_id)):
-        raise ConversationOperationConflict("Goal 作业来源与当前目标的定义轮不一致")
-    db.execute("INSERT INTO session_goal_round(goal_id, revision, number, turn_id) VALUES (?, ?, ?, ?)",
-               (source.goal_id, source.revision, source.round_number, turn_id))
-    session.append(observation.goal_change(db, tx.scope, "round_started"))
+            yield SqliteGoalTransaction(tx.db, scope, session)

@@ -18,7 +18,7 @@ from personal_agent.kernel.contracts.agent import SubagentProfile
 from personal_agent.kernel.contracts.tool import ToolDefinition
 from personal_agent.kernel.mcp_names import mcp_tool_name
 from personal_agent.plugins.core.tools.plugin import Tools
-from personal_agent.tools.mcp_capability import capability_from_tool
+from personal_agent.tools.capability import capability_from_tool
 
 from .agent_roles import AgentRoles
 from .plugin_api import PluginContribution

@@ -8,9 +8,12 @@ import shutil
 
 import yaml
 
+from evals.deepseek_runtime import KEY_ENV
 from evals.longDS.run_longds_harness import write_record
 from evals.mcp_harness_profile import ModelSettings, model_provider
 from personal_agent.kernel.config_models import MCPServerConfig
+
+from .gateway import WORKSPACE
 
 
 ROSTER = (
@@ -19,7 +22,14 @@ ROSTER = (
 )
 CONTROLS = ("subagent", "send_message", "wait_agent", "list_agents")
 VERSION = "0.2.3-alpha.4"
-HARNESS_IMAGE = f"personal-agent-swarmbench-sdk:{VERSION}"
+NATIVE_IMAGE = f"personal-agent-ms-native:{VERSION}-ms4c1bbd3"
+NATIVE_PERMISSIONS = {
+    "bash": "mcp__local__python_execute",
+    "read": "mcp__filesystem__read_file",
+    "write": "mcp__filesystem__write_file",
+    "edit": "mcp__filesystem__edit_file",
+}
+NATIVE_TOOLS = frozenset(NATIVE_PERMISSIONS)
 
 
 @dataclass(frozen=True)
@@ -52,11 +62,10 @@ def roles(gym: Path, server: str, tools: list[str]) -> tuple[Role, ...]:
         if info["name"] != name or not body.strip() or not info["description"]:
             raise ValueError(f"Invalid MS-Eval profile {name}")
         allowed = read_only if name == "plan" else set(info["tools"]) - set(info["disallowedTools"])
-        visible = tuple(sorted(
-            f"mcp__{server}__{remote}" for remote, official in inventory.items()
-            if official in allowed
-        ))
-        roster.append(Role(name, info["description"], body.strip(), visible))
+        visible = {f"mcp__{server}__{remote}" for remote, official in inventory.items() if official in allowed}
+        if name != "plan":
+            visible.update(tool for tool, permission in NATIVE_PERMISSIONS.items() if permission in allowed)
+        roster.append(Role(name, info["description"], body.strip(), tuple(sorted(visible))))
     return tuple(roster)
 
 
@@ -77,13 +86,25 @@ def write_profile(directory: Path, root: str, model: ModelSettings, config: MCPS
 
     rows = [
         *({"id": key, "disabled": True} for key in (
-            "llm-deepseek", "tool-fs", "persistent-bash", "persistent-pwsh",
+            "llm-deepseek", "filesystem", "persistent-bash", "persistent-pwsh",
             "terminal-bash", "terminal-pwsh", "mcp-resources",
         )),
+        {"id": "sandbox", "config": {
+            "runnerCommand": ["/usr/bin/bwrap", "--unshare-net", "--unsetenv", KEY_ENV],
+            "runnerFailureSignatures": ["bwrap:"],
+        }},
+        {"id": "sandbox-policy", "config": {"mode": "workspace-write", "workspaceRoot": WORKSPACE}},
+        {"id": "working-directory", "config": {"defaultDirectory": WORKSPACE}},
+        {"id": "tool-fs", "config": {"read": True, "write": True, "edit": True,
+                                     "readImage": False, "applyPatch": False}},
         {"id": "sessions", "config": {"root": "/dsh-records/sessions", "compression": "none"}},
         {"id": "system-prompt", "config": {"personaPrefix": lead, "includeRuntimeContext": False}},
         {"id": "agent-loop", "config": {"maxParallelToolCalls": 1}},
         {"insert": [
+            plugin("fs-sandbox"),
+            plugin("shell-env"),
+            plugin("bash-sandbox", cwd=WORKSPACE, timeoutMs=60_000, maxTimeoutMs=60_000),
+            plugin("tool-bash", enableRunInBackground=False, promoteOnTimeout=False),
             plugin("llm-pi-ai", providers={"mseval-model": model_provider(model, output_limit=None)}),
             plugin("mcp-client", serverName=config.server_id, transport="streamable-http",
                    url=config.endpoint.replace("127.0.0.1", "host.docker.internal"),

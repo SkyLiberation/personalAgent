@@ -15,7 +15,10 @@ from personal_agent.kernel.config_models import InteractionLoopConfig, Profile
 from evals.run_deepseek_harness import sha256
 from evals.Toolathlon.runner import docker
 from evals.longDS.run_longds_harness import write_record
-from .agents import CASE_TIMEOUT_SECONDS, TREE_BUDGET, OUTPUT_TOKENS, ModelSettings, deepseek, personal, personal_profile, DEFERRED
+from .agents import (
+    DEFERRED, DSH_TIMEOUT_SECONDS, OUTPUT_TOKENS, PERSONAL_TIMEOUT_SECONDS, TREE_BUDGET,
+    ModelSettings, deepseek, personal, personal_profile,
+)
 from .deepagents_adapter import DEEPAGENTS_TIMEOUT_SECONDS, PACKAGES, run_graph
 from .gym import commands, environment, sample
 from .presets import ROSTER, roles
@@ -32,15 +35,16 @@ class Batch:
     env: Path
     task_image: str
     agent: str
-    harness_image: str | None
+    agent_image: str | None
     preflight: bool
     profile: Profile | None
     deepagents_python: Path | None
+    cohort: str
 
 
-def inputs(gym: Path, name: str) -> dict:
+def inputs(gym: Path, name: str, cohort: str, agent: str) -> dict:
     case = gym / "tasks/finalpool" / name
-    return {"id": name, "servers": list(commands(gym, case)),
+    return {"id": name, "servers": list(commands(gym, case, cohort, native=agent != "deepagents")),
             "prompt": sha256(case / "docs/task.md"), "grader": sha256(case / "evaluation/main.py"),
             "preprocess": sha256(case / "preprocess/main.py"), "config": sha256(case / "task_config.json")}
 
@@ -55,7 +59,7 @@ def episode(batch: Batch, item: dict) -> dict:
     print(f"Starting {name}", flush=True)
     secret = ""
     try:
-        if inputs(batch.gym, name) != item:
+        if inputs(batch.gym, name, batch.cohort, batch.agent) != item:
             raise ValueError("MS-Eval inputs changed since collection")
         env = dotenv_values(batch.env)
         model = ModelSettings.from_env(env)
@@ -65,7 +69,8 @@ def episode(batch: Batch, item: dict) -> dict:
         case = batch.gym / "tasks/finalpool" / name
         prompt = (case / "docs/task.md").read_bytes()
         (out / "question.txt").write_bytes(prompt)
-        with environment(batch.gym, case, out, batch.task_image) as (tools, grade):
+        with environment(batch.gym, case, out, batch.task_image, batch.cohort,
+                         native_image=batch.agent_image) as (tools, workspace, grade):
             row["stage"] = "gateway"
             with gateway(tools, out / "gateway.log", out / "services.json") as (cfg, catalog):
                 names = [t.remote_name for t in cfg.tools]
@@ -73,10 +78,13 @@ def episode(batch: Batch, item: dict) -> dict:
                     raise ValueError("Missing task service")
                 question = None if batch.preflight else prompt.decode("utf-8")
                 started = monotonic()
+                if batch.agent != "deepagents" and (workspace is None or not batch.agent_image):
+                    raise RuntimeError("Native tools require a shared task volume and Linux image")
                 if batch.profile is not None:
                     row["stage"] = "web"
                     write_record(out / "inventory.json", {"tools": catalog})
-                    result = personal(question, out, cfg, batch.env, model, batch.profile)
+                    result = personal(question, out, cfg, batch.env, model, batch.profile,
+                                      image=batch.agent_image, volume=workspace.volume)
                 elif batch.agent == "deepagents":
                     row["stage"] = "deepagents"
                     write_record(out / "inventory.json", {"tools": catalog})
@@ -85,7 +93,8 @@ def episode(batch: Batch, item: dict) -> dict:
                     row["stage"] = "sdk"
                     roster = roles(batch.gym, cfg.server_id, names)
                     write_record(out / "inventory.json", {"tools": catalog, "roles": {r.name: r.tools for r in roster}})
-                    result = deepseek(question, out, cfg, model, secret, batch.harness_image, roster)
+                    result = deepseek(question, out, cfg, model, secret, batch.agent_image, roster,
+                                      workspace_mount=workspace.mount)
                 row["seconds"] = round(monotonic() - started, 2)
             if result is not None:
                 write_record(out / "delivery.json", result.model_dump(mode="json"))
@@ -126,6 +135,11 @@ def schedule(batch: Batch, tasks: list[dict], jobs: int) -> list[dict]:
                 pending.pop(future)
                 row = future.result()
                 rows.append(row)
+                trace = batch.output / row["id"] / "turn-trace.json"
+                if "error" in row and batch.agent == "personal" and trace.is_file():
+                    failure = json.loads(trace.read_bytes()).get("failure") or {}
+                    if failure.get("reason_code") == "provider_quota_exhausted":
+                        paused = True
                 print(f"{len(rows)}/{len(tasks)} {row['id']} {row['stage']} score={row['score']} {row.get('error', '')}", flush=True)
             if len(rows) >= jobs and all("error" in r for r in rows[-jobs:]):
                 paused = True
@@ -134,12 +148,12 @@ def schedule(batch: Batch, tasks: list[dict], jobs: int) -> list[dict]:
 
 
 def run(args, gym: Path, versions: dict) -> int:
-    chosen = sample(gym)
+    chosen = sample(gym, args.cohort)
     if args.case:
         if not set(args.case) <= set(chosen) or len(set(args.case)) != len(args.case):
             raise ValueError("Only unique IDs from --collect are accepted")
         chosen = args.case
-    tasks = [inputs(gym, name) for name in chosen]
+    tasks = [inputs(gym, name, args.cohort, args.agent) for name in chosen]
     personal_run = args.agent == "personal"
     selected = personal_profile(no_budget=args.no_budget) if personal_run else None
     limited = args.agent == "deepagents" or (selected is not None and "budget" in selected.plugins)
@@ -147,12 +161,12 @@ def run(args, gym: Path, versions: dict) -> int:
                 "max_agent_calls": InteractionLoopConfig().max_agent_calls if limited else None,
                 "tool_concurrency": 1}
                if selected is not None else {"presets": ROSTER})
-    timeout = CASE_TIMEOUT_SECONDS
+    timeout = PERSONAL_TIMEOUT_SECONDS if personal_run else DSH_TIMEOUT_SECONDS
     if args.agent == "deepagents":
         timeout = DEEPAGENTS_TIMEOUT_SECONDS
         profile = {"packages": PACKAGES, "max_concurrency": 2}
     if args.collect:
-        print(json.dumps({"count": len(tasks), "tasks": chosen, **profile}, indent=2))
+        print(json.dumps({"cohort": args.cohort, "count": len(tasks), "tasks": chosen, **profile}, indent=2))
         return 0
     if args.output is None:
         raise ValueError("Select a fresh --output")
@@ -163,13 +177,13 @@ def run(args, gym: Path, versions: dict) -> int:
     def image_id(tag):
         return docker("image", "inspect", "--format", "{{.Id}}", tag)
     batch = Batch(gym, output, model_env, image_id(args.task_image), args.agent,
-                  image_id(args.harness_image) if args.agent == "deepseek" else None, args.preflight_only, selected,
-                  args.deepagents_python.resolve() if args.deepagents_python else None)
-    write_record(output / "plan.json", {**versions, "code": archive.code_identity(), "tasks": tasks,
+                  image_id(args.agent_image) if args.agent != "deepagents" else None, args.preflight_only, selected,
+                  args.deepagents_python.resolve() if args.deepagents_python else None, args.cohort)
+    write_record(output / "plan.json", {**versions, "cohort": args.cohort, "code": archive.code_identity(), "tasks": tasks,
                  "agent": args.agent, "jobs": args.jobs, "output_tokens": OUTPUT_TOKENS if args.agent == "deepagents" else None,
                  "trials": 1, "preflight_only": args.preflight_only, **profile,
                  "budget": TREE_BUDGET.model_dump() if limited else None, "timeout": timeout, "task_image": batch.task_image,
-                 "harness_image": batch.harness_image, "model": model.model, "host": urlsplit(model.base_url).hostname})
+                 "agent_image": batch.agent_image, "model": model.model, "host": urlsplit(model.base_url).hostname})
     rows = schedule(batch, tasks, args.jobs)
     archive.seal(output)
     return int(len(rows) != len(tasks) or any("error" in r for r in rows))

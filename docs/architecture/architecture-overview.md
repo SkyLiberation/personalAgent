@@ -88,7 +88,7 @@ flowchart TB
 
 架构把操作授权、执行事实和业务验收分开。运行时统一检查操作能否派发，执行方返回与原调用关联的回执，会话按适用的任务契约检查交付条件。公开评测的评分器独立核对最终结果。这样，调整文件验收标准只影响对应的检查方，新增采购审批要求由授权策略和采购操作契约承接。[核验与交付](../topics/verification-and-completion.md)
 
-两组记录说明了这种差异。[MS-Eval 单题运行](../problems/MS-Eval/README.md)中，两份文档通过了上游评分器的 37 项文件检查。[25 美元模拟采购](../optimization/completed/conversation-user-interactions.md#6-验收结果)开启审批后，重启并批准原请求，模拟供应商收到一笔订单。另一会话拒绝下单，供应商收到零笔。业务进入外部写入场景后，架构还要保留原操作的身份，让恢复时能够核对已有执行结果。[写入后中断复验](../problems/Agent-Durability-Lab/ambiguous-effect.md#修复复验)
+两组记录说明了这种差异。[MS-Eval 单题运行](../../.tmp/eval-plugins-1213/ms-ready/report.json)中，两份文档通过了上游评分器的 37 项文件检查。[25 美元模拟采购](../optimization/completed/conversation-user-interactions.md#6-验收结果)开启审批后，重启并批准原请求，模拟供应商收到一笔订单。另一会话拒绝下单，供应商收到零笔。业务进入外部写入场景后，架构还要保留原操作的身份，让恢复时能够核对已有执行结果。[写入后中断复验](../problems/Agent-Durability-Lab/ambiguous-effect.md#修复复验)
 
 ## 面试收束
 

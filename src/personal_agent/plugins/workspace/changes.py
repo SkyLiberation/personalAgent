@@ -43,7 +43,7 @@ from personal_agent.kernel.prompt_registry import PromptCatalog
 from personal_agent.orchestration.plugin_api import PluginContribution
 from personal_agent.orchestration.workspace_sandbox import WorkspaceSandbox
 from personal_agent.plugins.core.session_data.journal import SessionData
-from personal_agent.plugins.execution.mcp import MCPToolSource
+from personal_agent.plugins.mcp.client.source import MCPToolSource
 from personal_agent.tools.base import tool_definition
 
 _WORKSPACE_OPERATIONS = ("create_directory", "move_file")

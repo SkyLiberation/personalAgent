@@ -164,13 +164,13 @@ def project_file_actions(
         ) else ""
         if capability is not None:
             definitions[name] = project_tool_action(
-                capability, schema=schema, branches=branches, description_suffix=suffix, prompts=prompts,
+                capability, schema=schema, branches=branches,
+                description=prompts.localize_metadata(capability.description) + suffix,
             )
         else:
             additional.append(ModelActionDefinition(
                 name=wire_name, kind="tool", target_name=branches[0].target_name,
-                description=prompts.render("conversation.model_action.tool_description", description=(
-                    prompts.get("conversation.read_file.description").template + suffix)),
+                description=prompts.get("conversation.read_file.description").template + suffix,
                 input_schema=strictify_schema(schema), tool_branches=branches,
             ))
 

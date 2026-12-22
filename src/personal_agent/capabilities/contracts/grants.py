@@ -1,9 +1,9 @@
-"""Closed execution-grant union consumed by dispatch gateways."""
+"""Execution grant contracts consumed by dispatch gateways."""
 
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
-from typing import Annotated, Literal
+from typing import Literal
 from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -52,27 +52,6 @@ class AtomicCapabilityGrant(BaseModel):
     provider_binding_ref: str
 
 
-class ProcedureGrant(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
-    grant_kind: Literal["procedure_start"] = "procedure_start"
-    grant_id: str = Field(default_factory=lambda: uuid4().hex)
-    request_id: str
-    action_ref: str
-    authorization_digest: str = Field(min_length=1)
-    execution_command_digest: str = Field(min_length=1)
-    granted_resource_selector: ResourceSelector
-    granted_operation_scope: OperationScope
-    granted_data_egress: str
-    granted_credential_mode: str
-    retry_family_id: str
-    dependency_set: GrantDependencySet
-    expires_at: datetime = Field(default_factory=lambda: datetime.now(UTC) + timedelta(minutes=10))
-    procedure_id: str
-    procedure_version: str
-    permission_envelope_ref: str
-    receipt_contract: str
-
-
 class ProcedureNodeGrant(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
     grant_kind: Literal["procedure_node"] = "procedure_node"
@@ -119,13 +98,7 @@ class DelegationGrant(BaseModel):
     completion_contract: str
 
 
-ExecutionGrant = Annotated[
-    AtomicCapabilityGrant | ProcedureGrant | ProcedureNodeGrant | DelegationGrant,
-    Field(discriminator="grant_kind"),
-]
-
-
 __all__ = [
-    "AtomicCapabilityGrant", "AvailabilityDependency", "DelegationGrant", "ExecutionGrant",
-    "GrantDependencySet", "ProcedureGrant", "ProcedureNodeGrant",
+    "AtomicCapabilityGrant", "AvailabilityDependency", "DelegationGrant",
+    "GrantDependencySet", "ProcedureNodeGrant",
 ]

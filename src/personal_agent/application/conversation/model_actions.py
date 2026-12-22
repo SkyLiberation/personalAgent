@@ -1,14 +1,8 @@
-"""Conversation model actions over the provider-neutral model Port.
-
-The capability projection remains the visibility owner. This module materializes
-that already-filtered projection as exact provider actions and decodes selected
-wire actions back into existing Application proposals. It does not authorize or
-execute anything.
-"""
+"""Decode captured model actions into proposals and explain rejected arguments."""
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from dataclasses import dataclass
 from functools import partial
 import json
@@ -30,17 +24,14 @@ from personal_agent.capabilities.contracts.model import (
 )
 from personal_agent.kernel.decimal_integer import read_decimal_integer
 from personal_agent.kernel.prompt_registry import PromptCatalog
-from personal_agent.kernel.prompts import DEFAULT_PROMPTS
 
 from .models import (
     ActionProtocolDiagnostic,
     DecisionFeedback,
     AnswerResultInvocation,
-    EffectiveCapabilities,
     ToolCallProposal,
 )
 from personal_agent.plugins.core.tools.control_tools import ControlToolCall
-from personal_agent.plugins.core.tools.requests import ActionProjection, project_tool_action, project_tool_branch
 
 if TYPE_CHECKING:
     from personal_agent.plugins.core.tools.step import ToolStep
@@ -55,77 +46,6 @@ _RUNTIME_FIELD_NAMES = frozenset(
         "kind",
     }
 )
-
-
-def project_test_mode_tools(definitions: tuple[ModelActionDefinition, ...], *,
-                            enabled: bool) -> tuple[ModelActionDefinition, ...]:
-    if not enabled:
-        return definitions
-    return tuple(action for action in definitions if action.control is None and action.kind != "answer_result")
-
-
-def build_model_action_definitions(
-    capabilities: EffectiveCapabilities,
-    *,
-    projections: Mapping[str, ActionProjection],
-    control_actions: tuple[ModelActionDefinition, ...] = (),
-    answer_actions: tuple[ModelActionDefinition, ...] = (),
-    prompts: PromptCatalog = DEFAULT_PROMPTS,
-    repeatable_tools: frozenset[str] = frozenset(),
-) -> tuple[ModelActionDefinition, ...]:
-    """Project visible business operations and typed control actions."""
-    definitions: list[ModelActionDefinition] = []
-    replacements = {}
-    additional = []
-    for owner in dict.fromkeys(projections.values()):
-        targets = tuple(tool for tool in capabilities.tools if projections.get(tool.name) is owner)
-        if not targets:
-            continue
-        actions, extra = owner.checked(targets, prompts, repeatable_tools)
-        replacements.update(actions)
-        additional.extend(extra)
-    for capability in capabilities.tools:
-        if capability.name in projections:
-            if capability.name in replacements:
-                definitions.append(replacements[capability.name])
-            continue
-        definitions.append(
-            project_tool_action(
-                capability, prompts=prompts,
-                branches=(project_tool_branch(capability, repeatable=capability.name in repeatable_tools),),
-            ),
-        )
-    definitions.extend(additional)
-    definitions.extend(control_actions)
-    definitions.extend(answer_actions)
-    names = [definition.name for definition in definitions]
-    if len(names) != len(set(names)):
-        raise ValueError("model action wire-name collision")
-    return tuple(definitions)
-
-
-def model_visible_capability_policy(
-    capabilities: EffectiveCapabilities,
-    *,
-    definitions: tuple[ModelActionDefinition, ...],
-    prompts: PromptCatalog = DEFAULT_PROMPTS,
-) -> str:
-    """Describe the constraints that affect selection of the declared actions."""
-    tools = {item.name: item for item in capabilities.tools}
-    rules = []
-    for action in definitions:
-        if action.kind == "tool" and action.control is None:
-            tool = tools[action.target_name]
-            notes = [
-                prompts.get(f"conversation.context.policy.{key}").template
-                for key, applies in (
-                    ("planning_safe", tool.planning_safe), ("may_write", not tool.read_only),
-                    ("no_safe_retry", not tool.safely_retryable), ("verified_artifact", tool.emits_verified_artifact),
-                ) if applies
-            ]
-            if notes:
-                rules.append(prompts.render("conversation.context.tool_policy", action_name=action.name, notes=" · ".join(notes)))
-    return "\n".join((prompts.get("conversation.context.declared_tools").template, *rules))
 
 
 def _payload_failure_code(

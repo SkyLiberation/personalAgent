@@ -9,8 +9,10 @@ from pydantic import ValidationError
 
 from personal_agent.capabilities.contracts.model import ModelRuntimeFeedback, ModelToolExchange
 
+from personal_agent.plugins.core.session.surface import SessionSurface
+from personal_agent.plugins.core.session_store.surface import replay_surface
+
 from ..errors import ConversationOperationConflict, ConversationOriginalMissing
-from ..history_fold import HistoryFold, fold_history, trace_nodes
 from ..history_models import HistoryBlockBinding, HistoryNode, HistoryTurnPosition
 from ..models import InteractionTrace, ModelDecisionRecord, StoredModelRequest
 
@@ -47,7 +49,7 @@ class BoundRequestPart:
 @dataclass(frozen=True, slots=True)
 class FrozenRequestHistory:
     branch: tuple[InteractionTrace, ...]
-    fold: HistoryFold
+    surface: SessionSurface
     parts: tuple[BoundRequestPart, ...]
 
     def summarized_parts(self) -> dict[HistoryNode, BoundRequestPart]:
@@ -61,7 +63,7 @@ class FrozenRequestHistory:
                 node = pending.pop()
                 if node not in result:
                     result[node] = item
-                    pending.extend(self.fold.source_refs.get(node, ()))
+                    pending.extend(self.surface.source_refs.get(node, ()))
         return result
 
 
@@ -111,7 +113,7 @@ def bind_request_history(
     if binding is None:
         if record.step_no is not None:
             raise ConversationOriginalMissing("主模型调用的历史来源映射缺失")
-        return FrozenRequestHistory((), fold_history(()), tuple(BoundRequestPart(part, None) for part in request_parts(original)))
+        return FrozenRequestHistory((), replay_surface(()), tuple(BoundRequestPart(part, None) for part in request_parts(original)))
     if load_revision is None:
         raise ConversationOriginalMissing("调用绑定的历史修订无法读取")
 
@@ -129,15 +131,11 @@ def bind_request_history(
             or not any(candidate.invocation_id == record.invocation_id and candidate.history == binding
                        and candidate.request == record.request for candidate in branch[-1].model_decisions)):
         raise ConversationOperationConflict("冻结请求的历史位置未登记本次调用")
-    fold = fold_history(branch)
-    if fold.digest != binding.activation_digest:
+    surface = replay_surface(branch, context_origins=tuple(map(read_position, binding.context_origins)))
+    if surface.activation_digest != binding.activation_digest:
         raise ConversationOperationConflict("请求的历史替换位置不匹配")
-    for reference in binding.context_origins:
-        for candidate in trace_nodes(read_position(reference)):
-            if candidate.kind == "user":
-                fold.nodes[candidate.id] = candidate
     coordinates = {(item.section, item.index, item.part): item for item in binding.blocks}
-    if len(coordinates) != len(binding.blocks) or any(node not in fold for item in binding.blocks for node in item.sources):
+    if len(coordinates) != len(binding.blocks) or any(node not in surface for item in binding.blocks for node in item.sources):
         raise ConversationOperationConflict("请求指向重复或无法定位的历史区块")
 
     parts = tuple(BoundRequestPart(part, coordinates.get(part.position)) for part in request_parts(original))
@@ -147,16 +145,16 @@ def bind_request_history(
         if row.part.call_id is not None and row.binding is None:
             raise ConversationOriginalMissing("冻结请求缺少原生结果的来源")
         if row.binding is not None:
-            _validate_binding(row, coordinates, fold)
-    return FrozenRequestHistory(branch, fold, parts)
+            _validate_binding(row, coordinates, surface)
+    return FrozenRequestHistory(branch, surface, parts)
 
 
 def _validate_binding(
-    row: BoundRequestPart, coordinates: dict[tuple[Section, int, str | None], HistoryBlockBinding], fold: HistoryFold,
+    row: BoundRequestPart, coordinates: dict[tuple[Section, int, str | None], HistoryBlockBinding], surface: SessionSurface,
 ) -> None:
     part, binding = row.part, row.binding
     if binding.role == "summary_body":
-        if part.call_id is not None or len(row.sources) != 1 or row.sources[0].kind != "summary" or not fold.active(row.sources[0]):
+        if part.call_id is not None or len(row.sources) != 1 or row.sources[0].kind != "summary" or not surface.active(row.sources[0]):
             raise ConversationOperationConflict("冻结摘要区块与有效历史版本不匹配")
         return
     if part.call_id is None:
@@ -175,5 +173,5 @@ def _validate_binding(
         raise ConversationOperationConflict("当前原生结果缺少明确的角色")
     receipt = row.sources[0]
     if ((receipt.kind, receipt.turn_id, receipt.step_no, receipt.call_id) != ("result", origin.turn_id, origin.step_no, part.call_id)
-            or not fold.active(receipt)):
+            or not surface.active(receipt)):
         raise ConversationOperationConflict("冻结结果与原调用或有效结果版本不匹配")

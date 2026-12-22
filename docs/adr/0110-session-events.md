@@ -1,6 +1,6 @@
 # ADR 0110　会话记录扩展和存储插件
 
-2026-12-18。调整 [ADR 0103](0103-session-data.md) 的部署契约和[投影输入](0102-session-projections.md)。内部协议破坏式替换，不迁移旧数据。Web 观察字段、主子会话权限、模型输入和执行恢复规则保持原样。
+2026-12-18。[ADR 0118](0118-session-transactions.md) 已调整批次版本、追加入口和后端契约。本文保留最初决定及其验证范围。调整 [ADR 0103](0103-session-data.md) 的部署契约和[投影输入](0102-session-projections.md)。内部协议破坏式替换，不迁移旧数据。Web 观察字段、主子会话权限、模型输入和执行恢复规则保持原样。
 
 ## 依据和范围
 
@@ -33,6 +33,7 @@
 ```python
 class Lookup(PluginRecord):
     kind = "plugin:receipt-probe/lookup"
+    version = 1
     sku: str
     quantity: int
     delivery_id: str
@@ -40,7 +41,7 @@ class Lookup(PluginRecord):
 
 在原有插件声明中指定 `session_records=(Lookup,)`，由 `host_services` 的工厂注入 `SessionRecords`。先从 [ProjectionRegistry.reader](../../src/personal_agent/plugins/session/session_projection/registry.py) 读取指定主体和会话的快照，再调用 `records.append(principal, session_id, lookup, expected_seq=snapshot.through)`。写入成功返回提交序号。冲突时重新读取并检查该事实是否仍需追加，不能盲目重发。投影按 `isinstance(item, Lookup)` 消费。受信插件共享进程，注册来源校验不提供进程级隔离。
 
-[后端插件](../../src/personal_agent/plugins/session/sqlite_persistence.py)只提供部署服务，由一个工厂返回 [SessionBackend](../../src/personal_agent/plugins/core/session_data/plugin.py)。后端使用 [CommitCodec](../../src/personal_agent/plugins/core/session_data/commits.py) 读写同一有序提交。独立追加端口检查会话存在性和提交位置，观察端口不发布写方法。数据库连接和文件原件归后端管理。需要释放资源的工厂通过生成器在部署关闭时回收。
+[后端插件](../../src/personal_agent/plugins/session/sqlite_persistence.py)只提供部署服务，由一个工厂返回 [SessionBackend](../../src/personal_agent/plugins/core/session_data/plugin.py)。后端使用 [CommitCodec](../../src/personal_agent/plugins/core/session_data/commits.py) 读写同一有序提交。[私有追加服务](../../src/personal_agent/plugins/core/session_data/records.py)在[存储事务](../../src/personal_agent/plugins/core/session_data/storage.py)内检查会话存在性和提交位置。观察端口不发布写方法。数据库连接和文件原件归后端管理。需要释放资源的工厂通过生成器在部署关闭时回收。
 
 ## 验收结果
 
