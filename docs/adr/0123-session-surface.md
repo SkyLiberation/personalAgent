@@ -35,3 +35,21 @@
 | S3　`overflow-local.py` | 两次超窗产生 2 份初始请求和 2 份摘要请求。短答复的候选没有减少输入，未提交也未重发。长答复提交一次替换并产生 1 份缩减请求。5 份请求字节一致。 |
 
 运行 `.\.venv\Scripts\python.exe .tmp/surface-1223/compare.py` 比较上述 13 份请求和冻结诊断。请求共 84,429 字节，逐字节一致。另运行 `scripts/check_layers.py` 及 `ruff check --select F401,F811,F821 src scripts`，两项检查均通过。文档规范检查通过，另外核对了改动行的 60 个本地链接。上述离线对照不验证真实模型的摘要质量。本轮未单独触发大回执裁剪和后台结果续轮，未执行产品发布评测。
+
+## 工具回执裁剪与 DSH 对齐
+
+按用户要求只采用 DSH 原生策略。已撤回 `canvas-grade-equity-excel-word-gcal` 的两种提前裁剪实验。原题 96 次实发请求中，46,039 字符的预览随历史出现 18 次。未达压时保留原文符合本次目标。先前的 [逐步实验](../../.tmp/receipt-20261223/offline.json) 和 [合并实验](../../.tmp/receipt-20261223/batch.json) 及其模型回放仅代表撤回方案，不作为当前效果。
+
+依据 `9e7a095561` 的 [压力阈值](https://github.com/deepseek-ai/deepseek-harness/blob/9e7a0955611d0ce6ad198b8b750cbb90ee1d120b/packages/compaction/compaction-basic/src/config.ts#L153)、[调用时机](https://github.com/deepseek-ai/deepseek-harness/blob/9e7a0955611d0ce6ad198b8b750cbb90ee1d120b/packages/compaction/compaction-basic/src/index.ts#L322)、[默认配置](https://github.com/deepseek-ai/deepseek-harness/blob/9e7a0955611d0ce6ad198b8b750cbb90ee1d120b/packages/compaction/compaction-tool-result-pruner/src/config.ts)与[当前结果替换](https://github.com/deepseek-ai/deepseek-harness/blob/9e7a0955611d0ce6ad198b8b750cbb90ee1d120b/packages/compaction/compaction-tool-result-pruner/src/index.ts#L136)，删除提前触发、等待读取结束、最近步骤保护、原件可读性和预览头部特判。由历史服务判断触发条件，插件只按文本长度替换中间部分。借用现有 Journal 记录来源与替换，保留原始工具事实。规则见[上下文管理](../context/context-management.md#1-历史压缩)。这里调整工具回执裁剪，摘要选区和工具落盘仍由各自的实现负责。
+
+对照同一归档的 96 份原始请求以及达压、超窗时的真实回执正文。未达压时不触发，触发后逐条与 DSH 原生裁剪函数比较，包括新结果、无原件结果及短文本。核对重开后替换及调用配对。若触发或文本不一致，先修正差异。本次目标为行为一致，不以缩短某题输入为通过条件。
+
+压力对照取原题首次收到两条成绩预览的完整请求。在副本上只收窄本地容量窗口，另走一次超窗恢复入口，核对原窗口不裁剪、达压时裁剪两条、禁用插件时不裁剪、同一短版可重读。用同一 MiniMax 模型回放达压后的完整阶段输入一次，仅检查请求可接受、下一步可发出合法工具调用，不执行后续工具或推断整题得分。
+
+### 本地验证结果
+
+- [原始请求与源码比对](../../.tmp/dsh-prune-1223/report.json)覆盖 7 个轮次、96 份真实请求。逐份对照 DSH 的 `resolveCompactSpec`，阈值一致，全部未达压。另将相同的 1,330 条工具消息分别交给两边裁剪函数，输出逐字一致。536 条满足长度条件，其中 140 条在最近两步，22 条没有 `tool-output/` 路径。其余 794 条原样保留。这是裁剪函数的直接比对，实际未达压的请求不会触发这些替换。
+- [触发条件](../../.tmp/dsh-prune-1223/triggers.json)使用同一条输入估算为 29,382 tokens 的请求。原阈值为 800,000，不提交替换。缩小本地窗口使阈值为 20,000 后，替换两条并重测为 6,639。不开启插件则保留 29,382。单独调用超窗恢复入口得到同样的短版，未制造服务方拒绝。另在[存储副本](../../.tmp/dsh-prune-1223/reopen.py)上对第 19 步直接回放替换，修订从 332 到 333，重开后 34 项替换保持一致，原始 80 项输入未变。
+- [真实阶段回放](../../.tmp/dsh-prune-1223/live.json)中 MiniMax-M3.1-Flash 返回 `tool_bash` 调用，参数通过原请求 JSON Schema 校验，实测输入 6,627 tokens。没有执行该命令。另通过 [MS-Eval 预检](../../.tmp/dsh-prune-1223/preflight/report.json)。未重新跑整题。
+
+本轮收回额外策略，5 个生产文件相对改前工作树净减 80 行。默认参数、标记、裁剪输出和压力阈值对照限于上述文本回执。没有验证其他模型、图像块或完整摘要生成路径。

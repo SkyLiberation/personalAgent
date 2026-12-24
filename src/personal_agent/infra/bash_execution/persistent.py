@@ -9,8 +9,9 @@ from subprocess import PIPE, Popen, TimeoutExpired
 from time import monotonic
 from uuid import uuid4
 
+from personal_agent.application.workspace.sandbox import INPUTS_ROOT
 from personal_agent.application.bash_execution.models import (
-    BASH_DEFAULT_INPUTS_DIR, BashBackendOutcome, BashExecSpec, BashExecutionFact,
+    BashBackendOutcome, BashExecSpec, BashExecutionFact,
     ErrorCode, ProcessStatus,
 )
 
@@ -90,9 +91,9 @@ class _CommandStream:
 def _submission(command: BashExecSpec, marker: str) -> bytes:
     start = f"builtin printf '\\036%s:' {marker}"
     end = f"builtin printf '\\036%s=%d\\n' {marker} \"$__pa_bash_status\""
-    source = f"builtin source {BASH_DEFAULT_INPUTS_DIR}/command.sh </dev/null"
+    source = f"builtin source {INPUTS_ROOT}/command.sh </dev/null"
     if command.workdir != ".":
-        source = f"builtin cd {quote(f'{BASH_DEFAULT_INPUTS_DIR}/{command.workdir}')} && {source}"
+        source = f"builtin cd {quote(f'{INPUTS_ROOT}/{command.workdir}')} && {source}"
     return f"{start}; {start} >&2; {source}; __pa_bash_status=$?; {end}; {end} >&2\n".encode()
 
 

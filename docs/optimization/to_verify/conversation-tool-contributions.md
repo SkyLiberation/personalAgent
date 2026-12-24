@@ -194,7 +194,7 @@ flowchart TD
 | 调用时机 | 文件模块回答什么 | 执行边界 |
 | --- | --- | --- |
 | 发请求前，准备已可见的材料 | 对当前工具可读的文本附件，用 `artifact_file_path(ref)` 生成地址，保留原文件名。工具外置结果沿用 `tool-output/...`。任务工作区可用时，才在读取声明中加入 `/tmp/...`。 | 引用可见性先于路径生成。已可见材料的读取方式按当步可用操作表达。若所有合法读取方式都不可用，只说明材料状态。不可见材料连名称也不披露。 |
-| 收到 `tool_read_file(file_path, ...)` | 对 `artifacts/...` 和 `tool-output/...`，用现有 `resolve_artifact_file` 将地址精确匹配到允许的 `ResourceRef`。对 `/tmp/...`，绑定本步的 `workspace_read`，沿用 `workspace_read_command`。 | 分支决定原有授权、并发与回执。Artifact 执行前复核主体与资源，工作区分支经受治理的 Bash 路径执行。未知地址、未声明来源或撤权均按原调用 ID 拒绝，不改试同名文件。 |
+| 收到 `tool_read_file(file_path, ...)` | 对 `artifacts/...` 和 `tool-output/...`，用现有 `resolve_artifact_file` 将地址精确匹配到允许的 `ResourceRef`。对已声明的工作区路径，绑定本步的 `workspace_read`，保留读取参数。 | 分支决定原有授权、并发与回执。Artifact 执行前复核主体与资源，工作区分支经 [fs-sandbox](../../../src/personal_agent/plugins/sandbox/fs_sandbox/plugin.py) 核对物理目录后直接读取。未知地址、未声明来源或撤权均按原调用 ID 拒绝，不改试同名文件。 |
 
 例如“对比我上传的验收单和你刚生成的结果文件”。模型持 `artifacts/art_…` 和 `/tmp/结果.txt` 分别调用 `tool_read_file`。附件由 Artifact 读取，任务盘文件由工作区文件能力读取。Bash 可以停用，两份已授权文件仍可读。用 Python 处理附件时，Bash 通过当前输入清单另行只读挂载。[资源路径与匹配](../../../src/personal_agent/application/artifacts/models.py) · [Bash 输入映射](../../../src/personal_agent/application/conversation/resource_projection.py) · [工作区读取](../../../src/personal_agent/application/conversation/workspace_file_tools.py)
 
@@ -202,18 +202,7 @@ flowchart TD
 
 现版 `ModelToolBranch.variant` 在公共模型中枚举了 `direct` 和五个文件分支。文件声明在 `model_actions.py` 拼装路径，正常解码在 `bind_tool_call` 选择分支，局部解码另调 `wants_workspace_file` 排除工作区。历史 Goal 审阅优先使用已接受的 Bash 参数，没有已接受请求时会走 `decode_bash_call`。仅迁移正常解码，新增来源仍需维护公共枚举，混批和历史解释也可能与正常路径不同。[公共分支模型](../../../src/personal_agent/capabilities/contracts/model.py) · [声明与混批解码](../../../src/personal_agent/application/conversation/model_actions.py) · [分支编译](../../../src/personal_agent/application/conversation/tool_requests.py) · 历史消费者（旧版 `src/personal_agent/application/conversation/goal_compliance_history.py`）
 
-**目标接口。** `FileReadSource` 是候选的文件模块内类型。文件模块在构建本步工具时，只从已开放的物理目标组装来源。下面用现有工作区分支说明作者实际填写的内容。省略了适配函数的具体类型标注。这个对象留在进程内。
-
-```python
-workspace_source = FileReadSource(
-    key=WORKSPACE_READ_V1,
-    roots=(BASH_TEMP_DIR + "/",),
-    target=authorized_bash,
-    compile_read=compile_workspace_read,
-)
-```
-
-其中 `key` 是由文件模块定义的、带契约版本的类型化分支标识，`authorized_bash` 是本步经过筛选的工具目标，`compile_workspace_read` 使用现有 `ReadFileArguments` 和 `workspace_read_command`。Artifact 来源同样声明 `artifacts/`、`tool-output/` 两个根并引用已有读取目标。根只能匹配完整路径段，同一动作的来源对同一路径有重叠时拒绝装配。模型可见的路径范围从这些根生成，绑定也只在该步声明的根中匹配。材料的可见性和确切 `ResourceRef` 仍由资源模块核对。查找来源与编译请求均不读取文件。
+**现行接口。** [文件来源](../../../src/personal_agent/application/conversation/file_tools.py)以 `FileToolSource("workspace_read.v1", WORKSPACE_READ, None, _preserve_arguments)` 声明工作区读取。`roots=None` 表示沿用本步已经授权的工具路径，空集合不产生读取分支。物理根来自[沙箱策略](../../../src/personal_agent/application/workspace/sandbox.py)，仅进程可见的临时目录不进入文件工具。Artifact 来源同样声明 `artifacts/`、`tool-output/` 两个根并引用已有读取目标。根只能匹配完整路径段，同一动作的来源对同一路径有重叠时拒绝装配。模型可见的路径范围从这些根生成，绑定也只在该步声明的根中匹配。材料的可见性和确切 `ResourceRef` 仍由资源模块核对。查找来源与编译请求均不读取文件。
 
 公共 `ModelToolBranch` 保留物理 `ToolBindingIdentity` 和调度属性，把列举具体来源的 `variant` 改为受格式约束的类型化分支键，由对应操作校验已装配的合法值。直接工具沿用一个默认键。文件操作在现有原请求记录中封存分支键、当步路径根映射与物理绑定，实时凭据及 Python 函数只由当前进程持有。跨进程恢复必须找到契约版本匹配的来源。解释相同参数的语义变化须改变分支版本，即使对模型的 JSON Schema 相同。来源键描述“怎样把这次模型调用编译成后端请求”，不能替代物理绑定，也不能授权具体文件。内部协议在该切片一次替换，沿用原版本回放旧轨迹，不迁移旧数据。
 

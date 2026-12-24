@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Literal, Protocol
 
-from personal_agent.application.conversation.budget import deadline_elapsed
+from personal_agent.application.conversation.execution_time import deadline_elapsed
 from personal_agent.application.conversation.deferred_results import DeferredTurnState
 from personal_agent.application.conversation.errors import (
     ConversationOperationConflict,
@@ -65,14 +65,14 @@ class PlanModeStore(Protocol):
 
 class SessionInputs(Protocol):
     def inject_context(self, principal: AuthenticatedPrincipal, session_id: SessionId,
-                       fact: InjectedContext, *, goal_session_exists: bool = False) -> ContextDelivery: ...
+                       fact: InjectedContext) -> ContextDelivery: ...
 
     def has_pending_team_message(self, turn_id: TurnId) -> bool: ...
 
     def pending_context(self, trace: InteractionTrace) -> tuple[InjectedContext, ...]: ...
 
     def submit_session_input(self, principal: AuthenticatedPrincipal, session_id: SessionId, item: SessionInput,
-                             *, binding: AgentPreset, goal_session_exists: bool = False) -> SessionInputReceipt: ...
+                             *, binding: AgentPreset) -> SessionInputReceipt: ...
 
     def withdraw_session_input(self, principal: AuthenticatedPrincipal, session_id: SessionId,
                                request_id: str) -> SessionInputReceipt: ...

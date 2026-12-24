@@ -17,7 +17,7 @@ export type SandboxModeView = {
   maximum: SandboxMode;
 };
 
-const sandboxPath = (sessionId: string) => `/api/conversation/sessions/${encodeURIComponent(sessionId)}/sandbox-mode`;
+const sandboxPath = (sessionId: string) => `/api/sessions/${encodeURIComponent(sessionId)}/sandbox-mode`;
 
 export async function fetchSessionSandboxMode(sessionId: string, signal: AbortSignal): Promise<SandboxModeView | null> {
   try {

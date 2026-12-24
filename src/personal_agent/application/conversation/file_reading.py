@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import Field
 
 from personal_agent.application.artifacts.models import (
     ArtifactTextSnapshot,
@@ -14,12 +14,10 @@ from personal_agent.kernel.prompt_registry import PromptCatalog
 from personal_agent.kernel.prompts import DEFAULT_PROMPTS
 
 from .observation_bounds import MAX_OBSERVATION_PAYLOAD_CHARS, serialized_length
-from .source_reading import ReturnedSourceLine, SourceReadWindow
+from .source_reading import FilePathArguments, ReturnedSourceLine, SourceReadWindow
 
 
-class ReadFileArguments(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
-    file_path: str = Field(min_length=1, max_length=256, description="使用工具回执或材料提供的完整文件路径。")
+class ReadFileArguments(FilePathArguments):
     start_line: int = Field(
         default=1, ge=1, description="正文起始行，1 起计，与搜索返回的 line 相同。"
     )

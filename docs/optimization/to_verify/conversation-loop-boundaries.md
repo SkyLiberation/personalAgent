@@ -41,7 +41,7 @@ DeepSeek Harness 的冷恢复会给中断尾部补结尾与缺失工具结果。
 | **Turn** | `turn_id`、会话内序号、本次用户原话、附件、前驱的 `turn_id` 和已提交修订、执行绑定、已有状态和结果 | Conversation 驱动原决策、授权、执行、核验和交付。前驱修订冻结当时接受的事实，后续读取不因旧轮次更新而改写前史。 |
 | **Step** | `(turn_id, step_no)`、逻辑主模型调用及原件引用 | 主循环在派发前登记。逻辑调用用 `invocation_id`，传输尝试用 `attempt_id`。工具请求和回执沿原动作身份配对。 |
 
-Web、CLI 和飞书进入同一个 Conversation 提交用例。认证后，Journal 按主体和 Session 读取最近提交的轮次。首次提交在一个 SQLite 事务中登记带会话身份和幂等键的首轮及其初始修订。续聊在事务中分配下一序号并冻结前驱修订。会话锁约束同一 Session 的运行和恢复。SQLite 存放于单主机持久卷，模型调用、外部执行和等待确认都在数据库事务外。登记成功后才派发模型。[Runtime 装配](../../../src/personal_agent/orchestration/runtime.py) · [提交用例](../../../src/personal_agent/application/conversation/service.py) · [SQLite Journal](../../../src/personal_agent/infra/storage/sqlite_conversation_journal.py)
+Web、CLI 和飞书进入同一个 Conversation 提交用例。认证后，Journal 按主体和 Session 读取最近提交的轮次。首次提交在一个会话事务中登记带会话身份和幂等键的首轮及其初始修订。续聊在事务中分配下一序号并冻结前驱修订。会话锁约束同一 Session 的运行和恢复。JSONL 日志存放于单主机持久卷，模型调用、外部执行和等待确认都在追加事务外。登记成功后才派发模型。[Runtime 装配](../../../src/personal_agent/orchestration/runtime.py) · [提交用例](../../../src/personal_agent/application/conversation/service.py) · [会话日志](../../../src/personal_agent/plugins/core/session_data/persisted/persistence.py)
 
 历史消费者按已提交顺序恢复原话、答复和适用的原生交互。SQLite 每轮保存本轮原话和前驱的已交付答复投影，各修订保存 typed 事实及原件引用。投影同前驱修订绑定，每一轮只保存一次。原始模型请求和响应仍按调用保存为文件。现有任务选择、可见性、工具配对及压缩决定最终入模范围。[主循环上下文](../../context/agent-loop.md#1-目标与输入责任)
 

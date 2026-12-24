@@ -1,4 +1,4 @@
-# ADR 0100　子会话按并发名额接纳，按实际用量共享预算
+# ADR 0100　子会话按并发名额接纳，父子独立计量
 
 2026-12-18 接受设计。调整 [ADR 0064](0064-continuable-agents-and-background-results.md) 的委派接纳与 [ADR 0088](0088-budget-plugin.md) 的 B4。直接替换内部配置、日志和交回协议，不迁移旧数据。
 
@@ -15,10 +15,11 @@
 MS-15 依据用户指定的 DSH [默认值](https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/subagent/subagent/src/index.ts#L201) 将 [DeferredWorkConfig](../../src/personal_agent/kernel/config_models.py) 的并发子会话默认值从 2 调至 8。MS-14 的运行计划和原默认值均为 2，单改评测无法改变产品默认值。现有接纳检查和本地执行池共用该字段，显式部署值仍优先。后台作业、授权、截止和可选的累计激活预算独立。更多同时在途的请求可能提高资源峰值，部署可显式调低。用历史委派回放核对第三个成员在默认和显式限制下的接纳差异，按[单题复测](../../evals/MS-Eval/README.md#默认子会话并发复测)核对实际用量与交付。显式限额失效或突破名额时撤回默认值调整。
 
 - C1　Web 经 Agent 工厂打开子驱动时核对有效激活。保留原父任务、会话、租约、路径唯一写者、并发、截止、取消和嵌套委派限制。Journal 写事务接纳名额，接收终态回执时原子释放并去重。保留作业占位和迟到结果规则。删除固定配额、成员轮数配置及跨 PostgreSQL 回传计数的独立结算路径。四个评测宿主同步移除配置。
-- C2　根预设选择是否限制整树累计 token、步骤和激活次数。子预设仍管理自身工具权限和工具次数。复用 [资源策略](../../src/personal_agent/application/conversation/resource_policy.py) 和 [会话事务](0099-session-services.md)，按原轮冻结的规则检查。Journal 按父轮、子会话及激活 ID 读取同一快照内已提交用量，活跃子轮直接读取，交回时固化该次用量。当前轮只计一次。未启动或外部执行没有本地模型消耗，外部调用仍计激活且受提供方授权约束。没有整树额度时跳过跨轮用量读取。Bash 独立授权和结果轮余额仍生效。
+- C2　2026-12-24 更新。DSH `9e7a0955611d0ce6ad198b8b750cbb90ee1d120b` 在 [子 Agent 装配](../../evals/agents/deepseek-harness/packages/subagent/subagent/src/child-agent.ts) 继承模型参数和委派深度，[Bash 执行器](../../evals/agents/deepseek-harness/packages/shell/bash-local/src/index.ts) 按调用计算超时。在这两条路径没有父子合并扣减。按本次需求撤销整树累计规则。每个会话按自身授权历史计算 Bash 秒数。启用 [预算插件](../../src/personal_agent/plugins/interaction/budget.py) 的运行只计本轮模型步数和 token。原任务的后台结果轮继续使用该任务剩余额度。父轮仍负责并发名额、激活次数、截止时间及写入授权。交回通知决定名额释放，不再抄录子轮用量。
+- 反例与验收见 [ADR 0118](0118-session-transactions.md)。同一配置允许并行会话的合计消耗增加。宿主与评测器仍可独立控制总时长，取消父子合计不放宽权限。以下较早的整树测量仅作历史记录。
 - C3　策略在步骤和物理发送前核对余额，token 用完后拒绝工具派发。已放行的并发请求可能越过阈值，执行期间不抢占。既不为成员预切固定份额，也不保证父级一定有剩余步骤。只删除配置会让运行中的兄弟会话互相看不到消耗，仅在完成时记账也会漏放。采用事务内按需读取，代价随活跃成员增长。模型继续自主决定委派、行动和交付，不更改提示、评分器或完成条件。
 
-MS-17 按用户要求对齐 DSH 的[默认输出行为](https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/llm/llm-pi-ai/src/adapter.ts#L398)。MS-15 的 personalAgent 全部 275 个请求都显式限制输出 32,768 token。普通决策没有适用的单次限制时，资源策略返回空值。发送层不从容量档案补写上限。保留已冻结的共享余额、子激活和结果轮中有限余额的原收紧规则。授权与发送沿用同一有效值，累计计量和截止独立。
+MS-17 按用户要求对齐 DSH 的[默认输出行为](https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/llm/llm-pi-ai/src/adapter.ts#L398)。MS-15 的 personalAgent 全部 275 个请求都显式限制输出 32,768 token。普通决策没有适用的单次限制时，资源策略返回空值。发送层不从容量档案补写上限。子激活和结果轮各按适用的有限余额收紧。授权与发送沿用同一有效值，累计计量和截止独立。
 
 模型服务可能选择更大或更小的输出。容量预留继续用于本地窗口检查，不能保证服务端实际输出不超预留。按[单题规格](../../evals/MS-Eval/README.md#dsh-原生单次输出复测)检查实发参数、主子请求、用量和交付。若显式限制或窗口检查失效则撤回。
 

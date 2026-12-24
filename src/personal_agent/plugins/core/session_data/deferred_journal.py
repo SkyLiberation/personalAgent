@@ -6,13 +6,11 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
-from personal_agent.application.conversation.analysis_tasks import delegated_trace
 from personal_agent.application.conversation.deferred_results import (
     DeferredBudgetLimits,
     DeferredDelivery,
     DeferredReservation,
     DeferredTurnState,
-    DeferredUsage,
     DeferredWait,
     DeferredWaiting,
     can_finish_with_jobs,
@@ -29,7 +27,6 @@ from personal_agent.application.conversation.models import (
     DelegatedTurnSource,
     InteractionTrace,
 )
-from personal_agent.application.conversation.session_inbox import submitted_turn_id
 from personal_agent.kernel.contracts.background import (
     CompletionNotice,
     DeferredWorkRef,
@@ -38,6 +35,8 @@ from personal_agent.kernel.contracts.background import (
 from personal_agent.kernel.contracts.scope import ExecutionScope, TurnId
 
 from .records import PluginRecord
+from personal_agent.kernel.contracts.derivation import canonical_digest
+
 from .journal import TurnJournal, validate_trace_change
 
 
@@ -46,7 +45,6 @@ class DeferredTurnTransaction:
     trace: InteractionTrace | None
     state: DeferredTurnState
     expected_revision: int | None = None
-    read_turn: Callable[[TurnId], InteractionTrace | None] | None = None
     workspace_writer: Callable[[str], str | None] | None = None
     origin: InteractionTrace | None = None
     result_turn_open: Callable[[TurnId], bool] | None = None
@@ -132,15 +130,10 @@ class DeferredTurnTransaction:
         reserved = next((item for item in reservations if item.parent == notice.parent and item.work == notice.work), None)
         if reserved is None:
             raise ConversationOperationNotFound("后台结果缺少原任务登记")
-        if not notice.holds_capacity and reserved.actual is None:
-            actual = self._work_usage(reserved)
-            reservations = tuple(item.model_copy(update={"actual": actual}) if item is reserved else item
-                                 for item in reservations)
         late = (notice.parent in self.state.closed_parents or
                 (source.final_message is not None and (notice.work.kind != "job"
                   or source.final_message.disposition != "answer")))
         self.state = self.state.model_copy(update={
-            "reservations": reservations,
             "deliveries": (*self.state.deliveries, DeferredDelivery(notice=notice, late=late)),
         })
         return True
@@ -181,36 +174,7 @@ class DeferredTurnTransaction:
         return tuple(DelegatedTurnSource(parent=parent, child_session_id=item.child_ref, activation_id=item.work.id)
                      for item in self.state.reservations
                      if item.parent == parent and item.work.kind == "activation" and item.child_ref is not None
-                     and (not active_only or item.actual is None))
-
-    def _work_usage(self, item: DeferredReservation) -> DeferredUsage:
-        if item.actual is not None:
-            return item.actual
-        if item.child_ref is None:
-            return DeferredUsage()
-        if self.read_turn is None:
-            raise ConversationOperationConflict("当前事务无法读取子会话")
-        source = DelegatedTurnSource(parent=item.parent, child_session_id=item.child_ref, activation_id=item.work.id)
-        child = delegated_trace(source, self.read_turn)
-        if child is None:  # External activation or a local worker that never started.
-            return DeferredUsage()
-        return DeferredUsage(tokens=child.usage.total_tokens, steps=child.usage.model_turns)
-
-    def tree_usage(self, parent: ParentTaskBinding, *, exclude: TurnId | None = None) -> DeferredUsage:
-        """Charge committed turns once. The caller supplies its own in-progress usage."""
-        root = self.require_turn(parent)
-        tokens = steps = 0
-        if root.turn_id != exclude:
-            tokens, steps = root.usage.total_tokens, root.usage.model_turns
-        for item in self.state.reservations:
-            if item.parent != parent or item.child_ref is None:
-                continue
-            if exclude is not None and submitted_turn_id(parent.principal, item.child_ref, item.work.id) == exclude:
-                continue
-            usage = self._work_usage(item)
-            tokens += usage.tokens
-            steps += usage.steps
-        return DeferredUsage(tokens=tokens, steps=steps)
+                     and (not active_only or self.state.holds_capacity(item)))
 
     def close_after_workspace_rejection(self) -> None:
         if self.trace is None or self.origin is not None or self.state == DeferredTurnState():
@@ -476,24 +440,24 @@ class DeferredConversationJournal:
 
     def reserve_work(
         self, parent: ParentTaskBinding, *, work: DeferredWorkRef, limits: DeferredBudgetLimits,
-        admit: Callable[[DeferredUsage, DeferredTurnState, DeferredBudgetLimits, DeferredReservation], bool],
+        admit: Callable[[DeferredTurnState, DeferredBudgetLimits, DeferredReservation], bool],
         child_ref: str | None = None, output_paths: tuple[str, ...] = (), record: PluginRecord | None = None,
     ) -> bool:
         candidate = DeferredReservation(parent=parent, work=work,
                                         child_ref=child_ref, output_paths=output_paths)
-        with self._store.turn(parent.turn_id, write=True) as turn:
+        guards = tuple(canonical_digest(("output", path)) for path in output_paths)
+        with self._store.turn(parent.turn_id, write=True, guards=guards) as turn:
             trace = turn.require_turn(parent)
             state = turn.state
             if trace.final_message is not None or parent in state.closed_parents:
                 return False
             existing = next((item for item in state.reservations if item.work == work), None)
             if existing is not None:
-                if existing.model_copy(update={"actual": None}) != candidate:
+                if existing != candidate:
                     raise ConversationOperationConflict("后台工作预留标识已绑定其他输入")
                 return True
             limits = state.limits or limits
-            usage = turn.tree_usage(parent) if limits.metered else DeferredUsage()
-            if (not admit(usage, state, limits, candidate)
+            if (not admit(state, limits, candidate)
                     or any(state.writer_for(path) not in (None, child_ref) for path in output_paths)
                     or (turn.workspace_writer is not None and any(
                         turn.workspace_writer(path) not in (None, child_ref) for path in output_paths))):
@@ -502,14 +466,6 @@ class DeferredConversationJournal:
                 turn.records += (record,)
             turn.state = state.model_copy(update={"limits": limits, "reservations": (*state.reservations, candidate)})
             return True
-
-    def shared_budget(self, parent: ParentTaskBinding, *, exclude: TurnId) -> tuple[DeferredBudgetLimits | None, DeferredUsage]:
-        with self._store.turn(parent.turn_id) as turn:
-            turn.require_turn(parent)
-            limits = turn.state.limits
-            if limits is None or not limits.metered:
-                return limits, DeferredUsage()
-            return limits, turn.tree_usage(parent, exclude=exclude)
 
     def budget_limits(self, parent: ParentTaskBinding) -> DeferredBudgetLimits | None:
         with self._store.turn(parent.turn_id) as turn:

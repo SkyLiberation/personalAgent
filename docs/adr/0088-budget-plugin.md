@@ -10,16 +10,34 @@
 
 | 需求 | 触发与不变量 | 落点与验收 |
 | --- | --- | --- |
-| B1 | 主预设与具名子预设独立选择策略，继承成员沿用父预设。重复、无效或超部署上限的配置阻止启动。 | 组合根注入唯一的 `ResourcePolicy`。默认使用 [ExecutionResources](../../src/personal_agent/application/conversation/execution_resources.py)，显式选择的 [BudgetPlugin](../../src/personal_agent/application/conversation/budget_plugin.py) 按根预设限制整树累计 token、模型步数和委派总数，按当前预设限制工具次数。 |
+| B1 | 主预设与具名子预设独立选择策略，继承成员沿用父预设。重复、无效或超部署上限的配置阻止启动。 | 组合根注入唯一的 `ResourcePolicy`。默认使用 [ExecutionResources](../../src/personal_agent/application/conversation/execution_resources.py)，显式选择的 [BudgetPlugin](../../src/personal_agent/plugins/interaction/budget.py) 按运行限制累计 token、模型步数和工具次数，委派总数归发起方。 |
 | B2 | 新决策和实际发送前核对额度。优先恢复已付费原件和待提交答复。 | 资源策略决定何时停止、输出上限和发送资格。没有累计上限时，长任务仍可能持续消耗资源。 |
 | B3 | 工具审批和执行前按顺序分配余额，拒绝项不派发。保留原计量点、并发和逐项反馈。 | 工具侧只执行策略返回的拒绝与分配。已执行、未知、恢复及工作区受理共用已提交用量的计数操作。授权、未决副作用和执行秒数按原执行契约核对。 |
-| B4 | 子激活和后台作业受原轮冻结的共享规则约束。 | [ADR 0100](0100-child-activation.md) 取代固定预留。Journal 维护名额，按整树实际用量检查累计 token 与步骤。 |
+| B4 | 子激活和后台作业遵守父任务的名额和截止时间。 | [ADR 0100](0100-child-activation.md) 取代固定预留。Journal 维护名额，各运行按自己的预设检查累计 token 与步骤。 |
 
 ## 取舍与防护
 
-本地 DeepSeek Harness `5cbf6b8d614020bb10f4c1343b0f26c61a40767f` 的 [步骤驱动](../../evals/agents/deepseek-harness/packages/core/agent-loop/src/agent.ts#L298)分发 `agent/pre-step` 并消费拒绝。[工具流水线](../../evals/agents/deepseek-harness/packages/core/tools/src/pipeline.ts#L314)在派发前消费 `tools/pre-execute`，允许后仍检查执行约束。[MS-Eval 扩展](../../evals/MS-Eval/roles.mjs#L29)利用会话事件与这两个边界限制步数和 token，属于本地评测配置。采用同步拦截和按预设装配。这里跨请求恢复和多工作者共享用量，进程内监听计数会漏掉重启前的消耗。继续由 Journal 保存事实，无插件私有计数、第二事件总线或重复授权入口。
+2026-12-23 复核 DeepSeek Harness `9e7a0955611d0ce6ad198b8b750cbb90ee1d120b`。[MS-Eval 预设](../../evals/MS-Eval/presets.py)装配 [tool-bash](../../evals/agents/deepseek-harness/packages/shell/tool-bash/src/index.ts#L351) 和 [bash-sandbox](../../evals/agents/deepseek-harness/packages/shell/bash-sandbox/src/index.ts#L89)。前者解析命令，后者通过 `ctx.sandbox.confine` 隔离进程，继承 [bash-local](../../evals/agents/deepseek-harness/packages/shell/bash-local/src/index.ts#L127) 的超时与输出字节上限。此链路没有累计模型 token 限额。[步骤驱动](../../evals/agents/deepseek-harness/packages/core/agent-loop/src/agent.ts#L299)和[工具流水线](../../evals/agents/deepseek-harness/packages/core/tools/src/pipeline.ts#L315)可独立消费插件的拦截决定，例如 [BrowseComp-Plus 的评测扩展](../../evals/BrowseComp-Plus/harness-budget.mjs#L35)。MS-Eval 的 DSH 预设没有加载该扩展。
+
+采用相同的职责分工。按预设装配同步策略，沿用 Journal 的已提交用量和原父轮绑定，支持跨请求恢复和多工作者共享。没有额外的进程内计数、事件总线或授权入口。
 
 只接入可选守卫会把额度耗尽混为暂时阻塞，也漏掉物理重试。只注入原具体服务会保留调用方的算式。采用有返回值的策略端口，额外成本为预设服务契约和后台按原绑定解析一次策略。策略随容器释放，子激活不改写共享实例。拒绝只产生限制或执行反馈，不能产生成功交付。原始用量、工具回执、权限、任务语义和答复由原责任方持有。此项不主张模型质量或成本收益。
+
+## B5　Bash 授权与模型累计额度分离
+
+2026-12-22 的 MS-Eval `canvas-grade-equity-excel-word-gcal` 使用 `1b38372e` 加工作树改动，归档在 `.tmp/ms-pa-early11-1222/remaining/canvas-grade-equity-excel-word-gcal/`。运行计划未装 `budget`，Linux 宿主仍把 800 万 token 写入 Bash 授权。首次委派时，默认策略将其冻结为共享上限。主轮和 6 个子轮共用 8,175,515 token，主轮在新增发送前被拒绝。原题 0 分，另有 4 个子轮因 SQLite 写锁失败。本决定只解决错误限额。
+
+- **B5.1**　[会话执行约束](../../src/personal_agent/application/conversation/execution_resources.py)执行截止、并发、授权、未决回执和父轮已冻结的限制。当前预设未选择预算插件时仍记录用量，不额外限制累计 token。后台结果轮沿用原任务剩余额度。显式启用时，由[预算插件](../../src/personal_agent/plugins/interaction/budget.py)提供上限。子预设的计量独立于父轮。
+- **B5.2**　[Bash 部署与授权](../../src/personal_agent/application/bash_execution/models.py)仅绑定工作区和进程约束。删除 token 字段及其跨轮累计读取，保留[执行秒数与未结算检查](../../src/personal_agent/application/conversation/execution_time.py)。授权摘要随新契约重算，旧部署拒绝加载。恢复仍须核对原授权和截止时间。
+- **B5.3**　移除 Linux 宿主、Toolathlon、Marathon 与 LongDS 的沙箱 token 参数。LongDS 的整题阈值归评测器，在封存的恢复输入中与已用量一起保存。修改阈值的恢复请求应拒绝。MS-Eval 的 `--no-budget` 保留 1,800 秒观察窗，当时显式启用插件的整树上限已由 ADR 0100 更新。
+
+整体复核发现，仅修改 MS-Eval 会保留其他宿主的第二套限额。将配置、策略和装配集中在预算插件，保留 `ResourcePolicy` 端口，删除独立累计路径和过期导入。单次模型容量检查、工具权限、执行时间与外层评测停止条件仍分别生效。关闭插件后可能增加模型费用。
+
+**验收计划。** 用原题的完整会话记录离线回放一次，按新部署契约重新绑定沙箱，保留原用量和实际执行记录。未装插件时应允许超过旧上限后继续，启用插件时同一用量应阻止新增执行。核对主子和结果轮、授权变更拒绝、过期拒绝、旧字段拒绝与执行秒数。两种预设各做一次同题正式宿主预检，不发模型请求。检查迁移调用方、层级、导入和文档。若仍有隐式额度、显式限制失效或授权放宽，撤回受影响的变更。此验证不重评原题。
+
+**验证结果。** 2026-12-23 在 `.tmp/bash-budget-20261223/` 执行 B5。两次 `evals.MS-Eval.run --preflight-only` 均通过，两份实际沙箱部署均无 token 字段。用 `replay.py` 在只读挂载的历史归档副本上重算授权摘要与共享限制。按两份宿主设置回放原题 7 个会话，累计 8,175,515 token 时，无插件允许 7/7 次新增发送，后台结果轮无 token 上限。启用插件拒绝 7/7 次，结果轮无可用额度。执行记录累计 113.247 秒。旧字段、授权缺失、网络权限变更及截止到期均被拒绝。回放只检查准入，没有实际发送请求。
+
+Toolathlon 的原生 Bash 部署可序列化并重新加载。本机缺少配对入口的 `preflight` 夹具，未运行整套对照。LongDS 检查点只核对代码与类型契约，未运行跨轮恢复。原题成绩保持不变。
 
 ## 验收与撤回
 
@@ -40,7 +58,7 @@
 
 ### 历史对照（取消默认预算前）
 
-首轮按当时的必装契约实现 B1 至 B4。以本地源码快照为准，生产 Python 改动 29 个文件，增加 528 行、删除 471 行，净增 57 行。新增成本集中在策略端口、配置校验和原子预留回调。旧 `ConversationBudget` 的引用由 10 个文件降至 0。用 `rg -l BudgetPlugin src` 仅命中[内置装配](../../src/personal_agent/plugins/catalog.py)和[插件实现](../../src/personal_agent/application/conversation/budget_plugin.py)。[层级检查](../../scripts/check_layers.py)限制驱动和消费方对实现的直接依赖。
+首轮按当时的必装契约实现 B1 至 B4。以本地源码快照为准，生产 Python 改动 29 个文件，增加 528 行、删除 471 行，净增 57 行。新增成本集中在策略端口、配置校验和原子预留回调。旧 `ConversationBudget` 的引用由 10 个文件降至 0。用 `rg -l BudgetPlugin src` 仅命中[内置装配](../../src/personal_agent/plugins/catalog.py)和[插件实现](../../src/personal_agent/plugins/interaction/budget.py)。[层级检查](../../scripts/check_layers.py)限制驱动和消费方对实现的直接依赖。
 
 | 验收项 | 结果 |
 | --- | --- |

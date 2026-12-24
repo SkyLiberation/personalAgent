@@ -14,7 +14,7 @@ import httpx
 
 from dotenv import dotenv_values
 
-from evals.conversation_http import EvalTurnRequest, UNVERIFIED_FLOW, submit_turn
+from evals.conversation_http import EvalSession, EvalTurnRequest, UNVERIFIED_FLOW, submit_turn
 from personal_agent.adapters.web.auth import WEB_OWNER_PRINCIPAL
 from evals.Toolathlon import case_tools, runner
 from evals.Toolathlon.workspace_inputs import upload_gateway_attachments
@@ -134,9 +134,10 @@ def official(gateway, port, out, question, result, config, env, selection):
     return trace
 
 
-def personal(gateway, port, out, question, result, health, selection, *, session_id: str,
+def personal(gateway, port, out, question, result, health, selection, *, opening: EvalSession,
              sandbox: BashSandbox | None, web_allowed_domains: tuple[str, ...] | None = None,
              mcp_tool_loading: ToolLoading = "eager"):
+    session_id = opening.session_id
     config = preflight.gateway_config(port, gateway)
     mappings = selection.model_dump(mode="json")
     service_prefixes = sorted(health["connected_servers"], key=len, reverse=True)
@@ -160,7 +161,7 @@ def personal(gateway, port, out, question, result, health, selection, *, session
         if sandbox is not None:
             workspace = case_tools.bind_gateway_workspace(gateway, config.server_id)
             deployment = sandbox.deployment(WEB_OWNER_PRINCIPAL, session_id,
-                                            timeout_seconds=WALL_SECONDS, max_total_tokens=BUDGET.max_total_tokens,
+                                            timeout_seconds=WALL_SECONDS,
                                             workspace=workspace)
             deployment_path = out / "workspace-sandbox.json"
             write(deployment_path, deployment.model_dump(mode="json"))
@@ -179,6 +180,7 @@ def personal(gateway, port, out, question, result, health, selection, *, session
             with runner.product(out, env) as (base, process):
                 if not runner.wait_for_product(base, process, 120):
                     raise RuntimeError("PersonalAgent Web startup failed")
+                opening.create(base, api_key)
                 if deployment is not None:
                     tools = runner.request(base, "/api/tools", api_key=api_key)
                     registered = any(tool["name"] == EXECUTE_BASH for tool in tools)
@@ -193,7 +195,7 @@ def personal(gateway, port, out, question, result, health, selection, *, session
                 try:
                     body = EvalTurnRequest(
                         session_id=session_id, text=question,
-                        client_request_id=client_request_id, create_session=True, input_artifact_refs=refs,
+                        client_request_id=client_request_id, input_artifact_refs=refs,
                     )
                     response = submit_turn(base, body, timeout=WALL_SECONDS, api_key=api_key)
                     response.raise_for_status()
@@ -328,7 +330,8 @@ def run_arm(case, requirements: TaskToolRequirements, arm, out, config, env, *, 
     result = {"case": case.name, "arm": arm, "started_at": now(), "agent_started": False,
               "request_sha256": sha256(question.encode()).hexdigest(),
               "needed_local_tools": requirements.needed_local_tools}
-    session_id = "toolathlon-" + uuid4().hex
+    opening = EvalSession()
+    session_id = opening.session_id
     if arm == "personal":
         result["session_id"] = session_id
     phase = "preflight"
@@ -357,7 +360,7 @@ def run_arm(case, requirements: TaskToolRequirements, arm, out, config, env, *, 
             phase = "agent"
             trajectory = official(gateway, port, out, question, result, config, env, selection) if arm == "official" else None
             turn = personal(gateway, port, out, question, result, health, selection,
-                            session_id=session_id, sandbox=sandbox,
+                            opening=opening, sandbox=sandbox,
                             web_allowed_domains=web_allowed_domains, mcp_tool_loading=mcp_tool_loading) if arm == "personal" else {}
             phase = "artifact_export"
             live = gateway if "k8s" in requirements.needed_mcp_servers else None

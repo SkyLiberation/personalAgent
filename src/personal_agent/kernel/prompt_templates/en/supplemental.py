@@ -64,8 +64,8 @@ TRANSLATIONS = {
         template="Wait for team messages, completion notifications or user steering in this turn. Defaults to 30 seconds. Return immediately if input is pending. When timed_out is false the input is delivered at the next model step.",
     ),
     "conversation.team.peer_send": PromptTranslation(
-        "v2", "v2-en.1",
-        template="Message a teammate or the lead. A running recipient gets queued text at the next step. An idle child starts work and returns activation_ref. Only the lead can grant input_refs in a new activation or message a child with dedicated output paths.",
+        "v3", "v3-en.1",
+        template="Message a teammate or the lead. A running recipient gets queued text at the next step. An idle child starts work and returns activation_ref. Include exact task file paths when needed. Only the lead can message a child with dedicated output paths.",
     ),
     "conversation.team.peer_message": PromptTranslation(
         "v1", "v1-en.1",

@@ -16,7 +16,7 @@ SwarmBench Batch Download 的第 031 题要求按目录交付文件。两端下�
 
 以团队任务板为例。在参照版本 `da0d9842`，DeepSeek Harness 的工具插件按根会话的 Team 模式向成员开放创建、列出、读取、更新四个工具。成员按修订号认领就绪任务，任务依赖决定何时可认领，成员消息与启动由子 Agent 接口处理。[固定版本工具装配](https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/team/tool-agent-team/src/index.ts) · [任务板](https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/team/agent-team/src/task-board.ts)
 
-personalAgent 在本地委派和团队工具组启用时装配这四项操作。调用方的主体和根会话确定任务板范围，成员身份来自当前执行授权。`TeamBoard` 校验任务依赖、认领条件和修订号，SQLite 在事务内提交更新。父会话另行接收子任务回执。CooperBench 据此让两端各用自己的委派和协作机制修改共享代码，再按功能评分。任务板能登记“完成”，能否交出可运行代码要看逐功能测试。[模型工具](../../src/personal_agent/plugins/subagent/agent_team/tools.py) · [任务规则](../../src/personal_agent/application/team_board.py) · [事务存储](../../src/personal_agent/infra/storage/sqlite_team_tasks.py) · [CooperBench](../../evals/CooperBench/README.md)
+personalAgent 在本地委派和团队工具组启用时装配这四项操作。调用方的主体和根会话确定任务板范围，成员身份来自当前执行授权。`TeamTaskBoard` 校验任务依赖、认领条件和修订号，SQLite 在事务内提交更新。父会话另行接收子任务回执。CooperBench 据此让两端各用自己的委派和协作机制修改共享代码，再按功能评分。任务板能登记“完成”，能否交出可运行代码要看逐功能测试。[模型工具](../../src/personal_agent/plugins/team/tool_agent_team/tools.py) · [任务规则](../../src/personal_agent/plugins/team/agent_team/task_board.py) · [事务存储](../../src/personal_agent/plugins/team/agent_team/infra/sqlite_journal.py) · [CooperBench](../../evals/CooperBench/README.md)
 
 以上源码坐标按 personalAgent 的 `eaa7639b` 及 2026-12-09 工作树核对，其中包括未提交的团队实现。各次运行的实际版本、模型、工具和预算以报告为准。
 

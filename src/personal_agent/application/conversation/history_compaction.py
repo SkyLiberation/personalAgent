@@ -17,7 +17,7 @@ from personal_agent.kernel.contracts.scope import ExecutionScope
 from personal_agent.kernel.prompt_registry import PromptCatalog
 from personal_agent.kernel.prompts import DEFAULT_PROMPTS
 
-from personal_agent.plugins.core.session.surface import SessionSurface, SurfacePreview, step_nodes
+from personal_agent.plugins.core.session.surface import SessionSurface, step_nodes
 from personal_agent.plugins.core.session_store.surface import replay_surface
 
 from .analysis_tasks import task_traces
@@ -60,10 +60,11 @@ _DEFAULT_COMPACTION_HEADROOM = 65_536
 
 
 def history_pressure_limit(capacity: ModelCapacityCheck) -> int:
-    message_budget = capacity.context_window_tokens - capacity.output_reserve_tokens - capacity.protocol_reserve_tokens
-    # A small route must still leave enough room for the working context.
-    headroom = min(_DEFAULT_COMPACTION_HEADROOM, message_budget // 5)
-    return min(capacity.context_window_tokens * 4 // 5, message_budget - headroom)
+    message_budget = capacity.context_window_tokens - capacity.output_reserve_tokens
+    threshold = min(capacity.context_window_tokens * 4 // 5, message_budget - _DEFAULT_COMPACTION_HEADROOM)
+    if threshold <= 0 or message_budget * 16 // 100 >= threshold:
+        raise ModelCapacityRefused(capacity.operation, "capacity_profile_mismatch")
+    return threshold
 
 
 def history_input_pressure(capacity: ModelCapacityCheck, sources: Sequence[InteractionTrace]) -> int:
@@ -148,6 +149,20 @@ class HistoryCompactor:
         self.generate, self.record_usage = generate, record_usage
         self._prompts = prompts
 
+    def _prune_tool_results(self, current: LoopDecisionProjection) -> bool:
+        if self.pruner is None:
+            return False
+        owner = current.sources[-1]
+        revision = owner.revision + 1
+        edits = self.pruner.propose(current.tool_results, revision=revision)
+        if not edits:
+            return False
+        activation = HistoryActivation(
+            predecessor=current.history.activation_digest, revision=revision, pruning=edits,
+        )
+        self._activate(owner, current.sources, activation)
+        return True
+
     @hookimpl(trylast=True)
     def prepare_decision(self, event: RequestPreparation) -> LoopDecisionProjection:
         run_ref, build, refresh, measure = event.turn_id, event.build, event.refresh, event.measure
@@ -157,27 +172,18 @@ class HistoryCompactor:
             if capacity is None:
                 return current.with_capacity(None)
             pressure = history_input_pressure(capacity, current.sources)
-            if pressure >= history_pressure_limit(capacity) and attempt == 0:
-                eligible = self.pruner.candidates(current.sources) if self.pruner else frozenset()
-                if eligible:
-                    pruned = build(preview=SurfacePreview(prune_eligible=eligible))
-                    if pruned.candidate_prunes:
-                        reduced, reduced_refusal = self._measure_candidate(pruned, measure)
-                        if reduced is not None and reduced.estimated_input_tokens < capacity.estimated_input_tokens:
-                            owner = pruned.sources[-1]
-                            activation = HistoryActivation(predecessor=pruned.history.activation_digest,
-                                revision=owner.revision + 1, pruning=pruned.candidate_prunes)
-                            self._activate(owner, pruned.sources, activation)
-                            current = build()
-                            capacity, refusal = reduced, reduced_refusal
-                            pressure = history_input_pressure(capacity, current.sources)
+            if attempt == 0 and pressure >= history_pressure_limit(capacity) and self._prune_tool_results(current):
+                current = build()
+                capacity, refusal = self._measure_candidate(current, measure)
+                if capacity is None:
+                    return current.with_capacity(None)
+                pressure = history_input_pressure(capacity, current.sources)
             if (pressure >= history_pressure_limit(capacity)
                     and attempt < 2 and self.has_safe_prefix(run_ref)):
                 baseline = capacity.estimated_input_tokens
 
                 def verify_reduction(candidate: HistoryActivation) -> None:
-                    preview = SurfacePreview(candidate=candidate)
-                    reduced, _ = self._measure_candidate(build(preview=preview, refresh_inputs=True), measure)
+                    reduced, _ = self._measure_candidate(build(preview=candidate, refresh_inputs=True), measure)
                     if reduced is None or reduced.estimated_input_tokens >= baseline:
                         raise ValueError(self._prompts.render("conversation.history.summary_incomplete"))
 
@@ -209,21 +215,13 @@ class HistoryCompactor:
         current = build()
         if current.history.activation_digest != rejected_activation:
             return reduced(current)
-        eligible = self.pruner.candidates(current.sources) if self.pruner else frozenset()
-        if eligible:
-            pruned = build(preview=SurfacePreview(prune_eligible=eligible))
-            if pruned.candidate_prunes and reduced(pruned) is not None:
-                owner = pruned.sources[-1]
-                activation = HistoryActivation(predecessor=pruned.history.activation_digest,
-                    revision=owner.revision + 1, pruning=pruned.candidate_prunes)
-                self._activate(owner, pruned.sources, activation)
-                return reduced(build())
+        if self._prune_tool_results(current):
+            current = build()
         if not self.has_safe_prefix(run_ref):
-            return None
+            return reduced(current)
 
         def verify_reduction(activation: HistoryActivation) -> None:
-            preview = SurfacePreview(candidate=activation)
-            if reduced(build(preview=preview, refresh_inputs=True)) is None:
+            if reduced(build(preview=activation, refresh_inputs=True)) is None:
                 raise ValueError(self._prompts.render("conversation.history.summary_incomplete"))
 
         self.compact(run_ref, verify_reduction=verify_reduction)

@@ -9,12 +9,11 @@ from pathlib import Path
 import shutil
 import subprocess
 from time import monotonic, sleep
-from uuid import uuid4
 
 import httpx
 from pydantic import BaseModel
 
-from evals.conversation_http import EvalTurnRequest, product, submit_input, submit_turn, turn_path, wait_for_product
+from evals.conversation_http import EvalSession, EvalTurnRequest, product, submit_input, submit_turn, turn_path, wait_for_product
 from evals.run_deepseek_harness import CHECKOUT, sha256
 from evals.Toolathlon.runner import container, postgres_url, product_environment
 from personal_agent.adapters.web.auth import WEB_OWNER_PRINCIPAL
@@ -39,7 +38,8 @@ class Terminal(BaseModel):
 
 def personal_agent(episode: BrowserEpisode, endpoint: str, model_env: Path, postgres_image: str) -> Terminal:
     output = episode.directory
-    session = f"dynarev-{uuid4().hex}"
+    opening = EvalSession()
+    session = opening.session_id
     turn_id = submitted_turn_id(WEB_OWNER_PRINCIPAL, session, episode.task.instance_id)
     server = {
         "server_id": "dynarev", "transport": "http", "endpoint": endpoint, "timeout_seconds": 150,
@@ -89,9 +89,10 @@ def personal_agent(episode: BrowserEpisode, endpoint: str, model_env: Path, post
                         == (turn_id, session, revision.revision_id), "status": response.status_code,
                         "turn_id": ack.target_turn_id}
 
+            opening.create(base, auth)
             episode.send = send
             request = EvalTurnRequest(session_id=session, text=episode.task.i0,
-                                              client_request_id=episode.task.instance_id, create_session=True)
+                                              client_request_id=episode.task.instance_id)
             write_json(output / "initial-request.json", request.model_dump(mode="json"))
             return personal_terminal(base, request, auth, output)
 

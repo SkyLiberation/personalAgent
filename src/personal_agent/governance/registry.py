@@ -169,7 +169,7 @@ class ToolExecutor:
             ToolGatewayContext(
                 execution_scope=call.scope, execution_mode="direct",
                 tool_call_id=call.call_id, origin=call.origin, source_platform=call.source_platform,
-                allowed_resource_refs=allowed_resource_refs, accepted_request_digest=accepted_request_digest,
+                deadline=call.deadline, allowed_resource_refs=allowed_resource_refs, accepted_request_digest=accepted_request_digest,
             ), approval=approval,
         )
         return InteractionToolResult(result, definition.result_contract)

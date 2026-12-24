@@ -14,7 +14,7 @@ from dotenv import dotenv_values
 import httpx
 from pydantic import BaseModel, Field
 
-from evals.conversation_http import EvalTurnRequest, submit_turn, turn_path, wait_for_product
+from evals.conversation_http import EvalSession, EvalTurnRequest, submit_turn, turn_path, wait_for_product
 from evals.deepseek_runtime import native_runtime, write_profile
 from evals.deepseek_usage import read_harness_usage
 from evals.longDS.retrieval_capture_audit import SdkResponseObservation
@@ -59,7 +59,8 @@ def personal(
     user_skill_home: Path | None = None,
     project_skill_root: Path | None = None,
 ):
-    session_id = f"marathon-{uuid4().hex}"
+    opening = EvalSession()
+    session_id = opening.session_id
     runtime = tool_runtime(image)
     mounts = []
     if user_skill_home:
@@ -117,10 +118,11 @@ def personal(
             )
         with linux_product(
             output, env, session_id, image=runtime, volume=volume, root=workspace, readonly=tuple(mounts),
-            timeout=TURN_TIMEOUT, task_timeout=212 * TURN_TIMEOUT, task_tokens=TASK_TOKENS,
+            timeout=TURN_TIMEOUT, task_timeout=212 * TURN_TIMEOUT,
         ) as (base, process, sandbox):
             if not wait_for_product(base, process, 60):
                 raise RuntimeError("Conversation Web failed readiness; see web.log")
+            opening.create(base, auth)
             seen: set[Path] = set()
             sent: set[Path] = set()
             summaries: set[str] = set()
@@ -170,7 +172,6 @@ def personal_turn(
         session_id=session,
         text=prompt,
         client_request_id=f"marathon-{number}",
-        create_session=number == 1,
     )
     write_record(prefix.with_suffix(".request.json"), request.model_dump(mode="json"))
     with prefix.with_suffix(".observation.jsonl").open("w", encoding="utf-8") as log:

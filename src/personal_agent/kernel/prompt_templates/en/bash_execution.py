@@ -12,22 +12,22 @@ TRANSLATIONS = {
         "The result includes stdout, stderr, and exit status. Each command runs independently.",
     ),
     "bash_execution.shared_workspace": PromptTranslation(
-        "v4", "v4-en.1",
+        "v5", "v5-en.1",
         "Run Bash in a native Linux sandbox. The default working directory is {workspace_root}. "
-        "User-uploaded attachments are read-only under {inputs_root}/attachments/. "
+        "Read task files at {inputs_root}/ followed by the exact relative file_path. Attachments are also under {inputs_root}/attachments/. "
         "/tmp is isolated between calls. The result includes stdout, stderr, and exit status.",
     ),
     "bash_execution.task_workspace": PromptTranslation(
-        "v4", "v4-en.1",
+        "v5", "v5-en.1",
         "Run Bash in a native Linux sandbox. The default directory is read-only /workspace, "
-        "with user attachments under attachments/. Existing task files in {temp_dir} can be read by later "
+        "with user attachments under attachments/. Read task files at /workspace/ followed by the exact relative file_path. Existing task files in {temp_dir} can be read by later "
         "commands and turns in the same authorized analysis task. Each command starts a fresh "
         "Bash process. The result includes stdout, stderr, and exit status.",
     ),
     "bash_execution.persistent_bash": PromptTranslation(
-        "v2", "v2-en.1",
+        "v3", "v3-en.1",
         "Run commands in the persistent Bash sandbox for this authorized task. The initial directory /workspace "
-        "is read-only, with attachments under attachments/. The working directory, shell state, and background "
+        "is read-only, with attachments under attachments/. Read task files at /workspace/ followed by the exact relative file_path. The working directory, shell state, and background "
         "processes are shared across commands and user turns. Task files are in {temp_dir}. A command timeout, mode "
         "change, or shell exit ends the shell and its background processes. The result includes stdout, stderr, and exit status.",
     ),

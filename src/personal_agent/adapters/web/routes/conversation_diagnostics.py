@@ -63,7 +63,7 @@ def register_conversation_diagnostics(app: FastAPI, *, diagnostics: Conversation
                 raise HTTPException(status_code=409, detail=str(exc)) from exc
         return Response(raw, media_type="application/json", headers={"Cache-Control": "no-store"})
 
-    @app.get("/api/conversation/sessions/{session_id}/metrics", response_model=SessionMetricsView)
+    @app.get("/api/sessions/{session_id}/metrics", response_model=SessionMetricsView)
     def session_metrics(session_id: SessionId, request: Request) -> SessionMetricsView:
         if request.query_params:
             raise HTTPException(status_code=422, detail="会话指标覆盖整段会话。")

@@ -60,7 +60,7 @@ class BashSandbox:
 
     def deployment(
         self, principal: AuthenticatedPrincipal, session_id: str, *,
-        timeout_seconds: int, max_total_tokens: int,
+        timeout_seconds: int,
         workspace: WorkspaceDirectoryBinding | None = None,
     ) -> WorkspaceDeployment:
         binding = WorkspaceBinding(
@@ -76,7 +76,6 @@ class BashSandbox:
             bash=BashExecutionSettings(
                 binding_id=binding.id,
                 turn_timeout_seconds=timeout_seconds,
-                max_total_tokens=max_total_tokens,
                 max_execution_seconds=timeout_seconds,
             ),
         )

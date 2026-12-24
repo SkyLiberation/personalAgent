@@ -35,7 +35,7 @@ type SessionModelUpdate = {
   selection: ModelSelection;
 };
 
-const modelPath = (sessionId: string) => `/api/conversation/sessions/${encodeURIComponent(sessionId)}/model`;
+const modelPath = (sessionId: string) => `/api/sessions/${encodeURIComponent(sessionId)}/model`;
 
 export function fetchSessionModel(sessionId: string, signal: AbortSignal): Promise<SessionModelView> {
   return conversationRequest(modelPath(sessionId), { signal });

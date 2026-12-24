@@ -13,7 +13,7 @@ from uuid import uuid4
 from pydantic import TypeAdapter
 
 from evals.conversation_http import (
-    EVAL_PROFILE, EvalTurnRequest, WebProfile, WebSettingsSnapshot, product, request, submit_input, turn_path, wait_for_product,
+    EVAL_PROFILE, EvalSession, EvalTurnRequest, WebProfile, WebSettingsSnapshot, product, request, submit_input, turn_path, wait_for_product,
 )
 from evals.longDS.run_longds_harness import write_record
 from evals.mcp_harness_profile import OUTPUT_LIMIT, ModelSettings, RunBudget
@@ -73,12 +73,15 @@ class PersonalHost:
     owner: str = field(repr=False)
     model: str
     expected_tools: frozenset[str]
-    session_id: str = field(default_factory=lambda: f"gaia2-{uuid4().hex}")
+    session_id: str = field(init=False)
+
+    def __post_init__(self) -> None:
+        self.session_id = EvalSession().create(self.base, self.owner)
     request_id: str = field(default_factory=lambda: uuid4().hex)
 
     def submit(self, prompt: str) -> dict:
         body = EvalTurnRequest(session_id=self.session_id, text=prompt,
-                               client_request_id=self.request_id, create_session=True)
+                               client_request_id=self.request_id)
         write_record(self.output / "request.json", body.model_dump(mode="json"))
         response = submit_input(self.base, self.session_id, body, api_key=self.owner, timeout=15)
         response.raise_for_status()
@@ -91,10 +94,10 @@ class PersonalHost:
 
     def observe(self) -> dict[str, list[dict]]:
         summaries = TypeAdapter(tuple[ConversationSessionSummary, ...]).validate_python(
-            request(self.base, "/api/conversation/sessions", api_key=self.owner, timeout=15))
+            request(self.base, "/api/sessions", api_key=self.owner, timeout=15))
         observed = {}
         for session in summaries:
-            path = f"/api/conversation/sessions/{quote(session.session_id, safe='')}/turns"
+            path = f"/api/sessions/{quote(session.session_id, safe='')}/turns"
             turns = TypeAdapter(tuple[ObservedTurnResponse, ...]).validate_python(
                 request(self.base, path, api_key=self.owner, timeout=30))
             observed[session.session_id] = [turn.model_dump(mode="json") for turn in turns]

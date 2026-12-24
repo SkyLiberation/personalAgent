@@ -38,7 +38,7 @@ Application Service
 
 [原生注册表](../../src/personal_agent/governance/native_registry.py)为每个预设单独维护定义、动态来源和限制。可信宿主使用 `AgentRuntime.tool_registry(preset_id)` 获取[契约](../../src/personal_agent/governance/tool_registry.py)。`register`、`register_source` 和 `restrict` 返回只撤销本次操作的函数，可交给 `ExitStack.callback`。多条允许清单取交集，拒绝项优先。静态名称在装配后保留，动态重挂产生新绑定。`subscribe` 通知本预设的注册、挂载和限制变动。来源内部刷新仍按实时目录读取，实际发给模型的声明变化见[即时通知](../architecture/hooks.md#agent-与-capability-的即时通知)。
 
-[执行器](../../src/personal_agent/governance/registry.py)按入口生成定义。网关进入执行前再次核对当前绑定。[结果投影](../../src/personal_agent/plugins/core/tools/results.py)按工具契约控制内联大小，超限时由[原文保存插件](../../src/personal_agent/application/conversation/tool_result_spill.py)按原调用作用域写入。关闭保存或写入失败时保留截断提示和不可读取原因。`dispatch_settled=false` 必须保留，供批次决定是否停止补位。
+[执行器](../../src/personal_agent/governance/registry.py)按入口生成定义。网关进入执行前再次核对当前绑定。[结果投影](../../src/personal_agent/plugins/core/tools/results.py)按工具契约控制内联大小，超限时由[原文保存插件](../../src/personal_agent/plugins/context/tool_result_spill/plugin.py)按原调用作用域写入。关闭保存或写入失败时保留截断提示和不可读取原因。`dispatch_settled=false` 必须保留，供批次决定是否停止补位。
 
 `ToolGovernance.exposure` 区分四种声明：
 

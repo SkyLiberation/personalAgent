@@ -8,17 +8,17 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from uuid import uuid4
 
-from evals.conversation_http import EvalTurnRequest, product, submit_session_input, wait_for_product, wait_for_session
+from evals.conversation_http import EvalSession, EvalTurnRequest, product, submit_session_input, wait_for_product, wait_for_session
 from evals.longDS.run_longds_harness import write_record
 from evals.mcp_harness_profile import ModelSettings, OUTPUT_LIMIT
 from evals.SwarmBench.personal import source_digest
 from evals.Toolathlon.runner import container, postgres_url, product_environment
 from personal_agent.adapters.web.auth import WEB_OWNER_PRINCIPAL
-from personal_agent.infra.storage.model_invocation_originals import FileModelInvocationOriginals
-from personal_agent.infra.storage.sqlite_session_reader import SqliteSessionReader
+from personal_agent.plugins.session.session_persistence_jsonl.infra.model_originals import FileModelInvocationOriginals
+from personal_agent.plugins.session.session_persistence_jsonl.infra.reader import JsonlSessionReader
 from personal_agent.kernel.config_models import DeferredWorkConfig, ModelCapacityConfig
 
-from .profile import ACTIVATIONS, ACTIVE_MEMBERS, ROOT, TIMEOUT, limits
+from .profile import ACTIVATIONS, ACTIVE_MEMBERS, RUN_LIMITS, TIMEOUT, limits
 
 
 def product_data(out: Path) -> Path:
@@ -54,7 +54,7 @@ def team_trace(out, root):
                 tasks[data["task_id"]] = data
 
     directory = product_data(out) / "conversation_journal"
-    journal = SqliteSessionReader(directory)
+    journal = JsonlSessionReader(directory)
     originals = FileModelInvocationOriginals(directory)
     inventory = {}
     for actor in (root, *children):
@@ -75,7 +75,7 @@ def team_trace(out, root):
 
 
 def submit_and_wait(base, owner, prompt, out, root):
-    body = EvalTurnRequest(session_id=root, text=prompt, client_request_id=uuid4().hex, create_session=True)
+    body = EvalTurnRequest(session_id=root, text=prompt, client_request_id=uuid4().hex)
     write_record(out / "request.json", body.model_dump(mode="json"))
     receipt = submit_session_input(base, body, api_key=owner, timeout=15)
     write_record(out / "input-receipt.json", receipt.model_dump(mode="json"))
@@ -88,7 +88,8 @@ def submit_and_wait(base, owner, prompt, out, root):
 
 
 def run_personal(out: Path, prompt: str, env_file: Path, url: str, token: str, seal):
-    root = "cooper-" + uuid4().hex
+    opening = EvalSession()
+    root = opening.session_id
     with container("pgvector/pgvector:pg17", "-p", "127.0.0.1::5432", "-e", "POSTGRES_PASSWORD=toolathlon",
                    "--tmpfs", "/var/lib/postgresql:rw,size=256m") as db:
         env = product_environment(out, postgres_url(db), [], env_file)
@@ -105,8 +106,8 @@ def run_personal(out: Path, prompt: str, env_file: Path, url: str, token: str, s
             PERSONAL_AGENT_DEFERRED_WORK=config.model_dump_json(), PERSONAL_AGENT_PROMPT_LANGUAGE="zh",
             PERSONAL_AGENT_CONVERSATION_TOOLS=json.dumps({"enabled_groups": [
                 "extensions", "conversation_control", "delegation", "agent_teams"]}),
-            PERSONAL_AGENT_INTERACTION_MAX_MODEL_TURNS=str(ROOT.max_model_steps),
-            PERSONAL_AGENT_INTERACTION_MAX_TOTAL_TOKENS=str(ROOT.max_total_tokens),
+            PERSONAL_AGENT_INTERACTION_MAX_MODEL_TURNS=str(RUN_LIMITS.max_model_steps),
+            PERSONAL_AGENT_INTERACTION_MAX_TOTAL_TOKENS=str(RUN_LIMITS.max_total_tokens),
             PERSONAL_AGENT_INTERACTION_MAX_TOOL_CALLS="unlimited", PERSONAL_AGENT_INTERACTION_MAX_AGENT_CALLS=str(ACTIVATIONS),
             PERSONAL_AGENT_POLICY_DENY_SCOPES="network:read", PERSONAL_AGENT_SESSION_MODEL_ROUTES="[]",
         )
@@ -117,6 +118,7 @@ def run_personal(out: Path, prompt: str, env_file: Path, url: str, token: str, s
             with product(out, env, plugins=("cooperbench",)) as (base, process):
                 if not wait_for_product(base, process, 60):
                     raise RuntimeError("Conversation Web did not start")
+                opening.create(base, env["PERSONAL_AGENT_WEB_OWNER_KEY"])
                 seal(submit_and_wait(base, env["PERSONAL_AGENT_WEB_OWNER_KEY"], prompt, out, root))
         finally:
             if (out / "sealed-tree.json").exists():

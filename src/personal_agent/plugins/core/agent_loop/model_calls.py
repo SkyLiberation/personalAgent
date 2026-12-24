@@ -1,4 +1,4 @@
-"""Register, send and reconcile model calls under the shared budget."""
+"""Register, send and reconcile model calls under the active run limits."""
 
 from __future__ import annotations
 

@@ -74,9 +74,6 @@ class LoopInbox:
         self._wake = wake
         self._test_mode = test_mode
 
-    def _has_goal(self, principal: AuthenticatedPrincipal, session_id: SessionId) -> bool:
-        return self._goals is not None and self._goals.get(principal, session_id).goal is not None
-
     def check_attachments(self, principal: AuthenticatedPrincipal, refs: tuple[ResourceRef, ...]) -> None:
         if len(set(refs)) != len(refs):
             raise ConversationInputError("输入附件引用重复")
@@ -98,7 +95,6 @@ class LoopInbox:
                 raise ConversationOperationNotFound("会话不存在")
             return self._inputs.inject_context(
                 principal, session_id, InjectedContext(producer=producer, **fact.model_dump()),
-                goal_session_exists=self._has_goal(principal, session_id),
             )
 
         return inject
@@ -126,11 +122,10 @@ class LoopInbox:
             raise ConversationInputError("请通过会话 Goal 入口提交命令")
         if isinstance(item, FollowupInput):
             self.check_attachments(principal, item.input_artifact_refs)
-        binding = self._agents.binding(principal, session_id, item.preset if isinstance(item, FollowupInput) else None)
+        binding = self._agents.binding(principal, session_id)
         if isinstance(item, FollowupInput) and item.plan_mode and not supports_plan(binding):
             raise ConversationInputError("当前预设不支持计划审阅")
-        return self._inputs.submit_session_input(principal, session_id, item, binding=binding,
-            goal_session_exists=self._has_goal(principal, session_id))
+        return self._inputs.submit_session_input(principal, session_id, item, binding=binding)
 
     def set_plan_mode(self, principal: AuthenticatedPrincipal, session_id: SessionId,
                       command: PlanModeCommand) -> PlanModeSelection:
@@ -146,12 +141,11 @@ class LoopInbox:
             self._wake(principal, session_id)
         return result
 
-    def inputs(
+    def list_inputs(
         self, principal: AuthenticatedPrincipal, session_id: SessionId, *, after: int, limit: int,
     ) -> tuple[SessionInputReceipt, ...]:
         self._host.preflight_web(principal)
-        return self._history.session_inputs(principal, session_id, after=after, limit=limit,
-            goal_session_exists=self._has_goal(principal, session_id))
+        return self._history.session_inputs(principal, session_id, after=after, limit=limit)
 
     def receipt(self, principal: AuthenticatedPrincipal, session_id: SessionId, request_id: str) -> SessionInputReceipt:
         self._host.preflight_web(principal)
@@ -186,13 +180,15 @@ class LoopInbox:
         self._wake(principal, session_id)
         return view
 
-    @contextmanager
-    def resume(
-        self, principal: AuthenticatedPrincipal, session_id: SessionId, preset: str | None,
-    ) -> Iterator[ConversationService]:
-        """An authorized direct resume can release work even when it ends in a wait."""
+    def resume(self, principal: AuthenticatedPrincipal, session_id: SessionId, turn_id: TurnId) -> ConversationTurnView:
+        self._host.authorize_web(principal)
+        trace = self._history.get(turn_id)
+        if (session_id.startswith("child_") or trace is None
+                or (trace.principal, trace.session_id) != (principal, session_id)):
+            raise ConversationOperationNotFound("轮次不存在")
         try:
-            yield self._agents.root(principal, session_id, preset)
+            conversation = self._agents.root(principal, session_id)
+            return conversation.respond(principal=principal, session_id=session_id, turn_id=turn_id)
         finally:
             self._wake(principal, session_id)
 

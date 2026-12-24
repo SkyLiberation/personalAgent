@@ -1,4 +1,4 @@
-"""Workspace file revisions, bounded reads, and exact edits."""
+"""Workspace file versions, scoped reads, full writes and exact edits."""
 
 from __future__ import annotations
 
@@ -19,7 +19,9 @@ from .sandbox import EffectiveSandboxPolicy
 
 
 WORKSPACE_READ = "workspace_read"
+WORKSPACE_GREP = "workspace_grep"
 WORKSPACE_EDIT = "workspace_edit"
+WORKSPACE_WRITE = "write"
 FileDigest = Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
 _PAGE_CHARACTERS = 3000
 
@@ -33,7 +35,8 @@ class WorkspaceDirectory:
     logical_root: str
     path: Path
     identity: str
-    writable: bool
+    can_create: bool
+    can_replace: bool
     physical_identity: tuple[int, int] | None = None
 
 
@@ -50,10 +53,10 @@ class WorkspaceFileTarget(_FrozenModel):
                 or ".." in file.parts or any(ord(character) < 32 for character in file_path)):
             raise WorkspaceFileError("invalid_path", kind="invalid_param")
         root = max(
-            (root for root in policy.roots if file.is_relative_to(root.logical_root)),
+            (root for root in policy.file_roots if file.is_relative_to(root.logical_root)),
             key=lambda root: len(root.logical_root), default=None,
         )
-        if root is None or root.purpose == "inputs" or root.identity == "command-local" or write and not root.writable:
+        if root is None or root.identity is None or write and not root.writable:
             raise WorkspaceFileError("permission", kind="permission")
         relative = file.relative_to(root.logical_root)
         if not relative.parts:
@@ -86,17 +89,47 @@ class WorkspaceReadResult(_FrozenModel):
     content_digest: FileDigest
 
 
-class WorkspaceEditCommand(_FrozenModel):
+class WriteFileArguments(_FrozenModel):
+    file_path: str = Field(min_length=1, max_length=4096, strict=True)
+    content: str = Field(strict=True)
+
+    @model_validator(mode="after")
+    def validate_text(self) -> WriteFileArguments:
+        if not self.file_path.strip():
+            raise ValueError("file_path must name a file")
+        self.file_path.encode("utf-8")
+        self.content.encode("utf-8")
+        return self
+
+
+WorkspaceMutationArguments = WriteFileArguments | LiteralTextEdit
+
+
+class WorkspaceMutationCommand(_FrozenModel):
     scope: ExecutionScope
     request_digest: FileDigest
     policy: EffectiveSandboxPolicy
     target: WorkspaceFileTarget
-    expected_version: FileDigest
-    edit: LiteralTextEdit
+    expected_version: FileDigest | None
+    arguments: WorkspaceMutationArguments
+
+    @model_validator(mode="after")
+    def validate_target(self) -> WorkspaceMutationCommand:
+        if self.target != WorkspaceFileTarget.resolve(self.arguments.file_path, self.policy, write=True):
+            raise ValueError("File target does not match the accepted workspace path")
+        if isinstance(self.arguments, LiteralTextEdit) and self.expected_version is None:
+            raise ValueError("An edit requires an observed file version")
+        return self
 
     @property
     def digest(self) -> str:
         return canonical_digest(self.model_dump(mode="json"))
+
+
+class WorkspaceWriteResult(_FrozenModel):
+    file_path: str
+    operation: Literal["create", "update"]
+    content_digest: FileDigest
 
 
 class WorkspaceEditResult(_FrozenModel):
@@ -105,21 +138,21 @@ class WorkspaceEditResult(_FrozenModel):
     content_digest: FileDigest
 
 
-class WorkspaceEditReceipt(_FrozenModel):
+class WorkspaceMutationReceipt(_FrozenModel):
     command_digest: FileDigest
     status: Literal["succeeded", "failed", "unknown"]
-    result: WorkspaceEditResult | None = None
+    result: WorkspaceEditResult | WorkspaceWriteResult | None = None
     error: str | None = None
     error_kind: ToolErrorKind | None = None
 
     @model_validator(mode="after")
-    def validate_status(self) -> WorkspaceEditReceipt:
+    def validate_status(self) -> WorkspaceMutationReceipt:
         if self.status == "succeeded":
             if self.result is None or self.error is not None or self.error_kind is not None:
-                raise ValueError("a completed edit requires a result")
+                raise ValueError("a completed mutation requires a result")
         elif (self.result is not None or self.error is None or self.error_kind is None
               or (self.status == "unknown") != (self.error_kind == "unknown")):
-            raise ValueError("an unsuccessful edit requires a matching error")
+            raise ValueError("an unsuccessful mutation requires a matching error")
         return self
 
 
@@ -128,7 +161,7 @@ class WorkspaceFileError(Exception):
 
     def __init__(
         self, code: Literal[
-            "invalid_path", "permission", "regular_file", "unobserved", "stale",
+            "invalid_path", "permission", "exists", "parent", "write_failed", "regular_file", "unobserved", "stale",
             "platform", "directory", "unreadable", "start_line", "start_column",
         ], *, kind: ToolErrorKind = "unrecoverable", total_lines: int | None = None,
     ) -> None:
@@ -140,7 +173,7 @@ class WorkspaceFileError(Exception):
 
 class WorkspaceFilePort(Protocol):
     def read(self, directory: WorkspaceDirectory, target: WorkspaceFileTarget) -> bytes: ...
-    def edit(self, directory: WorkspaceDirectory, command: WorkspaceEditCommand) -> WorkspaceEditResult: ...
+    def mutate(self, directory: WorkspaceDirectory, command: WorkspaceMutationCommand) -> WorkspaceEditResult | WorkspaceWriteResult: ...
     def version(self, target: WorkspaceFileTarget) -> str | None: ...
     def observe(self, target: WorkspaceFileTarget, digest: str) -> None: ...
     def forget(self, identity: str) -> None: ...
@@ -151,27 +184,22 @@ class WorkspaceFiles:
         self._events = events
         self._port = port
 
-    def read(
-        self, directory: WorkspaceDirectory, target: WorkspaceFileTarget, *,
-        scope: ExecutionScope, call_id: str, file_path: str, start_line: int, limit: int, start_column: int,
-    ) -> WorkspaceReadResult:
-        content = self._events.invoke(FileAccess(scope, call_id, "read"), lambda: self._port.read(directory, target))
-        digest = sha256(content).hexdigest()
-        page = _read_page(content, WorkspaceReadCursor(
-            file_path=file_path, start_line=start_line, limit=limit, start_column=start_column,
-        ), digest)
-        self._port.observe(target, digest)
-        return page
+    def snapshot(self, directory: WorkspaceDirectory, target: WorkspaceFileTarget, *,
+                 scope: ExecutionScope, call_id: str) -> bytes:
+        return self._events.invoke(FileAccess(scope, call_id, "read"), lambda: self._port.read(directory, target))
 
-    def expected_version(self, target: WorkspaceFileTarget) -> str:
+    def expected_version(self, target: WorkspaceFileTarget, arguments: WorkspaceMutationArguments) -> str | None:
         version = self._port.version(target)
-        if version is None:
+        if version is None and isinstance(arguments, LiteralTextEdit):
             raise WorkspaceFileError("unobserved")
         return version
 
-    def edit(self, directory: WorkspaceDirectory, command: WorkspaceEditCommand, *, call_id: str) -> WorkspaceEditResult:
-        return self._events.invoke(FileAccess(command.scope, call_id, "edit"),
-                                   lambda: self._port.edit(directory, command))
+    def mutate(
+        self, directory: WorkspaceDirectory, command: WorkspaceMutationCommand, *, call_id: str,
+    ) -> WorkspaceEditResult | WorkspaceWriteResult:
+        operation = "write" if isinstance(command.arguments, WriteFileArguments) else "edit"
+        return self._events.invoke(FileAccess(command.scope, call_id, operation),
+                                   lambda: self._port.mutate(directory, command))
 
     def observe(self, target: WorkspaceFileTarget, digest: str) -> None:
         self._port.observe(target, digest)
@@ -180,7 +208,8 @@ class WorkspaceFiles:
         self._port.forget(identity)
 
 
-def _read_page(content: bytes, cursor: WorkspaceReadCursor, digest: str) -> WorkspaceReadResult:
+def read_workspace_page(content: bytes, cursor: WorkspaceReadCursor) -> WorkspaceReadResult:
+    digest = sha256(content).hexdigest()
     text = content.decode("utf-8").replace("\r\n", "\n")
     lines = text.removesuffix("\n").split("\n") if text else []
     if cursor.start_line > max(1, len(lines)):

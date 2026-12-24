@@ -22,7 +22,7 @@
 
 ```mermaid
 flowchart TD
-    Owners["Turn、Inbox、Goal 的合法写入口"] --> Commit["SQLite 同事务提交事实和会话变更引用"]
+    Owners["Turn、Inbox、Goal 的合法写入口"] --> Commit["会话日志一并提交事实和变更引用"]
     Commit --> Read["会话观察用例按游标读取"]
     Hint["提交后的更新提示"] -. 提醒补读 .-> Read
     Read --> Web["Web 和评测客户端"]
@@ -44,7 +44,7 @@ flowchart TD
 
 **R1　同一会话有可续读的提交位置。** 在现有 SQLite 库增加一个窄索引 `session_change`。作用域是认证的租户、用户、会话。每个有前台可见变化的事务分配一个单调的 `seq`，同一次提交中有序保存一组类型化引用。例如，同轮补充接入时，记录指向该输入的 `bound` 转换与目标 Turn 修订、步骤；作业结果轮开立时，指向结果轮、发起轮和已绑定的交付引用。一个提交整体曝光。事务回滚则事实和位置同时撤销；同一业务提交重试命中原身份时不增加位置。数据库索引失败属于这次写事务失败；提交后通知丢失只增加观察延迟。Turn 修订号、收件箱顺序号与 Goal 序号仍各有用途，不能互相比较。
 
-索引只保存变化种类、合法来源键、转移类型及可定位的版本。输入状态目前在原表更新，须在原事务记下“已排队、已接入、已撤回”等当次转换，随后查到的最新状态不能冒充早先状态。答复、用户正文、工具参数与输出、模型原件继续由原记录拥有。尚未发生的步骤和不可见的插件正文不进入用户流。网关的 PostgreSQL 审计、Bash 源账本或文件原件不参与会话水位；详情按各来源独立返回缺失、不可用或当前权限可见的证据。[Turn 修订写入](../../../src/personal_agent/infra/storage/sqlite_conversation_journal.py) · [输入状态](../../../src/personal_agent/infra/storage/sqlite_session_inbox.py) · [Goal 存储](../../../src/personal_agent/infra/storage/sqlite_session_goal.py) · [模型原件](../../../src/personal_agent/application/conversation/model_invocations.py)
+索引只保存变化种类、合法来源键、转移类型及可定位的版本。输入状态目前在原表更新，须在原事务记下“已排队、已接入、已撤回”等当次转换，随后查到的最新状态不能冒充早先状态。答复、用户正文、工具参数与输出、模型原件继续由原记录拥有。尚未发生的步骤和不可见的插件正文不进入用户流。网关的 PostgreSQL 审计、Bash 源账本或文件原件不参与会话水位；详情按各来源独立返回缺失、不可用或当前权限可见的证据。[Turn 修订写入](../../../src/personal_agent/plugins/core/session_data/persisted/persistence.py) · [输入状态](../../../src/personal_agent/plugins/core/session_data/persisted/inbox.py) · [Goal 存储](../../../src/personal_agent/plugins/core/session_data/persisted/goal.py) · [模型原件](../../../src/personal_agent/plugins/core/session_data/model_invocations.py)
 
 **R2　快照与后续变化连得上。** 只读入口为 `GET /api/conversation/sessions/{session_id}/observe`。首次打开先订阅本地更新提示，再用一个短读事务取会话水位和同版本下的轮次摘要、进展、用户回执、待审项、Goal；返回 `snapshot(as_of_seq)`，随后只读更高序号。增量用 `changes(after_seq, through_seq, items)` 表示连续覆盖的区间，消费成功后才推进客户端游标。当前态字段可按区间末端合并，一次性转换按记录保留。游标绑定主体、会话和读视图；重复批次忽略，覆盖断裂或历史已清理时显式重取快照。授权过滤后的空区间也能推进水位，不暴露隐藏对象的标识或内容；仅内部可见的变化不分配用户流位置。
 

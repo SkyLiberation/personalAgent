@@ -17,12 +17,12 @@ from dotenv import dotenv_values
 
 from evals.Toolathlon.time_case import ANSWER, MAPPING, QUESTION, SERVER_ID, TOOL, UPSTREAM_REVISION
 from evals.conversation_http import (
-    EvalTurnRequest,
+    EvalSession, EvalTurnRequest,
     UNVERIFIED_FLOW, effective_structured_model, product, request,
     submit_turn, wait_for_product,
 )
 from personal_agent.application.conversation.models import InteractionTrace
-from personal_agent.infra.storage.sqlite_session_reader import SqliteSessionReader
+from personal_agent.plugins.session.session_persistence_jsonl.infra.reader import JsonlSessionReader
 from personal_agent.kernel.config_models import InteractionLoopConfig
 from personal_agent.kernel.mcp_names import mcp_loader_name, mcp_tool_name
 
@@ -151,9 +151,9 @@ def conversation_journal_path(output: Path) -> Path:
 
 def read_turn_trace(output: Path, turn_id: str) -> InteractionTrace | None:
     root = conversation_journal_path(output)
-    if not (root / "sessions.sqlite3").is_file():
+    if not (root / "sessions").is_dir():
         return None
-    return SqliteSessionReader(root).get(turn_id)
+    return JsonlSessionReader(root).get(turn_id)
 
 
 def model_request_paths(output: Path) -> list[Path]:
@@ -208,7 +208,8 @@ def invoke(base: str, api_key: str) -> dict:
 
 
 def run(args: argparse.Namespace, report: TimeRunReport) -> None:
-    session_id = "toolathlon-" + uuid4().hex
+    opening = EvalSession()
+    session_id = opening.session_id
     report["session_id"] = session_id
     with ExitStack() as resources:
         database = resources.enter_context(container(
@@ -258,9 +259,10 @@ def run(args: argparse.Namespace, report: TimeRunReport) -> None:
                     report["restarted_implicitly"] = running(time_server)
                 if args.model_env is not None:
                     report["model"] = effective_structured_model(args.output)
+                    opening.create(base, api_key)
                     body = EvalTurnRequest(
                         session_id=session_id, text=QUESTION,
-                        client_request_id=uuid4().hex, create_session=True,
+                        client_request_id=uuid4().hex,
                     )
                     response = submit_turn(base, body, timeout=90, api_key=api_key)
                     if response.is_success:

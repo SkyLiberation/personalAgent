@@ -652,7 +652,6 @@ class InteractionTrace(_StrictModel):
     goal_round: GoalRoundSource | None = None
     goal_job_origin: ParentTaskBinding | None = None
     direct_goal_command: str | None = None
-    requested_session_creation: bool | None = None
     inherited_read_only: bool = False
     timing: TurnTiming | None = None
     source_platform: str = "web"

@@ -14,6 +14,7 @@ from contextlib import ExitStack, closing, contextmanager
 from hashlib import file_digest, sha256
 from pathlib import Path, PurePath
 from threading import Thread
+from uuid import uuid4
 from time import monotonic, sleep
 from typing import TYPE_CHECKING, Any, BinaryIO, Literal
 from urllib.error import URLError
@@ -21,7 +22,10 @@ from urllib.parse import quote, urlsplit
 from urllib.request import Request, urlopen
 
 import httpx
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
+
+from personal_agent.plugins.api.session_controller.contracts import CreatedSession
+from personal_agent.plugins.core.session_data.identity import web_session_id
 
 from personal_agent.adapters.web.auth import WEB_OWNER_PRINCIPAL
 from personal_agent.adapters.web.routes.artifacts import ArtifactResourceView
@@ -106,6 +110,24 @@ def upload_attachments(
     return tuple(dict.fromkeys(refs))
 
 
+class EvalSession(BaseModel, frozen=True):
+    """Pre-bind workspace coordinates, then verify identity against the real Web creation receipt."""
+
+    request_id: str = Field(default_factory=lambda: uuid4().hex)
+
+    @property
+    def session_id(self) -> str:
+        return web_session_id(WEB_OWNER_PRINCIPAL, self.request_id)
+
+    def create(self, base: str, api_key: str) -> str:
+        result = CreatedSession.model_validate(request(
+            base, "/api/sessions", {"client_request_id": self.request_id}, api_key=api_key, timeout=30,
+        ))
+        if result.session_id != self.session_id:
+            raise RuntimeError("Web 创建回执与预绑定的会话身份不一致")
+        return result.session_id
+
+
 class EvalTurnRequest(FollowupInput):
     session_id: str
 
@@ -118,7 +140,7 @@ class EvalSessionIdle(SessionIdle):
 
 
 def inputs_path(session_id: str) -> str:
-    return "/api/conversation/sessions/" + quote(session_id, safe="") + "/inputs"
+    return "/api/sessions/" + quote(session_id, safe="") + "/inputs"
 
 
 def submit_input(base: str, session_id: str, body: FollowupInput | SteerInput, *,
@@ -145,7 +167,7 @@ def wait_for_session(base: str, receipt: SessionInputReceipt, *, timeout: float,
     """Join the root and its managed work. A child delivery may start a later root turn."""
     if timeout <= 0:
         raise TimeoutError("会话等待超过期限")
-    path = "/api/conversation/sessions/" + quote(receipt.session_id, safe="") + "/wait"
+    path = "/api/sessions/" + quote(receipt.session_id, safe="") + "/wait"
     # The server owns the wait deadline. Allow its final response to reach the client.
     response = httpx.post(base + path, headers={"Authorization": f"Bearer {api_key}"},
                           params={"timeout_seconds": timeout}, timeout=timeout + 15)
@@ -159,7 +181,7 @@ def wait_for_session(base: str, receipt: SessionInputReceipt, *, timeout: float,
 
 def observation_frames(base: str, session_id: str, *, deadline: float, api_key: str) -> Iterator[dict]:
     headers = {"Authorization": f"Bearer {api_key}", "Accept": "text/event-stream"}
-    path = "/api/conversation/sessions/" + quote(session_id, safe="") + "/observe"
+    path = "/api/sessions/" + quote(session_id, safe="") + "/observe"
     cursor = None
     sequence = None
     with httpx.Client(base_url=base, headers=headers) as client:
@@ -234,7 +256,7 @@ def submit_turn(base: str, body: EvalTurnRequest, *, timeout: float, api_key: st
 
 
 def interaction_path(session_id: str, turn_id: TurnId, request_id: str, *, approval: bool = False) -> str:
-    scope = f"/api/conversation/sessions/{quote(session_id, safe='')}/turns/{quote(turn_id, safe='')}"
+    scope = f"/api/sessions/{quote(session_id, safe='')}/turns/{quote(turn_id, safe='')}"
     action = "approvals/{}/decision" if approval else "questions/{}/answer"
     return scope + "/" + action.format(quote(request_id, safe=""))
 
@@ -279,17 +301,17 @@ def turn_path(turn_id: TurnId) -> str:
 
 
 def resume_turn(
-    base: str, turn_id: TurnId, *, timeout: float, api_key: str,
+    base: str, session_id: str, turn_id: TurnId, *, timeout: float, api_key: str,
 ) -> httpx.Response:
     deadline = monotonic() + timeout
     response = httpx.post(
-        base + turn_path(turn_id) + "/resume",
+        base + f"/api/sessions/{quote(session_id, safe='')}/turns/{quote(turn_id, safe='')}/resume",
         json={}, headers={"Authorization": f"Bearer {api_key}"}, timeout=timeout,
     )
     if response.status_code != 202:
         return response
     pending = ConversationModelRetryResponse.model_validate_json(response.content)
-    if pending.turn_id != turn_id:
+    if (pending.session_id, pending.turn_id) != (session_id, turn_id):
         raise RuntimeError("恢复端返回了不一致的轮次身份")
     return await_turn(base, pending.session_id, turn_id, deadline=deadline, api_key=api_key, request=response.request)
 

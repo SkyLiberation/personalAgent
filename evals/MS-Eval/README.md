@@ -12,7 +12,7 @@
 | MS-6 | personalAgent 最多并行 4 题，DSH 最多并行 3 题。每题独占离线数据库、工具容器、会话树和工作区，执行上游预处理和确定性评分。 | 记录每题起止、工具权限、模型调用、终态、原始评分和校验和。单题与批量复用同一适配。技术错误单列，禁止用其他题替换。 |
 | MS-7 | 沿用 7 种角色。主模型决定是否委派。工具按上游服务和操作名对齐。 | 单列角色核查、文件或业务状态评分和完整交付。未委派不计为选角通过。按各题原评分器判断结果，另核查论文题的两份交付物归属。 |
 
-[额度依据](../TEST_LIMITS.md#先更新文档再扩大预算)来自两次 64 步耗尽的实跑。历史扩展组每题整树共享 160 步和 800 万 token，等待 1,800 秒。DSH 当前限额见[移除整树预算复测](#dsh-移除整树预算复测)。以历史单题约 201 秒估算，三路采集约 57 分钟，另计启动和预处理。先预检、再以首批实跑核对接入，遇到公共环境错误暂停派发。失败复跑独立归档，不因得分低而换题。
+[额度依据](../TEST_LIMITS.md#先更新文档再扩大预算)来自两次 64 步耗尽的实跑。历史扩展组每题整树共享 160 步和 800 万 token，等待 1,800 秒。personalAgent 的会话日志改为 JSONL 后，显式启用的预算插件对各运行分别计量。传入 `--no-budget` 关闭累计限制，保留截止时间与并发名额。详见[子会话计量](../../docs/adr/0100-child-activation.md)。DSH 当前限额见[移除整树预算复测](#dsh-移除整树预算复测)。以历史单题约 201 秒估算，三路采集约 57 分钟，另计启动和预处理。先预检、再以首批实跑核对接入，遇到公共环境错误暂停派发。失败复跑独立归档，不因得分低而换题。
 
 ## 专家预设与运行环境
 
@@ -37,7 +37,7 @@ MS-9。按[额度依据](../TEST_LIMITS.md#先更新文档再扩大预算)运行
 
 MS-10。上次 8 道有效动态派工题有 6 道耗尽共享额度。用 `--agent personal --no-budget` 从同一评测 Profile 去掉 `budget`，保留 `dynamic-role` 和普通委派。固定 MS-5 的全部 50 题，按 MS-6 四路并行。每题新建 Web 会话，检查实发工具、角色范围和上游评分，另统计激活次数、拒绝、停止原因、用量、耗时和主会话终答。按同题有效交集比较两次历史运行，未控随机性、服务负载与采集清理差异单列。技术中断只补跑一次，任何有效零分均保留。四路共同故障暂停派发，先核对环境。
 
-`plan.json` 的 `budget` 和 `max_agent_calls` 为空表示没有累计上限。Web 设置快照保留同样的部署数字，须结合装配清单判读。MS-10 当时的子激活、模型单次输出、并发、授权、后台截止和观察时间仍有边界，见[评测限额](../TEST_LIMITS.md#先更新文档再扩大预算)。预检与续跑沿用同一参数，汇总命令只传入相同配置的归档。
+`plan.json` 的 `budget` 和 `max_agent_calls` 为空表示没有累计上限。启用 Bash 时也遵循这一规则。[ADR 0088](../../docs/adr/0088-budget-plugin.md) 记录了旧版沙箱额外限制累计 token 的原因。Web 设置快照中的部署参数仅在选择对应预算插件时限制累计用量。MS-10 当时的子激活、模型单次输出、并发、授权、后台截止和观察时间仍有边界，见[评测限额](../TEST_LIMITS.md#先更新文档再扩大预算)。预检与续跑沿用同一参数，汇总命令只传入相同配置的归档。
 
 ### 流式等待超时复测
 
@@ -108,7 +108,7 @@ docker build --build-context "gym=$gym" -t personal-agent-ms-batch:872ebef -f ev
 docker build -t personal-agent-swarmbench-sdk:0.2.3-alpha.4 -f evals/SwarmBench/Dockerfile evals/SwarmBench
 docker build -t personal-agent-conversation-linux:local -f evals/linux-product.Dockerfile .
 $locks = (Resolve-Path .tmp/ms-eval/upstream/docker/locks).Path
-docker build --build-context "locks=$locks" -t personal-agent-ms-native:0.2.3-alpha.4-ms4c1bbd3 -f evals/MS-Eval/Native.Dockerfile evals/MS-Eval
+docker build --build-context "locks=$locks" -t personal-agent-ms-native:0.2.3-alpha.4-ms4c1bbd3-rg16 -f evals/MS-Eval/Native.Dockerfile evals/MS-Eval
 ```
 
 ## personalAgent 30 分钟全量复测
@@ -190,6 +190,8 @@ personalAgent 复用[正式会话等待](../../docs/adr/0068-web-session-observa
 
 ## MS-27 脚本环境
 
+使用 `-rg16` 镜像前，按上面的顺序先重建 Linux 产品宿主，再构建共用镜像。personalAgent 的[文件搜索插件](../../docs/adr/0024-plain-source-tools-and-inline-citations.md#文件搜索插件与引擎交付)从宿主的锁定依赖加载 `rg`，无需修改官方 Harness 的 Python 依赖或 Bash 的 PATH。旧镜像的历史成绩保持原运行身份。
+
 [两题复测](../../docs/problems/MS-Eval/README.md#personalagent-两道超时题复测)中，原生 Bash 找不到 `openpyxl` 和 `unzip`。Canvas 题还出现了 Bash 无权覆盖 Excel MCP 新建文件的情况。两题虽已通过，模型仍需额外处理工作簿格式与文件权限。
 
 - [共用镜像](Native.Dockerfile)参照 MS-Eval `4c1bbd3` 的[环境安装](https://github.com/LINs-lab/MS-Eval/blob/4c1bbd3dc0d736623bba563e56cfd8666f85daac/docker/install-runtime.py#L39-L55)和[镜像检查](https://github.com/LINs-lab/MS-Eval/blob/4c1bbd3dc0d736623bba563e56cfd8666f85daac/docker/verify-image.py#L39-L50)。从固定版本的 `docker/locks` 读取 Python 版本和 Harness 依赖，按清单摘要及实际安装版本核验。Bash 优先使用 `/opt/venv/bin`，Web 宿主继续使用 `/opt/runtime/.venv`。MCP 服务、浏览器和评分器保持各自的运行环境。
@@ -267,3 +269,7 @@ personalAgent 继续使用关闭 Goal、Goal Verifier、Answer Verifier 的正�
 personalAgent 的正式 Web 能力清单确认，启用委派后只注册 `gpt_researcher` A2A 研究报告能力。该次装配没有可写入本题共享工作区的子智能体，记录为委派能力不可达。本次能力预检未发起模型调用。上次 37/37 的文件评分来自无委派运行。
 
 本地归档位于 `.tmp/ms-delegation-20261201/`。`deepseek-01` 和 `deepseek-02` 保存父子会话、工作区与上游评分，`ownership-01-final` 和 `ownership-02` 保存写入归属审计，`personal-01` 保存正式 Web 能力清单。采集和审计各有独立校验清单。
+
+## personalAgent 程序化工具调用
+
+[ADR 0125](../../docs/adr/0125-ptc.md) 覆盖本入口。所有组别、单题和重跑统一使用 `tool-registry-ptc`、`ptc-runtime-node` 和 `tool-result-spill`。原始 MCP 盘点保持完整，实发请求按程序目录与原生声明的并集核对，不把目录中的函数重复注册为顶层操作。其余模型、权限、观察时限和上游评分不变。

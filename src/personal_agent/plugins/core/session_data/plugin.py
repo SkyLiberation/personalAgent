@@ -30,6 +30,8 @@ from personal_agent.plugins.session.session_projection.replay import ProjectionS
 from .commits import CommitCodec
 from .deferred_journal import DeferredConversationJournal
 from .inputs import InputDelivery
+from personal_agent.orchestration.agent_roles import AgentRoles
+from .identity import SessionIdentities
 from .journal import ReadonlySessionData, SessionData, TurnJournal
 from .model_invocations import (
     ConversationModelInvocations,
@@ -65,11 +67,15 @@ class SessionBackend:
 
 
 # Only deployment services can assemble a backend or append a private record.
-SESSION_INTERNALS = (SessionBackend, SessionStorage, SessionTransactions, ProjectionCache, RecordSchemas, CommitCodec, SessionRecords)
+SESSION_INTERNALS = (SessionIdentities, SessionBackend, SessionStorage, SessionTransactions, ProjectionCache, RecordSchemas, CommitCodec, SessionRecords)
 
 
 def transactions(backend: SessionBackend) -> AnyOf[SessionTransactions, TurnJournal, SessionRecoverySource]:
     return SessionTransactions(backend.storage)
+
+
+def identities(store: SessionTransactions, roles: AgentRoles) -> SessionIdentities:
+    return SessionIdentities(store, roles.root)
 
 
 def session_data(store: TurnJournal) -> AnyOf[SessionData, ConversationRevisionStore]:
@@ -129,7 +135,7 @@ def session_records(backend: SessionBackend, host: SessionHost) -> Iterator[Sess
 
 
 SESSION_DATA_SERVICES = (
-    CommitCodec, session_records, transactions, session_data, DeferredConversationJournal, TurnInteractions,
+    CommitCodec, session_records, transactions, identities, session_data, DeferredConversationJournal, TurnInteractions,
     session_inputs, plans, model_steps, readonly_data, sandbox_store, goal_store, model_originals,
     session_readers, projection_cache, observation_cursors, task_reader, ConversationModelInvocations,
 )

@@ -4,10 +4,10 @@ from typing import Annotated, Literal
 from hashlib import sha256
 import json
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from personal_agent.kernel.contracts.resource import ResourceRef
-from personal_agent.kernel.contracts.tool import AgentPreset, PluginName
+from personal_agent.kernel.contracts.tool import AgentPreset
 from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal, SessionId, TurnId
 
 from .deferred_results import DeferredTurnState
@@ -37,15 +37,7 @@ class _UserInput(BaseModel):
 class FollowupInput(_UserInput):
     mode: Literal["followup"] = "followup"
     input_artifact_refs: tuple[ResourceRef, ...] = ()
-    create_session: bool = False
     plan_mode: bool = False
-    preset: PluginName | None = None
-
-    @model_validator(mode="after")
-    def creation_only(self):
-        if self.preset is not None and not self.create_session:
-            raise ValueError("只允许创建会话时选择预设")
-        return self
 
 
 class SteerInput(_UserInput):
@@ -89,14 +81,13 @@ class PendingWebTurn(BaseModel):
     session_id: SessionId
     client_request_id: str
     message: ConversationMessage
-    create_session: bool
     agent_binding: AgentPreset
     input_artifact_refs: tuple[ResourceRef, ...] = ()
 
     def response_args(self) -> dict:
         return dict(
             session_id=self.session_id, principal=self.principal, source_platform="web",
-            client_request_id=self.client_request_id, message=self.message, create_session=self.create_session,
+            client_request_id=self.client_request_id, message=self.message,
             input_artifact_refs=self.input_artifact_refs,
         )
 
@@ -135,6 +126,5 @@ def check_followup_claim(trace: InteractionTrace, first: PendingWebTurn | None) 
     if (not isinstance(trace.input_source, WebFollowupSource)
             or trace.input_source.client_request_id != first.client_request_id
             or trace.messages[-1] != first.message or trace.input_artifact_refs != first.input_artifact_refs
-            or trace.requested_session_creation != first.create_session
             or first.agent_binding != trace.agent_binding):
         raise SessionInputConflict("request_conflict", trace.turn_id)

@@ -14,7 +14,7 @@ from personal_agent.application.bash_execution.ports import BashBackgroundJobPor
 from personal_agent.kernel.contracts.scope import ExecutionScope
 
 from .bash_authorization import delegated_bash_parent, require_bash_authorization
-from .budget import deadline_elapsed, execution_budget
+from .execution_time import deadline_elapsed, execution_budget
 from .errors import ConversationOperationConflict
 from .models import (
     DelegatedTurnSource,
@@ -114,7 +114,7 @@ class BashExecutionRecords:
             if budget.unsettled_action_ids:
                 raise PermissionError("reconcile the pending execution before starting another")
             if command.reserved_seconds > budget.remaining_seconds:
-                raise PermissionError("shared execution allowance exhausted")
+                raise PermissionError("session execution allowance exhausted")
             return accepted.model_copy(update={"command": command, "workspace_files": ()})
         self._update_bash(execution_scope, action_id, bind)
 

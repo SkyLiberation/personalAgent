@@ -40,7 +40,6 @@ from personal_agent.application.conversation.session_goal import (
     SessionGoalStore,
 )
 from personal_agent.application.conversation.skills import WebAccount
-from personal_agent.application.workspace.sandbox import SandboxSelectionStore
 from personal_agent.capabilities.events import CapabilityEvents
 from personal_agent.governance.policy import PolicyEngine, PolicyRules
 from personal_agent.governance.tool_policies import ToolPolicy
@@ -58,13 +57,10 @@ from personal_agent.plugins.core.agent_loop.plugin import LoopPreset
 from personal_agent.plugins.core.session_data.deferred_journal import (
     DeferredConversationJournal,
 )
-from personal_agent.plugins.core.session_data.journal import ReadonlySessionData
 from personal_agent.plugins.core.tools.plugin import ToolAuthorization, ToolHost, Tools
-from personal_agent.plugins.execution.bash import bash_backend, bash_service
 from personal_agent.plugins.execution.experiment import experiment
 from personal_agent.plugins.mcp.client.plugin import open_sources
 from personal_agent.plugins.llm.llm.plugin import MODEL_EXTENSIONS
-from personal_agent.plugins.workspace.content import workspace_files
 
 from .agent_roles import AgentRoles
 from .deferred_tool_access import DeferredToolAccess
@@ -73,8 +69,7 @@ from .goal_host import InstalledGoal
 from .plugin_api import InstalledContribution, SessionContributions
 from .plugin_loader import HOST_SESSION_INTERNALS, install_host, install_preset
 from .session_host import SessionHost
-from .session_views import WebSessionViews
-from .workspace_sandbox import WorkspaceSandbox
+from .plugin_loader import install_web_host
 
 
 def _policy_rules_from_settings(settings: Settings) -> PolicyRules:
@@ -113,7 +108,6 @@ class CoreProvider(Provider):
         return PostgresContinuableAgentStore(settings.postgres_url)
 
     tool_policies = collect(ToolPolicy)
-    web_views = provide(WebSessionViews)
 
     @provide
     def account(self, deployment: Deployment) -> WebAccount | None:
@@ -134,13 +128,6 @@ class CoreProvider(Provider):
     @provide
     def artifacts(self, settings: Settings, prompts: PromptCatalog) -> ArtifactService:
         return ArtifactService(settings, prompts=prompts)
-
-    @provide
-    def sandbox(self, settings: Settings, journal: ReadonlySessionData, selections: SandboxSelectionStore) -> WorkspaceSandbox:
-        sandbox = WorkspaceSandbox(settings.data_dir, settings.workspace_sandbox_config_path, journal, selections)
-        if settings.deferred_work.workspace_dir is not None and sandbox.approval_binding is not None:
-            raise ValueError("共享子任务写入与独立工作区确认不能指向同一运行配置")
-        return sandbox
 
     @provide
     def deferred(self, journal: DeferredConversationJournal, settings: Settings,
@@ -211,7 +198,7 @@ def build_container(settings: Settings, prompts: PromptCatalog, deployment: Depl
         builtins.alias(source, provides=port)
 
     # Bash also needs the experiment deployment when no experiment tool is selected.
-    for factory in (experiment, bash_backend, bash_service, workspace_files, open_sources):
+    for factory in (experiment, open_sources):
         builtins.provide(factory)
     packages = install_host(builtins, settings)
     roles = AgentRoles.compile(settings)
@@ -234,8 +221,11 @@ def build_container(settings: Settings, prompts: PromptCatalog, deployment: Depl
         drivers.alias(LoopPreset, component=preset.id)
         drivers.alias(Tools, component=preset.id)
         components.append(provider)
+    web = Provider(scope=Scope.APP)
+    if deployment.host_web_sessions:
+        install_web_host(web)
     return make_container(
-        *host, *components, drivers,
+        *host, *components, drivers, web,
         context={AgentRoles: roles, Settings: settings, PromptCatalog: prompts, Deployment: deployment, ExitStack: workers},
         validation_settings=ValidationSettings(implicit_override=True, nothing_overridden=True),
     )

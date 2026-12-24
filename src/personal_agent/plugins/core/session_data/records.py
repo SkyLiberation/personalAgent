@@ -112,7 +112,7 @@ class SessionRecords:
             raise TypeError("插件不能追加核心会话事件")
         if type(expected_seq) is not int or expected_seq < 0:
             raise ValueError("无效的会话提交位置")
-        with sink.transaction(write=True) as tx:
+        with sink.transaction(write=True, scope=(principal.tenant_id, principal.user_id, session_id)) as tx:
             tx.require_session(principal, session_id)
             if tx.head_seq(principal, session_id) != expected_seq:
                 raise ConversationOperationConflict("会话提交位置已改变")

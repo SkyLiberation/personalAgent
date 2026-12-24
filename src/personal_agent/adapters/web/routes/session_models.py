@@ -37,7 +37,7 @@ def _session_model_response():
 
 
 def register_session_model_routes(app: FastAPI, *, selection: SessionModels) -> None:
-    path = "/api/conversation/sessions/{session_id}/model"
+    path = "/api/sessions/{session_id}/model"
 
     @app.get(path, response_model=SessionModelView)
     def read_session_model(session_id: SessionId, request: Request) -> SessionModelView:

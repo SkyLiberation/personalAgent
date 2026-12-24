@@ -1,14 +1,9 @@
 """Map built-in names to declarations. Profile.installed_plugins controls installation order."""
 
-from personal_agent.application.conversation.budget_plugin import (
-    BudgetConfig,
-)
-from personal_agent.application.conversation.history_tool_pruning import (
-    PruningConfig,
-    ToolResultPruner,
-)
 from personal_agent.application.conversation.skills import SkillProvider
-from personal_agent.application.conversation.tool_result_spill import spill_policy
+from personal_agent.plugins.context.compaction_tool_result_pruner.plugin import PLUGIN as tool_result_pruner_plugin
+from personal_agent.plugins.context.history.plugin import PLUGIN as history_plugin
+from personal_agent.plugins.context.tool_result_spill.plugin import PLUGIN as tool_result_spill_plugin
 from personal_agent.governance.default_tool_policies import (
     rate_policy,
     retry_policy,
@@ -43,6 +38,8 @@ from personal_agent.plugins.core.system_prompt.plugin import (
 )
 from personal_agent.plugins.core.tools.plugin import PLUGIN as tools_plugin
 from personal_agent.plugins.execution.bash import bash_tools, job_tools
+from personal_agent.plugins.execution.ptc.plugin import PLUGIN as ptc_registry
+from personal_agent.plugins.execution.ptc_runtime_node.plugin import PLUGIN as node_runtime
 from personal_agent.plugins.execution.experiment import experiment_tools
 from personal_agent.plugins.interaction.controls import (
     ask_user,
@@ -56,9 +53,9 @@ from personal_agent.plugins.llm.retry import retry_handler
 from personal_agent.plugins.session.session_projection.plugin import (
     PLUGIN as session_projection_plugin,
 )
-from personal_agent.plugins.session.sqlite_persistence import sqlite_persistence
-from personal_agent.plugins.subagent.agent_team.plugin import PLUGIN as team_plugin
-from personal_agent.plugins.subagent.agent_team.plugin import TOOLS as team_tools_plugin
+from personal_agent.plugins.session.session_persistence_jsonl.plugin import PLUGIN as jsonl_persistence_plugin
+from personal_agent.plugins.team.agent_team.plugin import PLUGIN as team_plugin
+from personal_agent.plugins.team.tool_agent_team.plugin import PLUGIN as team_tools_plugin
 from personal_agent.plugins.subagent.dynamic_role.plugin import PLUGIN as role_plugin
 from personal_agent.plugins.subagent.gpt_researcher.plugin import (
     PLUGIN as researcher_plugin,
@@ -68,26 +65,40 @@ from personal_agent.plugins.subagent.subagent_external.plugin import (
     PLUGIN as external_plugin,
 )
 from personal_agent.plugins.subagent.subagent_spawn.plugin import PLUGIN as spawn_plugin
-from personal_agent.plugins.subagent.tool_subagent.plugin import (
+from personal_agent.plugins.subagent.delegation.plugin import (
     PLUGIN as delegation_plugin,
 )
-from personal_agent.plugins.subagent.tool_subagent_control.plugin import (
+from personal_agent.plugins.subagent.agent_communication.plugin import (
     PLUGIN as communication_plugin,
 )
+from personal_agent.application.conversation.file_search import TextMatcher
 from personal_agent.plugins.workspace.changes import workspace_changes, workspace_tools
 from personal_agent.plugins.workspace.content import (
     FileToolsConfig,
     artifact_tools,
-    file_search_tools,
     file_tools,
     web_read_tools,
     web_search_tools,
 )
+from personal_agent.plugins.workspace.tool_fs_search.plugin import PLUGIN as file_search_plugin
 
-from .context.history import history
-from .interaction.budget import budget
+from .api.session_controller.plugin import PLUGIN as session_controller_plugin
+from .interaction.budget import BudgetConfig, budget
 from .interaction.goal import goal_commands, goal_tools
 from .mcp.client.plugin import PLUGIN as mcp_plugin
+from .sandbox.bash_sandbox.plugin import PLUGIN as bash_sandbox_plugin
+from .sandbox.fs_sandbox.plugin import PLUGIN as fs_sandbox_plugin
+from .sandbox.sandbox_local.plugin import PLUGIN as sandbox_local_plugin
+from .sandbox.sandbox_policy.plugin import PLUGIN as sandbox_policy_plugin
+
+SANDBOX_HOST = {
+    "sandbox-policy": sandbox_policy_plugin,
+    "sandbox-local": sandbox_local_plugin,
+    "bash-sandbox": bash_sandbox_plugin,
+    "fs-sandbox": fs_sandbox_plugin,
+}
+
+WEB_HOST = {"api-session-controller": session_controller_plugin}
 
 CORE = {
     "agent": agent_plugin,
@@ -103,18 +114,20 @@ CORE = {
 EXTENSIONS = {
     "llm-retry": Plugin(host_services=(retry_handler,)),
     **{name: Plugin(host_services=(factory,)) for name, factory in PROVIDER_FACTORIES.items()},
+    "tool-registry-ptc": ptc_registry,
+    "ptc-runtime-node": node_runtime,
     "tool-registry-native": Plugin(services=(native_registry,)),
     "tool-timeout-policy": Plugin(host_services=(timeout_policy,)),
     "tool-retry": Plugin(host_services=(retry_policy,)),
     "tool-rate-limit": Plugin(host_services=(rate_policy,)),
-    "tool-result-spill": Plugin(services=(spill_policy,)),
-    "session-persistence-sqlite": Plugin(host_services=(sqlite_persistence,)),
+    "tool-result-spill": tool_result_spill_plugin,
+    "session-persistence-jsonl": jsonl_persistence_plugin,
     "budget": Plugin(services=(budget,), config=BudgetConfig),
     "persona": Plugin(persona, config=PersonaConfig),
     "agent-instructions": Plugin(agent_instructions, config=InstructionsConfig),
     "time-context": Plugin(time_context, config=TimeConfig),
-    "history": Plugin(history, collects=(ToolResultPruner,)),
-    "compaction-tool-result-pruner": Plugin(services=(ToolResultPruner,), config=PruningConfig, requires=("history",)),
+    "history": history_plugin,
+    "compaction-tool-result-pruner": tool_result_pruner_plugin,
     "web-read": Plugin(web_read_tools),
     "artifacts": Plugin(artifact_tools),
     "web-search": Plugin(web_search_tools),
@@ -127,8 +140,8 @@ EXTENSIONS = {
     "skill-filesystem": Plugin(services=(web_skills,), requires=("tool-skill",)),
     "tool-skill": Plugin(skill_tools, services=(skill_service,), collects=(SkillProvider,)),
     "workspace": Plugin(workspace_tools, host_services=(workspace_changes,)),
-    "files": Plugin(file_tools, config=FileToolsConfig),
-    "tool-fs-search": Plugin(file_search_tools),
+    "files": Plugin(file_tools, config=FileToolsConfig, collects=(TextMatcher,)),
+    "tool-fs-search": file_search_plugin,
     "tool-todo": Plugin(todo),
     "plan-mode": Plugin(plan_mode),
     "tool-ask-user": Plugin(ask_user),

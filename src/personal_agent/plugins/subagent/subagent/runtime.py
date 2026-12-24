@@ -12,7 +12,6 @@ from personal_agent.application.conversation.deferred_runtime import (
 from personal_agent.kernel.contracts.agent import SubagentProfile
 from personal_agent.kernel.contracts.background import ParentTaskBinding
 from personal_agent.kernel.contracts.derivation import canonical_digest
-from personal_agent.kernel.contracts.resource import ResourceRef
 
 from .contracts import (
     AcceptedActivation,
@@ -94,7 +93,7 @@ class SubagentRuntime:
             output_paths=self._storage_keys(activation.output_paths),
             record=Reserved.of(activation),
         ):
-            raise PermissionError("任务的共享额度或写入授权不足。")
+            raise PermissionError("任务无法接纳新的激活，请检查名额、时限和写入授权。")
 
     def start(
         self,
@@ -103,7 +102,6 @@ class SubagentRuntime:
         action_id: str,
         profile: str,
         task: str,
-        input_refs: tuple[ResourceRef, ...] = (),
         output_paths: tuple[str, ...] = (),
         source_platform: str = "",
         time_budget_seconds: int | None = None,
@@ -131,7 +129,6 @@ class SubagentRuntime:
             selected,
             action_id,
             task,
-            input_refs,
             source_platform,
             time_budget_seconds,
             deadline,
@@ -145,7 +142,6 @@ class SubagentRuntime:
         action_id: str,
         child_ref: str,
         message: str,
-        input_refs: tuple[ResourceRef, ...] = (),
         source_platform: str = "",
         time_budget_seconds: int | None = None,
         deadline: datetime | None = None,
@@ -168,7 +164,6 @@ class SubagentRuntime:
             selected,
             action_id,
             message,
-            input_refs,
             source_platform,
             time_budget_seconds,
             deadline,
@@ -193,7 +188,6 @@ class SubagentRuntime:
         selected: SubagentProfile,
         action_id: str,
         message: str,
-        input_refs: tuple[ResourceRef, ...],
         source_platform: str,
         time_budget_seconds: int | None,
         deadline: datetime | None,
@@ -221,7 +215,6 @@ class SubagentRuntime:
             action_id=action_id,
             session=child,
             message=message,
-            input_refs=input_refs,
             source_platform=source_platform,
             deadline=min(time_limit, deadline) if deadline is not None else time_limit,
             time_budget_seconds=limit,
@@ -232,7 +225,6 @@ class SubagentRuntime:
                 "start": start,
                 "child": child.model_dump(mode="json"),
                 "message": message,
-                "input_refs": [ref.model_dump(mode="json") for ref in input_refs],
                 "source_platform": source_platform,
                 "requested_time_budget": time_budget_seconds,
                 "requested_deadline": deadline.isoformat() if deadline is not None else None,

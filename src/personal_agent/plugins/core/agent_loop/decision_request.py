@@ -12,6 +12,7 @@ from personal_agent.application.conversation.context_materialization import (
     materialize_interaction_inputs,
 )
 from personal_agent.application.conversation.history_models import (
+    HistoryActivation,
     HistoryBlockBinding,
     InvocationHistoryBinding,
 )
@@ -33,9 +34,7 @@ from personal_agent.application.conversation.models import (
     TurnContextComposition,
 )
 from personal_agent.application.conversation.resource_policy import ResourcePolicy
-from personal_agent.application.conversation.resource_projection import (
-    readable_resource_refs,
-)
+from personal_agent.application.conversation.task_files import branch_resource_refs
 from personal_agent.application.conversation.task_context import task_turns
 from personal_agent.application.conversation.todo_tools import todo_for_turn
 from personal_agent.capabilities.contracts.model import (
@@ -46,7 +45,6 @@ from personal_agent.capabilities.contracts.model import (
 )
 from personal_agent.kernel.prompt_registry import PromptCatalog
 from personal_agent.plugins.core.agent.events import AgentEvents
-from personal_agent.plugins.core.session.surface import SurfacePreview
 from personal_agent.plugins.core.session_store.store import SessionStore
 from personal_agent.plugins.core.session_data.journal import ReadonlySessionData
 from personal_agent.plugins.core.session_data.model_invocations import (
@@ -95,7 +93,7 @@ class DecisionRequestBuilder:
         inputs,
         usage,
         turn_index,
-        preview: SurfacePreview = SurfacePreview(),
+        preview: HistoryActivation | None = None,
     ):
         """Build the same pure projection for candidate checks and actual model calls."""
         decision_trace = self._journal.get(run_ref)
@@ -116,9 +114,9 @@ class DecisionRequestBuilder:
         sources = (*previous_turns, decision_trace)
         session = self._sessions.require_active(decision_trace.principal, decision_trace.session_id)
         origin = self._job_results.source(decision_trace) if decision_trace.job_result is not None else None
-        surface = session.surface(sources, candidate=preview.candidate, origin=origin)
+        surface = session.surface(sources, candidate=preview, origin=origin)
         attachments = user_turn_attachments(
-            sources, readable_resource_refs(decision_trace, self._journal), actions=guidance_actions, prompts=self._prompts,
+            sources, branch_resource_refs(decision_trace, self._journal), actions=guidance_actions, prompts=self._prompts,
         ) if any(turn.input_artifact_refs for turn in sources) else {}
         if attachments:
             prompt_version += "+" + self._prompts.get("conversation.context.attachment.text").version
@@ -140,7 +138,7 @@ class DecisionRequestBuilder:
                 observations=visible_inputs, actions=guidance_actions, todo=todo, prompts=self._prompts,
                 feedback=self._agent_events.feedback, readers=tool_step.history_readers,
             ),
-            project_summary=self._agent_events.project_summary, prune_eligible=preview.prune_eligible,
+            project_summary=self._agent_events.project_summary,
         )
         visible_messages, model_history = history.messages, history.exchanges
         blocks = list(history.blocks)
@@ -237,4 +235,4 @@ class DecisionRequestBuilder:
             position=surface.position,
             context_origins=surface.context_origins, activation_digest=surface.activation_digest, blocks=tuple(blocks),
         )
-        return request, composition, sources, binding, history.candidate_prunes
+        return request, composition, sources, binding, history.tool_results

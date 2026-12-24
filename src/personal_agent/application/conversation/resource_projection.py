@@ -1,66 +1,41 @@
-"""Derive visible resources and Bash input paths from the current task branch."""
+"""Project branch-local records and task-tree files into tool-specific inputs."""
 
-from personal_agent.application.artifacts.models import artifact_file_path
-from personal_agent.application.bash_execution.models import BashInputScope, BashWorkspaceFile, validate_workspace_path
+from collections import Counter
+
+from personal_agent.application.bash_execution.models import BashWorkspaceFile, validate_workspace_path
 from personal_agent.kernel.contracts.resource import ResourceRef
 
-from .analysis_tasks import TaskHistorySource, task_traces
-from .artifact_sources import trace_resource_refs
-from .records.bash import AcceptedBashToolRequest
-from .model_history import prior_analysis_turns
+from .analysis_tasks import TaskHistorySource
 from .models import ActionObservation, InteractionTrace
 from .skills import LOAD_SKILL_CAPABILITY
-from .todo_tools import readable_todo_artifact_refs
+from .task_files import branch_traces, task_files
 
 
-def readable_resource_refs(trace: InteractionTrace, history: TaskHistorySource) -> tuple[ResourceRef, ...]:
-    sources = _resource_source_traces(trace, history)
-    return (*_readable_branch_refs(sources), *readable_todo_artifact_refs(trace, history))
-
-def _readable_branch_refs(sources: tuple[InteractionTrace, ...]) -> tuple[ResourceRef, ...]:
-    return tuple(dict.fromkeys(ref for item in sources for ref in trace_resource_refs(item)))
+def readable_file_refs(trace: InteractionTrace, history: TaskHistorySource) -> tuple[ResourceRef, ...]:
+    return tuple(file.ref for file in task_files(trace, history))
 
 
-def bash_workspace_files(
-    trace: InteractionTrace, history: TaskHistorySource, *, input_scope: BashInputScope = "history",
-) -> tuple[BashWorkspaceFile, ...]:
-    sources = _resource_source_traces(trace, history)
-    attachment_refs = dict.fromkeys(ref for source in sources for ref in source.input_artifact_refs)
-    refs = tuple(attachment_refs) if input_scope == "attachments" else _readable_branch_refs(sources)
-    audit_only: set[ResourceRef] = set()
-    if input_scope == "task":
-        audit_only = {
-            ref for source in sources for item in source.accepted_tool_requests
-            if isinstance(item, AcceptedBashToolRequest) for ref in item.resources
-        }.difference(attachment_refs)
-    names = {item.resource.resource_ref: item.resource.filename for source in sources
-             for item in source.inputs if item.kind == "artifact_source"
-             and item.resource.resource_ref in attachment_refs}
-    paths = {}
-    counts = {}
-    for ref in refs:
-        if ref in audit_only:
-            continue
-        path = artifact_file_path(ref)
-        if ref in names:
+def bash_workspace_files(trace: InteractionTrace, history: TaskHistorySource) -> tuple[BashWorkspaceFile, ...]:
+    files = task_files(trace, history)
+    counts = Counter(file.path.casefold() for file in files)
+    names = Counter(file.attachment_name.casefold() for file in files if file.attachment_name)
+    inputs = []
+    for file in files:
+        if counts[file.path.casefold()] != 1:
+            raise PermissionError("任务文件路径存在多个版本，无法唯一定位")
+        inputs.append(BashWorkspaceFile(name=file.path, resource_ref=file.ref))
+        if file.attachment_name and names[file.attachment_name.casefold()] == 1:
             try:
-                path = validate_workspace_path(f"attachments/{names[ref]}")
+                alias = validate_workspace_path(f"attachments/{file.attachment_name}")
             except ValueError:
-                pass
-        paths[ref] = path
-        key = path.casefold()
-        counts[key] = counts.get(key, 0) + 1
-    ordinary = tuple(BashWorkspaceFile(
-        name=path if counts[path.casefold()] == 1 else f"versions/{ref.resource_id}/{ref.revision}/{path.rsplit('/', 1)[-1]}",
-        resource_ref=ref,
-    ) for ref, path in paths.items())
-    return (*ordinary, *_skill_workspace_files(sources))
+                continue
+            inputs.append(BashWorkspaceFile(name=alias, resource_ref=file.ref))
+    return (*inputs, *loaded_skill_workspace_files(trace, history))
+
 
 def loaded_skill_workspace_files(trace: InteractionTrace, history: TaskHistorySource) -> tuple[BashWorkspaceFile, ...]:
-    return _skill_workspace_files(_resource_source_traces(trace, history))
+    return _skill_workspace_files(branch_traces(trace, history))
 
-def _resource_source_traces(trace: InteractionTrace, history: TaskHistorySource) -> tuple[InteractionTrace, ...]:
-    return (*prior_analysis_turns(trace, task_traces(trace, history)), trace)
 
 def _skill_workspace_files(sources: tuple[InteractionTrace, ...]) -> tuple[BashWorkspaceFile, ...]:
     files: dict[str, BashWorkspaceFile] = {}

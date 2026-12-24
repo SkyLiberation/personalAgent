@@ -6,7 +6,7 @@
 
 参照 DeepSeek Harness `841f76d3c51966375ebed9b25512ebce4ac02079`。其基础组合同时装配策略、文件层和进程沙箱。它在调用时选择有效模式，文件提供方在变更前核对路径，Bash 将授权交给本地进程沙箱。personalAgent 采用这三处边界，继续使用原生 `bwrap`。部署为会话提供命名目录和权限上限。逐次授权复用原有清单审批。文件执行器通过已打开的目录句柄复核物理身份和版本，共享目录声明单写者后可直接精确编辑。[基础组合](../../../evals/agents/deepseek-harness/packages/bundle/base/cordis.patch.yml) · [策略](../../../evals/agents/deepseek-harness/packages/sandbox/sandbox-policy/src/index.ts) · [文件权限](../../../evals/agents/deepseek-harness/packages/fs/fs-sandbox/src/index.ts) · [进程权限](../../../evals/agents/deepseek-harness/packages/shell/bash-sandbox/src/index.ts)
 
-DeepSeek Harness 要求先关闭仍存活的终端才能切换模式，文件写锁作用域为提供方进程。personalAgent 用会话执行锁协调模式切换、派发和直接编辑。空闲持久 Bash 会先退出，任务盘仍在。关闭任务盘使用独立的 Web 操作。存储以绑定 ID 和认证会话定位，部署模式变化只改变授权。该设计增加一处会话选择存储、一个共享执行边界及工作区文件端口，移除 Bash 的编辑脚本、文件动作类型、专用额度和分支。LongDS、Marathon 和 Toolathlon 在各自正式启动器中显式配置权限。[上游终端切换](../../../evals/agents/deepseek-harness/packages/terminal/terminal-bash/src/index.ts#L37-L59) · [上游本地写锁](../../../evals/agents/deepseek-harness/packages/fs/fs-local/src/index.ts#L270-L293) · [工作区装配](../../../src/personal_agent/orchestration/workspace_sandbox.py)
+DeepSeek Harness 要求先关闭仍存活的终端才能切换模式，文件写锁作用域为提供方进程。personalAgent 用会话执行锁协调模式切换、派发和直接编辑。空闲持久 Bash 会先退出，任务盘仍在。关闭任务盘使用独立的 Web 操作。存储以绑定 ID 和认证会话定位，部署模式变化只改变授权。该设计增加一处会话选择存储、一个共享执行边界及工作区文件端口，移除 Bash 的编辑脚本、文件动作类型、专用额度和分支。LongDS、Marathon 和 Toolathlon 在各自正式启动器中显式配置权限。[上游终端切换](../../../evals/agents/deepseek-harness/packages/terminal/terminal-bash/src/index.ts#L37-L59) · [上游本地写锁](../../../evals/agents/deepseek-harness/packages/fs/fs-local/src/index.ts#L270-L293) · [工作区装配](../../architecture/code-map.md#工作区与作业)
 
 ## 决定性证据
 
@@ -23,3 +23,16 @@ DeepSeek Harness 要求先关闭仍存活的终端才能切换模式，文件写
 ## 本轮修正与重开条件
 
 复核发现旧实现用完整策略摘要定位任务盘，部署收紧后会创建新盘。任务盘现按稳定绑定定位，执行摘要继续包含策略。早期实现还把回执落盘故障归为沙箱授权变更。现在权限错误仅在进入执行锁时分类，运行后缺少结果证据按原派发恢复。两处均在封存样本上复测。后续真实 E2E 或同轨迹阶段记录若出现同一受保护目标可从另一入口写入、已关闭任务盘重新出现、获准的盘丢失跨轮状态，或原命令由恢复重复派发，重开此问题。
+
+## 共享目录并行派发
+
+2026-12-24 关闭普通多写者工作区的父子派发互斥问题。[MS-Eval 的八道超时题](../../problems/MS-Eval/README.md)中，129 次 Bash 和 21 次写入因占用未启动。旧实现把模式变更所需的独占锁用于每次派发，前台进程还要取得后端总锁。固定同一组调用，子级执行期间父级 Bash 与文件新建由 0/2 成功变为 2/2 成功。
+
+[四个宿主插件](../../architecture/code-map.md#工作区与作业)已接入正式组合根。策略插件在所属会话上选择共享或独占锁，本地插件执行隔离，Bash 与文件插件分别落实委托和物理目录校验。实现取舍见[会话沙箱 ADR](../../adr/0076-session-workspace-sandbox.md)。独立输出路径仍由任务分工保证，参见[工作树与并行执行](../../interviewExercise/2026-11-26.md#q5-design)。
+
+[验收记录及校验和](../../../.tmp/sandbox-20261224/verification.json)覆盖一组基线和五组目标配置，固定响应共 43 次，24 项检查通过。复用原始派工内容、命令和文件字节，另设一个运行 9 秒的子级命令控制交错。使用真实 Linux Web、PostgreSQL、SQLite、Bubblewrap 和文件系统。回放范围限于执行机制。
+
+- [基线回执](../../../.tmp/sandbox-20261224/base/web.log)记录 Bash 未启动且写入占用。[父级命令](../../../.tmp/sandbox-20261224/shared_final/wire-3.json)在子级运行时看到标记，[子级回读](../../../.tmp/sandbox-20261224/shared_final/wire-5.json)取得父级新建文件的原始摘要。已有目标、路径穿越和输入根写入被拒绝。执行中切换模式返回 409，退出后可切换，过期修订返回 409。
+- [任务盘](../../../.tmp/sandbox-20261224/task_final.log)拒绝未读覆盖和过期版本，重读后允许编辑，重复关闭成功。[只读部署](../../../.tmp/sandbox-20261224/ro_final.log)拒绝进程写入、文件写入和越级切换。[仅授予文件](../../../.tmp/sandbox-20261224/file_final.log)时可新建并回读。[无绑定](../../../.tmp/sandbox-20261224/none_final.log)时不提供 Bash 和工作区新建。
+
+后续真实 E2E 或同轨迹产物再次证明普通共享目录上的独立操作因同一执行锁互斥时重开。此次未评价整题得分、总耗时或模型自主调度。

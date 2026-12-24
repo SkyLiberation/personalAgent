@@ -4,7 +4,7 @@
 
 ## 1. 已经定位到的缺口
 
-同一份真实显式后台核账归档中，原用户轮在修订 2 登记模型调用，修订 3 登记尝试，修订 4 已有 `dispatched=true` 和派发时间。该会话的 `seq=2` 引用原轮修订 1，下一次涉及该轮的 `seq=3` 已是修订 9、第一步关闭。原始归档可在 `conversation_journal/sessions.sqlite3` 的 `revision` 与 `session_change` 对照。当前实现仍只在出现已关闭步骤、可见消息、等待或其他既定变化时生成 `TurnChange`；聊天把普通 `pending` 映射成 `streaming`。这证明现行契约会跳过真实派发阶段。该样本没有测量用户实际等待了多少秒。[核账原始归档](../../../.tmp/task-outcome-evidence-20261204/live-outcomes/v2-explicit/native-evidence.tar.gz) · [当前变更选择](../../../src/personal_agent/infra/storage/sqlite_session_observation.py) · [聊天状态](../../../frontend/src/App.tsx)
+同一份真实显式后台核账归档中，原用户轮在修订 2 登记模型调用，修订 3 登记尝试，修订 4 已有 `dispatched=true` 和派发时间。该会话的 `seq=2` 引用原轮修订 1，下一次涉及该轮的 `seq=3` 已是修订 9、第一步关闭。原始归档可在 `conversation_journal/sessions.sqlite3` 的 `revision` 与 `session_change` 对照。当前实现仍只在出现已关闭步骤、可见消息、等待或其他既定变化时生成 `TurnChange`；聊天把普通 `pending` 映射成 `streaming`。这证明现行契约会跳过真实派发阶段。该样本没有测量用户实际等待了多少秒。核账原始归档位于 `.tmp/task-outcome-evidence-20261204/live-outcomes/v2-explicit/native-evidence.tar.gz`（当前工作区未保留） · [当前变更选择](../../../src/personal_agent/plugins/core/session_data/persisted/observation.py) · [聊天状态](../../../frontend/src/App.tsx)
 
 另一个约束来自中断恢复。部分有副作用的调用在派发前写入未结算的工具区间，运行时据此识别可能已经派发的操作。只读并行调用则可能在整批返回时才交回区间。给所有调用提前补写同一种现有区间，会改变恢复对“可能已派发”的判断。设计必须分别表达**调度器已接手**和**越过了某项操作的重发保护边界**。[调度与恢复分支](../../../src/personal_agent/application/conversation/service.py) · [工作区恢复样本](../../../.tmp/observation-read-model-20261204/workspace-gateway-349fb8/report.json)
 
@@ -34,7 +34,7 @@ flowchart TD
 ```
 
 1. **领域写侧。** 复用 `ModelInvocationRecorder` 的登记与派发回调。工具调度器在接纳调用时产出逻辑接手事实，在调用方得到结果、取消或停止等待时结算。领域记录均使用原 `turn_id`、`invocation_id` 和 `attempt_id` 或 `call_id`。实际网关执行次数仍由审计证明。模型适配器、工具实现均不依赖 Web、SQLite 观察表或事件订阅者。[模型写入口](../../../src/personal_agent/application/conversation/model_invocations.py) · [实际派发边界](../../../src/personal_agent/infra/structured_model.py)
-2. **会话写入。** 在 `application/conversation/observation/` 定义封闭的活动来源类型及从领域变更产生公开引用的规则。SQLite Journal 在原事务调用同一追加入口，写确定的 Turn 修订和会话引用。应用层通过窄契约交给存储，具体 SQL、签名游标和提交后通知归基础设施。模型回调复用原有写入顺序；后台线程的迟到事实由原记录器结算。读端不拿 Turn 执行锁。若活动引用写入失败，所属 Journal 提交一起回滚；已可能发生的外部效果按原恢复契约核对，观察器无重发权限。[SQLite Journal](../../../src/personal_agent/infra/storage/sqlite_conversation_journal.py) · [应用读模型](../../../src/personal_agent/application/conversation/observation/session_observation.py)
+2. **会话写入。** 在 `application/conversation/observation/` 定义封闭的活动来源类型及从领域变更产生公开引用的规则。SQLite Journal 在原事务调用同一追加入口，写确定的 Turn 修订和会话引用。应用层通过窄契约交给存储，具体 SQL、签名游标和提交后通知归基础设施。模型回调复用原有写入顺序；后台线程的迟到事实由原记录器结算。读端不拿 Turn 执行锁。若活动引用写入失败，所属 Journal 提交一起回滚；已可能发生的外部效果按原恢复契约核对，观察器无重发权限。[现行会话实现](../../../src/personal_agent/plugins/core/session_data/persisted/persistence.py) · [应用读模型](../../../src/personal_agent/application/conversation/observation/session_observation.py)
 3. **读侧。** 新增同一包内的 `activity.py`，只负责把获准来源折叠成轮次活动。快照按水位引用的修订计算，增量调用同一函数。组合根沿用现有会话读取服务装配；HTTP/SSE、前端和评测客户端只消费结果。应用层与 SQL 都不解析面向用户的文案，前端只将状态码翻译成文字和按钮。用户主动展开诊断时继续使用 ADR 0070 的独立鉴权入口。[正式 Web 路由](../../../src/personal_agent/adapters/web/routes/conversation.py) · [前端归并](../../../frontend/src/sessionObservation.ts)
 
 ## 4. 三项行为契约

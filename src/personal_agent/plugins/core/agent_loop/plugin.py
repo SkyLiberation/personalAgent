@@ -28,7 +28,7 @@ from personal_agent.orchestration.deferred_tool_access import DeferredToolAccess
 from personal_agent.orchestration.goal_host import InstalledGoal
 from personal_agent.orchestration.plugin_api import Plugin, SessionContributions
 from personal_agent.orchestration.session_host import SessionHost
-from personal_agent.orchestration.workspace_sandbox import WorkspaceSandbox
+from personal_agent.application.bash_execution.models import BashExecutionAuthorization
 from personal_agent.plugins.core.agent.events import AgentEvents
 from personal_agent.plugins.core.agent.plugin import AgentDriver, Agents, DriverSetup
 from personal_agent.plugins.core.agent_loop.host.coordinator import (
@@ -65,7 +65,7 @@ def request_recovery(handlers: list[RequestErrorHandler]) -> RequestRecovery:
 def agent_loop(
     agents: Agents, presets: list[LoopPreset], host: SessionHost, tools: ToolHost,
     settings: Settings, sessions: SessionStore, storage: LoopStorage, prompts: PromptCatalog, models: ModelBindings,
-    system_prompt: SystemPrompt, access: DeferredToolAccess, sandbox: WorkspaceSandbox, goal: InstalledGoal,
+    system_prompt: SystemPrompt, access: DeferredToolAccess, bash_authorization: BashExecutionAuthorization | None, goal: InstalledGoal,
     decisions: PolicyDecisionRecorder, artifacts: ArtifactService, answer: DirectAnswerResult,
 ) -> Iterator[AgentLoop]:
     """Supply one constructor for root presets and local activations."""
@@ -85,7 +85,7 @@ def agent_loop(
             services = ParentServices()
             resources = resources.for_child(request.parent, unscoped=access.uses_unscoped_tools)
 
-        bash = sandbox.bash_authorization if request is None or access.uses_unscoped_tools else None
+        bash = bash_authorization if request is None or access.uses_unscoped_tools else None
         profiles = ExecutionProfiles(journal.readonly, bash, services.deployment, prompts)
         channels = InteractionChannels(
             lambda principal, platform: request is None and platform == "web" and host.entry_allowed(principal, platform),

@@ -2,13 +2,6 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from personal_agent.application.conversation.models import (
-    ConversationSessionSummary,
-    ConversationTurnView,
-)
-from personal_agent.application.conversation.observation.session_observation import (
-    ObservedTurn,
-)
 from personal_agent.application.conversation.session_goal import SessionGoalView
 from personal_agent.application.workspace.sandbox import (
     SandboxModeChange,
@@ -20,7 +13,6 @@ from personal_agent.kernel.contracts.scope import (
     AuthenticatedPrincipal,
     ExecutionScope,
     SessionId,
-    TurnId,
 )
 from personal_agent.orchestration.runtime import AgentRuntime
 
@@ -45,6 +37,9 @@ class AgentService:
         )
         self.diagnostics = self.runtime.diagnostics
         self.session_models = self.runtime.session_models
+        self.session_controller = self.runtime.session_controller
+        self.create_cli_session = self.runtime.create_cli_session
+        self.converse = self.runtime.converse
 
     def startup(self) -> None:
         self.runtime.startup()
@@ -99,9 +94,6 @@ class AgentService:
     def audit_metrics(self, *, window_hours: int = 24):
         return self.runtime.audit_metrics(window_hours=window_hours)
 
-    def converse(self, *args, **kwargs):
-        return self.runtime.converse(*args, **kwargs)
-
     def authorize_entry(
         self, principal: AuthenticatedPrincipal, source_platform: EntrySource, *, preflight: bool = False
     ) -> None:
@@ -110,62 +102,12 @@ class AgentService:
     def conversation_trace(self, *args, **kwargs):
         return self.runtime.conversation_trace(*args, **kwargs)
 
-    def list_conversation_sessions(
-        self, *, principal: AuthenticatedPrincipal,
-    ) -> tuple[ConversationSessionSummary, ...]:
-        return self.runtime.list_conversation_sessions(principal=principal)
-
-    def conversation_session_history(
-        self, session_id: SessionId, *, principal: AuthenticatedPrincipal,
-    ) -> tuple[ObservedTurn, ...]:
-        return self.runtime.conversation_session_history(session_id, principal=principal)
-
     @property
     def session_goal_enabled(self) -> bool:
         return self.runtime.session_goal_enabled
 
     def session_goal(self, session_id: SessionId, *, principal: AuthenticatedPrincipal, command: str | None = None) -> SessionGoalView:
         return self.runtime.session_goal(session_id, principal=principal, command=command)
-
-    def answer_plan_review(self, **kwargs):
-        return self.runtime.answer_plan_review(**kwargs)
-
-    def answer_question(self, **kwargs):
-        return self.runtime.answer_question(**kwargs)
-
-    def set_plan_mode(self, *args, **kwargs):
-        return self.runtime.set_plan_mode(*args, **kwargs)
-
-    def submit_session_input(self, *args, **kwargs):
-        return self.runtime.submit_session_input(*args, **kwargs)
-
-    def stop_web_turn(self, principal: AuthenticatedPrincipal, session_id: SessionId,
-                      turn_id: TurnId) -> ConversationTurnView:
-        return self.runtime.stop_web_turn(principal, session_id, turn_id)
-
-    def session_inputs(self, *args, **kwargs):
-        return self.runtime.session_inputs(*args, **kwargs)
-
-    def session_input(self, *args, **kwargs):
-        return self.runtime.session_input(*args, **kwargs)
-
-    def withdraw_session_input(self, *args, **kwargs):
-        return self.runtime.withdraw_session_input(*args, **kwargs)
-
-    def observe_session(self, *args, **kwargs):
-        return self.runtime.observe_session(*args, **kwargs)
-
-    async def wait_session(self, principal: AuthenticatedPrincipal, session_id: SessionId):
-        return await self.runtime.wait_session(principal, session_id)
-
-    def read_task_outcome(self, *args, **kwargs):
-        return self.runtime.read_task_outcome(*args, **kwargs)
-
-    def subscribe_session(self, *args, **kwargs):
-        return self.runtime.subscribe_session(*args, **kwargs)
-
-    def decide_approval(self, **kwargs):
-        return self.runtime.decide_approval(**kwargs)
 
     def session_sandbox_mode(
         self, session_id: SessionId, *, principal: AuthenticatedPrincipal, change: SandboxModeChange | None = None,

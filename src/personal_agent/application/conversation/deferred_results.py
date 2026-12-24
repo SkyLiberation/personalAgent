@@ -39,11 +39,6 @@ class DeferredWait(_DeferredRecord):
     deadline: AwareDatetime | None = None
 
 
-class DeferredUsage(_DeferredRecord):
-    tokens: int = Field(default=0, ge=0)
-    steps: int = Field(default=0, ge=0)
-
-
 class DeferredBudgetLimits(_DeferredRecord):
     max_total_tokens: int | None = Field(ge=0)
     max_steps: int | None = Field(ge=1)
@@ -54,17 +49,12 @@ class DeferredBudgetLimits(_DeferredRecord):
     max_tool_calls: int | None = Field(default=None, ge=0)
     job_result_delivery: Literal["wakeup", "quiet"] = "quiet"
 
-    @property
-    def metered(self) -> bool:
-        return self.max_total_tokens is not None or self.max_steps is not None
-
 
 class DeferredReservation(_DeferredRecord):
     parent: ParentTaskBinding
     work: DeferredWorkRef
     child_ref: str | None = Field(default=None, min_length=1)
     output_paths: tuple[str, ...] = ()
-    actual: DeferredUsage | None = None
 
     @model_validator(mode="after")
     def validate_assignment(self) -> Self:
@@ -129,6 +119,10 @@ class DeferredTurnState(_DeferredRecord):
                      and item.notice.parent not in self.closed_parents
                      and (parent is None or parent == item.notice.parent))
 
+    def holds_capacity(self, reservation: DeferredReservation) -> bool:
+        return not any(item.notice.parent == reservation.parent and item.notice.work == reservation.work
+                       and not item.notice.holds_capacity for item in self.deliveries)
+
     def unfinished(self, parent: ParentTaskBinding | None = None) -> tuple[DeferredWorkRef, ...]:
         delivered = {(item.notice.parent, item.notice.work) for item in self.deliveries}
         return tuple(item.work for item in self.reservations
@@ -146,7 +140,7 @@ class DeferredTurnState(_DeferredRecord):
 
     def active_writer_for(self, output_path: str, *, turn_finished: bool) -> str | None:
         return next((item.child_ref for item in self.reservations if output_path in item.output_paths
-                     and (not turn_finished or item.actual is None)), None)
+                     and (not turn_finished or self.holds_capacity(item))), None)
 
     def ready_parents(self, now: datetime) -> tuple[ParentTaskBinding, ...]:
         waiting = self.waiting

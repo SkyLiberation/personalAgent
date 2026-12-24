@@ -11,7 +11,8 @@ from typing import TYPE_CHECKING, Annotated, Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from personal_agent.application.workspace.sandbox import EffectiveSandboxPolicy, SandboxBusy, WorkspacePolicies
+from personal_agent.application.workspace.sandbox import EffectiveSandboxPolicy, SandboxBusy
+from personal_agent.plugins.sandbox.sandbox_policy.policy import SandboxPolicyService
 from personal_agent.kernel.contracts.derivation import canonical_digest
 from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal, ExecutionScope
 from personal_agent.kernel.contracts.tool import ToolBindingIdentity
@@ -70,7 +71,7 @@ class WorkspaceChangeCommand(_Record):
     def require_call_scope(self):
         if self.scope.session_id is None or self.scope.turn_id is None or self.scope.task_id is None:
             raise ValueError("工作区命令必须绑定原会话和动作")
-        shared = self.sandbox_policy.root("shared")
+        shared = self.sandbox_policy.shared
         if shared is None or shared.writable:
             raise ValueError("工作区命令必须绑定只允许逐项批准的目录")
         return self
@@ -229,7 +230,7 @@ class WorkspaceChangeService:
 
     def __init__(
         self, binding: WorkspaceChangeBinding, port: WorkspaceChangePort,
-        journal: SessionData, policies: WorkspacePolicies,
+        journal: SessionData, policies: SandboxPolicyService,
     ) -> None:
         self.binding = binding
         self._port = port
@@ -265,7 +266,7 @@ class WorkspaceChangeService:
         scope = ExecutionScope(principal=trace.principal, turn_id=trace.turn_id,
                                session_id=trace.session_id, task_id=action_id)
         sandbox_policy = self._policies.resolve(scope)
-        shared = sandbox_policy.root("shared")
+        shared = sandbox_policy.shared
         if shared is None or shared.logical_root != self.binding.root or shared.writable:
             raise PermissionError("此会话没有工作区变更权限")
         root = PurePosixPath(self.binding.root)

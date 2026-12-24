@@ -15,29 +15,29 @@ PROMPTS = {
         ),
     ),
     "bash_execution.shared_workspace": PromptSpec(
-        name="bash_execution.shared_workspace", version="v4", owner="bash_execution",
+        name="bash_execution.shared_workspace", version="v5", owner="bash_execution",
         output_contract="BashArgs -> BashToolResult",
         template=(
             "在 Linux 本机沙箱中执行 Bash 命令。默认工作目录是 {workspace_root}，其中的文件可回读。"
-            "用户上传的只读附件位于 {inputs_root}/attachments/。"
+            "任务文件位于只读的 {inputs_root}/ 下，按回执中的相对路径读取。附件也可从 {inputs_root}/attachments/ 读取。"
             "/tmp 在每次调用间隔离。输出包含 stdout、stderr 和退出状态。"
         ),
     ),
     "bash_execution.task_workspace": PromptSpec(
-        name="bash_execution.task_workspace", version="v4", owner="bash_execution",
+        name="bash_execution.task_workspace", version="v5", owner="bash_execution",
         output_contract="BashArgs -> BashToolResult",
         template=(
-            "在 Linux 本机沙箱中执行 Bash。默认目录是只读 /workspace，用户附件在 attachments/。"
+            "在 Linux 本机沙箱中执行 Bash。默认目录是只读 /workspace，用户附件在 attachments/。按回执中的相对路径从 /workspace/ 读取任务文件。"
             "已存在的任务文件位于 {temp_dir}，可供同一授权任务的后续命令和用户轮次读取。"
             "每次命令启动独立 Bash。"
             "输出包含 stdout、stderr 和退出状态。"
         ),
     ),
     "bash_execution.persistent_bash": PromptSpec(
-        name="bash_execution.persistent_bash", version="v2", owner="bash_execution",
+        name="bash_execution.persistent_bash", version="v3", owner="bash_execution",
         output_contract="BashArgs -> BashToolResult",
         template=(
-            "在同一授权任务的持久 Bash 沙箱中执行命令。初始目录 /workspace 只读，附件在 attachments/。"
+            "在同一授权任务的持久 Bash 沙箱中执行命令。初始目录 /workspace 只读，附件在 attachments/。按回执中的相对路径从 /workspace/ 读取任务文件。"
             "工作目录、Shell 状态和后台进程可跨命令与用户轮次复用。"
             "任务文件位于 {temp_dir}。命令超时、沙箱模式变更或终端退出会结束该 Shell 和其中的后台进程。"
             "输出包含 stdout、stderr 和退出状态。"

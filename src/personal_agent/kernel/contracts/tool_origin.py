@@ -14,6 +14,7 @@ class ModelToolOrigin(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
     kind: Literal["model"] = "model"
     invocation_id: str = Field(min_length=1)
+    parent_call_id: str | None = Field(default=None, min_length=1, exclude_if=lambda value: value is None)
 
 
 ToolInvocationOrigin = Annotated[RuntimeToolOrigin | ModelToolOrigin, Field(discriminator="kind")]

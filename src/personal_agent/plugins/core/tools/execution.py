@@ -33,9 +33,7 @@ from personal_agent.application.conversation.models import (
 )
 from personal_agent.application.conversation.ports import ConversationRevisionStore
 from personal_agent.application.conversation.resource_policy import ResourcePolicy
-from personal_agent.application.conversation.resource_projection import (
-    readable_resource_refs,
-)
+from personal_agent.application.conversation.task_files import branch_resource_refs
 from personal_agent.application.conversation.todo_tools import (
     active_todo_item,
     todo_for_turn,
@@ -572,7 +570,7 @@ class ToolExecution:
         if result is None:
             current = self.journal.get(run_ref)
             dispatched = self.tools.port.invoke_interaction(
-                call.request(), allowed_resource_refs=readable_resource_refs(current, self.journal),
+                call.request(), allowed_resource_refs=branch_resource_refs(current, self.journal),
                 accepted_request_digest=durable.accepted_digest(current, call) if durable is not None else None,
                 approval=grant,
             )

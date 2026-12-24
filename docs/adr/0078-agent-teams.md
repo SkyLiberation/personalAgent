@@ -2,24 +2,35 @@
 
 2026-12-09。适用于启用本地子会话和 Agent Team 工具组的 Conversation。
 
-## 2026-12-15 插件边界
+## 2026-12-23 插件边界
 
-AT-1　SwarmBench 的负责人和成员需要列举、等待和发消息，CooperBench 的协作还需要共享任务。拆分前，`orchestration/delegation.py` 在启用本地成员和 `agent_teams` 组时同时构造 `SqliteTeamTasks`、`team_definitions` 和子会话，即使通信预设根本不允许任务工具也会打开数据库。仅过滤工具名无法消除存储依赖。
+SwarmBench 的成员需要发现、等待和投递消息。CooperBench 还要维护任务依赖和认领记录。前者无需任务数据库，后者也不应通过发送消息的对象判断谁能接手任务。沿用下文盘点与通信案例，本次只调整内部契约和装配。
 
-采用 DeepSeek Harness `5cbf6b8d614020bb10f4c1343b0f26c61a40767f` 的[服务](../../evals/agents/deepseek-harness/packages/team/agent-team/src/index.ts)、[任务工具](../../evals/agents/deepseek-harness/packages/team/tool-agent-team/src/index.ts)与[子会话控制](../../evals/agents/deepseek-harness/packages/subagent/tool-subagent-control/src/index.ts)分工。沿用本地的作用域、事务和回执协议。
+### 依据与决定
 
-| 插件 | 责任和消费者 |
-| --- | --- |
-| `delegation` | 提供子会话生命周期、成员身份、派工和续谈。 |
-| `agent-communication` | 选择成员发现、等待和同伴消息能力。与委派一起即可执行 SwarmBench 的通信预设。 |
-| `agent-team` | 部署提供共享板服务。服务按当前成员定位根会话，负责读写、改派检查和提交前复核。存储仍由 SQLite 适配器实现。 |
-| `tool-agent-team` | 预设选择四个任务工具。按实际可见动作决定是否给出完整协作指引。 |
+改前工作树基于 `1b38372e`。在 `src/personal_agent` 下查 `rg "team_plugin|team_tools_plugin|delegation_plugin|communication_plugin" plugins/catalog.py`，四个注册名仅对应三个模块，其中两个目录与注册名不符。查 `rg "messaging.require_member|tool_subagent_control.members|tool_subagent.guidance" plugins/subagent/agent_team`，任务板插件为校验改派依赖消息对象，为绑定工具和提示直接依赖两个其他工具插件。仅改目录仍会保留这三处依赖。源码坐标见[代码地图](../architecture/code-map.md#团队插件)。
 
-AT-2　部署安装服务只提供依赖。根预设显式选择任务工具才向该团队开放任务板，具名子预设还须自行选择工具并通过白名单。继承成员沿用根预设。多个根共用成员预设时按本次父任务复核。默认部署包含四者。旧预设和会话绑定不迁移。拆分不增加可写状态，不自动广播任务文本，不改变模型对分工、认领或交付的决定权。
+对照本地 DeepSeek Harness `9e7a0955611d0ce6ad198b8b750cbb90ee1d120b`。下表列出本次采用的边界与本地约束。
 
-先前把成员查询与派工放入同一插件的本地对照中，四项任务声明移到了派工控制之后。将成员查询和等待独立装配，默认顺序沿用成员工具、任务工具、派工控制。工具归属由各插件贡献保留，提示按本步可见动作选择。
+| 需求 | DSH 生产路径 | 本工程的契约和防护 |
+| --- | --- | --- |
+| AT-1　按插件名找到唯一入口 | [基础组合](../../evals/agents/deepseek-harness/packages/bundle/base/cordis.patch.yml#L385)分开挂载子会话、团队服务和[任务工具](../../evals/agents/deepseek-harness/packages/team/tool-agent-team/src/index.ts#L120)。工具根据根会话选择可见性 | [部署清单](../../src/personal_agent/plugins/catalog.py)按插件名定位同名目录和 `plugin.py`。委派负责启动、续发和关闭，通信插件给委派提供同伴通道。两个 Team 插件分别发布部署服务和预设贡献。删除合并入口及旧导入。分层检查核对注册值与入口的对应关系 |
+| AT-2　成员发现和改派共用一条授权链 | [TeamService](../../evals/agents/deepseek-harness/packages/team/agent-team/src/index.ts#L128)从调用者定位根会话，[改派](../../evals/agents/deepseek-harness/packages/team/agent-team/src/task-board.ts#L235)读取子会话目录。工具把请求交给服务 | `subagent` 提供 `MemberDirectory`。根身份来自父任务绑定，子身份来自当前租约。通信与改派共用可见成员查询。任务工具只向 `TeamService` 提交调用上下文与参数。服务自行解析身份，提交前复核，成员失效或目标不可达则拒绝。任务板不持有收件箱，也不维护名册 |
+| AT-3　任务服务独立于工具与存储实现 | [任务板](../../evals/agents/deepseek-harness/packages/team/agent-team/src/task-board.ts#L124)检查修订和状态，[日志](../../evals/agents/deepseek-harness/packages/team/agent-team/src/journal.ts#L45)按根会话串行追加，[视图](../../evals/agents/deepseek-harness/packages/team/agent-team/src/task-view.ts#L36)计算就绪与冲突 | `agent-team` 包内区分请求、快照、视图和日志端口。存储适配器只在装配时注入。保留本地跨进程 SQLite 事务、主体隔离和动作回执，每次操作关闭连接。旧模块直接删除，无兼容入口或数据迁移 |
 
-AT-3　拆分须保持父子模型声明和指引，通信预设不得打开任务数据库。若出现越权、回放不符或任务板缺失，撤回对应装配并复查。
+**预设与协作。** 宿主安装服务，根预设选择 `tool-agent-team` 且开放 `agent_teams` 工具组才可使用任务板。具名成员还要满足自身预设和白名单。不同主预设共用一个成员时，按本次父任务复核。委派、通信和任务板共用已有工具声明与授权机制。任务工具贡献按动作选择的提示，协作提示与任务参数保持不变。模型决定分工、认领和交付。更新任务不会投递消息或启动成员。
+
+**整体复审。** 把所有委派逻辑归入 Team 会让只需通信的部署引入任务存储。只按子预设授权会让共享成员把任务板带入未授权的父任务。保留双侧授权、按当前执行身份读取成员和提交时复核。采用本地固定预设和父任务约束，不引入 DSH 的会话开关或跨层级寻址。该选择只评价内部依赖、可定位性与行为保持。
+
+### 验收与退出
+
+每组各跑一次，无模型调用。AT-1 用 `scripts/check_layers.py` 和前述搜索核对四个独立入口、旧路径和反向依赖。AT-2、AT-3 通过 [预设装配对照](../../.tmp/team-layout-9e7a0955/projection.py) 比较仅委派、通信、任务板和共享成员共 10 组父子视图。协作工具顺序、参数、描述、绑定、治理、提示和开库情况须与[基线](../../.tmp/team-layout-9e7a0955/base.json)一致。通信单独部署不打开任务库。按文末两次盘点的实际输入回放 22 条回执及 9 项事务检查。若授权、回执或视图有未解释差异，停止采用对应改动，核对责任边界后再验证。此处不主张新产品行为或模型收益。
+
+### 2026-12-23 实施和验证
+
+AT-1　四个注册名已分别绑定四个同名包的 `PLUGIN`。任务板代码对委派工具、通信工具及消息服务的直接依赖由三处减至零。成员查询从消息投递中独立出来，通信和任务工具共用声明、错误映射和协作提示契约。任务创建与持久快照分离，更新直接构造下一版快照。按[改前](../../.tmp/team-layout-9e7a0955/base-source.json)和[改后](../../.tmp/team-layout-9e7a0955/target-source.json)清单统计，生产源码净增 7 个 Python 文件、133 行，包含包入口和独立契约。未增加表、插件注册名或模型工具。
+
+AT-2、AT-3　在仓库根执行 `.venv/Scripts/python.exe .tmp/team-layout-9e7a0955/verify.py`。10 组[装配结果](../../.tmp/team-layout-9e7a0955/target.json)与基线逐字节一致。两次盘点的 [22 条回执及 9 项事务检查](../../.tmp/team-layout-9e7a0955/replay.json)通过，包括并发认领、旧修订、非所有者拒绝、环、依赖未完成、幂等重放、操作重绑拒绝、重新打开数据库与主体隔离。补查下文双人盘点的 [3 次成员查询和 3 次消息投递](../../.tmp/team-layout-9e7a0955/communication.json)，成员列表和发送回执与历史一致。投递核对到收件箱入口的收件人、正文与事件号，重放使用历史身份和会话记录。未重跑在线租约变化、手动改派、异步唤醒或模型 E2E。
 
 ### 2026-12-15 验证范围
 
@@ -51,7 +62,7 @@ CooperBench 的两个成员分别实现功能，集成者需要等两项完成�
 沿用 DeepSeek Harness `da0d984` 的[运行中投递和空闲唤醒](../../evals/agents/deepseek-harness/packages/subagent/subagent/src/manager.ts)、[等待来信](../../evals/agents/deepseek-harness/packages/subagent/tool-subagent-control/src/wait-agent.ts)和[团队分工提示](../../evals/agents/deepseek-harness/packages/team/tool-agent-team/src/index.ts)。本地成员通过 `list_agents` 确认自己、负责人和同一父任务下的本地成员。模型选择并行边界和复核人，依赖解除后显式通知。任务板只记录协作状态。
 
 - 同队纯文本通过 `send_to_agent` 发往对方当前轮次。消息随下一次模型请求领取，保留发送者身份，按执行材料处理。运行中投递仅计工具调用，普通终答不能越过已排队消息。成员可向负责人回报，来信唤醒负责人的 `await_results`。成员用 `wait_agent` 有界等待下一步输入，超时由模型重新决策。等待不持有数据库事务。
-- 空闲子会话的后续任务和负责人追加资源授权仍按[激活规则](0100-child-activation.md)检查共享预算与并发名额。禁止自发、越界、向关闭成员发送，以及同级成员授予资源或向专属写入者发消息。沿用委派账本识别激活，沿用会话收件箱登记和去重，消息不创建第二份执行状态。新契约直接启用，不迁移历史记录。
+- 空闲子会话的后续任务和负责人追加资源授权仍按[激活规则](0100-child-activation.md)检查激活次数与并发名额。禁止自发、越界、向关闭成员发送，以及同级成员授予资源或向专属写入者发消息。沿用委派账本识别激活，沿用会话收件箱登记和去重，消息不创建第二份执行状态。新契约直接启用，不迁移历史记录。
 - 若消息串队、重复领取或改变既有授权，停用相应通信能力并撤回改动。
 
 ## 等待下一步输入

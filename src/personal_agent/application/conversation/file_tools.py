@@ -13,7 +13,7 @@ from personal_agent.application.artifacts.models import (
     artifact_file_path, supports_text_snapshot,
 )
 from personal_agent.application.text_edit import LiteralTextEdit
-from personal_agent.application.workspace.files import WORKSPACE_EDIT, WORKSPACE_READ
+from personal_agent.application.workspace.files import WORKSPACE_EDIT, WORKSPACE_GREP, WORKSPACE_READ, WORKSPACE_WRITE
 from personal_agent.capabilities.contracts.model import (
     ModelActionDefinition, ModelToolBranch, ToolBranchKey, ToolPathRoot,
 )
@@ -21,6 +21,7 @@ from personal_agent.kernel.llm_schemas import strictify_schema
 from personal_agent.kernel.prompt_registry import PromptCatalog
 
 from .context_materialization import GREP_FILE_CAPABILITY, READ_FILE_CAPABILITY
+from .file_search import GrepFileArguments
 from .file_reading import ReadFileArguments
 from .models import EffectiveToolCapability
 from personal_agent.plugins.core.tools.requests import ActionProjection, ToolRequestCompiler, WriteArtifactArgs, project_tool_action, project_tool_branch
@@ -28,6 +29,7 @@ from personal_agent.plugins.core.tools.requests import ActionProjection, ToolReq
 
 _CREATE_ACTION = "tool_create_artifact"
 _EDIT_ACTION = "tool_edit"
+_WRITE_ACTION = "tool_write"
 _READ_ACTION = "tool_read_file"
 _GREP_ACTION = "tool_grep_file"
 _ARTIFACT_ROOT = f"{ARTIFACT_FILE_ROOT}/"
@@ -78,7 +80,9 @@ _FILE_SOURCES = {
     ),
     _GREP_ACTION: (
         FileToolSource("artifact_search.v1", GREP_FILE_CAPABILITY, _ARTIFACT_READ_ROOTS, _preserve_arguments),
+        FileToolSource("workspace_search.v1", WORKSPACE_GREP, None, _preserve_arguments),
     ),
+    _WRITE_ACTION: (FileToolSource("workspace_write.v1", WORKSPACE_WRITE, None, _preserve_arguments),),
     _CREATE_ACTION: (
         FileToolSource("artifact_create.v1", "write_artifact", (), _compile_artifact_create),
     ),
@@ -87,6 +91,19 @@ _FILE_SOURCES = {
         FileToolSource("workspace_edit.v1", WORKSPACE_EDIT, None, _preserve_arguments),
     ),
 }
+
+
+def role_file_tools(available: tuple[str, ...]) -> dict[str, tuple[str, ...]]:
+    """A role selects the same file operations as a model, within its preset's grants."""
+    tools = {name: (name,) for name in available}
+    for action in (_READ_ACTION, _GREP_ACTION):
+        sources = _FILE_SOURCES[action]
+        names = tuple(source.target_name for source in sources if source.target_name in available)
+        if names:
+            for name in names:
+                del tools[name]
+            tools[sources[0].target_name] = names
+    return tools
 
 
 def _branches(
@@ -157,7 +174,8 @@ def project_file_actions(
         if not branches:
             continue
         roots = tuple(root for branch in branches for root in branch.path_roots)
-        schema = deepcopy(capability.input_schema) if capability is not None else ReadFileArguments.model_json_schema()
+        arguments = ReadFileArguments if wire_name == _READ_ACTION else GrepFileArguments
+        schema = deepcopy(capability.input_schema) if capability is not None else arguments.model_json_schema()
         schema["properties"]["file_path"]["pattern"] = _path_pattern(roots)
         suffix = " " + prompts.get("artifact.edit_action.workspace_read").template if (
             wire_name == _READ_ACTION and any(branch.target_name == WORKSPACE_READ for branch in branches)
@@ -170,10 +188,20 @@ def project_file_actions(
         else:
             additional.append(ModelActionDefinition(
                 name=wire_name, kind="tool", target_name=branches[0].target_name,
-                description=prompts.get("conversation.read_file.description").template + suffix,
+                description=prompts.get(f"conversation.{name}.description").template + suffix,
                 input_schema=strictify_schema(schema), tool_branches=branches,
             ))
 
+    if write := _branches(_WRITE_ACTION, targets):
+        capability = targets[WORKSPACE_WRITE]
+        schema = deepcopy(capability.input_schema)
+        fields = schema["properties"]
+        fields["file_path"]["pattern"] = _path_pattern(write[0].path_roots)
+        for name, field in fields.items():
+            field["description"] = prompts.render(f"workspace.write.{name}")
+        definitions[WORKSPACE_WRITE] = project_tool_action(
+            capability, schema=schema, branches=write, description=capability.description,
+        )
     if create := _branches(_CREATE_ACTION, targets):
         definitions[create[0].target_name] = _create_definition(create, prompts=prompts)
     edit = _branches(_EDIT_ACTION, targets)

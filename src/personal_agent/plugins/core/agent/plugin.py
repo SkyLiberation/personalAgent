@@ -16,6 +16,7 @@ from personal_agent.application.conversation.observation.lifecycle_reader import
 from personal_agent.application.conversation.service import ConversationService
 from personal_agent.application.conversation.session_events import SessionConsumer
 from personal_agent.capabilities.events import CapabilityEvent, CapabilityEvents
+from personal_agent.application.conversation.errors import ConversationOperationNotFound
 from personal_agent.kernel.contracts.background import ParentTaskBinding
 from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal, SessionId
 from personal_agent.kernel.contracts.tool import AgentPreset
@@ -132,13 +133,14 @@ class Agents:
     def default(self) -> ConversationService:
         return self._drivers().roots[self._roles.default.id].service
 
-    def binding(self, principal: AuthenticatedPrincipal, session_id: SessionId, preset: str | None = None) -> AgentPreset:
+    def binding(self, principal: AuthenticatedPrincipal, session_id: SessionId) -> AgentPreset:
         snapshot = self._journal.open(principal, session_id)
-        return self._roles.root(preset, recorded=snapshot.binding)
+        if snapshot.header is None:
+            raise ConversationOperationNotFound("会话不存在")
+        return self._roles.root(recorded=snapshot.header.agent_preset)
 
-    def root(self, principal: AuthenticatedPrincipal, session_id: SessionId,
-             preset: str | None = None) -> ConversationService:
-        return self._drivers().roots[self.binding(principal, session_id, preset).id].service
+    def root(self, principal: AuthenticatedPrincipal, session_id: SessionId) -> ConversationService:
+        return self._drivers().roots[self.binding(principal, session_id).id].service
 
     def resume(self, snapshot: SessionSnapshot) -> ConversationService:
         """Use the writer's existing snapshot, including its queued input if present."""

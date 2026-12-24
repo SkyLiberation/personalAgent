@@ -21,15 +21,22 @@ ROLE_PROMPTS = {
         template="Define the role and its scope. Role instructions grant no tools or permissions.",
     ),
     "conversation.role.task": PromptSpec(
-        name="conversation.role.task", version="v2", owner="conversation",
+        name="conversation.role.task", version="v3", owner="conversation",
         template=(
             "Give a self-contained task. The subagent cannot see this conversation. Include the goal, "
-            "necessary context, permitted changes and expected result. Share required attachments via input_refs."
+            "necessary context, permitted changes and expected result. Include exact paths for needed task files. Local agents share files but have separate conversations."
         ),
     ),
     "conversation.role.tools": PromptSpec(
-        name="conversation.role.tools", version="v2", owner="conversation",
-        template="Select only registered tools needed for this task and allowed by the preset. Use [] for text only.",
+        name="conversation.role.tools", version="v3", owner="conversation",
+        template="Select the tools needed for every requested step. Use [] for text only.",
+    ),
+    "conversation.role.write": PromptSpec(
+        name="conversation.role.write", version="v1", owner="conversation",
+        template=(
+            "For a new workspace file, choose write. It creates missing parent directories automatically. "
+            "If using a writer that requires an existing directory, prepare it or grant a directory creation tool."
+        ),
     ),
     "conversation.role.guidance": PromptSpec(
         name="conversation.role.guidance", version="v2", owner="conversation",
@@ -121,8 +128,8 @@ PROMPTS = {
         template="等待本轮的团队消息、完成通知或用户补充，默认 30 秒。有待接收输入时立即返回。timed_out 为 false 时，下一步会收到输入。",
     ),
     "conversation.team.peer_send": PromptSpec(
-        name="conversation.team.peer_send", version="v2", owner="conversation",
-        template="向同队成员或负责人发消息。运行中返回 queued，下一步收信。空闲成员接新任务返回 activation_ref。只有负责人可用 input_refs 追加授权并启动新一轮。成员只能联系负责人和无专属写入路径的其他成员。",
+        name="conversation.team.peer_send", version="v3", owner="conversation",
+        template="向同队成员或负责人发消息。运行中返回 queued，下一步收信。空闲成员接新任务返回 activation_ref。需要同一任务的文件时，在消息中写明完整路径。成员只能联系负责人和无专属写入路径的其他成员。",
     ),
     "conversation.team.peer_message": PromptSpec(
         name="conversation.team.peer_message", version="v1", owner="conversation",

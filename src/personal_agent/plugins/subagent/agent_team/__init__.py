@@ -1,1 +1,0 @@
-"""Team board and tools."""

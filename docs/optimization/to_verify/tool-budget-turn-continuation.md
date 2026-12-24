@@ -16,7 +16,7 @@ Marathon 第 143 轮要求完成 Go 的蛋白质翻译练习。第 18 步，模�
 | 已绑定 Bash 授权的轮次，在一个分段派发前复核额度 | `ToolBatch._segment` 先调用 `ModelCalls.admit_model_call`。该检查可以抛出 `model_token_budget_exhausted`，从而跳过后面的显式分支。外层捕获 `application_budget` 时只带已有输入提交 `limitation`。 | 此时模型响应已入 Journal。若尚无该调用的处置，`_commit` 仍可因有终态而把步骤标为已消费。 |
 | 下一轮构造原生历史 | `project_model_history` 按调用寻找观察、控制处置或拒绝。找不到合法配对就报告冲突。 | 用户的新请求在历史构造阶段被挡住，换一道题也无法继续。 |
 
-第二行是当前工作树中可定位的旁路。历史故障已有实测，当前版本能否沿相同输入触发，列为实施前的第一项判据。[会话服务](../../../src/personal_agent/application/conversation/service.py) · [预算判定](../../../src/personal_agent/application/conversation/budget.py) · [历史投影](../../../src/personal_agent/application/conversation/model_history.py)
+第二行是当前工作树中可定位的旁路。历史故障已有实测，当前版本能否沿相同输入触发，列为实施前的第一项判据。[会话服务](../../../src/personal_agent/application/conversation/service.py) · [预算判定](../../../src/personal_agent/plugins/interaction/budget.py) · [历史投影](../../../src/personal_agent/application/conversation/model_history.py)
 
 ## 最小改动
 

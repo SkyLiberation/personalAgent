@@ -8,11 +8,11 @@ from datetime import datetime, timezone
 from hashlib import sha256
 import logging
 import os
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from selectors import DefaultSelector, EVENT_READ
 import shutil
 import signal
-from subprocess import DEVNULL, PIPE, Popen, TimeoutExpired, run
+from subprocess import DEVNULL, PIPE, Popen, TimeoutExpired
 import sys
 from threading import RLock
 from time import monotonic
@@ -21,9 +21,8 @@ from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict
 
+from personal_agent.application.workspace.sandbox import SCRATCH_ROOT
 from personal_agent.application.bash_execution.models import (
-    BASH_DEFAULT_INPUTS_DIR,
-    BASH_TEMP_DIR,
     BashBackendOutcome,
     BashExecSpec, canonical_digest,
     BashExecutionFact,
@@ -32,7 +31,8 @@ from personal_agent.application.bash_execution.models import (
     ErrorCode,
     ProcessStatus,
 )
-from personal_agent.application.workspace.sandbox import SandboxBusy, WorkspacePolicies
+from personal_agent.application.workspace.sandbox import ProcessSandbox, SandboxBusy
+from personal_agent.plugins.sandbox.bash_sandbox.access import BashSandbox
 from personal_agent.infra.workspace.directories import LocalWorkspaceDirectories, WorkspaceUnavailable, write_record
 from personal_agent.kernel.prompt_registry import PromptCatalog
 from personal_agent.kernel.prompts import DEFAULT_PROMPTS
@@ -86,21 +86,20 @@ class _PersistentLease(BaseModel):
 class NativeBashExecutionBackend:
     def __init__(
         self, *, work_root: Path, profile: BashExecutionProfile,
-        policies: WorkspacePolicies, directories: LocalWorkspaceDirectories,
+        access: BashSandbox, sandbox: ProcessSandbox, directories: LocalWorkspaceDirectories,
         foreground_cancellation: Callable[[ExecutionScope], Callable[[], bool] | None],
         prompts: PromptCatalog = DEFAULT_PROMPTS,
     ) -> None:
-        bwrap = shutil.which("bwrap")
         bash = shutil.which("bash")
-        self._bwrap = str(Path(bwrap).resolve(strict=True)) if sys.platform == "linux" and bwrap else ""
         self._bash = str(Path(bash).resolve(strict=True)) if sys.platform == "linux" and bash else ""
-        self.available = bool(self._bwrap and self._bash) and _probe_runner(self._bwrap, profile.allow_network)
+        self._sandbox = sandbox
+        self.available = bool(self._bash) and sandbox.available
         self._prompts = prompts
         self.work_root = work_root.resolve()
         if self.work_root.parent == Path("/"):
             raise ValueError("The Agent's private data directory must be below the host root")
         self.profile = profile
-        self._policies = policies
+        self._access = access
         self._directories = directories
         self._foreground_cancellation = foreground_cancellation
         if profile.persistent_bash and not profile.task_workspace:
@@ -110,15 +109,7 @@ class NativeBashExecutionBackend:
         self._persistent_owner = uuid4().hex
         self._persistent_lease = self.work_root / "persistent.json"
         self._verified_inputs = {}
-        self._hidden = {self.work_root.parent, *(path.resolve() for path in profile.hidden_directories)}
-        if Path("/") in self._hidden:
-            raise ValueError("The host root cannot be a hidden Bash directory")
-        self._shared = directories.shared(profile.workspace_binding) if profile.workspace_binding else None
-        if self._shared is not None:
-            if any(path.is_relative_to(self._shared.path) or self._shared.path.is_relative_to(path)
-                   for path in self._hidden):
-                raise ValueError("The authorized Bash workspace contains a hidden directory")
-        if profile.allow_background and (self._shared is not None or profile.task_workspace):
+        if profile.allow_background and (profile.workspace is not None or profile.task_workspace):
             raise ValueError("Background Bash requires an isolated workspace per command")
         self._lock = RLock()
 
@@ -187,8 +178,7 @@ class NativeBashExecutionBackend:
     ) -> BashBackendOutcome:
         with ExitStack() as dispatch:
             try:
-                owner = self._policies.bash_owner(command.execution_scope)
-                dispatch.enter_context(self._policies.dispatch(owner, command.sandbox_policy))
+                dispatch.enter_context(self._access.dispatch(command.execution_scope, command.sandbox_policy))
             except SandboxBusy:
                 return _unavailable(status="failed", error_code="sandbox_busy", elapsed_seconds=0.0)
             except PermissionError:
@@ -204,10 +194,8 @@ class NativeBashExecutionBackend:
         root = self._root(command)
         if command.deadline_at > run_deadline_at:
             raise ValueError(self._prompts.render("bash_backend.deployment"))
-        # Background jobs are admitted only on the isolated profile and hold
-        # their own cross-process claim. The foreground workspace lock still
-        # guards persistent and shared workspace state.
-        with (nullcontext() if command.background else self._lock):
+        # Only persistent shells share process state. Each command claims its own output directory.
+        with (self._lock if self._persistent is not None else nullcontext()):
             root.mkdir(parents=True, exist_ok=True)
             try:
                 with (root / "command.json").open("x", encoding="utf-8") as stream:
@@ -237,7 +225,7 @@ class NativeBashExecutionBackend:
                         raise WorkspaceUnavailable("任务盘未装配")
                     directory = task.prepare(command.execution_scope, command.task_workspace,
                                              frozenset(item.resource_ref for item in command.inputs))
-                    if directory.identity != command.sandbox_policy.root("scratch").identity:
+                    if directory.identity != command.sandbox_policy.scratch.identity:
                         raise WorkspaceUnavailable("任务盘身份已改变")
                     scratch = directory.verify()
             except (WorkspaceUnavailable, FileNotFoundError):
@@ -274,51 +262,11 @@ class NativeBashExecutionBackend:
 
     def _argv(self, command: BashExecSpec, inputs: Path, scratch: Path | None, *,
               relative_workdir: str) -> list[str]:
-        policy = command.sandbox_policy
-        input_root = policy.root("inputs").logical_root
-        workspace = policy.root("shared")
-        scratch_root = policy.root("scratch")
-        workdir = workspace.logical_root if workspace else input_root
-        argv = [self._bwrap]
-        if not self.profile.allow_network:
-            argv.append("--unshare-net")
-        if Path(BASH_DEFAULT_INPUTS_DIR).is_dir() and not (workspace and workdir.startswith("/case")):
-            argv.extend(("--ro-bind", "/", "/"))
-        else:
-            # Bubblewrap must be able to create /workspace when the host has no mountpoint.
-            for entry in sorted(Path("/").iterdir()):
-                path = str(entry)
-                if path in {"/dev", "/proc", BASH_TEMP_DIR, BASH_DEFAULT_INPUTS_DIR} or (
-                    workspace and (workdir == path or workdir.startswith(path + "/")) and path == "/case"
-                ):
-                    continue
-                if entry.is_symlink():
-                    argv.extend(("--symlink", os.readlink(entry), path))
-                elif entry.is_file() or entry.is_dir():
-                    argv.extend(("--ro-bind", path, path))
-        argv.extend(("--dev", "/dev", "--unshare-pid", "--proc", "/proc", "--die-with-parent",
-                     "--tmpfs", BASH_TEMP_DIR))
-        for path in sorted(self._hidden):
-            if path.is_dir() and not path.is_relative_to(BASH_TEMP_DIR) and self._hidden.isdisjoint(path.parents):
-                argv.extend(("--tmpfs", str(path)))
-        if workspace is not None:
-            argv.extend(("--tmpfs", BASH_DEFAULT_INPUTS_DIR))
-        argv.extend(("--ro-bind", str(inputs), input_root))
-        if scratch is not None:
-            argv.extend(("--bind" if scratch_root.writable else "--ro-bind", str(scratch), BASH_TEMP_DIR))
-        elif not scratch_root.writable:
-            argv.extend(("--remount-ro", BASH_TEMP_DIR))
-        if workspace is not None:
-            if self._shared is None or self._shared.identity != workspace.identity:
-                raise WorkspaceUnavailable("共享目录不匹配已冻结的沙箱")
-            argv.extend(("--bind" if workspace.writable else "--ro-bind", str(self._shared.verify()), workdir))
-            argv.extend(("--remount-ro", BASH_DEFAULT_INPUTS_DIR))
-        argv.extend(("--remount-ro", "/"))
-        argv.extend(("--chdir", str(PurePosixPath(workdir) / relative_workdir), "--", self._bash,
-                     "--noprofile", "--norc"))
+        argv: tuple[str, ...] = (self._bash, "--noprofile", "--norc")
         if self._persistent is None:
-            argv.append(f"{input_root}/command.sh")
-        return argv
+            argv += (f"{command.sandbox_policy.inputs.logical_root}/command.sh",)
+        return self._sandbox.confine(argv, policy=command.sandbox_policy, inputs=inputs,
+                                     scratch=scratch, relative_workdir=relative_workdir)
 
     def _run(
         self, command: BashExecSpec, inputs: Path, scratch: Path | None, *, stable_inputs: Path | None,
@@ -332,8 +280,8 @@ class NativeBashExecutionBackend:
             return _unavailable(status="timed_out", error_code="deadline")
         started = monotonic()
         deadline = started + min(remaining, command.limits.timeout_seconds)
-        env = {"PATH": os.environ.get("PATH", os.defpath), "HOME": BASH_TEMP_DIR,
-               "TMPDIR": BASH_TEMP_DIR, "LANG": "C.UTF-8", "PYTHONDONTWRITEBYTECODE": "1"}
+        env = {"PATH": os.environ.get("PATH", os.defpath), "HOME": SCRATCH_ROOT,
+               "TMPDIR": SCRATCH_ROOT, "LANG": "C.UTF-8", "PYTHONDONTWRITEBYTECODE": "1"}
         if self._persistent is not None:
             if stable_inputs is None:
                 raise WorkspaceUnavailable("持久 Bash 缺少冻结输入目录")
@@ -397,7 +345,7 @@ class NativeBashExecutionBackend:
         output = root / "execution"
         record = output / "result.json"
         background = command.background
-        with (nullcontext() if background else self._lock):
+        with (self._lock if self._persistent is not None else nullcontext()):
             if not record.is_file():
                 # Native dispatch always creates this directory before launch.
                 # Its absence proves there is no process to reclaim. With a
@@ -440,7 +388,7 @@ class NativeBashExecutionBackend:
             except (OSError, ValueError):
                 return True
             try:
-                scope = self._policies.bash_owner(command.execution_scope)
+                scope = self._access.owner(command.execution_scope)
             except PermissionError:
                 return True
             if scope.principal == principal and scope.session_id == session_id:
@@ -543,18 +491,3 @@ def _unavailable(
                                     elapsed_seconds=elapsed_seconds),
         stdout=b"", stderr=b"", holds_capacity=holds_capacity,
     )
-
-
-def _probe_runner(bwrap: str, allow_network: bool) -> bool:
-    """Check required kernel and mount facilities before accepting launches."""
-    network = [] if allow_network else ["--unshare-net"]
-    try:
-        result = run(
-            [bwrap, *network, "--ro-bind", "/", "/", "--dev", "/dev", "--unshare-pid",
-             "--proc", "/proc", "--die-with-parent", "--tmpfs", "/tmp", "--remount-ro", "/tmp",
-             "--", "/bin/true"],
-            stdin=DEVNULL, stdout=DEVNULL, stderr=DEVNULL, timeout=5, check=False,
-        )
-    except (OSError, TimeoutExpired):
-        return False
-    return result.returncode == 0

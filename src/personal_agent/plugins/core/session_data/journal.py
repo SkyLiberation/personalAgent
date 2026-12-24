@@ -44,6 +44,8 @@ from personal_agent.application.conversation.workspace_changes import (
     validate_workspace_progress,
 )
 from personal_agent.kernel.contracts.background import ParentTaskBinding
+from .commits import Scope, scope_key
+from .identity import SessionHeader
 from personal_agent.kernel.contracts.scope import (
     AuthenticatedPrincipal,
     ExecutionScope,
@@ -86,15 +88,17 @@ def model_work_ready_at(trace: InteractionTrace) -> float | None:
 
 @dataclass(frozen=True, slots=True)
 class SessionSnapshot:
-    """The committed tail and oldest pending input from the same database snapshot."""
+    """Root identity, tail and oldest pending input from one snapshot. Child sessions bind on delegation."""
 
     tail: InteractionTrace | None
     head: PendingWebTurn | None
+    header: SessionHeader | None
 
     @property
     def binding(self) -> AgentPreset | None:
-        source = self.tail or self.head
-        return source.agent_binding if source else None
+        if self.header is not None:
+            return self.header.agent_preset
+        return self.tail.agent_binding if self.tail is not None else None
 
 
 class ReadonlySessionData(TaskHistorySource, Protocol):
@@ -103,7 +107,7 @@ class ReadonlySessionData(TaskHistorySource, Protocol):
     def require_session(self, principal: AuthenticatedPrincipal, session_id: SessionId) -> None: ...
 
     def session_inputs(self, principal: AuthenticatedPrincipal, session_id: SessionId, *, after: int = 0,
-                       limit: int = 100, goal_session_exists: bool = False) -> tuple[SessionInputReceipt, ...]: ...
+                       limit: int = 100) -> tuple[SessionInputReceipt, ...]: ...
 
     def session_input(self, principal: AuthenticatedPrincipal, session_id: SessionId, request_id: str,
                       *, replay: SessionInput | None = None) -> SessionInputReceipt | None: ...
@@ -130,7 +134,8 @@ class TurnJournal(Protocol):
 
     def exclusive_run(self, run_ref: str) -> AbstractContextManager[None]: ...
 
-    def turn(self, turn_id: TurnId, *, write: bool = False) -> AbstractContextManager[DeferredTurnTransaction]: ...
+    def turn(self, turn_id: TurnId, *, write: bool = False, scope: Scope | None = None,
+             guards: tuple[str, ...] = ()) -> AbstractContextManager[DeferredTurnTransaction]: ...
 
 
 class SessionData:
@@ -165,7 +170,8 @@ class SessionData:
     def put(
         self, trace: InteractionTrace, *, expected_revision: int | None = None
     ) -> None:
-        with self.exclusive_run(trace.turn_id), self._store.turn(trace.turn_id, write=True) as turn:
+        scope = scope_key(trace.principal, trace.session_id)
+        with self.exclusive_run(trace.turn_id), self._store.turn(trace.turn_id, write=True, scope=scope) as turn:
             turn.trace = trace
             turn.expected_revision = expected_revision
 
@@ -193,7 +199,7 @@ class SessionData:
     def update_execution(
         self, scope: ExecutionScope, change: Callable[[InteractionTrace], InteractionTrace],
     ) -> None:
-        """Arbitrate shared quota checks and command writes across all affected turns."""
+        """Commit command and receipt changes under the owning session's lock."""
         with self._store.turn(scope.turn_id, write=True) as turn:
             trace = turn.trace
             if trace is None or (trace.principal, trace.session_id) != (scope.principal, scope.session_id):
@@ -292,7 +298,6 @@ def validate_revision(trace: InteractionTrace, previous: InteractionTrace | None
         or previous.goal_job_origin != trace.goal_job_origin
         or previous.job_result != trace.job_result
         or previous.direct_goal_command != trace.direct_goal_command
-        or previous.requested_session_creation != trace.requested_session_creation
         or not (previous.execution_restrictions - {"plan_review"}).issubset(trace.execution_restrictions)
         or previous.messages != trace.messages
         or previous.input_artifact_refs != trace.input_artifact_refs

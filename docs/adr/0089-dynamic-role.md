@@ -23,7 +23,7 @@
 2026-12-21。MS-Eval 的 `sf-ticket-sla-compliance` [首次委派前的请求](../../.tmp/ms-pa-1219-30m/run1/sf-ticket-sla-compliance/sdk/c13c6260d6a94f0fa51baf03e33ecc12.http.request.json)同时声明两种启动工具。父会话两次选择普通入口，子会话继承了全部 70 个 MCP 工具，仍没有期望的代码解释器。首个子会话移动报表后父会话写入失败。新契约要求选择动态角色的预设中，任何新委派都要声明职责和工具范围。是否委派由模型决定，任务得分、耗时改善另行验证。
 
 - R4a。采用 DSH `9e7a0955` 的[作用域限制](../../evals/agents/deepseek-harness/packages/core/tools/src/index.ts#L273)和[按可见工具注入指导](../../evals/agents/deepseek-harness/packages/core/tools/src/index.ts#L208)。本工程每个预设有独立注册表。[动态角色插件](../../src/personal_agent/plugins/subagent/dynamic_role/plugin.py)在预设生命周期内持有 `ToolRegistry.restrict` 的撤销函数，屏蔽普通启动，包括其外部成员分支。没有本地成员或未授权动态启动时不回退。外部启动使用未选该插件的预设。卸载或装配失败时释放本次限制。清单、声明、准入和实际派发共同使用注册表，不在评测脚本裁剪请求，也不修改普通委派插件。
-- R4b。参考 [DSH 的独立任务说明](../../evals/agents/deepseek-harness/packages/subagent/tool-subagent/src/index.ts#L136)和[协作指引](../../evals/agents/deepseek-harness/packages/subagent/tool-subagent/src/index.ts#L221)。本地沿用动态授权与已有等待协议。插件只向实际开放角色启动的步骤提供分工指导。参数说明区分基础预设、职责、任务、工具与附件。任务板删除固定普通入口名。保留直接完成、受限委派、续发、等待与关闭。模型写的角色不能增加授权。
+- R4b。参考 [DSH 的独立任务说明](../../evals/agents/deepseek-harness/packages/subagent/tool-subagent/src/index.ts#L136)和[协作指引](../../evals/agents/deepseek-harness/packages/subagent/tool-subagent/src/index.ts#L221)。本地沿用动态授权与已有等待协议。插件只向实际开放角色启动的步骤提供分工指导。参数说明区分基础预设、职责、任务与工具。文件路径随任务传递，读取范围由[任务树](0064-continuable-agents-and-background-results.md#本地任务树的文件访问)确定。任务板删除固定普通入口名。保留直接完成、受限委派、续发、等待与关闭。模型写的角色不能增加授权。
 - 复审。仅从首请求隐藏会漏掉恢复和派发，停用整个委派插件会失去共享服务。复用注册表和既有子会话执行链，删除评测对双入口的要求。限制按预设取交集，禁止影响其他预设。多语言正文在同一契约下分别验证。
 
 ### 验收与退出

@@ -10,7 +10,7 @@ from personal_agent.plugins.core.tools.durable_tools import DurableToolPolicy, a
 from ..models import ActionObservation, InteractionTrace
 from ..ports import ConversationRevisionStore, InteractionArtifactPort
 from ..records import AcceptedArtifactToolRequest, AcceptedToolRequest
-from ..resource_projection import readable_resource_refs
+from ..task_files import branch_resource_refs
 from ..todo import TodoItemRef
 from personal_agent.plugins.core.tools.admission import require_unrestricted_execution
 from personal_agent.plugins.core.tools.requests import WriteArtifactArgs
@@ -44,7 +44,7 @@ class ArtifactWritePolicy(DurableToolPolicy):
         if receipt is None:
             receipt = self._artifact_port.recover_draft(
                 execution_scope=request.execution_scope, tool_call_id=request.action_id,
-                request=request.arguments.request, allowed_resource_refs=readable_resource_refs(trace, self._journal),
+                request=request.arguments.request, allowed_resource_refs=branch_resource_refs(trace, self._journal),
             )
             if receipt is not None:
                 self._record_receipt(request.execution_scope, request.action_id, receipt)

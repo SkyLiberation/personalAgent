@@ -14,7 +14,7 @@ import httpx
 from pydantic import BaseModel
 
 from evals.conversation_http import (
-    EVAL_PROFILE, EvalTurnRequest, WebProfile, WebSettingsSnapshot, submit_session_input,
+    EVAL_PROFILE, EvalSession, EvalTurnRequest, WebProfile, WebSettingsSnapshot, submit_session_input,
     turn_path, wait_for_product, wait_for_session,
 )
 from evals.deepseek_runtime import native_runtime
@@ -36,7 +36,7 @@ PERSONAL_TIMEOUT_SECONDS = 30 * 60
 DSH_TIMEOUT_SECONDS = 90 * 60
 OUTPUT_TOKENS = 32768
 DEFERRED = DeferredWorkConfig(local_agents=True, deadline_seconds=PERSONAL_TIMEOUT_SECONDS)
-TREE_BUDGET = comparison.RunBudget(max_model_steps=160, max_total_tokens=8_000_000)
+RUN_BUDGET = comparison.RunBudget(max_model_steps=160, max_total_tokens=8_000_000)
 
 
 class Delivery(BaseModel):
@@ -56,12 +56,14 @@ def write_json(path: Path, value: object) -> None:
 
 def personal_profile(*, no_budget: bool) -> Profile:
     plugins = tuple(name for name in EVAL_PROFILE.plugins if not (no_budget and name == "budget"))
-    return Profile(plugins=(*plugins, "dynamic-role"))
+    tools = tuple(name for name in EVAL_PROFILE.tool_plugins if name != "tool-registry-native")
+    return Profile(plugins=(*plugins, "dynamic-role"), tool_plugins=("tool-registry-ptc", "ptc-runtime-node", *tools))
 
 
 def personal(prompt: str | None, out: Path, config: MCPServerConfig, model_env: Path,
              model: ModelSettings, profile: Profile, *, image: str, volume: str) -> Delivery | None:
-    session = uuid4().hex
+    opening = EvalSession()
+    session = opening.session_id
     with container("paradedb/paradedb:latest", "-p", "127.0.0.1::5432", "-e", "POSTGRES_PASSWORD=toolathlon",
                    "--tmpfs", "/var/lib/postgresql:rw,size=256m") as database:
         # Linux execve limits each inherited variable to 128 KiB on 4 KiB pages.
@@ -81,11 +83,14 @@ def personal(prompt: str | None, out: Path, config: MCPServerConfig, model_env: 
             PERSONAL_AGENT_CONVERSATION_TOOLS=json.dumps({"enabled_groups": [
                 "conversation_control", "extensions", "delegation", "bash", "files_and_artifacts",
             ]}),
-            PERSONAL_AGENT_INTERACTION_MAX_MODEL_TURNS=str(TREE_BUDGET.max_model_steps),
-            PERSONAL_AGENT_INTERACTION_MAX_TOTAL_TOKENS=str(TREE_BUDGET.max_total_tokens),
-            PERSONAL_AGENT_INTERACTION_MAX_TOOL_CALLS="unlimited",
             PERSONAL_AGENT_INTERACTION_MAX_CONCURRENCY="1",
         )
+        if "budget" in profile.plugins:
+            env.update(
+                PERSONAL_AGENT_INTERACTION_MAX_MODEL_TURNS=str(RUN_BUDGET.max_model_steps),
+                PERSONAL_AGENT_INTERACTION_MAX_TOTAL_TOKENS=str(RUN_BUDGET.max_total_tokens),
+                PERSONAL_AGENT_INTERACTION_MAX_TOOL_CALLS="unlimited",
+            )
         with linux_product(out, env, session, timeout=PERSONAL_TIMEOUT_SECONDS, image=image,
                            volume=volume, root=WORKSPACE) as (base, process, _):
             if not wait_for_product(base, process, 60):
@@ -93,10 +98,11 @@ def personal(prompt: str | None, out: Path, config: MCPServerConfig, model_env: 
             if "Native Bash sandbox runner unavailable" in (out / "web.log").read_text("utf-8"):
                 raise RuntimeError("Native Bash sandbox runner unavailable")
             settings = WebSettingsSnapshot.model_validate_json((out / "web/web-settings.json").read_bytes())
-            if (settings.budget.max_model_turns, settings.budget.max_total_tokens,
-                settings.budget.max_tool_calls, settings.budget.max_concurrency) != (
-                TREE_BUDGET.max_model_steps, TREE_BUDGET.max_total_tokens, None, 1,
-            ):
+            if settings.budget.max_concurrency != 1:
+                raise ValueError("PersonalAgent selected a different tool concurrency")
+            if "budget" in profile.plugins and (
+                settings.budget.max_model_turns, settings.budget.max_total_tokens, settings.budget.max_tool_calls,
+            ) != (RUN_BUDGET.max_model_steps, RUN_BUDGET.max_total_tokens, None):
                 raise ValueError("PersonalAgent selected a different run budget")
             if (settings.structured.model, settings.structured.provider_host) != (
                 model.model, urlsplit(model.base_url).hostname,
@@ -120,8 +126,8 @@ def personal(prompt: str | None, out: Path, config: MCPServerConfig, model_env: 
                     raise ValueError("Incomplete MCP inventory")
                 if prompt is None:
                     return None
-                body = EvalTurnRequest(session_id=session, text=prompt, client_request_id=uuid4().hex,
-                                       create_session=True)
+                opening.create(base, auth)
+                body = EvalTurnRequest(session_id=session, text=prompt, client_request_id=uuid4().hex)
                 write_json(out / "request.json", body.model_dump(mode="json"))
                 deadline = monotonic() + PERSONAL_TIMEOUT_SECONDS
                 receipt = submit_session_input(base, body, timeout=30, api_key=auth)
@@ -136,10 +142,18 @@ def personal(prompt: str | None, out: Path, config: MCPServerConfig, model_env: 
     requests = sorted((out / "sdk").glob("*.http.request.json"), key=lambda p: p.stat().st_mtime_ns)
     expected = {mcp_tool_name(config.server_id, tool.remote_name) for tool in config.tools}
     expected.update(f"tool_{name}" for name in required)
+    expected.add("run_code")
     expected.add("tool_bash")
     aligned = bool(requests)
     for index, path in enumerate(requests):
-        names = {item["function"]["name"] for item in json.loads(path.read_bytes()).get("tools", [])}
+        functions = [item["function"] for item in json.loads(path.read_bytes()).get("tools", [])]
+        names = {fn["name"] for fn in functions}
+        for fn in functions:
+            if fn["name"] == "run_code":
+                catalog = json.loads(fn["description"].rsplit("\n", 1)[-1])
+                if names.intersection(catalog):
+                    raise ValueError("Duplicate native and program bindings")
+                names.update(catalog)
         if "tool_start_agent" in names or (index == 0 and not expected <= names):
             aligned = False
             break

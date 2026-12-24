@@ -5,7 +5,6 @@ from dataclasses import dataclass
 from personal_agent.application.workspace.sandbox import SandboxBusy
 from personal_agent.kernel.contracts.scope import (
     AuthenticatedPrincipal,
-    ExecutionScope,
     SessionId,
 )
 
@@ -29,7 +28,3 @@ class BashLifecycle:
             raise SandboxBusy("有 Bash 命令尚未确认退出")
         if self.backend is not None:
             self.backend.close_session(principal, session_id)
-
-    def before_edit(self, scope: ExecutionScope) -> None:
-        if scope.session_id is not None:
-            self.retire_session(scope.principal, scope.session_id)

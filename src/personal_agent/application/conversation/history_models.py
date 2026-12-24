@@ -70,7 +70,7 @@ class HistoryPrune(BaseModel):
     replacement: HistoryNode
     source_digest: ContentDigest
     shortened_digest: ContentDigest
-    shortened_text: str = Field(min_length=1, max_length=8192)
+    shortened_text: str = Field(min_length=1)
 
 
 class HistorySummaryLayout(BaseModel):

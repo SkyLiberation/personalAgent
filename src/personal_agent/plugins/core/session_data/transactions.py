@@ -11,6 +11,7 @@ from personal_agent.application.conversation.deferred_results import DeferredTur
 from personal_agent.application.conversation.errors import (
     ConversationDeferredPending,
     ConversationOperationConflict,
+    ConversationOperationNotFound,
     ConversationTurnBlocked,
 )
 from personal_agent.application.conversation.injected_context import new_step_facts
@@ -37,7 +38,7 @@ from personal_agent.kernel.contracts.scope import (
     TurnId,
 )
 
-from .commits import Change, SessionAppend, scope_key
+from .commits import Change, Scope, SessionAppend, scope_key
 from .deferred_journal import DeferredTurnTransaction
 from .journal import model_work_ready_at, validate_revision, validate_turn_ref
 from .operations import check_steering_commit
@@ -72,11 +73,14 @@ def _admit_goal_round(tx: SessionFacts, trace: InteractionTrace) -> None:
     tx.session(scope_key(principal, session_id)).append(tx.insert_goal_round(trace))
 
 
-def _insert_turn(tx: SessionFacts, trace: InteractionTrace, session: SessionAppend) -> None:
+def _admit_turn(tx: SessionFacts, trace: InteractionTrace, session: SessionAppend) -> None:
     queued = None
     if not isinstance(trace.input_source, DelegatedTurnSource):
         queued = tx.followup(trace.principal, trace.session_id)
         check_followup_claim(trace, queued.pending if queued else None)
+        header = tx.header(trace.principal, trace.session_id)
+        if header is None or header.agent_preset != trace.agent_binding:
+            raise ConversationOperationConflict("主会话身份或预设与轮次不一致")
     predecessor = tx.tail(trace.principal, trace.session_id)
     input_role = "system" if trace.goal_round is not None or trace.job_result is not None else "user"
     if (not trace.messages or trace.messages[-1].role != input_role
@@ -90,7 +94,6 @@ def _insert_turn(tx: SessionFacts, trace: InteractionTrace, session: SessionAppe
     elif (len(trace.messages) != len(predecessor.messages) + 2
             or trace.messages[-2].role != "assistant" or trace.messages[:-2] != predecessor.messages):
         raise ConversationOperationConflict("已提交的会话前驱变化，请重新提交")
-    tx.insert_turn(trace, predecessor)
     if queued is not None:
         session.append(tx.bind(queued.sequence, trace.turn_id))
     if trace.goal_round is not None:
@@ -137,13 +140,20 @@ class SessionTransactions:
             tx.save_deferred(trace.turn_id, turn.state, ready_at)
 
     @contextmanager
-    def turn(self, turn_id: TurnId, *, write: bool = False) -> Iterator[DeferredTurnTransaction]:
-        with self.turn_transaction(turn_id, write=write) as (turn, _):
+    def turn(self, turn_id: TurnId, *, write: bool = False, scope: Scope | None = None,
+             guards: tuple[str, ...] = ()) -> Iterator[DeferredTurnTransaction]:
+        with self.turn_transaction(turn_id, write=write, scope=scope, guards=guards) as (turn, _):
             yield turn
 
     @contextmanager
-    def turn_transaction(self, turn_id: TurnId, *, write: bool) -> Iterator[tuple[DeferredTurnTransaction, SessionFacts]]:
-        with self.transaction(write=write) as tx:
+    def turn_transaction(self, turn_id: TurnId, *, write: bool, scope: Scope | None = None,
+                         guards: tuple[str, ...] = ()) -> Iterator[tuple[DeferredTurnTransaction, SessionFacts]]:
+        if write and scope is None:
+            current = self.readonly.get(turn_id)
+            if current is None:
+                raise ConversationOperationNotFound("轮次不存在")
+            scope = scope_key(current.principal, current.session_id)
+        with self.transaction(write=write, scope=scope, guards=guards) as tx:
             with self.turn_facts(turn_id, tx, write=write) as turn:
                 yield turn, tx
 
@@ -160,7 +170,6 @@ class SessionTransactions:
         source = self._goal_job_source(tx, previous)
         source_state = source.state if source is not None else None
         turn = DeferredTurnTransaction(previous, state, origin=origin, result_turn_open=tx.is_result_turn_open,
-            read_turn=tx.latest,
             workspace_writer=lambda path: self._find_workspace_writer(tx, path), goal_source=source)
         yield turn
         trace = turn.trace
@@ -247,7 +256,7 @@ class SessionTransactions:
         turn.check_final(previous)
         turn.check_delivery_inputs(previous)
         if previous is None:
-            _insert_turn(tx, trace, session)
+            _admit_turn(tx, trace, session)
         tx.insert_revision(trace, previous)
         kind = _interaction_kind(trace)
         if kind != _interaction_kind(previous):

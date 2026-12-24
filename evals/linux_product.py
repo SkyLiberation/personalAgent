@@ -36,7 +36,6 @@ def _serve(session: str) -> None:
     deployment.write_text(WorkspaceDeployment(
         bindings=(binding,), bash=BashExecutionSettings(
             binding_id=session, allow_network=False, hidden_directories=(Path("/private"), Path("/sys")),
-            max_total_tokens=int(os.environ["PERSONAL_AGENT_EVAL_TASK_TOKENS"]),
             max_execution_seconds=int(os.environ["PERSONAL_AGENT_EVAL_TASK_TIMEOUT"]),
             turn_timeout_seconds=int(os.environ["PERSONAL_AGENT_EVAL_TIMEOUT"]),
         ),
@@ -69,7 +68,7 @@ def tool_runtime(image: str) -> str:
 def linux_product(
     output: Path, env: dict[str, str], session_id: str, *, timeout: int = 1200, image: str = IMAGE,
     volume: str | None = None, root: str = "/workspace/shared",
-    readonly: tuple[tuple[Path, str], ...] = (), task_timeout: int | None = None, task_tokens: int | None = None,
+    readonly: tuple[tuple[Path, str], ...] = (), task_timeout: int | None = None,
 ):
     """Expose the authenticated Web API on a random host loopback port; never mount the episode root."""
     output = output.resolve()
@@ -105,7 +104,6 @@ def linux_product(
         config.update(
             PERSONAL_AGENT_WEB_SESSION_GOAL="disabled", PERSONAL_AGENT_EVAL_TIMEOUT=str(timeout),
             PERSONAL_AGENT_EVAL_ROOT=root, PERSONAL_AGENT_EVAL_TASK_TIMEOUT=str(task_timeout or timeout),
-            PERSONAL_AGENT_EVAL_TASK_TOKENS=str(task_tokens or env["PERSONAL_AGENT_INTERACTION_MAX_TOTAL_TOKENS"]),
         )
         with (output / "web.log").open("wb") as log, subprocess.Popen(
             ["docker", "start", "-ai", container], stdin=subprocess.PIPE, stdout=log, stderr=subprocess.STDOUT,

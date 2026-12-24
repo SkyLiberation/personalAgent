@@ -5,7 +5,7 @@ from typing import ClassVar, TypedDict
 
 from pydantic import BaseModel
 
-from personal_agent.application.conversation.budget import deadline_elapsed
+from personal_agent.application.conversation.execution_time import deadline_elapsed
 from personal_agent.application.conversation.errors import ConversationOperationConflict
 from personal_agent.application.conversation.models import (
     ActionObservation,

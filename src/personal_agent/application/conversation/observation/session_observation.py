@@ -147,7 +147,7 @@ def project_observed_turn(
                         for notice in (item.deferred_notice, item.consumed_notice) if notice is not None)
         resources = delivery_resource_items(trace.principal, notices,
             partial(read_artifact, principal=trace.principal, owner=trace.principal))
-    input_refs = set(trace.input_artifact_refs)
+    attachment_refs = set(trace.input_artifact_refs)
     return ObservedTurn(
         turn_id=trace.turn_id, number=fact.number, revision=trace.revision, task_origin=is_task_origin(trace),
         goal_round=trace.goal_round, job_result_origin_turn_id=trace.job_result.origin.turn_id if trace.job_result else None,
@@ -159,7 +159,7 @@ def project_observed_turn(
         model_retry=ModelRetryView(retry_at=trace.pending_model_retry.retry_at) if trace.pending_model_retry else None,
         failure=trace.failure,
         input_artifacts=tuple(item.resource for item in trace.inputs if isinstance(item, ArtifactSourceInput)
-                             and item.resource.resource_ref in input_refs and item.resource.resource_ref.owner == trace.principal),
+                             and item.resource.resource_ref in attachment_refs and item.resource.resource_ref.owner == trace.principal),
     )
 
 

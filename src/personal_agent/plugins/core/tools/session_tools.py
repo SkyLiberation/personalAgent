@@ -2,6 +2,7 @@
 
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
+from typing import Protocol
 
 from personal_agent.application.conversation.answer_results import DirectAnswerResult
 from personal_agent.application.conversation.errors import ConversationOperationConflict
@@ -24,7 +25,21 @@ from personal_agent.plugins.core.session_data.journal import ReadonlySessionData
 from .admission import turn_allows_tool
 from .durable_tools import DurableTools
 from .requests import build_model_action_definitions, project_test_mode_tools
-from .step import ToolStep, ToolStepHandlers
+from .step import ToolStep, ToolStepCall, ToolStepHandlers
+
+
+class ProgramRegistry(Protocol):
+    """A synthetic model entry can only narrow a step's already authorized tools."""
+
+    name: str
+    key: str
+
+    def project(self, capabilities: EffectiveCapabilities,
+                actions: tuple[ModelActionDefinition, ...]) -> tuple[ModelActionDefinition, ...]: ...
+
+    def execute(self, call: ToolStepCall, session: "SessionTools",
+                check: Callable[[InteractionTrace, ToolCallProposal], DecisionFeedback | None]) -> ActionObservation: ...
+
 
 BatchGuard = Callable[[tuple[ToolCallProposal, ...]], tuple[DecisionFeedback, ...]]
 ToolAccess = Callable[[str, dict | None], bool]
@@ -35,6 +50,7 @@ CaptureToolAccess = Callable[[InteractionTrace], ToolAccess]
 class SessionTools:
     binding: AgentPreset
     journal: ReadonlySessionData
+    programs: ProgramRegistry | None
     allows: Callable[[str], bool]
     handlers: ToolStepHandlers
     port: InteractionToolPort
@@ -120,6 +136,8 @@ class SessionTools:
             definitions = tuple(action for action in definitions if action.kind == "answer_result")
         visible = project_test_mode_tools(definitions, enabled=answer.config.test_mode)
         available = tuple(item for item in visible if self.handlers.supports(item))
+        if self.programs is not None and self.allows(self.programs.name) and not wrapup:
+            available = self.programs.project(capabilities, available)
         return ToolStep(available, self.prompts, self.handlers)
 
     def restore(self, definitions: tuple[ModelActionDefinition, ...], record: ModelDecisionRecord) -> ToolStep:
@@ -128,7 +146,10 @@ class SessionTools:
 
     def access_feedback(self, trace: InteractionTrace, action: ToolCallProposal) -> DecisionFeedback | None:
         self.require_binding(trace)
-        # The loader is synthetic. Its handler reprojects the directory and checks each requested binding.
+        # Synthetic entries inherit no grants. Their handlers recheck their bound targets.
+        if (self.programs is not None and action.handler_key == self.programs.key
+                and action.tool_name == self.programs.name and self.allows(action.tool_name)):
+            return None
         if (self.handlers.loader is not None and action.handler_key == self.handlers.loader.key
                 and self.allows(action.tool_name)):
             return None

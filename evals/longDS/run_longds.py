@@ -21,7 +21,7 @@ import httpx
 from pydantic import BaseModel, ConfigDict, Field
 
 from evals.conversation_http import (
-    EvalTurnRequest,
+    EvalSession, EvalTurnRequest,
     ROOT, UNVERIFIED_FLOW, WebSettingsSnapshot, extension_sources, local_attachments, product, submit_turn, turn_path,
     upload_attachments, wait_for_product,
 )
@@ -34,12 +34,12 @@ from personal_agent.adapters.web.routes.conversation import (
 from personal_agent.application.bash_execution.models import BashExecutionLimits, BashExecutionSettings
 from personal_agent.infra.skill_files import BUNDLED_SKILL_ROOT
 from .skill_session import SKILL_NAME, SKILL_REVISION, first_question
-from personal_agent.application.conversation.budget import execution_budget
+from personal_agent.application.conversation.execution_time import execution_budget
 from personal_agent.application.conversation.observation.metric_definitions import MetricValue
 from personal_agent.application.conversation.observation.runtime_metric_facts import TurnMetricsSnapshot
 from personal_agent.application.conversation.observation.runtime_metrics import TurnMetricsView, project_dataset_metrics
 from personal_agent.application.workspace.sandbox import WorkspaceBinding
-from personal_agent.infra.storage.sqlite_session_reader import SqliteSessionReader
+from personal_agent.plugins.session.session_persistence_jsonl.infra.reader import JsonlSessionReader
 from personal_agent.infra.workspace.deployment import WorkspaceDeployment, load_workspace_deployment
 from personal_agent.kernel.config import Settings
 from personal_agent.kernel.contracts.answer_result import AnswerResultConfig
@@ -115,6 +115,7 @@ class LongDSCapture(BaseModel):
 class LongDSRecoveryInput(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
     next_user_turn: Literal[18] = 18
+    case_total_token_limit: int = Field(gt=0, strict=True)
     principal: AuthenticatedPrincipal
     session_id: str
     input_artifact_refs: tuple[ResourceRef, ...]
@@ -145,11 +146,12 @@ def _capture_turn_metrics(
 
 
 def _checkpoint(directory: Path, *, result: ConversationTurnResponse,
-                references: tuple[ResourceRef, ...], materials: Path, usage: GenerationUsage) -> None:
+                references: tuple[ResourceRef, ...], materials: Path, usage: GenerationUsage,
+                case_total_token_limit: int) -> None:
     deployment_path = directory / WORKSPACE_DEPLOYMENT_FILENAME
     deployment = load_workspace_deployment(deployment_path)
     authorization = deployment.bash_authorization()
-    journal = SqliteSessionReader(directory / "server-data/conversation_journal")
+    journal = JsonlSessionReader(directory / "server-data/conversation_journal")
     trace = journal.get(result.turn_id)
     if (authorization is None or trace is None or trace.final_message is None or trace.final_message.disposition != "answer"
             or trace.bash_authorization_digest != authorization.authorization_digest
@@ -170,7 +172,7 @@ def _checkpoint(directory: Path, *, result: ConversationTurnResponse,
         preparation_sha256=sha256((materials / "preparation.json").read_bytes()).hexdigest(),
         source_digest=json.loads((directory / "repository.json").read_bytes())["source_digest"],
         configuration_sha256=sha256((directory / "configuration.json").read_bytes()).hexdigest(),
-        known_tokens=usage.known_tokens)
+        case_total_token_limit=case_total_token_limit, known_tokens=usage.known_tokens)
     _write(snapshot / "recovery-input.json", recovery.model_dump(mode="json"))
     seal(snapshot)
 
@@ -306,9 +308,6 @@ def baseline(materials: Path, directory: Path, *, purpose: Literal["baseline", "
         raise ValueError("任务停止阈值必须为显式正整数")
     if purpose == "baseline" and task_token_limit not in (None, 20_000_000):
         raise ValueError("L1固定20M任务额度")
-    if (purpose == "target" and task_token_limit not in (None, 20_000_000)
-            and not enable_bash and recovery_checkpoint is None):
-        raise ValueError("显式任务额度须绑定Bash 执行授权，不能只在用户轮次之间计量")
     if stop_after_checkpoint and (purpose != "target" or user_turns != total_turns or recovery_checkpoint is not None):
         raise ValueError("仅完整任务的原始运行可在第17轮真实完成后退出")
     effective_task_limit = task_token_limit if task_token_limit is not None else 20_000_000
@@ -327,11 +326,11 @@ def baseline(materials: Path, directory: Path, *, purpose: Literal["baseline", "
         if (original_authorization.turn_timeout_seconds != turn_timeout_seconds
                 or original_authorization.limits.timeout_seconds != bash_timeout_seconds):
             raise ValueError("恢复必须沿用原轮次和 Bash 执行时限")
-        if task_token_limit is not None and task_token_limit != original_authorization.max_total_tokens:
-            raise ValueError("恢复不能更换原任务额度")
-        effective_task_limit = original_authorization.max_total_tokens
-        retain_task_workspace = bool(original_authorization.retain_task_workspace)
         recovery = LongDSRecoveryInput.model_validate_json((recovery_checkpoint / "recovery-input.json").read_bytes())
+        if task_token_limit is not None and task_token_limit != recovery.case_total_token_limit:
+            raise ValueError("恢复不能更换原任务额度")
+        effective_task_limit = recovery.case_total_token_limit
+        retain_task_workspace = bool(original_authorization.retain_task_workspace)
         if recovery.principal != WEB_OWNER_PRINCIPAL:
             raise ValueError("恢复检查点不属于 Web owner")
         if (original_authorization.authorized_principal != recovery.principal
@@ -374,7 +373,8 @@ def baseline(materials: Path, directory: Path, *, purpose: Literal["baseline", "
         "planned_user_turns": user_turns, "semantic_score": "separate_official_judge",
     })
     _write(directory / "configuration.json", _configuration(settings))
-    session_id = recovery.session_id if recovery is not None else "longds-" + uuid4().hex
+    opening = EvalSession()
+    session_id = recovery.session_id if recovery is not None else opening.session_id
     _write(directory / "input-identity.json", {
         "session_id": session_id,
         "preparation_sha256": sha256((materials / "preparation.json").read_bytes()).hexdigest(),
@@ -401,7 +401,6 @@ def baseline(materials: Path, directory: Path, *, purpose: Literal["baseline", "
             bindings=(binding,),
             bash=BashExecutionSettings(
                 binding_id=binding.id,
-                max_total_tokens=effective_task_limit,
                 max_execution_seconds=user_turns * turn_timeout_seconds,
                 turn_timeout_seconds=turn_timeout_seconds,
                 limits=BashExecutionLimits(timeout_seconds=bash_timeout_seconds),
@@ -437,6 +436,8 @@ def baseline(materials: Path, directory: Path, *, purpose: Literal["baseline", "
             ))
             if not wait_for_product(base, process, 45):
                 raise RuntimeError("正式 Web 进程启动失败")
+            if recovery is None:
+                opening.create(base, api_key)
             web_settings = WebSettingsSnapshot.model_validate_json((directory / "web-settings.json").read_bytes())
             if web_settings.conversation_tools != settings.conversation_tools:
                 raise ValueError("正式 Web 进程的 Conversation 工具组与 LongDS 配置不一致")
@@ -470,7 +471,7 @@ def baseline(materials: Path, directory: Path, *, purpose: Literal["baseline", "
                         )
                     request = EvalTurnRequest(
                         session_id=session_id, client_request_id=uuid4().hex,
-                        text=message, create_session=turn.turn_id == 1,
+                        text=message,
                         input_artifact_refs=references)
                     prefix = directory / f"turn-{turn.turn_id:02}"
                     _write(prefix.with_suffix(".request.json"), request.model_dump(mode="json"))
@@ -498,7 +499,8 @@ def baseline(materials: Path, directory: Path, *, purpose: Literal["baseline", "
                     answered += 1
                     stop_reason = "planned_turns_finished"
                     if turn.turn_id == 17 and recovery is None and not persistent_bash:
-                        _checkpoint(directory, result=result, references=references, materials=materials, usage=usage)
+                        _checkpoint(directory, result=result, references=references, materials=materials,
+                                    usage=usage, case_total_token_limit=effective_task_limit)
                         if stop_after_checkpoint:
                             stop_reason = "checkpoint_17_completed"
                             break

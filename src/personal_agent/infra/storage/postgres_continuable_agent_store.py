@@ -92,7 +92,7 @@ class PostgresContinuableAgentStore(PostgresStoreBase):
         except OperationalError as exc:
             raise ChildAdmissionUnknown("子任务受理结果待对账。") from exc
         if not admitted:
-            raise PermissionError("任务的共享额度或写入授权不足。")
+            raise PermissionError("任务无法接纳新的激活，请检查名额、时限和写入授权。")
         return AcceptedActivation(activation.child_ref, activation.activation_ref)
 
     def _register_intent(self, activation: ChildActivation, *, start: bool, intent_digest: str) -> None:

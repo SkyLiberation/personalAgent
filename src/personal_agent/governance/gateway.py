@@ -29,7 +29,9 @@ from personal_agent.kernel.contracts.policy import (
     PolicyEvaluator,
     PolicyInput,
 )
-from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal
+from personal_agent.kernel.contracts.resource import ResourceRef
+from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal, ExecutionScope
+from personal_agent.kernel.contracts.tool_origin import ModelToolOrigin
 from personal_agent.kernel.contracts.tool import (
     ToolArtifact,
     ToolAuditCall,
@@ -98,12 +100,14 @@ class ToolGateway:
         capability_events: CapabilityEvents | None = None,
         stages: ToolStages, limits: ToolLimits,
         current: Callable[[ToolDefinition], bool] | None = None,
+        retain_dispatch: Callable[[ExecutionScope, str, ToolArtifact], ResourceRef | None] | None = None,
         prompts: PromptCatalog = DEFAULT_PROMPTS,
         authorize_dispatch: Callable[[ToolDefinition, dict[str, Any], ToolGatewayContext], bool] | None = None,
     ) -> None:
         self._events = capability_events or CapabilityEvents()
         self._prompts = prompts
         self._authorize_dispatch = authorize_dispatch
+        self._retain_dispatch = retain_dispatch
         self.audit_sink = audit_sink
         self._policy = policy_engine or PolicyEngine(prompts=prompts)
         self._policy_decisions = policy_decisions or PolicyDecisionRecorder()
@@ -200,7 +204,7 @@ class ToolGateway:
                 update={"dispatch_settled": output.dispatch_settled})
 
         self._record_invocation(
-            definition, args, dispatch.output, call, audit_id, (perf_counter() - started) * 1000,
+            definition, args, dispatch.output, call, scope, audit_id, (perf_counter() - started) * 1000,
             timed_out=dispatch.timed_out, caller_timeout=dispatch.caller_timeout,
             rate_limited=dispatch.rate_limited, confirmed=confirmed,
             result_validation_error=validation_error,
@@ -428,6 +432,7 @@ class ToolGateway:
         args: dict[str, Any],
         output: ToolArtifact,
         call: ToolAuditCall,
+        scope: ExecutionScope,
         audit_id: int | None,
         latency_ms: float,
         *,
@@ -449,6 +454,11 @@ class ToolGateway:
         ).model_copy(update={
             "confirmed": confirmed, "caller_timeout": caller_timeout, "result_validation_error": result_validation_error,
         })
+        if (isinstance(call.origin, ModelToolOrigin) and call.origin.parent_call_id
+                and self._retain_dispatch is not None and result_validation_error is None):
+            ref = self._retain_dispatch(scope, definition.name, output)
+            if ref is not None:
+                event = event.model_copy(update={"output_ref": ref, "output": output.model_copy(update={"data": None})})
         if self.audit_sink is not None and audit_id is not None:
             self.audit_sink.finish_call(audit_id, event)
         record_tool_audit(event)

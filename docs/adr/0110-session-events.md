@@ -4,7 +4,7 @@
 
 ## 依据和范围
 
-在 1701b38d 加[改前工作树](../../.tmp/events-1218/before/personal_agent/)的 `src/personal_agent` 中，`rg -o SqliteSessionPersistence orchestration/session_data.py` 命中 12 次。后端选择分散在各端口的工厂中。`rg -n 'TypeAdapter\(.*Change' infra/storage` 显示观察和任务读取分别解释同一批记录。观察响应直接透出提交内所有条目。将插件类型加到公共联合会使 Web 接口跟随私有载荷变化，也无法在卸载后按原游标读取。
+在 1701b38d 加[改前工作树](../../.tmp/events-1218/before/personal_agent/)的 `src/personal_agent` 中，`rg -o PersistedSessions orchestration/session_data.py` 命中 12 次。后端选择分散在各端口的工厂中。`rg -n 'TypeAdapter\(.*Change' infra/storage` 显示观察和任务读取分别解释同一批记录。观察响应直接透出提交内所有条目。将插件类型加到公共联合会使 Web 接口跟随私有载荷变化，也无法在卸载后按原游标读取。
 
 本轮目标是让受信插件能在已存在的主会话中保存可忽略的辅助事实，重启后可按提交顺序投影。核心事件、执行回执和权限判断仍由原有领域事务负责。保留现有四个投影和轮次修订机制。历史分叉和新增投影属于后续独立需求。
 
@@ -12,7 +12,7 @@
 
 以本地 DeepSeek Harness `9e7a0955611d0ce6ad198b8b750cbb90ee1d120b` 为准。
 
-- [数据服务](https://github.com/deepseek-ai/deepseek-harness/blob/9e7a0955611d0ce6ad198b8b750cbb90ee1d120b/packages/session/session-data-persisted/src/index.ts#L35)通过 `sessionPersistence` 创建和打开，[基础配置](https://github.com/deepseek-ai/deepseek-harness/blob/9e7a0955611d0ce6ad198b8b750cbb90ee1d120b/packages/bundle/base/cordis.patch.yml#L142)选择 JSONL。personalAgent 用 `Profile.session_persistence` 选择一个部署插件，默认 `session-persistence-sqlite`。缺失或重复时拒绝启动。本工程需要重启恢复，禁止隐式退回内存。
+- [数据服务](https://github.com/deepseek-ai/deepseek-harness/blob/9e7a0955611d0ce6ad198b8b750cbb90ee1d120b/packages/session/session-data-persisted/src/index.ts#L35)通过 `sessionPersistence` 创建和打开，[基础配置](https://github.com/deepseek-ai/deepseek-harness/blob/9e7a0955611d0ce6ad198b8b750cbb90ee1d120b/packages/bundle/base/cordis.patch.yml#L142)选择 JSONL。personalAgent 用 `Profile.session_persistence` 选择一个部署插件，默认 `session-persistence-jsonl`。缺失或重复时拒绝启动。本工程需要重启恢复，禁止隐式退回内存。
 - [插件记录](https://github.com/deepseek-ai/deepseek-harness/blob/9e7a0955611d0ce6ad198b8b750cbb90ee1d120b/packages/core/session-store/src/index.ts#L139)要求命名空间、可忽略标记和无损快照，上游只允许实验插件写入。[实际调用](https://github.com/deepseek-ai/deepseek-harness/blob/9e7a0955611d0ce6ad198b8b750cbb90ee1d120b/packages/experimental/worktree/src/index.ts#L423)记录工作树事实。[投影注册](https://github.com/deepseek-ai/deepseek-harness/blob/9e7a0955611d0ce6ad198b8b750cbb90ee1d120b/packages/session/session-projection/src/index.ts#L439)交由数据服务管理。此处只向受信宿主扩展开放声明和写入，既有投影读取器消费已解码的提交。
 - [提交](https://github.com/deepseek-ai/deepseek-harness/blob/9e7a0955611d0ce6ad198b8b750cbb90ee1d120b/packages/core/session-store/src/index.ts#L481)先追加再发布。复用本工程单会话事务、连续序号、提交后通知和独立只读连接。追加不重放业务操作，不触发模型或工具。
 
@@ -20,7 +20,7 @@
 
 1. `session-data` 按部署收集 `Plugin.session_records`，校验 `plugin:插件名/记录名` 与安装来源、类型和唯一性。声明使用冻结、拒绝额外字段的 `PluginRecord` 子类。统一编解码器按已注册的精确类型验证写入，已知记录损坏或未知必需事件拒绝读取。缺少插件时仅跳过合法且明确可忽略的记录，保留原始日志和提交序号。公开事件仍用封闭的类型集合，私有记录不进入 Web、消息或任务索引。
 2. `SessionRecords` 只向部署服务提供。追加时核对主体、已有会话、预期序号和记录声明。写入复用事务追加口，失败回滚，不发布通知。关闭后拒绝使用。投影可以通过注册类型读取辅助事实，不得据此授权、恢复执行或认定完成。
-3. `SessionBackend` 汇集同一后端创建的窄端口。会话插件负责发布端口，后端独占数据库、路径和模型原件装配。Goal 继续延迟初始化。替换后端时由新插件保证同一事务、读写隔离、游标和关闭契约。单独搬迁 SQLite 工厂仍会让新后端依赖原有实现类型，故采用显式端口组合。没有第二套可写日志。
+3. `SessionBackend` 汇集同一后端创建的窄端口。会话插件负责发布端口，后端独占日志、路径和模型原件装配。Goal 继续延迟初始化。替换后端时由新插件保证同一事务、读写隔离、游标和关闭契约。单独搬迁 SQLite 工厂仍会让新后端依赖原有实现类型，故采用显式端口组合。没有第二套可写日志。
 
 ## 验收计划
 
@@ -41,7 +41,7 @@ class Lookup(PluginRecord):
 
 在原有插件声明中指定 `session_records=(Lookup,)`，由 `host_services` 的工厂注入 `SessionRecords`。先从 [ProjectionRegistry.reader](../../src/personal_agent/plugins/session/session_projection/registry.py) 读取指定主体和会话的快照，再调用 `records.append(principal, session_id, lookup, expected_seq=snapshot.through)`。写入成功返回提交序号。冲突时重新读取并检查该事实是否仍需追加，不能盲目重发。投影按 `isinstance(item, Lookup)` 消费。受信插件共享进程，注册来源校验不提供进程级隔离。
 
-[后端插件](../../src/personal_agent/plugins/session/sqlite_persistence.py)只提供部署服务，由一个工厂返回 [SessionBackend](../../src/personal_agent/plugins/core/session_data/plugin.py)。后端使用 [CommitCodec](../../src/personal_agent/plugins/core/session_data/commits.py) 读写同一有序提交。[私有追加服务](../../src/personal_agent/plugins/core/session_data/records.py)在[存储事务](../../src/personal_agent/plugins/core/session_data/storage.py)内检查会话存在性和提交位置。观察端口不发布写方法。数据库连接和文件原件归后端管理。需要释放资源的工厂通过生成器在部署关闭时回收。
+[后端插件](../../src/personal_agent/plugins/session/session_persistence_jsonl/plugin.py)只提供部署服务，由一个工厂返回 [SessionBackend](../../src/personal_agent/plugins/core/session_data/plugin.py)。后端使用 [CommitCodec](../../src/personal_agent/plugins/core/session_data/commits.py) 读写同一有序提交。[私有追加服务](../../src/personal_agent/plugins/core/session_data/records.py)在[存储事务](../../src/personal_agent/plugins/core/session_data/storage.py)内检查会话存在性和提交位置。观察端口不发布写方法。会话日志和文件原件归后端管理。需要释放资源的工厂通过生成器在部署关闭时回收。
 
 ## 验收结果
 

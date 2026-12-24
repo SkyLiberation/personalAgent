@@ -1,27 +1,27 @@
 # 运行预算总结
 
-对话运行按单次用户请求累计主模型决策、工具调用、子智能体委派和 token 用量。单次模型请求另受上下文窗口和输出额度约束。启用 Python 分析或检索实验时，还会叠加对应的任务预算。本文根据当前运行实现与配置整理。
+对话运行按单次用户请求累计主模型决策、工具调用、子智能体委派和 token 用量。单次模型请求另受上下文窗口和输出额度约束。启用 Bash 或检索实验时，执行时间和进程资源另受部署约束。本文根据当前运行实现与配置整理。
 
-## 共享任务额度
+## 任务额度与并发名额
 
-[后台调度](../../src/personal_agent/application/conversation/deferred_runtime.py)按原轮绑定选择资源策略。首次接纳成功时，[Journal](../../src/personal_agent/plugins/core/session_data/deferred_journal.py)冻结上限。后续申请在同一写事务内按最新余额、并发名额和写入授权检查。子会话占用并发名额。根预设启用预算插件时，父子共享累计 token 和步骤，按[活跃及已交回子轮实耗](../adr/0100-child-activation.md)核对。外部委派计激活，提供方内部用量不计入本地模型用量。设有累计上限时，结果轮从原轮额度扣除已用、子任务和此前回调的消耗。[架构决定](../adr/0088-budget-plugin.md)
+[后台调度](../../src/personal_agent/application/conversation/deferred_runtime.py)在父会话登记激活和作业，按并发名额、委派次数、截止时间和路径授权接纳。[子会话](../adr/0100-child-activation.md)使用自己的预设，累计 token 和决策步数归当前运行。后台结果轮沿用原任务的剩余额度。外部委派计激活，提供方内部用量单独统计。
 
 ## 对话主循环
 
-一次用户请求建立一个 Turn（`turn_id`），其中可以执行多个模型决策 Step。默认只记录累计用量，保留[执行约束](../../src/personal_agent/application/conversation/execution_resources.py)与批内并发。需要限制累计用量时，预设可通过[插件清单](../env.md#运行时插件)提供一个 [`ResourcePolicy`](../../src/personal_agent/application/conversation/resource_policy.py)。显式启用的 `BudgetPlugin` 从 Journal 读取实际用量与激活记录，决定额度和准入。[运行系统](../topics/runtime.md#conversation-loop) · [预算实现](../../src/personal_agent/application/conversation/budget_plugin.py) · [运行装配](../../src/personal_agent/orchestration/runtime.py)
+一次用户请求建立一个 Turn（`turn_id`），其中可以执行多个模型决策 Step。默认只记录累计用量，保留[执行约束](../../src/personal_agent/application/conversation/execution_resources.py)与批内并发。需要限制累计用量时，预设可通过[插件清单](../env.md#运行时插件)提供一个 [`ResourcePolicy`](../../src/personal_agent/application/conversation/resource_policy.py)。显式启用的 `BudgetPlugin` 从 Journal 读取实际用量与激活记录，决定额度和准入。[运行系统](../topics/runtime.md#conversation-loop) · [预算实现](../../src/personal_agent/plugins/interaction/budget.py) · [运行装配](../../src/personal_agent/orchestration/runtime.py)
 
 | 预算 | 启用后的默认值 | `.env.example` | 环境变量 | 计量口径 |
 | --- | ---: | ---: | --- | --- |
 | 累计 token | 32,000 | 2,000,000 | `PERSONAL_AGENT_INTERACTION_MAX_TOTAL_TOKENS` | 已提交的模型输入和输出用量，包括同一运行内计入日志的意图识别、摘要、核验和修复调用 |
 | 模型决策轮次 | 8 | 32 | `PERSONAL_AGENT_INTERACTION_MAX_MODEL_TURNS` | 每次主模型决策占一轮。该轮的内部结构化调用按实际 token 记账 |
 | 工具调用 | 12 | 48 | `PERSONAL_AGENT_INTERACTION_MAX_TOOL_CALLS` | 每个进入执行的工具动作占一次，包括执行失败的动作。运行时另对工作区执行、目标维护和适用的核验活动计数 |
-| 子智能体委派 | 4 | 沿用默认值 | `PERSONAL_AGENT_INTERACTION_MAX_AGENT_CALLS` | 按任务树已接纳的激活记录限制总次数。成功激活还会计入本轮委派用量 |
+| 子智能体委派 | 4 | 沿用默认值 | `PERSONAL_AGENT_INTERACTION_MAX_AGENT_CALLS` | 按父任务已接纳的激活记录限制总次数。成功激活还会计入本轮委派用量 |
 | 批内并发 | 4 | 沿用默认值 | `PERSONAL_AGENT_INTERACTION_MAX_CONCURRENCY` | 安全批次中同时执行的动作数。每个动作仍分别占用调用额度 |
 
 前四项仅在选择 `budget` 时生效。委派并发、后台截止和 Bash 授权各自独立。已启动进程在重启后重新读取配置。[环境变量读取](../../src/personal_agent/kernel/config_env.py) · [示例配置](../../.env.example) · [对话运行预算](../env.md#对话运行预算)
 
 - **累计 token 按已知消费准入。** 每次新增模型实发前检查余额和适用的截止时间。响应原件提交时优先采用服务提供方报告的总量，否则累加已知输入和输出。用量缺失时，累计值只表示已知下界。在途请求可以把累计用量推过阈值。已付费原件按原调用身份恢复解码并去重记账。[运行日志](../../src/personal_agent/plugins/core/session_data/journal.py) · [模型重试与记账](../topics/runtime.md#model-retry)
-- **工具和委派先准入再分配。** 配置整数工具上限时，批次按动作顺序分配余额，超额动作收到 `budget_exhausted`。普通工具保留声明，次数额度在派发前检查。设为 `0` 时，从首步起拒绝执行普通工具。选择 `unlimited` 时，工具执行仍逐项记账，独立工具次数不限。主决策、累计 token、截止时间、委派、核验与权限按各自契约判定。[主循环实现](../../src/personal_agent/plugins/core/agent_loop/turn_loop.py) · [预算实现](../../src/personal_agent/application/conversation/budget_plugin.py)
+- **工具和委派先准入再分配。** 配置整数工具上限时，批次按动作顺序分配余额，超额动作收到 `budget_exhausted`。普通工具保留声明，次数额度在派发前检查。设为 `0` 时，从首步起拒绝执行普通工具。选择 `unlimited` 时，工具执行仍逐项记账，独立工具次数不限。主决策、累计 token、截止时间、委派、核验与权限按各自契约判定。[主循环实现](../../src/personal_agent/plugins/core/agent_loop/turn_loop.py) · [预算实现](../../src/personal_agent/plugins/interaction/budget.py)
 - **预算耗尽时保留已有结果。** 新主决策在步数、累计 token 或截止时间达到上限时停止。运行可恢复已付费的响应，也可在满足交付条件时交付已有稿件。受阻且无法完成交付时返回 `limitation`。[运行系统](../topics/runtime.md#conversation-loop) · [主请求构造](../context/agent-loop.md)
 
 ### 主决策与工具额度独立
@@ -61,7 +61,7 @@ DeepSeek Harness 核心在 `agent/pre-step` 返回拒绝时停止开下一步。
 | 约束 | 当前口径 | 依据 |
 | --- | --- | --- |
 | 模型上下文窗口 | 对声明了容量的服务提供方与模型，发送前估算完整文本请求。估算输入、输出预留与协议预留之和超过窗口时拒绝。输入估算使用规范化后的 ASCII JSON 字节数 | [容量检查](../../src/personal_agent/plugins/llm/llm/infra/capacity.py) |
-| 单次模型输出 | 普通主、子决策默认省略输出上限。共享规则、子激活或结果轮存在适用的有限余额时，按余额和 32,768 的较小值收紧。历史摘要独立声明 8,192 token。最终请求还要通过该模型的输出容量检查。省略输出参数的请求按配置的模型最大输出量预留容量 | [请求构造器](../../src/personal_agent/plugins/core/agent_loop/decision_request.py) · [历史摘要](../../src/personal_agent/application/conversation/history_compaction.py) |
+| 单次模型输出 | 普通主、子决策默认省略输出上限。子激活或结果轮存在适用的有限余额时，按余额和 32,768 的较小值收紧。历史摘要独立声明 8,192 token。最终请求还要通过该模型的输出容量检查。省略输出参数的请求按配置的模型最大输出量预留容量 | [请求构造器](../../src/personal_agent/plugins/core/agent_loop/decision_request.py) · [历史摘要](../../src/personal_agent/application/conversation/history_compaction.py) |
 | 历史压缩 | 主请求的估算输入与两项预留合计达到窗口的 80%，且存在可安全压缩的历史前缀时，尝试生成摘要。主请求构造最多尝试两次压缩，候选须使请求估算输入变小。目标核验另有从结构化模型窗口扣除输出、协议与包装预留后派生的输入额度 | [上下文窗口与历史增长](../topics/context-engineering.md#整体窗口与历史增长的当前边界) · [核验输入额度装配](../../src/personal_agent/orchestration/runtime.py) |
 | 工具回执与读搜 | 普通工具回执按序列化后的 UTF-8 体积限为 50 KiB。超限时外置原件并返回有界预览和可用定位。原件续读和搜索窗口另受 20,000 字符限制。网页抓取响应与提取正文分别限 4 MiB 和 16 MiB | [工具回执](../context/tool.md) · [网页正文限额](../../src/personal_agent/application/capture/web_source.py) |
 
@@ -69,7 +69,7 @@ DeepSeek Harness 核心在 `agent/pre-step` 返回拒绝时停止开下一步。
 
 | 预算 | 作用域与生效方式 | 依据 |
 | --- | --- | --- |
-| 运行截止与执行秒数 | 绑定 Python 授权或检索实验时，运行记录绝对截止时间。执行命令还要预留执行秒数，已结算命令按实际耗时扣减，未结算命令占用原预留。恢复沿用原截止时间和既有消费 | [对话运行创建](../../src/personal_agent/application/conversation/service.py) · [执行预留与结算](../../src/personal_agent/plugins/core/session_data/journal.py) |
+| 运行截止与执行秒数 | 绑定 Bash 授权或检索实验时，运行记录绝对截止时间。执行命令还要预留执行秒数，已结算命令按实际耗时扣减，未结算命令占用原预留。恢复沿用原截止时间和既有消费 | [对话运行创建](../../src/personal_agent/application/conversation/service.py) · [执行预留与结算](../../src/personal_agent/plugins/core/session_data/journal.py) |
 | 单次模型请求超时与重试 | 通用 OpenAI 配置默认 30 秒。结构化客户端非流式整次默认 60 秒，流式等待有效事件默认 300 秒。显式运行截止优先。默认最多 2 次传输重试。主决策的适配器内输出修复额度为 0，非法动作回到主循环修复。内部结构化请求按各自声明使用有限的输出修复 | [等待规则](../adr/0098-model-stream-idle.md) · [模型重试](../topics/runtime.md#model-retry) |
 | 重复动作修复 | 无成功工具结果或新研究稿件推进时，同一动作、拒绝原因和计划修订下跨两轮出现同类拒绝，运行停止继续修复 | [主循环实现](../../src/personal_agent/plugins/core/agent_loop/turn_loop.py) |
 | 工具网关 | 工具可独立配置超时、重试及每分钟限流。重试由网关按失败类型和工具策略执行，主循环按进入执行的动作计数 | [工具配置](../../src/personal_agent/kernel/config_models.py) · [执行网关](../../src/personal_agent/governance/gateway.py) |
@@ -79,14 +79,14 @@ DeepSeek Harness 核心在 `agent/pre-step` 返回拒绝时停止开下一步。
 
 | 任务 | 独立额度与适用范围 | 依据 |
 | --- | --- | --- |
-| Bash 分析 | 部署授权必填任务总 token 和总执行秒数，跨同一授权对话的多个运行累计。启用预算插件时，有效 token 余量取单次运行与任务余量的较小值。单次运行截止为该轮开始时间加 `turn_timeout_seconds`（默认 3,600 秒），恢复沿用原截止。单条命令另受自身时限和执行余额约束 | [Bash 授权配置](../env.md#通用-bash-执行许可) · [执行约束](../../src/personal_agent/application/conversation/execution_resources.py) |
+| Bash 分析 | 同一会话跨轮累计已授权的执行秒数。各子会话独立核算，不扣减父会话或同级会话余额。单次运行截止为该轮开始时间加 `turn_timeout_seconds`（默认 3,600 秒），恢复沿用原截止。单条命令另受自身时限和执行余额约束 | [Bash 授权配置](../env.md#通用-bash-执行许可) · [执行约束](../../src/personal_agent/application/conversation/execution_resources.py) |
 | Bash 沙箱 | 单次默认 60 秒、512 MB 内存、1 个 CPU 和 64 个进程，另有临时盘及输出配额。命令限 128 KiB，工作区输入合计限 64 MiB | [沙箱与授权契约](../../src/personal_agent/application/bash_execution/models.py) |
 | 检索实验 | 部署声明单次运行时限与累计执行秒数。外层实验进程默认 1,200 秒，候选程序默认 60 秒，两者各有 CPU、内存、进程和输出限制 | [实验额度契约](../../src/personal_agent/application/retrieval_experiment/models.py) · [执行准入](../../src/personal_agent/application/retrieval_experiment/service.py) |
 | 外部 GPT Researcher 委派 | 单次委派时限默认 240 秒，并受子智能体配置的运行时长上限约束。父级等待到子任务终态或委派时限耗尽。远端在途任务默认最多 4 个，可单独配置。父级授权记录还保存 `token_budget` 和 `cost_budget`，默认分别为 4,000 和 1.0。远端提交参数中的额度为可选搜索结果上限 `max_search_results` | [委派提交、预算与恢复](../workflow/gpt-researcher-a2a-workflow.md#提交预算与恢复) · [委派提议](../../src/personal_agent/application/conversation/models.py) · [远端适配](../../src/personal_agent/agents/gpt_researcher_a2a.py) · [委派网关](../../src/personal_agent/agents/gateway.py) |
 
 ## 评测中的独立预算
 
-LongDS 的累计 token 额度以整题为单位。正式采集把同一额度用于 Web 的运行设置和 Bash 授权，绑定授权的主循环使用已知跨轮消费计算有效余额，因此单轮没有额外的累计 token 上限。DeepSeek 对照运行器在用户轮次之间检查整题用量。双方各自的 40 次主决策上限以及单次请求窗口、输出和时间规则独立生效。[LongDS 运行说明](../evals/04-running-and-release.md#公开数据集运行) · [预算对照与验收](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/longds-analysis.md#L150)
+LongDS 的累计 token 额度以整题为单位。双方评测器在用户轮次之间检查整题用量。personalAgent 的 Web 预算插件按相同数值限制每个用户轮，Bash 授权不参与模型用量判定。双方各自的 40 次主决策上限以及单次请求窗口、输出和时间规则独立生效。[LongDS 运行说明](../evals/04-running-and-release.md#公开数据集运行) · [预算对照与验收](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/to_verify/longds-analysis.md#L150)
 
 - **LongDS 生成用量与停止点。** Task 2 的第 31 轮交付后累计 60,053,780 tokens，外层在第 32 轮前停止。DeepSeek Harness 对照也用 60M 的整题额度，在用户轮之间检查。其 SDK 的 `maxTokens` 单独限制每次主请求的输出，token-meter 从已结算的助手事件累计未缓存输入、缓存读写和输出，同一次尝试的更新替换旧样本，后续重试独立计入。LongDS 主模型请求现有 32,768 输出上限，Run 与 Bash 授权继续执行各自的额度。采用对照的整题停止边界与用量分项。[Task 2 轨迹](../../.tmp/nyc23-pressure-20261120/t2/capture/report.json) · [对照运行器](../../.tmp/nyc23-20261119/harness.py#L157) · [token-meter 固定源码](https://github.com/deepseek-ai/deepseek-harness/blob/2e39e70496aa02986ca6a820c5d497e816b69d7e/packages/llm/token-meter/src/usage-projection.ts#L108-L143)
 - **记录与归档。** LongDS 以实际 HTTP 发送及配对的 SDK 响应为来源。`known_tokens` 是已知模型总用量，包含总输入和输出。单次优先用服务方总量，缺失时累计已知输入与输出。汇总供停跑、检查点和最终报告使用，缺失的尝试单列。DeepSeek Harness 的适配器将总输入拆为缓存读取、缓存写入和未缓存输入，界面将三项相加得到总输入，缓存命中率按读取量除以总输入计算。LongDS 同步记录总输入、输出和三项输入分量。读取量有效时，按同一公式折算未缓存输入，未报告的写入量在折算中按零处理，原始缓存写入统计仍保留未知和观测次数。已有的未命中输入是总输入减缓存读取，可能包含写入。命中率按同时有有效总输入与缓存读取的请求做 token 加权，覆盖数由未命中输入的 `observed_attempts` 给出。旧报告可继续读取，新增分项以原始回包重算。[用量映射](https://github.com/deepseek-ai/deepseek-harness/blob/2e39e70496aa02986ca6a820c5d497e816b69d7e/packages/llm/llm-pi-ai/src/stream.ts#L17-L31) · [统计展示](https://github.com/deepseek-ai/deepseek-harness/blob/2e39e70496aa02986ca6a820c5d497e816b69d7e/packages/experimental/client-ui-stats/src/client/stats-totals.ts#L14-L29) · [运行与归档](../evals/04-running-and-release.md#公开数据集运行)

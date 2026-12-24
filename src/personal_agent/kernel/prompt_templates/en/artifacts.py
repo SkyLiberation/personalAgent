@@ -4,6 +4,18 @@ from personal_agent.kernel.prompt_registry import PromptTranslation
 
 
 TRANSLATIONS = {
+    "workspace.write.description": PromptTranslation("v1", "v1-en.1",
+        "Write a complete UTF-8 text file in the workspace. Missing parent directories are created automatically."),
+    "workspace.write.create_only": PromptTranslation("v1", "v1-en.1",
+        "Create only in this workspace. Existing files cannot be overwritten."),
+    "workspace.write.replace": PromptTranslation("v1", "v1-en.1",
+        "Full replacement is allowed only under {roots}. Read the current version before overwriting."),
+    "workspace.write.file_path": PromptTranslation("v1", "v1-en.1",
+        "Give the absolute path under an allowed root, including the filename, before content."),
+    "workspace.write.content": PromptTranslation("v1", "v1-en.1",
+        "Full UTF-8 text. An empty string writes an empty file."),
+    "workspace.write.guidance": PromptTranslation("v1", "v1-en.1",
+        "Prefer tool_write to save scripts, data or reports at a workspace path in one call. Never pass a directory as the filename. For targeted changes, prefer an edit tool when available."),
     "artifact.write.description": PromptTranslation(
         "v6-canonical-write", "v6-canonical-write-en.1",
         "Save a Python program, JSON configuration, or Markdown draft for this task. Creating or editing returns a new snapshot.",
@@ -32,8 +44,11 @@ TRANSLATIONS = {
         "Reading a workspace file at an allowed path records its version. If the result includes next_read, use it to continue.",
     ),
     **{
-        f"workspace.file.{name}": PromptTranslation("v1", "v1-en.1", message)
+        f"workspace.file.{name}": PromptTranslation("v2", "v2-en.1", message)
         for name, message in {
+            "exists": "The target already exists. Read its current version if replacement is allowed, or choose a new filename.",
+            "parent": "A parent component is a file or link. Choose a real directory.",
+            "write_failed": "File write failed. Check directory permissions and free space.",
             "invalid_path": "Use a complete workspace file path from the tool declaration.",
             "permission": "The current session permission or directory binding does not allow this file operation.",
             "regular_file": "Specify a regular text file in the workspace.",
@@ -43,9 +58,9 @@ TRANSLATIONS = {
             "directory": "The workspace directory is unavailable.",
             "unreadable": "The workspace file is unreadable.",
             "busy": "The workspace is busy. Retry after the current operation finishes.",
-            "deadline": "The current turn has reached its deadline. A new workspace edit cannot start.",
+            "deadline": "The current turn has reached its deadline. A new workspace mutation cannot start.",
             "utf8": "Choose a UTF-8 text file.",
-            "unknown": "The result of this workspace edit could not be confirmed. Read the file and check its current content.",
+            "unknown": "The result of this workspace mutation could not be confirmed. Read the file and check its current content.",
         }.items()
     },
     **{

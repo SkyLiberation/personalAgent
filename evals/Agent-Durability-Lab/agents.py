@@ -10,14 +10,13 @@ import shutil
 import subprocess
 from time import monotonic, perf_counter_ns
 from typing import Any, Callable
-from uuid import uuid4
 
 import httpx
 from dotenv import dotenv_values
 from pydantic import BaseModel, Field
 
 from evals.Toolathlon.runner import container as docker_container, postgres_url, product_environment
-from evals.conversation_http import EvalTurnRequest, observation_frames, product, await_turn, submit_input, turn_path, wait_for_product
+from evals.conversation_http import EvalSession, EvalTurnRequest, observation_frames, product, await_turn, submit_input, turn_path, wait_for_product
 from evals.run_deepseek_harness import CHECKOUT, sha256
 from personal_agent.adapters.web.routes.conversation import ConversationTurnResponse
 
@@ -116,9 +115,10 @@ def personal_agent(
     destination: Destination, recovery: Recovery, endpoint: str, output: Path, question: str, model_env: Path,
     postgres_image: str,
 ) -> None:
-    recovery.session_id = f"durability-{uuid4().hex}"
+    opening = EvalSession()
+    recovery.session_id = opening.session_id
     request = EvalTurnRequest(
-        session_id=recovery.session_id, text=question, client_request_id="ambiguous-effect", create_session=True,
+        session_id=recovery.session_id, text=question, client_request_id="ambiguous-effect",
     )
     save(output / "initial-request.json", request)
     with docker_container(
@@ -133,6 +133,7 @@ def personal_agent(
         )
         with _web(output, env, "first") as (base, process):
             recovery.first_pid = process.identity.pid
+            opening.create(base, auth)
             accepted = submit_input(base, recovery.session_id, request, timeout=TIMEOUT, api_key=auth)
             recovery.turn_id = accepted.raise_for_status().json()["bound_turn_id"]
             if recovery.turn_id is None:

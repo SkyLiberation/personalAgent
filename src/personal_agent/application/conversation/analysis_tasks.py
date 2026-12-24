@@ -6,7 +6,6 @@ from typing import Protocol
 from personal_agent.kernel.contracts.background import ParentTaskBinding
 from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal
 
-from .deferred_results import parent_task
 from .errors import ConversationOperationNotFound
 from .artifact_sources import input_resource_refs
 from .history_models import HistoryNode
@@ -50,28 +49,6 @@ def delegated_trace(
                               or child.input_source != activation):
         raise PermissionError("子轮次与父任务登记的激活不符")
     return child
-
-
-def budget_traces(trace: InteractionTrace, source: TaskHistorySource) -> tuple[InteractionTrace, ...]:
-    """Include delegated charges without adding other sessions to model-visible history."""
-    if trace.bash_authorization_digest is None:
-        return (trace,)
-    origin = trace
-    if isinstance(trace.input_source, DelegatedTurnSource):
-        origin = source.get(trace.input_source.parent.turn_id)
-        if (origin is None or parent_task(origin) != trace.input_source.parent
-                or origin.bash_authorization_digest != trace.bash_authorization_digest):
-            raise PermissionError("子轮次的 Bash 额度无法关联原父任务")
-    roots = analysis_traces(origin, source)
-    children = []
-    for root in roots:
-        if root.bash_authorization_digest is None:
-            continue
-        parent = parent_task(root)
-        for activation in source.child_activations(parent):
-            if (child := delegated_trace(activation, source.get)) is not None:
-                children.append(child)
-    return (*roots, *children)
 
 
 def task_traces(trace: InteractionTrace, source: TaskHistorySource) -> tuple[InteractionTrace, ...]:

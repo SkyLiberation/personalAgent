@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Annotated, Any, Generic, Literal, TypeVar
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, field_validator, model_validator
 
+from personal_agent.kernel.contracts.resource import ResourceRef
 from personal_agent.kernel.contracts.tool_origin import ModelToolOrigin, ToolInvocationOrigin
 from personal_agent.kernel.contracts.tool_result import JSON_TOOL_RESULT, ToolResultContract
 
@@ -278,6 +279,7 @@ class ToolCallerTimeout(BaseModel):
 class ToolInvocationEvent(ToolAuditCall):
     input: dict[str, Any]
     output: ToolArtifact
+    output_ref: ResourceRef | None = Field(default=None, exclude_if=lambda value: value is None)
     artifact_ok: bool | None = None
     error: str | None = None
     error_kind: ToolErrorKind | None = None

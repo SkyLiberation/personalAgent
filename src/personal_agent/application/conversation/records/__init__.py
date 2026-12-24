@@ -7,9 +7,9 @@ from pydantic import Field
 from .artifact import AcceptedArtifactToolRequest
 from .bash import AcceptedBashToolRequest
 from .experiment import AcceptedExperimentToolRequest
-from .workspace import AcceptedWorkspaceEditToolRequest
+from .workspace import AcceptedWorkspaceMutation
 
 AcceptedToolRequest = Annotated[
-    AcceptedArtifactToolRequest | AcceptedExperimentToolRequest | AcceptedBashToolRequest | AcceptedWorkspaceEditToolRequest,
+    AcceptedArtifactToolRequest | AcceptedExperimentToolRequest | AcceptedBashToolRequest | AcceptedWorkspaceMutation,
     Field(discriminator="tool_name"),
 ]

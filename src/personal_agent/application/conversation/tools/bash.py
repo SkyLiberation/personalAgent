@@ -4,18 +4,17 @@ from personal_agent.application.bash_execution.models import (
     BashArgs,
     BashExecutionAuthorization,
     BashExecutionProfile,
-    BashInputScope,
     BashJobAccepted,
     BashJobSource,
     BashShellArgs,
 )
 from personal_agent.application.bash_execution.ports import BashBackgroundJobPort
-from personal_agent.application.workspace.sandbox import WorkspacePolicies
+from personal_agent.plugins.sandbox.bash_sandbox.access import BashSandbox
 from personal_agent.kernel.contracts.scope import ExecutionScope
 from personal_agent.kernel.prompt_registry import PromptCatalog
 
 from ..bash_authorization import delegated_bash_parent, require_bash_authorization
-from ..budget import execution_available, execution_budget
+from ..execution_time import execution_available, execution_budget
 from personal_agent.plugins.core.tools.durable_tools import (
     DurableToolPolicy,
     admission_fields,
@@ -37,11 +36,11 @@ from personal_agent.plugins.core.tools.step import ToolStepCall, ToolStepHandler
 
 
 def bash_step_handler(
-    policies: WorkspacePolicies, prompts: PromptCatalog, schema: type[BashShellArgs],
+    sandbox: BashSandbox, prompts: PromptCatalog, schema: type[BashShellArgs],
 ) -> ToolStepHandler:
     def project(tool: EffectiveToolCapability, trace: InteractionTrace, _platform: str) -> EffectiveToolCapability:
         scope = ExecutionScope(principal=trace.principal, session_id=trace.session_id, turn_id=trace.turn_id)
-        policy = policies.resolve_bash(scope)
+        policy = sandbox.resolve(scope)
         writable = ", ".join(root.logical_root for root in policy.roots if root.writable) or "—"
         readonly = ", ".join(root.logical_root for root in policy.roots if not root.writable)
         hint = prompts.render(
@@ -59,13 +58,13 @@ class BashPolicy(DurableToolPolicy):
 
     def __init__(self, journal: ConversationRevisionStore,
                  prompts: PromptCatalog, profile: BashExecutionProfile, authorization: BashExecutionAuthorization | None,
-                 jobs: BashBackgroundJobPort | None, sandbox_policies: WorkspacePolicies, *, available: bool) -> None:
+                 jobs: BashBackgroundJobPort | None, sandbox: BashSandbox, *, available: bool) -> None:
         super().__init__(journal, prompts)
         self._available = available
         self._profile = profile
         self._authorization = authorization
         self._jobs = jobs
-        self._sandbox_policies = sandbox_policies
+        self._sandbox = sandbox
 
     def has_execution_permission(self, trace: InteractionTrace | None) -> bool:
         if not self._available or trace is None or trace.bash_profile_digest is None:
@@ -91,15 +90,6 @@ class BashPolicy(DurableToolPolicy):
                     "error": self._prompts.render("bash_execution.sandbox_unavailable")}
         return super().dispatch_rejection(trace, action_id)
 
-    def input_scope(self, trace: InteractionTrace) -> BashInputScope:
-        authorization = self._authorization
-        if authorization is not None and trace.bash_authorization_digest == authorization.authorization_digest:
-            if authorization.workspace is not None:
-                return "attachments"
-            if authorization.retain_task_workspace:
-                return "task"
-        return "history"
-
     def prepare(self, call: ToolStepCall, todo_item: TodoItemRef | None) -> AcceptedBashToolRequest:
         if not self._available:
             raise PermissionError(self._prompts.render("bash_execution.sandbox_unavailable"))
@@ -115,14 +105,14 @@ class BashPolicy(DurableToolPolicy):
             raise PermissionError("当前委派任务没有此 Bash 执行授权")
         return AcceptedBashToolRequest(
             **admission_fields(call, args, todo_item), arguments=args,
-            sandbox_policy=self._sandbox_policies.resolve_bash(call.scope),
+            sandbox_policy=self._sandbox.resolve(call.scope),
         )
 
     def freeze(self, trace: InteractionTrace, request: AcceptedToolRequest) -> AcceptedBashToolRequest:
         if not isinstance(request, AcceptedBashToolRequest):
             raise TypeError("Bash requires its own accepted request")
         require_execution_budget(trace, trace.bash_profile_digest)
-        files = bash_workspace_files(trace, self._journal, input_scope=self.input_scope(trace))
+        files = bash_workspace_files(trace, self._journal)
         return request.model_copy(update={"workspace_files": files})
 
     def recover_observation(self, trace: InteractionTrace, request: AcceptedToolRequest) -> ActionObservation | None:

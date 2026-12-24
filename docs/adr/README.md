@@ -18,7 +18,7 @@
 - [ADR 0097　工具注册表、执行策略与作用域](0097-tool-runtime.md)
 - [ADR 0098　按模型流的有效进展判断超时](0098-model-stream-idle.md)
 - [ADR 0099　会话数据读写和活跃会话管理](0099-session-services.md)
-- [ADR 0100　子会话按并发名额接纳，按实际用量共享预算](0100-child-activation.md)
+- [ADR 0100　子会话按并发名额接纳，父子独立计量](0100-child-activation.md)
 - [ADR 0101　主、子驱动按各自预设绑定历史压缩](0101-agent-context.md)
 - [ADR 0102　按会话提交注册和重建投影](0102-session-projections.md)
 - [ADR 0103　会话修订服务与存储后端分离](0103-session-data.md)
@@ -42,6 +42,7 @@
 - [ADR 0121　业务插件拥有会话投影](0121-projection-owners.md)
 - [ADR 0122　子会话的身份、调度与控制](0122-subagent-runtime.md)
 - [ADR 0123　会话的模型消息视图](0123-session-surface.md)
+- [ADR 0124　会话入口与主会话身份](0124-session-controller.md)
 
 ## 身份、授权与审计
 
@@ -74,6 +75,8 @@
 - [ADR 0073　模型请求按物理尝试恢复](0073-model-request-recovery.md)。重试决策见 0096
 
 ## 工具、工作区与执行记录
+
+- [ADR 0125　程序化工具调用与大结果保存](0125-ptc.md)
 
 - [ADR 0051　由组合根持有 MCP 客户端](0051-mcp-client-lifecycle.md)。目录刷新与断线恢复见 0060
 - [ADR 0053　工作区变更由应用持有确认与回执](0053-workspace-change-approval.md)

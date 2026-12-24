@@ -19,9 +19,8 @@ from personal_agent.application.conversation.models import (
 )
 from personal_agent.application.conversation.session_inbox import submitted_turn_id
 from personal_agent.plugins.subagent.subagent.contracts import ChildActivation, ChildRole
-from personal_agent.application.team_members import TeamMember
 from personal_agent.kernel.config_models import DeferredWorkConfig
-from personal_agent.kernel.contracts.background import ParentTaskBinding
+from personal_agent.kernel.contracts.background import LocalMember, ParentTaskBinding
 from personal_agent.kernel.contracts.derivation import canonical_digest
 from personal_agent.kernel.contracts.scope import ExecutionScope
 from personal_agent.kernel.contracts.tool import (
@@ -169,8 +168,8 @@ class DeferredToolAccess:
             return False
         return self._workspace.allows_parent(definition)
 
-    def team_member(self, context: ToolGatewayContext,
-                    parent_for: Callable[[ExecutionScope], ParentTaskBinding]) -> TeamMember:
+    def local_member(self, context: ToolGatewayContext,
+                    parent_for: Callable[[ExecutionScope], ParentTaskBinding]) -> LocalMember:
         if not isinstance(context.origin, ModelToolOrigin):
             raise PermissionError("团队操作需要 Conversation 模型动作")
         scope = context.execution_scope
@@ -178,9 +177,9 @@ class DeferredToolAccess:
             checked = self._current_child(scope)
             if checked is None:
                 raise PermissionError("当前子会话没有有效的执行授权")
-            return TeamMember(checked.activation.parent, checked.activation.child_ref)
+            return LocalMember(checked.activation.parent, checked.activation.child_ref)
         root = parent_for(scope)
-        return TeamMember(root, root.session_id)
+        return LocalMember(root, root.session_id)
 
     def cancellation(self, name: str, scope: ExecutionScope) -> Callable[[], bool] | None:
         if not (scope.session_id or "").startswith(_CHILD_SESSION_PREFIX):

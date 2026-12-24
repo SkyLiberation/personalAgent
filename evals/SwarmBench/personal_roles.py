@@ -6,11 +6,11 @@ import json
 from evals.longDS.run_longds_harness import write_record
 from personal_agent.application.conversation.deferred_results import parent_task
 from personal_agent.application.conversation.session_inbox import submitted_turn_id
-from personal_agent.infra.storage.model_invocation_originals import (
+from personal_agent.plugins.session.session_persistence_jsonl.infra.model_originals import (
     FileModelInvocationOriginals,
 )
-from personal_agent.infra.storage.sqlite_session_reader import (
-    SqliteSessionReader,
+from personal_agent.plugins.session.session_persistence_jsonl.infra.reader import (
+    JsonlSessionReader,
 )
 from personal_agent.kernel.config_models import Preset
 from personal_agent.kernel.contracts.tool import ConversationToolProfile
@@ -73,7 +73,7 @@ def _matches_role(trace, preset: Preset) -> bool:
 def role_evidence(out, principal, session, result, business_tools):
     """Attribute every request and execution to its real turn, including reactivated peers."""
     root = out / "product-data" / "conversation_journal"
-    journal = SqliteSessionReader(root)
+    journal = JsonlSessionReader(root)
     originals = FileModelInvocationOriginals(root)
     roots = journal.session_runs(principal=principal, session_id=session)
     lead_wire = {

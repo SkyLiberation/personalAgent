@@ -8,7 +8,7 @@ from urllib.parse import urlsplit
 from uuid import uuid4
 
 from evals.conversation_http import (
-    EVAL_PROFILE, EvalTurnRequest, WebProfile, WebSettingsSnapshot, await_interaction_result, interaction_path, product, request, submit_turn,
+    EVAL_PROFILE, EvalSession, EvalTurnRequest, WebProfile, WebSettingsSnapshot, await_interaction_result, interaction_path, product, request, submit_turn,
     turn_path, wait_for_product,
 )
 from evals.deepseek_runtime import native_runtime
@@ -57,7 +57,6 @@ def personal(out: Path, config: MCPServerConfig, model_env: Path, model: ModelSe
             PERSONAL_AGENT_E2E_TRACE_DIR=str(out / "e2e"), PERSONAL_AGENT_PRODUCT_EVIDENCE_DIR=str(out / "product"),
         )
         owner = env["PERSONAL_AGENT_WEB_OWNER_KEY"]
-        session = uuid4().hex
         with product(out, env, sdk_directory=out / "sdk") as (base, process):
             if not wait_for_product(base, process, 60):
                 raise RuntimeError("PersonalAgent Web failed to start")
@@ -69,6 +68,7 @@ def personal(out: Path, config: MCPServerConfig, model_env: Path, model: ModelSe
                     or settings.structured.provider_host != urlsplit(model.base_url).hostname):
                 raise ValueError("Unexpected Web model, budget, session Goal or verification hooks")
             expected = {mcp_tool_name(config.server_id, tool.remote_name) for tool in config.tools}
+            session = EvalSession().create(base, owner)
             operations = Counter()
             turns = 0
             question = None
@@ -77,8 +77,7 @@ def personal(out: Path, config: MCPServerConfig, model_env: Path, model: ModelSe
             def reply(text: str) -> str:
                 nonlocal turns, question
                 turns += 1
-                body = EvalTurnRequest(session_id=session, text=text, client_request_id=uuid4().hex,
-                                       create_session=turns == 1)
+                body = EvalTurnRequest(session_id=session, text=text, client_request_id=uuid4().hex)
                 if question is None:
                     response = submit_turn(base, body, timeout=TIMEOUT, api_key=owner)
                 else:

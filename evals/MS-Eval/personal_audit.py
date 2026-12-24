@@ -1,16 +1,10 @@
 """Reconcile accepted child sessions with archived Web traces and physical model requests."""
 
 from collections import Counter
-from collections.abc import Iterator
-from contextlib import closing, contextmanager
 import json
 from pathlib import Path, PurePosixPath
-from shutil import copyfile
-import sqlite3
-from tempfile import TemporaryDirectory
 
-from personal_agent.application.conversation.models import ConversationMessage
-from personal_agent.infra.storage.conversation_revision import decode_revision
+from personal_agent.plugins.session.session_persistence_jsonl.infra.reader import JsonlSessionReader
 from personal_agent.kernel.prompts import create_prompt_catalog
 
 from .evidence import ARTIFACTS, has_output
@@ -33,45 +27,10 @@ def usage(directory: Path) -> Counter:
     return counts
 
 
-@contextmanager
-def _journal(file: Path) -> Iterator[sqlite3.Connection]:
-    wal = file.with_suffix(".sqlite3-wal")
-    if not wal.exists() or not wal.stat().st_size:
-        with closing(sqlite3.connect(file.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
-            yield db
-        return
-
-    # Immutable mode ignores the WAL. Let SQLite rebuild its shared index off the sealed archive.
-    with TemporaryDirectory() as tmp:
-        snapshot = Path(tmp) / file.name
-        copyfile(file, snapshot)
-        copyfile(wal, Path(tmp) / wal.name)
-        with closing(sqlite3.connect(snapshot.as_uri() + "?mode=ro", uri=True)) as db:
-            if db.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
-                raise ValueError(f"Corrupt journal in {file.parent}")
-            yield db
-
-
 def _turns(directory: Path, exclude_session: str | None):
-    file = directory / "product-data/conversation_journal/sessions.sqlite3"
-    if not file.exists():
-        return
-    with _journal(file) as db:
-        history = {}
-        for turn_id, session, speaker, text, reply, revision in db.execute(
-            "SELECT t.id, t.session_id, t.input_role, t.input_text, t.predecessor_reply, "
-            "(SELECT MAX(number) FROM revision WHERE turn_id=t.id) "
-            "FROM turn t WHERE t.session_id IS NOT ? ORDER BY t.session_id, t.number", (exclude_session,)
-        ):
-            messages = history.setdefault(session, [])
-            if reply is not None:
-                messages.append(ConversationMessage(role="assistant", content=reply))
-            messages.append(ConversationMessage(role=speaker, content=text))
-            with closing(db.execute(
-                "SELECT number, facts FROM revision WHERE turn_id=? ORDER BY number DESC", (turn_id,)
-            )) as revisions:
-                turn = decode_revision(revisions, revision=revision, messages=tuple(messages))
-            yield turn.model_dump(mode="json")
+    reader = JsonlSessionReader(directory / "product-data/conversation_journal")
+    for trace in reader.traces(exclude_session=exclude_session):
+        yield trace.model_dump(mode="json")
 
 
 def _record_writes(turn: dict, writes: dict) -> None:

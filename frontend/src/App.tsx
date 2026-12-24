@@ -4,6 +4,7 @@ import {
   confirmPendingAction,
   downloadConversationResource,
   fetchConversationSessions,
+  createSession,
   type ConversationSessionSummary,
   sessionGoal,
   type SessionGoalView,
@@ -149,7 +150,9 @@ const TABS: Array<{ id: TabId; label: string; kicker: string }> = [
 ];
 
 export default function App() {
-  const [sessionId, setSessionId] = useState(() => getOrCreateSessionId());
+  const [sessionId, setSessionId] = useState("");
+  const [creating, setCreating] = useState(false);
+  const creation = useRef<AbortController | null>(null);
   const [activeTab, setActiveTab] = useState<TabId>("ask");
   const [question, setQuestion] = useState("");
   const [sending, setSending] = useState(false);
@@ -212,6 +215,39 @@ export default function App() {
   const digestInFlightRef = useRef(false);
 
   useEffect(() => {
+    const controller = new AbortController();
+    creation.current = controller;
+    setCreating(true);
+    async function initialize() {
+      try {
+        const sessions = await fetchConversationSessions(controller.signal);
+        if (controller.signal.aborted) return;
+        const selected = localStorage.getItem("personal-agent-session-id");
+        const existing = sessions.find(item => item.session_id === selected) ?? sessions[0];
+        const id = existing && !sessionStorage.getItem(pendingCreation)
+          ? existing.session_id : await requestSession(controller.signal);
+        if (controller.signal.aborted) return;
+        setServerSessions(sessions);
+        localStorage.setItem("personal-agent-session-id", id);
+        setSessionId(id);
+      } catch (error) {
+        if (!controller.signal.aborted) setStatus(error instanceof Error ? error.message : "无法打开会话。");
+      } finally {
+        if (creation.current === controller) {
+          creation.current = null;
+          setCreating(false);
+        }
+      }
+    }
+    void initialize();
+    return () => {
+      controller.abort();
+      creation.current?.abort();
+      creation.current = null;
+    };
+  }, [apiKeyInput]);
+
+  useEffect(() => {
     activeSessionRef.current = sessionId;
   }, [sessionId]);
 
@@ -221,6 +257,7 @@ export default function App() {
   }, [conversationKey]);
 
   useEffect(() => {
+    if (!sessionId) return;
     const controller = new AbortController();
     const retained = projectionRef.current.key === conversationKey
       ? projectionRef.current : {key: conversationKey};
@@ -228,6 +265,7 @@ export default function App() {
     let retryTimer: number | undefined;
     let delay = 400;
     let sessionListed = Boolean(retained.value);
+    let hasTurn = Boolean(retained.value?.turns.length);
     let hasSessionRecords = sessionListed || askHistory.some((item) => item.session_id === sessionId && item.user_id === userId);
 
     function setObservationStatus(status: ObservationStatus) {
@@ -292,7 +330,8 @@ export default function App() {
           firstEvent = false;
           hasSessionRecords = true;
           setObservationStatus("live");
-          if (!sessionListed) {
+          if (!sessionListed || (!hasTurn && retained.value.turns.length > 0)) {
+            hasTurn = retained.value.turns.length > 0;
             sessionListed = true;
             listSessions();
           }
@@ -527,7 +566,7 @@ export default function App() {
 
   async function sendInput(mode: SessionInput["mode"]) {
     const text = question.trim();
-    if (!text || sending || attachmentUploadRef.current) return;
+    if (!sessionId || creating || !text || sending || attachmentUploadRef.current) return;
     if (/^\/goal(?:\s|$)/i.test(text)) {
       if (pendingFile) setStatus("请先用普通消息发送附件，再单独提交 /goal 命令。");
       else await submitGoalCommand(text);
@@ -561,10 +600,7 @@ export default function App() {
           setPendingFile(null);
         }
         input = {mode: "followup", text, client_request_id: crypto.randomUUID(), input_artifact_refs,
-          plan_mode: planDraft,
-          create_session: !(sessionGoalView.goal || serverSessions.some((item) => item.session_id === sessionId && item.latest_turn_id)
-            || askHistory.some((item) => item.session_id === sessionId && item.turnId)
-            || inbox.some((item) => item.mode === "followup" && ["queued", "bound"].includes(item.state)))};
+          plan_mode: planDraft};
       }
       rememberUnconfirmedInput(conversationKey, input);
       const receipt = await submitSessionInput(sessionId, input);
@@ -601,7 +637,7 @@ export default function App() {
   }
 
   async function submitPlanMode(action: PlanModeCommand["action"], targetTurnId?: string, slashCommand?: string) {
-    if (planCommandBusy) return;
+    if (!sessionId || creating || planCommandBusy) return;
     const pending = pendingPlanCommand.current;
     const command = pending?.key === conversationKey && pending.command.action === action
       && pending.command.target_turn_id === targetTurnId ? pending.command
@@ -643,7 +679,7 @@ export default function App() {
 
   async function resumeGoalReport(turnId: string) {
     try {
-      const reply = await resumeConversationTurn(turnId);
+      const reply = await resumeConversationTurn(sessionId, turnId);
       if (activeSessionRef.current !== reply.session_id) return;
       if ("answer" in reply && reply.disposition === "waiting_results") {
         setStatus(reply.answer);
@@ -666,21 +702,24 @@ export default function App() {
     }
   }
 
-  function startNewDialog() {
-    closeConversationStream();
-    setPendingFile(null);
-    setInbox([]);
-    setActiveTurnId(null);
-    const nextSessionId = crypto.randomUUID();
-    setAskHistory([]);
-    setSelectedAskId(null);
-    setQuestion("");
-    setHistorySearchQuery("");
-    setExpandedPlans(new Set());
-    setSessionId(nextSessionId);
-    localStorage.setItem("personal-agent-session-id", nextSessionId);
-    setStatus("已开始新对话，可以继续追问。");
-    setActiveTab("ask");
+  async function startNewDialog() {
+    if (creation.current) return;
+    const controller = new AbortController();
+    creation.current = controller;
+    setCreating(true);
+    try {
+      const id = await requestSession(controller.signal);
+      if (controller.signal.aborted) return;
+      await openSession(id);
+      setStatus("已开始新对话，可以继续追问。");
+    } catch (error) {
+      if (!controller.signal.aborted) setStatus(error instanceof Error ? error.message : "创建会话失败，请重试。");
+    } finally {
+      if (creation.current === controller) {
+        creation.current = null;
+        setCreating(false);
+      }
+    }
   }
 
   async function openSession(targetSessionId: string) {
@@ -762,7 +801,7 @@ export default function App() {
       setAskHistory([]);
       setAllAskHistory([]);
       setSelectedAskId(null);
-      const nextSessionId = crypto.randomUUID();
+      const nextSessionId = await requestSession();
       setSessionId(nextSessionId);
       localStorage.setItem("personal-agent-session-id", nextSessionId);
       localStorage.removeItem("personal-agent-session-summaries");
@@ -859,6 +898,8 @@ export default function App() {
                       setInbox([]);
                       setSessionGoalView({goal: null});
                       setActiveTurnId(null);
+                      setSessionId("");
+                      sessionStorage.removeItem(pendingCreation);
                       setApiKeyInput(event.target.value);
                       setApiKey(event.target.value);
                     }}
@@ -917,7 +958,7 @@ export default function App() {
                 >
                   {isSearchingHistory ? "搜索中..." : "搜索"}
                 </button>
-                <button type="button" className="secondary-button" onClick={startNewDialog}>
+                <button type="button" className="secondary-button" disabled={creating} onClick={startNewDialog}>
                   新建对话
                 </button>
               </div>
@@ -935,6 +976,7 @@ export default function App() {
                           key={session.sessionId}
                           type="button"
                           className={`history-item ${session.sessionId === sessionId ? "history-item-active" : ""}`}
+                          disabled={creating}
                           onClick={() => void openSession(session.sessionId)}
                         >
                           <strong>{session.title}</strong>
@@ -1257,7 +1299,7 @@ export default function App() {
                       <button type="button" className="secondary-button" disabled={sending || !question.trim() || Boolean(pendingFile) || planDraft || /^\/plan(?:\s|$)/i.test(question.trim())}
                         onClick={() => void sendInput("steer")}>补充当前轮</button>
                     ) : null}
-                    <button type="submit" disabled={sending || !question.trim()}>
+                    <button type="submit" disabled={!sessionId || creating || sending || !question.trim()}>
                       {observing && activeTurnId ? "排到下一轮" : "发送"}
                     </button>
                   </div>
@@ -1711,15 +1753,15 @@ function clearPendingTurns(): void {
   }
 }
 
-function getOrCreateSessionId(): string {
-  const storageKey = "personal-agent-session-id";
-  const existing = localStorage.getItem(storageKey);
-  if (existing) {
-    return existing;
-  }
-  const created = crypto.randomUUID();
-  localStorage.setItem(storageKey, created);
-  return created;
+const pendingCreation = "personal-agent-pending-creation";
+
+async function requestSession(signal?: AbortSignal): Promise<string> {
+  const requestId = sessionStorage.getItem(pendingCreation) ?? crypto.randomUUID();
+  sessionStorage.setItem(pendingCreation, requestId);
+  const created = await createSession(requestId, signal);
+  signal?.throwIfAborted();
+  sessionStorage.removeItem(pendingCreation);
+  return created.session_id;
 }
 
 function deriveSessionSummaries(

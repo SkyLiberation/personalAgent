@@ -9,7 +9,7 @@
 | 如何区分运行阶段、能力返回和会话结算 | [三个事件域](event-domains.md) |
 | 评测如何按序读取工具与轮次事件，如何组合和释放扩展 | [会话事件读取与扩展组合](session-events.md) |
 | 提问、审阅计划、批准单次操作各自如何接回原调用 | [会话用户交互](conversation-user-interactions.md) |
-| 文件工具依赖 Bash，文件、进程与审批清单需要统一目录授权 | [会话沙箱、文件访问与 Bash 执行](session-sandbox-policy.md) |
+| 文件、进程与审批清单需要统一目录授权，父子会话的独立操作争用同一把锁 | [会话沙箱、文件访问与 Bash 执行](session-sandbox-policy.md) |
 | 技能目录、加载正文与资源解析的职责重叠 | [技能加载重构](skill-loading-refactor.md) |
 | 同一份工作清单同时承担用户审阅、进度展示和交付结算 | [规划审阅与任务进度分离](plan-mode-and-todo.md) |
 | 六处会话写入口分别处理事务内追加与提交后通知 | [会话事件追加事务](session-append.md) |

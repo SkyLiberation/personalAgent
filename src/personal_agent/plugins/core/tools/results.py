@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+import logging
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
@@ -16,6 +18,7 @@ from personal_agent.application.conversation.observation_bounds import (
     serialized_utf8_size,
     tool_payload_max_bytes,
 )
+from personal_agent.kernel.contracts.tool import ToolArtifact
 from personal_agent.kernel.contracts.resource import ResourceRef
 from personal_agent.kernel.contracts.scope import ExecutionScope
 from personal_agent.kernel.contracts.tool_result import (
@@ -41,6 +44,18 @@ class ToolResults:
         if len(policies) > 1:
             raise ValueError("同一预设只能安装一个工具原文保存策略")
         self._spill = policies[0] if policies else None
+
+    def retain_dispatch(self, scope: ExecutionScope, name: str, output: ToolArtifact) -> ResourceRef | None:
+        """Keep the exact JSON for audit without modifying what the program receives."""
+        if self._spill is None or not output.ok:
+            return None
+        try:
+            body = json.dumps(output.data, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+            if len(body.encode("utf-8")) > MAX_TOOL_OBSERVATION_BYTES:
+                return self._spill.store(scope, name, body).resource
+        except Exception:
+            logging.getLogger(__name__).warning("Cannot retain dispatch %s for %s", scope.task_id, name)
+        return None
 
     def prepare(
         self,

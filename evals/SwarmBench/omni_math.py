@@ -16,7 +16,7 @@ from zipfile import ZipFile
 from dotenv import dotenv_values
 
 from evals.conversation_http import (
-    EvalTurnRequest, WebSettingsSnapshot, product, submit_turn, wait_for_product,
+    EvalSession, EvalTurnRequest, WebSettingsSnapshot, product, submit_turn, wait_for_product,
 )
 from evals.deepseek_runtime import native_runtime
 from evals.longDS.run_longds_harness import write_record
@@ -103,7 +103,7 @@ def run_web(out, model, model_env, prompt, ready):
                     or (budget.max_model_turns, budget.max_total_tokens, budget.max_tool_calls, budget.max_concurrency)
                     != (BUDGET.max_model_steps, BUDGET.max_total_tokens, None, 1)):
                 raise ValueError("Conversation Web selection and effective settings differ")
-            body = EvalTurnRequest(session_id=uuid4().hex, client_request_id=uuid4().hex, text=prompt, create_session=True)
+            body = EvalTurnRequest(session_id=EvalSession().create(base, env["PERSONAL_AGENT_WEB_OWNER_KEY"]), client_request_id=uuid4().hex, text=prompt)
             ready.wait()
             started = monotonic()
             submitted = datetime.now(timezone.utc).isoformat()

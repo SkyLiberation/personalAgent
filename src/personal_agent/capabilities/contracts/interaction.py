@@ -26,6 +26,7 @@ class InteractionToolCall:
     scope: ExecutionScope
     origin: ModelToolOrigin
     source_platform: str
+    deadline: float | None = None
 
     @property
     def call_id(self) -> str:

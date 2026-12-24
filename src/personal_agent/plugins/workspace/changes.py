@@ -41,7 +41,8 @@ from personal_agent.kernel.mcp_names import mcp_tool_name
 from personal_agent.kernel.observability import PolicyDecisionRecorder
 from personal_agent.kernel.prompt_registry import PromptCatalog
 from personal_agent.orchestration.plugin_api import PluginContribution
-from personal_agent.orchestration.workspace_sandbox import WorkspaceSandbox
+from personal_agent.plugins.sandbox.sandbox_policy.policy import SandboxPolicyService
+from personal_agent.infra.workspace.deployment import WorkspaceDeployment
 from personal_agent.plugins.core.session_data.journal import SessionData
 from personal_agent.plugins.mcp.client.source import MCPToolSource
 from personal_agent.tools.base import tool_definition
@@ -211,9 +212,9 @@ class WorkspaceOperations:
 
 def workspace_changes(
     settings: Settings, mcp_sources: tuple[MCPToolSource, ...], *,
-    sandbox: WorkspaceSandbox, prompts: PromptCatalog,
+    deployment: WorkspaceDeployment, prompts: PromptCatalog,
 ) -> WorkspaceOperations | None:
-    binding = sandbox.approval_binding
+    binding = deployment.approval_binding
     if binding is None or "workspace" not in settings.root_plugins:
         return None
     directory = binding.directory
@@ -258,7 +259,7 @@ def workspace_changes(
 
 
 def workspace_tools(
-    operations: WorkspaceOperations | None, sandbox: WorkspaceSandbox,
+    operations: WorkspaceOperations | None, policies: SandboxPolicyService,
     registry: ToolRegistry, stages: ToolStages, limits: ToolLimits,
     policy: PolicyEvaluator, decisions: PolicyDecisionRecorder, audit: ToolAuditSink,
     journal: SessionData, prompts: PromptCatalog,
@@ -272,7 +273,7 @@ def workspace_tools(
     )
     try:
         port = _WorkspaceToolPort(gateway, operations.source, operations.bindings, prompts, operations.directory)
-        service = WorkspaceChangeService(operations.approval, port, journal, sandbox.policies)
+        service = WorkspaceChangeService(operations.approval, port, journal, policies)
         yield PluginContribution(
             local=((service.tool_handler(prompts), (("workspace_changes", service.tool_capability),)),),
             parent=ParentServices(workspace_changes=service),

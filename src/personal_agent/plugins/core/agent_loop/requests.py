@@ -18,6 +18,7 @@ from personal_agent.application.conversation.errors import (
 )
 from personal_agent.application.conversation.final_delivery import FinalDelivery
 from personal_agent.application.conversation.history_models import (
+    HistoryActivation,
     InvocationHistoryBinding,
 )
 from personal_agent.application.conversation.models import (
@@ -43,7 +44,6 @@ from personal_agent.capabilities.contracts.model import (
 from personal_agent.kernel.contracts.derivation import canonical_digest
 from personal_agent.kernel.logging_utils import log_event
 from personal_agent.plugins.core.agent.events import AgentEvents
-from personal_agent.plugins.core.session.surface import SurfacePreview
 from personal_agent.plugins.core.session_data.operations import SessionInputs
 from personal_agent.plugins.core.system_prompt.assembly import DriverPrompt
 from personal_agent.plugins.core.tools.session_tools import SessionTools
@@ -126,7 +126,7 @@ class LoopRequests:
             nonlocal usage, capabilities
             usage, capabilities = current_runtime_inputs()
 
-        def build(*, preview: SurfacePreview = SurfacePreview(),
+        def build(*, preview: HistoryActivation | None = None,
                   refresh_inputs: bool = False) -> LoopDecisionProjection:
             cost, tools = current_runtime_inputs() if refresh_inputs else (usage, capabilities)
             inputs = (*work.inputs, *deferred.inputs) if deferred is not None else tuple(work.inputs)
@@ -158,10 +158,10 @@ class LoopRequests:
         prepared = self.calls.prepare(trace, original.step_binding)
         frozen = self.calls.restore_request(run_ref, original)
 
-        def build(*, preview: SurfacePreview = SurfacePreview(),
+        def build(*, preview: HistoryActivation | None = None,
                   refresh_inputs: bool = False) -> LoopDecisionProjection:
             current = self.calls.journal.get(run_ref)
-            request, composition, sources, history, prunes = self.builder.build_decision_request(
+            request, composition, sources, history, tool_results = self.builder.build_decision_request(
                 prompt=prompt, run_ref=run_ref, inputs=current.inputs[:original.input_start],
                 usage=current.usage, turn_index=work.usage.model_turns,
                 capabilities=self.tools.effective_capabilities(run_ref=run_ref, source_platform=source_platform),
@@ -170,7 +170,7 @@ class LoopRequests:
                 raise ConversationOperationConflict("窗口恢复无法保留本步骤绑定的工具")
             request = replace(frozen, version=request.version, messages=request.messages, model_history=request.model_history,
                 context_projection_ref=request.context_projection_ref)
-            return LoopDecisionProjection(request, composition, sources, history, prunes)
+            return LoopDecisionProjection(request, composition, sources, history, tool_results)
 
         try:
             prompt = self.prompt.recover(trace, frozen)

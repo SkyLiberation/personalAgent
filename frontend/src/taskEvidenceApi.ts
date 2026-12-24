@@ -30,7 +30,7 @@ export type TaskOutcome = {
 export async function fetchTaskOutcome(
   sessionId: string, turnId: string, after: string | undefined, signal: AbortSignal,
 ): Promise<TaskOutcome> {
-  const path = `/api/conversation/sessions/${encodeURIComponent(sessionId)}/tasks/${encodeURIComponent(turnId)}`;
+  const path = `/api/sessions/${encodeURIComponent(sessionId)}/tasks/${encodeURIComponent(turnId)}`;
   const suffix = after ? "?" + new URLSearchParams({ after }) : "";
   const page = await conversationRequest<TaskOutcome>(path + suffix, { signal });
   if (page.session_id !== sessionId || page.origin_turn_id !== turnId) {

@@ -6,7 +6,7 @@ from pathlib import Path
 import subprocess
 
 from personal_agent.kernel.config_models import MCPServerConfig
-from .agents import Delivery, ModelSettings, OUTPUT_TOKENS, TREE_BUDGET
+from .agents import Delivery, ModelSettings, OUTPUT_TOKENS, RUN_BUDGET
 
 
 DEEPAGENTS_TIMEOUT_SECONDS = 30 * 60
@@ -18,7 +18,7 @@ def run_graph(python: Path, out: Path, cfg: MCPServerConfig, question: str | Non
               model: ModelSettings, secret: str) -> Delivery | None:
     options = {"packages": PACKAGES, "model": model.model, "base_url": str(model.base_url), "key": secret,
                "endpoint": str(cfg.endpoint), "headers": cfg.headers, "names": [t.remote_name for t in cfg.tools],
-               "question": question, "budget": TREE_BUDGET.model_dump(), "timeout": DEEPAGENTS_TIMEOUT_SECONDS,
+               "question": question, "budget": RUN_BUDGET.model_dump(), "timeout": DEEPAGENTS_TIMEOUT_SECONDS,
                "output_tokens": OUTPUT_TOKENS, "mcp_timeout": cfg.timeout_seconds}
     worker = Path(__file__).with_name("deepagents_worker.py")
     env = {k: v for k, v in os.environ.items() if k.upper() in {

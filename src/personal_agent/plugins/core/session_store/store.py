@@ -9,7 +9,6 @@ from dataclasses import dataclass, field
 from threading import Lock, Thread, current_thread
 
 from personal_agent.application.conversation.errors import (
-    ConversationOperationConflict,
     ConversationWriterBusy,
 )
 from personal_agent.application.conversation.history_models import HistoryActivation
@@ -100,12 +99,6 @@ class Session:
     def _require_member(self, trace: InteractionTrace) -> None:
         if (trace.principal, trace.session_id) != (self.principal, self.session_id):
             raise PermissionError("轮次不属于当前会话")
-
-    def predecessor(self, *, create: bool | None) -> InteractionTrace | None:
-        tail = self.last_turn()
-        if create and tail is not None:
-            raise ConversationOperationConflict("会话已存在")
-        return tail
 
     def can_extend(self, tail: InteractionTrace) -> bool:
         self._lease.require()

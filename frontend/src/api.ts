@@ -249,7 +249,7 @@ export type ExecutionStep = {
 };
 
 export type SessionInput = { client_request_id: string; text: string } & (
-  | {mode: "followup"; create_session: boolean; input_artifact_refs?: ConversationArtifactRef[]; plan_mode?: boolean}
+  | {mode: "followup"; input_artifact_refs?: ConversationArtifactRef[]; plan_mode?: boolean}
   | {mode: "steer"; target_turn_id: string}
 );
 
@@ -404,7 +404,7 @@ export type SessionGoalView = {
 };
 
 export async function sessionGoal(sessionId: string, options: {command?: string; signal?: AbortSignal}): Promise<SessionGoalView> {
-  const response = await fetch(`/api/conversation/sessions/${encodeURIComponent(sessionId)}/goal`, {
+  const response = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}/goal`, {
     headers: { ...authHeaders(), "Content-Type": "application/json" }, signal: options.signal,
     method: options.command === undefined ? "GET" : "POST",
     body: options.command === undefined ? undefined : JSON.stringify({text: options.command}),
@@ -458,7 +458,7 @@ function conversationErrorMessage(detail: unknown): string | undefined {
   }
 }
 
-const inputsPath = (sessionId: string) => "/api/conversation/sessions/" + encodeURIComponent(sessionId) + "/inputs";
+const inputsPath = (sessionId: string) => "/api/sessions/" + encodeURIComponent(sessionId) + "/inputs";
 
 export async function conversationRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
   const response = await fetch(path, {
@@ -471,6 +471,14 @@ export async function conversationRequest<T>(path: string, init: RequestInit = {
   return response.json();
 }
 
+export function createSession(requestId: string, signal?: AbortSignal): Promise<{
+  session_id: string; created_at: string; preset: string;
+}> {
+  return conversationRequest("/api/sessions", {
+    method: "POST", body: JSON.stringify({ client_request_id: requestId }), signal,
+  });
+}
+
 export function submitSessionInput(sessionId: string, input: SessionInput): Promise<SessionInputReceipt> {
   return conversationRequest(inputsPath(sessionId), {method: "POST", body: JSON.stringify(input)});
 }
@@ -480,18 +488,18 @@ export function withdrawSessionInput(sessionId: string, requestId: string): Prom
 }
 
 export async function stopConversationTurn(sessionId: string, turnId: string): Promise<void> {
-  await conversationRequest(`/api/conversation/sessions/${encodeURIComponent(sessionId)}/turns/${encodeURIComponent(turnId)}/stop`,
+  await conversationRequest(`/api/sessions/${encodeURIComponent(sessionId)}/turns/${encodeURIComponent(turnId)}/stop`,
     {method: "POST"});
 }
 
 export function setSessionPlanMode(sessionId: string, command: PlanModeCommand): Promise<PlanModeSelection> {
-  return conversationRequest(`/api/conversation/sessions/${encodeURIComponent(sessionId)}/plan-mode`, {
+  return conversationRequest(`/api/sessions/${encodeURIComponent(sessionId)}/plan-mode`, {
     method: "PUT", body: JSON.stringify(command),
   });
 }
 
 function interactionPath(sessionId: string, turnId: string) {
-  return "/api/conversation/sessions/" + encodeURIComponent(sessionId) + "/turns/" + encodeURIComponent(turnId);
+  return "/api/sessions/" + encodeURIComponent(sessionId) + "/turns/" + encodeURIComponent(turnId);
 }
 
 export async function answerUserQuestion(sessionId: string, turnId: string, requestId: string,
@@ -547,7 +555,7 @@ export async function observeConversationSession(
   sessionId: string, cursor: string | undefined, signal: AbortSignal,
   onEvent: (event: ObservationEvent) => void,
 ): Promise<void> {
-  const base = "/api/conversation/sessions/" + encodeURIComponent(sessionId) + "/observe";
+  const base = "/api/sessions/" + encodeURIComponent(sessionId) + "/observe";
   const response = await fetch(base + (cursor ? "?after=" + encodeURIComponent(cursor) : ""), {
     headers: { Accept: "text/event-stream", ...authHeaders() }, signal,
   });
@@ -592,10 +600,11 @@ export async function observeConversationSession(
 }
 
 export async function resumeConversationTurn(
+  sessionId: string,
   turnId: string,
   signal?: AbortSignal,
 ): Promise<ConversationTurnResult> {
-  const response = await fetch(`/api/conversation/turns/${encodeURIComponent(turnId)}/resume`, {
+  const response = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}/turns/${encodeURIComponent(turnId)}/resume`, {
     method: "POST",
     headers: { "Content-Type": "application/json", ...authHeaders() },
     body: JSON.stringify({}),
@@ -633,7 +642,7 @@ export async function resumeConversationTurn(
 export type ConversationSessionSummary = { session_id: string; title: string; latest_turn_id: string | null };
 
 export function fetchConversationSessions(signal: AbortSignal): Promise<ConversationSessionSummary[]> {
-  return requestJson("/api/conversation/sessions", {signal});
+  return requestJson("/api/sessions", {signal});
 }
 
 export type ConversationMetrics = {
@@ -683,7 +692,7 @@ export type SessionMetrics = {
 };
 
 export function fetchSessionMetrics(session: string, signal: AbortSignal) {
-  return requestJson<SessionMetrics>(`/api/conversation/sessions/${encodeURIComponent(session)}/metrics`, { signal });
+  return requestJson<SessionMetrics>(`/api/sessions/${encodeURIComponent(session)}/metrics`, { signal });
 }
 
 export async function downloadConversationResource(item: ConversationResource): Promise<void> {

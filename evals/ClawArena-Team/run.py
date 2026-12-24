@@ -12,6 +12,7 @@ from hashlib import sha256
 from time import monotonic
 from uuid import uuid4
 
+from evals.conversation_http import EvalSession
 from evals.longDS.run_longds_harness import write_record
 from .dataset import REVISION, collect, grade, relative
 from . import hosts
@@ -61,7 +62,8 @@ def episode(case, arm, prompts, args):
     folder = args.out / case.manifest.scenario_id / arm
     folder.mkdir(parents=True)
     work, sessions = folder / "work", folder / "sessions"
-    root = "arena-" + uuid4().hex
+    opening = EvalSession() if arm == "personal" else None
+    root = opening.session_id if opening else "arena-" + uuid4().hex
     rows = []
     phase = "workspace"
     current = None
@@ -76,7 +78,7 @@ def episode(case, arm, prompts, args):
         phase = "startup"
         with (
             serve(files) as (port, token),
-            ARMS[arm](folder, root, port, token, args) as submit,
+            ARMS[arm](folder, opening or root, port, token, args) as submit,
         ):
             previous = None
             created = set()

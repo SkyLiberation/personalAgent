@@ -107,8 +107,8 @@ def _parse_entry_input(
 ) -> ConversationMessage | None:
     if session_id == "":
         raise typer.BadParameter("会话 ID 不能为空。", param_hint="--session-id")
-    if client_request_id == "":
-        raise typer.BadParameter("请求 ID 不能为空。", param_hint="--client-request-id")
+    if client_request_id is not None and not 1 <= len(client_request_id) <= 200:
+        raise typer.BadParameter("请求 ID 长度应为 1 至 200 个字符。", param_hint="--client-request-id")
     if (text is None) == (resume_turn_id is None):
         raise typer.BadParameter("请提供消息文本或 --resume-turn-id，二者只能选一项。")
     if resume_turn_id is not None and (not resume_turn_id or create_session or client_request_id is not None):
@@ -162,10 +162,9 @@ def entry(
                     service, principal=principal, session_id=session_id, turn_id=resume_turn_id,
                 )
             else:
-                if session_id is None:
-                    session_id = f"session_{uuid4().hex}"
-                    create_session = True
                 client_request_id = client_request_id or uuid4().hex
+                if session_id is None or create_session:
+                    session_id = service.create_cli_session(principal, client_request_id, session_id)
                 logger.info("CLI entry invoked user=%s session=%s", assigned_user, session_id)
                 try:
                     result = service.converse(
@@ -173,7 +172,6 @@ def entry(
                         message=message,
                         principal=principal,
                         source_platform="cli",
-                        create_session=create_session,
                         client_request_id=client_request_id,
                         on_registered=remember_registered_turn,
                     )

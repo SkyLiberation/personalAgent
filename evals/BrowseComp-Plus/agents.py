@@ -13,7 +13,7 @@ import httpx
 from pydantic import BaseModel
 
 from evals.mcp_conversations import CONTROLS
-from evals.conversation_http import EvalTurnRequest, WebSettingsSnapshot, product, submit_turn, turn_path, wait_for_product
+from evals.conversation_http import EvalSession, EvalTurnRequest, WebSettingsSnapshot, product, submit_turn, turn_path, wait_for_product
 from evals.deepseek_runtime import native_runtime
 from evals.mcp_harness_profile import OUTPUT_LIMIT, ModelSettings, QuestionTools, RunBudget, write_harness_profile as shared_profile
 from evals.longDS.run_longds_harness import write_record
@@ -65,7 +65,6 @@ def product_mcp(port: int, tools: QuestionTools = BROWSECOMP_TOOLS) -> dict:
 
 def personal(question: Question, output: Path, port: int, model_env: Path, model: ModelSettings,
              budget: RunBudget, *, tools: QuestionTools = BROWSECOMP_TOOLS) -> Delivery:
-    session = f"{tools.server_id}-{uuid4().hex}"
     write_record(output / "mcp.json", product_mcp(port, tools))
     with container("pgvector/pgvector:pg17", "-p", "127.0.0.1::5432", "-e", "POSTGRES_PASSWORD=toolathlon",
                    "--tmpfs", "/var/lib/postgresql:rw,size=256m") as database:
@@ -95,8 +94,9 @@ def personal(question: Question, output: Path, port: int, model_env: Path, model
                 raise ValueError("The Web process selected a different run budget")
             if (settings.structured.model, settings.structured.provider_host) != (model.model, urlsplit(model.base_url).hostname):
                 raise ValueError("The Web process selected a different chat model")
+            session = EvalSession().create(base, auth)
             request = EvalTurnRequest(session_id=session, text=question.query,
-                                              client_request_id=question.query_id, create_session=True)
+                                              client_request_id=question.query_id)
             write_record(output / "request.json", request.model_dump(mode="json"))
             written = submit_turn(base, request, timeout=TIMEOUT, api_key=auth).raise_for_status()
             (output / "turn-response.json").write_bytes(written.content)

@@ -5,10 +5,11 @@ from collections.abc import Mapping
 from copy import deepcopy
 
 from personal_agent.application.conversation.models import EffectiveToolCapability
+from personal_agent.application.workspace.files import WORKSPACE_WRITE
 from personal_agent.kernel.prompt_registry import PromptCatalog
 from personal_agent.plugins.subagent.subagent.contracts import ChildRole
 
-from ..tool_subagent.start import ScopedStartAgent, StartAgent
+from ..delegation.start import ScopedStartAgent, StartAgent
 
 
 class StartRoleAgent(StartAgent, ChildRole):
@@ -35,6 +36,8 @@ def project_assignment(
         fields[field]["description"] = prompts.render(f"conversation.role.{field}")
 
     selection = fields["tools"]
+    if WORKSPACE_WRITE in allowed_by_tool:
+        selection["description"] += " " + prompts.render("conversation.role.write")
     selection["uniqueItems"] = True
     if allowed_by_tool:
         selection["items"]["enum"] = sorted(allowed_by_tool)

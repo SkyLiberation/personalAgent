@@ -57,7 +57,7 @@ class DeferredConversation:
         if (limits := self.journal.budget_limits(parent)) is not None:
             return limits.deadline_at
         trace = self.parent_trace(parent)
-        return self._resolve(trace.agent_binding).shared_limits(trace).deadline_at
+        return self._resolve(trace.agent_binding).deferred_limits(trace).deadline_at
 
     def reserve(self, parent: ParentTaskBinding, work: DeferredWorkRef, *,
                 child_ref: str | None = None, output_paths: tuple[str, ...] = (),
@@ -65,7 +65,7 @@ class DeferredConversation:
         trace = self.parent_trace(parent)
         policy = self._resolve(trace.agent_binding)
         return self.journal.reserve_work(
-            parent, work=work, limits=policy.shared_limits(trace),
+            parent, work=work, limits=policy.deferred_limits(trace),
             admit=policy.admits_reservation, child_ref=child_ref, output_paths=output_paths, record=record,
         )
 

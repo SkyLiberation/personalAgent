@@ -19,8 +19,8 @@ from personal_agent.kernel.config import Settings
 from personal_agent.kernel.config_models import CORE_PLUGINS, PluginSpec, Preset
 from personal_agent.kernel.contracts.tool import AgentPreset
 from personal_agent.kernel.prompt_registry import PromptCatalog
-from personal_agent.orchestration.workspace_sandbox import WorkspaceSandbox
-from personal_agent.plugins.catalog import CORE, EXTENSIONS
+from personal_agent.application.bash_execution.models import BashExecutionAuthorization
+from personal_agent.plugins.catalog import CORE, EXTENSIONS, SANDBOX_HOST, WEB_HOST
 from personal_agent.plugins.subagent.subagent.provider import SubagentProvider
 from personal_agent.plugins.core.session_data.deferred_journal import (
     DeferredConversationJournal,
@@ -33,6 +33,7 @@ from personal_agent.plugins.core.session_data.plugin import (
 from personal_agent.plugins.core.session_data.records import RecordSchemas
 from personal_agent.plugins.core.session_store.store import SessionHooks, SessionStore
 from personal_agent.plugins.core.tools.results import SpillPolicy
+from personal_agent.plugins.core.tools.session_tools import ProgramRegistry
 from personal_agent.plugins.llm.llm.plugin import MODEL_EXTENSIONS
 from personal_agent.plugins.session.session_projection.registry import ProjectionCatalog
 
@@ -74,12 +75,26 @@ def _register(provider: Provider, factory: Callable, *, provides: NewType | None
             raise ValueError("插件工厂须按类型注入服务，不能指定组件或直接使用容器")
 
 
+def install_web_host(provider: Provider) -> None:
+    """Web exports stay in the host component and are invisible to preset plugins."""
+    for plugin in WEB_HOST.values():
+        for factory in plugin.host_services:
+            _register(provider, factory)
+
+
 def install_host(provider: Provider, settings: Settings) -> dict[str, Plugin]:
     for extension in (*MODEL_EXTENSIONS, SessionHooks):
         provider.collect(extension)
     available = entry_points(group="personal_agent.plugins")
+    for plugin in SANDBOX_HOST.values():
+        for factory in plugin.host_services:
+            _register(provider, factory)
     packages = {}
     for name in settings.profile.installed_plugins:
+        if name in SANDBOX_HOST:
+            raise ValueError(f"{name} 只能由沙箱宿主装配")
+        if name in WEB_HOST:
+            raise ValueError(f"{name} 只能由 Web 宿主装配")
         matches = available.select(name=name)
         builtin = CORE.get(name) if name in CORE_PLUGINS else EXTENSIONS.get(name)
         if len(matches) + int(builtin is not None) != 1:
@@ -155,7 +170,7 @@ def install_preset(provider: Provider, preset: Preset, binding: AgentPreset, pac
         for factory in plugin.services:
             _register(provider, factory)
         if spec.name not in tool_plugins and any(
-            item.provides.type_hint in (ToolRegistry, SpillPolicy) for item in provider.factories[start:]
+            item.provides.type_hint in (ToolRegistry, SpillPolicy, ProgramRegistry) for item in provider.factories[start:]
         ):
             raise ValueError("工具根注册表与原文保存策略只能由 tool_plugins 提供")
         if plugin.contribute is not None:
@@ -170,6 +185,6 @@ def install_preset(provider: Provider, preset: Preset, binding: AgentPreset, pac
 
 
 def execution_resources(settings: Settings, journal: ReadonlySessionData, deliveries: DeferredConversationJournal,
-                        prompts: PromptCatalog, sandbox: WorkspaceSandbox) -> ResourcePolicy:
+                        prompts: PromptCatalog, bash_authorization: BashExecutionAuthorization | None) -> ResourcePolicy:
     return ExecutionResources(parallelism=settings.interaction_loop.max_concurrency, config=settings.deferred_work,
-                              journal=journal, deliveries=deliveries, prompts=prompts, bash_authorization=sandbox.bash_authorization)
+                              journal=journal, deliveries=deliveries, prompts=prompts, bash_authorization=bash_authorization)

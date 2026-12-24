@@ -1,4 +1,4 @@
-"""Publish the live session store and release leases on host shutdown."""
+"""Publish the live session store and invalidate active session handles on host shutdown."""
 
 from collections.abc import Iterator
 

@@ -10,7 +10,7 @@ from personal_agent.application.conversation.models import InteractionTrace
 from personal_agent.application.conversation.observation.runtime_metrics import (
     TurnMetricsView, project_session_metrics, project_turn_metrics, read_turn_metrics,
 )
-from personal_agent.infra.storage.model_invocation_originals import FileModelInvocationOriginals
+from personal_agent.plugins.session.session_persistence_jsonl.infra.model_originals import FileModelInvocationOriginals
 
 
 def main() -> None:

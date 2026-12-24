@@ -26,7 +26,7 @@ from personal_agent.infra.retrieval_experiment.deployment import (
 from personal_agent.kernel.config import Settings
 from personal_agent.kernel.prompt_registry import PromptCatalog
 from personal_agent.orchestration.plugin_api import PluginContribution, ToolGroup
-from personal_agent.orchestration.workspace_sandbox import WorkspaceSandbox
+from personal_agent.application.bash_execution.models import BashExecutionAuthorization
 from personal_agent.tools import build_retrieval_experiment_tool
 
 
@@ -42,7 +42,7 @@ class Experiment:
 
 def experiment(
     settings: Settings,
-    sandbox: WorkspaceSandbox,
+    bash_authorization: BashExecutionAuthorization | None,
     artifacts: ArtifactService,
     journal: ConversationRevisionStore,
     prompts: PromptCatalog,
@@ -50,7 +50,7 @@ def experiment(
     path = settings.retrieval_experiment_config_path
     if path is None or "experiment" not in settings.root_plugins:
         return Experiment()
-    if sandbox.bash_authorization is not None:
+    if bash_authorization is not None:
         raise ValueError("Python通用分析许可与检索部署不能同时配置")
     deployment, environment = load_retrieval_deployment(path)
     service = RetrievalExperimentService(

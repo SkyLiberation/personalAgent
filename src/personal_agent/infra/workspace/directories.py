@@ -7,7 +7,7 @@ import shutil
 
 from pydantic import BaseModel, ConfigDict
 
-from personal_agent.application.workspace.sandbox import SandboxPurpose, TaskWorkspaceAccess, WorkspaceBinding
+from personal_agent.application.workspace.sandbox import DirectoryPurpose, TaskWorkspaceAccess, WorkspaceBinding
 from personal_agent.kernel.contracts.derivation import canonical_digest
 from personal_agent.kernel.contracts.resource import ResourceRef
 from personal_agent.kernel.contracts.scope import ExecutionScope
@@ -148,7 +148,7 @@ class LocalWorkspaceDirectories:
     def task(self, binding: WorkspaceBinding) -> LocalTaskWorkspace | None:
         return self._tasks.get(binding.id)
 
-    def identity(self, binding: WorkspaceBinding, purpose: SandboxPurpose) -> str | None:
+    def identity(self, binding: WorkspaceBinding, purpose: DirectoryPurpose) -> str | None:
         if purpose == "shared":
             directory = self.shared(binding)
             return directory.identity if directory is not None else None

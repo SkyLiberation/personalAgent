@@ -35,8 +35,7 @@ def _eligible_parent(
     source: ChildToolPreview | DelegatedTurnSource, authorization: BashExecutionAuthorization | None, journal: TaskHistorySource,
 ) -> InteractionTrace | None:
     directory = authorization.workspace if authorization is not None else None
-    if (directory is None or directory.mcp_server_id is not None or directory.single_writer
-            or directory.access == "approval"):
+    if directory is None or not directory.supports_shared_access:
         return None
     parent = journal.get(source.parent.turn_id)
     if (parent is None or parent_task(parent) != source.parent or parent.final_message is not None

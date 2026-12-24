@@ -17,7 +17,7 @@ GPT Researcher 是 Conversation 可选择的外部 Agent 执行资源。父 Conv
   -> 适用 Verification 与 Completion
 ```
 
-原生委派动作由 [Conversation 工具](../../src/personal_agent/plugins/subagent/tool_subagent/start.py) 声明。外部激活由 [委派执行](../../src/personal_agent/plugins/subagent/subagent_external/plugin.py) 调用 [AgentGateway](../../src/personal_agent/agents/gateway.py)。配置与外部服务启动见 [env.md](../env.md#gpt-researcher-a2a-配置)。
+原生委派动作由 [Conversation 工具](../../src/personal_agent/plugins/subagent/delegation/start.py) 声明。外部激活由 [委派执行](../../src/personal_agent/plugins/subagent/subagent_external/plugin.py) 调用 [AgentGateway](../../src/personal_agent/agents/gateway.py)。配置与外部服务启动见 [env.md](../env.md#gpt-researcher-a2a-配置)。
 
 ## 提交、预算与恢复
 

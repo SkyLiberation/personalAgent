@@ -5,7 +5,7 @@ from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from typing import Protocol
 
-from personal_agent.application.team_members import TeamMember
+from personal_agent.kernel.contracts.background import LocalMember
 from personal_agent.kernel.contracts.scope import ExecutionScope, SessionId, TurnId
 
 from .deferred_results import DeferredTurnState
@@ -14,7 +14,7 @@ from .session_inbox import submitted_turn_id
 
 @dataclass(frozen=True, slots=True)
 class TeamMessage:
-    sender: TeamMember
+    sender: LocalMember
     recipient: SessionId
     event_id: str
     text: str
@@ -28,7 +28,7 @@ class TeamMessage:
         if any(item.work.id == self.event_id for item in work):
             return None
         for item in work:
-            if item.child_ref == self.recipient and item.actual is None:
+            if item.child_ref == self.recipient and state.holds_capacity(item):
                 turn = submitted_turn_id(parent.principal, self.recipient, item.work.id)
                 if not finished(turn):
                     return turn

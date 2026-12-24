@@ -33,7 +33,7 @@
 | --- | --- | --- |
 | 子级归属、可用能力、每次激活的不可变提交绑定和执行结果 | 沿用 [AgentGateway](../../../src/personal_agent/agents/gateway.py)、[Agent 契约](../../../src/personal_agent/kernel/contracts/agent.py)和[子运行存储](../../../src/personal_agent/infra/storage/postgres_agent_run_store.py)。增加直接父子绑定和每次激活对同一子会话的引用。本地执行者组合现行 Conversation 决策能力 | Gateway 经能力端口提交到本地子会话或 A2A。运行存储拥有激活事实；子会话的消息、模型步骤与交付正文仍归 Journal |
 | 后台命令、执行状态和输出回执 | 在 [Bash Application](../../../src/personal_agent/application/bash_execution/service.py) 拆出接纳与执行；扩展既有 [Bash 执行端口](../../../src/personal_agent/application/bash_execution/ports.py)。Bash 作业句柄引用一条冻结的 Command，输出字节沿用 Artifact | 后台执行器取得已登记命令，写原执行记录。前台调用等待同一执行路径，仅返回时点不同 |
-| 结果应送给谁、是否已进入一次父决策、是否需要唤醒 | 在 `application/conversation` 增加窄的会话投递端口，具体操作为 `enqueue`、`claim_for_step`。扩展 [SQLite Journal](../../../src/personal_agent/infra/storage/sqlite_conversation_journal.py) 持有收件记录和消费位置；用户补充指令保持自身来源和权限 | 生产方投递结果引用。会话驱动器在步间领取，空闲时按持久记录唤醒。模型请求物化只读取已领取的输入 |
+| 结果应送给谁、是否已进入一次父决策、是否需要唤醒 | 在 `application/conversation` 增加窄的会话投递端口，具体操作为 `enqueue`、`claim_for_step`。扩展 [会话日志](../../../src/personal_agent/plugins/core/session_data/persisted/persistence.py) 持有收件记录和消费位置；用户补充指令保持自身来源和权限 | 生产方投递结果引用。会话驱动器在步间领取，空闲时按持久记录唤醒。模型请求物化只读取已领取的输入 |
 | 用户目标、整体验收和对外答复 | 原父任务继续由 [Conversation](../../../src/personal_agent/application/conversation/final_delivery.py) 的适用核验与交付出口拥有。工作计划仍只表达业务进展 | 父模型决定是否补查、继续、报告缺口或交付；受理回执、子级报告和作业退出码各自只证明该阶段 |
 
 [组合根](../../../src/personal_agent/orchestration/runtime.py) 装配本地子执行者、现有可选 A2A 适配器、Bash 后台执行器及会话驱动器。实现中按 Gateway、Bash、Journal 的端口组合工作，各自的领域模块无需导入另一个执行器。Web 生命周期负责启动、停止和恢复扫描；同一宿主可先承载这些工作，无需增加消息中间件、独立调度服务或全局事件总线。运维诊断沿用现有步骤与工具观测，额外关联父会话、源命令、子激活或作业、投递及消费步骤。
@@ -44,11 +44,11 @@
 
 ### 子 Agent 的一次启动和一次追问
 
-1. 父模型调用 `start_agent(profile, task, input_refs, output_paths)`。模型给出子目标、资料引用及工作区产物路径。Runtime 根据当前父任务创建不可变绑定，包含认证主体、根任务、直接父会话、发起轮次、动作 ID、批准范围、预算和截止时间。相同动作键及摘要返回原回执，异摘要拒绝。策略和必要审批在派发之前完成。
+1. 父模型调用 `start_agent(profile, task, output_paths)`。模型给出子目标、所需文件路径及工作区产物路径。Runtime 根据当前父任务创建不可变绑定，包含认证主体、根任务、直接父会话、发起轮次、动作 ID、批准范围、预算和截止时间。相同动作键及摘要返回原回执，异摘要拒绝。策略和必要审批在派发之前完成。
 
-模型传入当前可见附件的 `file_path`，Runtime 在父任务的原件集合中恢复确切 `ResourceRef`，并冻结在子激活上。任务正文中出现的路径不授予文件访问权限。
-2. 本地 `spawn` 分配稳定的子会话句柄。每次实际工作使用独立的激活 ID。PostgreSQL 提交激活并确认原任务的并发名额后，父级收到 `accepted(child_ref, activation_ref)`。这条可领取的激活拥有发给子会话的任务正文。执行器检查租约、父任务、期限与资料授权，携带父任务绑定和激活 ID 从委托入口建轮。Journal 保存本轮的受理来源；平台继续沿用父会话的平台。Web 用户输入在建轮事务内领取和绑定，子激活直接按原件登记。进程中断后，同一主体、子会话和激活 ID 恢复同一轮次；后续激活沿用会话历史并获得新轮次。
-3. 父模型调用 `send_to_agent(child_ref, message, input_refs)`。启用团队时，运行中的纯文本按[团队消息契约](../../adr/0078-agent-teams.md#运行中的协作消息)投递。空闲续派、追加资料授权及未启用团队时的追问仍使用独立激活，按子会话串行执行并保留历史。拒绝已关闭、被撤权或不属于原任务的目标。父级结束任务或取消时收回续派权限。
+模型可在正文中注明 `file_path`。Runtime 根据[本地任务树的文件访问](../../adr/0064-continuable-agents-and-background-results.md#本地任务树的文件访问)规则核对激活和当前文件，路径本身不授予权限。
+2. 本地 `spawn` 分配稳定的子会话句柄。每次实际工作使用独立的激活 ID。PostgreSQL 提交激活并确认原任务的并发名额后，父级收到 `accepted(child_ref, activation_ref)`。这条可领取的激活拥有发给子会话的任务正文。执行器检查租约、父任务、期限与任务绑定，携带父任务绑定和激活 ID 从委托入口建轮。Journal 保存本轮的受理来源；平台继续沿用父会话的平台。Web 用户输入在建轮事务内领取和绑定，子激活直接按原件登记。进程中断后，同一主体、子会话和激活 ID 恢复同一轮次；后续激活沿用会话历史并获得新轮次。
+3. 父模型调用 `send_to_agent(child_ref, message)`。启用团队时，运行中的纯文本按[团队消息契约](../../adr/0078-agent-teams.md#运行中的协作消息)投递。空闲续派及未启用团队时的追问仍使用独立激活，按子会话串行执行并保留历史。拒绝已关闭、被撤权或不属于原任务的目标。父级结束任务或取消时收回续派权限。
 4. 外部 GPT Researcher 继续通过现有 A2A `submit/poll/cancel` 提供**单次研究**。同一启动入口按 profile 公布是否支持续发，只向可继续的本地子级开放续发。A2A 已提交未回包且无法按键查证时给出 `unknown`，不再提交第二份付费任务。等待与轮询从父模型调用栈移到执行侧。[现行 A2A 查回限制](../../../src/personal_agent/agents/gpt_researcher_a2a.py) · [已有提交不变量](../../adr/0004-durable-agent-submission-and-artifact-reference.md)
 
 子会话可接收工作或已关闭；忙闲从其激活投影得出。激活依次进入已接收、运行和结算，结算保留成功、失败、取消、超时或待对账原因。父级可用 `close_agent(child_ref)` 关闭直接子级，拒绝尚未派发的新工作，对正在进行的工作按原执行端口请求取消；相同关闭指令可重试。关闭以后仍可按权限重读已提交结果。子级产生需要人工批准的写操作时，批准对象仍是冻结的原命令，沿原审批入口呈给用户；等待期间释放执行名额。首版对没有适用审批通道的动作返回受阻原因给父级。

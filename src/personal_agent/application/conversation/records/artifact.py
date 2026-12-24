@@ -17,6 +17,10 @@ class AcceptedArtifactToolRequest(Admission):
     failure: ActionObservation | None = None
 
     @property
+    def shared_files(self) -> tuple[ResourceRef, ...]:
+        return self.published or ()
+
+    @property
     def published(self) -> tuple[ResourceRef, ...] | None:
         return (self.receipt.resource_ref,) if self.receipt else None
 

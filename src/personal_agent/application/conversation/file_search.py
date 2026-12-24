@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 from bisect import bisect_right
+from dataclasses import dataclass
+from hashlib import sha256
 from typing import Protocol
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import Field
 
 from personal_agent.kernel.contracts.resource import ResourceRef
 from personal_agent.application.artifacts.models import (
@@ -19,24 +21,24 @@ from personal_agent.kernel.prompt_registry import PromptCatalog
 from personal_agent.kernel.prompts import DEFAULT_PROMPTS
 
 from .observation_bounds import MAX_OBSERVATION_PAYLOAD_CHARS, serialized_length
-from .source_reading import ReturnedSourceLine
+from .source_reading import FilePathArguments, ReturnedSourceLine
 
 
-class TextMatch(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
-    start: int = Field(ge=0)
-    end: int = Field(ge=0)
+@dataclass(frozen=True, slots=True)
+class Utf8Match:
+    """Half-open byte offsets in the authorized UTF-8 snapshot."""
+
+    start_byte: int
+    end_byte: int
 
 
-class ArtifactSearchPort(Protocol):
+class TextMatcher(Protocol):
     def find(
         self, text: str, *, keyword: str, regex: bool
-    ) -> tuple[TextMatch, ...]: ...
+    ) -> tuple[Utf8Match, ...]: ...
 
 
-class GrepFileArguments(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
-    file_path: str = Field(min_length=1, max_length=256, description="使用工具回执或材料提供的完整文件路径。")
+class GrepFileArguments(FilePathArguments):
     keyword: str = Field(
         min_length=1, max_length=400, description="搜索正文的字面词或正则表达式。"
     )
@@ -50,8 +52,7 @@ class GrepFileArguments(BaseModel):
     )
 
 
-class SourceSearchResult(GrepFileArguments):
-    resource_ref: ResourceRef
+class FileSearchResult(GrepFileArguments):
     content_digest: ContentDigest
     eof_position: TextPosition
     lines: tuple[ReturnedSourceLine, ...]
@@ -63,17 +64,38 @@ class SourceSearchResult(GrepFileArguments):
     )
 
 
+class SourceSearchResult(FileSearchResult):
+    resource_ref: ResourceRef
+
+
+def search_workspace_text(
+    content: bytes, *, arguments: GrepFileArguments, matcher: TextMatcher, prompts: PromptCatalog,
+) -> FileSearchResult:
+    text = content.decode("utf-8").replace("\r\n", "\n")
+    return _search(text, digest=sha256(content).hexdigest(), arguments=arguments,
+                   matcher=matcher, prompts=prompts, max_chars=MAX_OBSERVATION_PAYLOAD_CHARS)
+
+
 def grep_file_text(
     snapshot: ArtifactTextSnapshot,
     *,
     arguments: GrepFileArguments,
-    matcher: ArtifactSearchPort,
+    matcher: TextMatcher,
     max_chars: int = MAX_OBSERVATION_PAYLOAD_CHARS,
     prompts: PromptCatalog = DEFAULT_PROMPTS,
 ) -> SourceSearchResult:
     if artifact_file_path(snapshot.resource_ref) != arguments.file_path:
         raise ValueError(prompts.render("conversation.search.snapshot_mismatch"))
-    text = snapshot.content
+    result = _search(snapshot.content, digest=snapshot.content_digest, arguments=arguments,
+                     matcher=matcher, prompts=prompts, max_chars=max_chars, ref=snapshot.resource_ref)
+    assert isinstance(result, SourceSearchResult)
+    return result
+
+
+def _search(
+    text: str, *, digest: ContentDigest, arguments: GrepFileArguments, matcher: TextMatcher,
+    prompts: PromptCatalog, max_chars: int, ref: ResourceRef | None = None,
+) -> FileSearchResult:
     coordinates = TextCoordinates(text)
     records = [line.text for line in coordinates.lines]
     boundaries = [0]
@@ -81,37 +103,35 @@ def grep_file_text(
         boundaries.append(
             boundaries[-1] + len((line.text + line.line_ending).encode("utf-8"))
         )
-    body = text
     match_columns: dict[int, int] = {}
-    hits: set[int] = set()
-    for match in matcher.find(body, keyword=arguments.keyword, regex=arguments.regex):
-        if not 0 <= match.start <= match.end <= boundaries[-1]:
+    for match in matcher.find(text, keyword=arguments.keyword, regex=arguments.regex):
+        if not 0 <= match.start_byte <= match.end_byte <= boundaries[-1]:
             raise ValueError(prompts.render("conversation.search.match_out_of_bounds"))
-        if match.start == boundaries[-1]:
+        if match.start_byte == boundaries[-1]:
             continue
-        first = bisect_right(boundaries, match.start)
-        last = bisect_right(boundaries, max(match.start, match.end - 1))
-        hits.update(range(first, last + 1))
+        first = bisect_right(boundaries, match.start_byte)
+        last = bisect_right(boundaries, max(match.start_byte, match.end_byte - 1))
         for number in range(first, last + 1):
             if number not in match_columns:
-                local = max(0, match.start - boundaries[number - 1])
+                local = max(0, match.start_byte - boundaries[number - 1])
                 prefix = records[number - 1].encode("utf-8")[:local].decode("utf-8", errors="ignore")
                 match_columns[number] = len(prefix)
-    ordered = sorted(hits)
+    ordered = sorted(match_columns)
     if arguments.result_offset > len(ordered):
         raise ValueError(prompts.render("conversation.search.offset_out_of_bounds"))
     selected: list[ReturnedSourceLine] = []
-    result = SourceSearchResult(
+    result = FileSearchResult(
         **arguments.model_dump(),
-        resource_ref=snapshot.resource_ref,
         lines=(),
-        content_digest=snapshot.content_digest,
-        eof_position=snapshot.eof_position,
+        content_digest=digest,
+        eof_position=coordinates.eof_position,
         total_lines=len(records),
         matched_record_count=len(ordered),
         next_offset=None,
         explanation=prompts.render("conversation.search.explanation"),
     )
+    if ref is not None:
+        result = SourceSearchResult(**result.model_dump(), resource_ref=ref)
     for number in ordered[arguments.result_offset :]:
         original = records[number - 1]
         start = max(0, match_columns[number] - 160) if len(original) > 2000 else 0

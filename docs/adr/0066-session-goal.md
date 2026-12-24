@@ -4,7 +4,7 @@
 
 普通问题可以直接使用获准工具或提交答复。[ADR 0055](0055-unified-conversation-answer.md) 规定普通答复的交付方式。[ADR 0037](0037-experiment-submission-first-delivery.md) 单独规定检索实验的证据检查。
 
-启用目标工具后，顶层 Web 会话提供 `get_goal`、`create_goal`、`update_goal`。用户命令与工具共用一个会话服务。认证主体与会话确定作用域，目标标识与修订号 确定本次修改的对象。阶段和已启动轮数持久保存。激活状态归运行中的进程，重新启动后用户可用 `/goal resume` 继续。[会话状态与契约](../../src/personal_agent/application/conversation/session_goal.py) · [SQLite 事务](../../src/personal_agent/infra/storage/sqlite_session_goal.py)
+启用目标工具后，顶层 Web 会话提供 `get_goal`、`create_goal`、`update_goal`。用户命令与工具共用一个会话服务。认证主体与会话确定作用域，目标标识与修订号 确定本次修改的对象。阶段和已启动轮数持久保存。激活状态归运行中的进程，重新启动后用户可用 `/goal resume` 继续。[会话状态与契约](../../src/personal_agent/application/conversation/session_goal.py) · [会话目标事务](../../src/personal_agent/plugins/core/session_data/persisted/goal.py)
 
 Web 宿主在当前 Turn 释放写入权后检查活跃目标。每次正式接纳都复查 Goal 版本，并将续轮号和新 Turn 在同一事务内登记。用户输入优先。批准待决或需要用户回复时先完成原 Turn 的交接；同源后台作业的结果按作业契约交给 Goal 续轮。Goal 续轮以系统来源进入历史，按会话和来源限制权限。CLI 和飞书使用普通单轮入口。[续轮宿主](../../src/personal_agent/orchestration/goal_host.py) · [后台回报](0064-continuable-agents-and-background-results.md) · [Web 接口](../api.md)
 

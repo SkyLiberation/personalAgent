@@ -14,7 +14,8 @@
 
 | 工具组 | 模型调用名 | 用途及可见条件 |
 | --- | --- | --- |
-| `files_and_artifacts` | `tool_read_file`、`tool_grep_file` | 按 `file_path` 读取和搜索当前有权访问的文本。搜索依赖已装配的搜索适配器。启用获准的任务工作区时，读取还可用于 `/tmp` 文件。 |
+| `files_and_artifacts` | `tool_read_file`、`tool_grep_file` | 按 `file_path` 读取和搜索当前有权访问的文本。搜索依赖已装配的搜索适配器。两项操作均可用于已授权的共享目录或任务盘文件。模型可在任务正文写明路径，Runtime 按[任务树](../adr/0064-continuable-agents-and-background-results.md#本地任务树的文件访问)授予读取权。 |
+| `files_and_artifacts` | `tool_write` | [原生写入](../adr/0076-session-workspace-sandbox.md#原生工作区写入)用于在已授权目录保存完整文件，自动创建父目录。局部修改优先使用可用的精确编辑操作。 |
 | `files_and_artifacts` | `tool_create_artifact`、`tool_edit` | 创建草稿，或精确替换既有草稿中的文本。工作区开放精确编辑时，`tool_edit` 也可直接编辑其中已读取的文件。 |
 | `bash` | `tool_bash` | 在隔离容器中执行命令。本轮须绑定执行许可且有可用的执行预算。 |
 | `skills` | `tool_load_skill` | 按当前会话可见的技能名称读取说明。[Skill 处理流程](skill.md) |
@@ -127,3 +128,7 @@ GDP 的第 26 轮提交了已写入正确表格的答复。旧检查要求单独
 展示验证重放 9 条真实 PDF 回执，工具消息保持原调用 ID，正文与工具文本逐字一致。长行反例保留同一份 36,738 字符预览，工具消息正文从 51,458 字节降到 46,891 字节。中英文、原件不可读、结构化输入和第 17、18、27 轮历史回放通过。抽查的 5 条已读原件和搜索工具消息与归档逐字一致。此处核对的是适配器组装结果，整例模型与评分未重跑。请求回放（`.tmp/tool-result-preview-display-20261110/replay-report.json`） · 展示边界（`.tmp/tool-result-preview-display-20261110/boundary-report.json`）
 
 调整前，同一 PDF 回执的离线回放通过 10 项检查，覆盖预览限长、调用配对、不同请求视图和当轮续读能力。Toolathlon 实际运行中，9 条超限 PDF 回执均携带配对预览、原件引用和合法读取指引，随后读搜了其中 6 个原件。整例因预算结束且上游评分未通过，验证结论限于超限回执机制。离线回放（`.tmp/tool-observation-preview-20261110/result.json`） · 实发请求审计（`.tmp/tool-observation-preview-live-20261110/model-input-audit.json`） · 整例报告（`.tmp/tool-observation-preview-live-20261110/target/report.json`）
+
+## 程序化工具调用
+
+[ADR 0125](../adr/0125-ptc.md) 的 PTC 预设在本步工具定义中用 `run_code` 替换程序可用的 MCP 函数。描述包含运行约定和按本步权限生成的函数目录。只有工具契约或授权、加载范围变化才更换目录。程序用 `await tools.名称(参数)` 读取完整回执，选择需要的内容交给 `inspect`。历史只接续本次程序与整体回执。超限输出沿用本页的会话文件及预览规则。程序异常和子调用失败须核对已产生的效果，不能据此推断回滚。

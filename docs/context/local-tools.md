@@ -16,7 +16,7 @@
 | 对话条件 | 对工具声明的影响 |
 | --- | --- |
 | 当前有获准读取的原件 | 文件读取与搜索接收材料或回执提供的 `file_path`。历史恢复快照继续受自身读取边界约束。 |
-| 已绑定工作区 | `tool_read_file` 和 `tool_edit` 按当前授权投影读写根，通过直接文件端口读写。任务盘支持 `/tmp`，共享目录的精确编辑要求部署具备单写者条件。编辑前需读取目标以取得观察版本。 |
+| 已绑定工作区 | `tool_read_file`、`tool_grep_file`、`tool_write` 和 `tool_edit` 按当前授权投影读写根，通过直接文件端口读写。任务盘支持 `/tmp`，共享目录的精确编辑要求部署具备单写者条件。编辑前需读取目标以取得观察版本。 |
 | 已获准执行 Bash 或检索实验 | 两者分别依赖已装配服务和当前运行的授权绑定。`bash` 检查执行预算，声明说明当前读写目录。附件和任务资料按授权只读挂载，Bash 的运行原件随回执路径读取。 |
 | 启用 Goal 的顶层 Web 会话 | 宿主为跨轮工作提供三个原生 Goal 工具。首个模型请求可直接选择已授权业务工具。[部署配置](../env.md) |
 | 提交回答 | 模型以完整 Markdown 交付答复。绑定检索实验时，业务用例核对报告与必要执行证据。 |
@@ -72,13 +72,13 @@ LongDS Task 3 第 34 轮第 6 步的原始请求声明了仍使用 `resource_id`
 
 设置 `PERSONAL_AGENT_DEFERRED_WORK={"local_agents":true}` 和 `PERSONAL_AGENT_PROFILE={"plugins":["delegation","dynamic-role","files","tool-fs-search"]}` 即可在继承模式使用。显式配置主预设时也要在主预设选择插件，若限制工具名称则开放 `start_role_agent` 和等待入口。选用该插件的预设隐藏 `start_agent`。没有本地成员或动态启动被禁用时，不能通过普通入口启动。需要普通或外部委派时使用未选择该插件的预设。
 
-`tool_start_role_agent` 一次创建并启动一个本地子会话。适合让成员在独立上下文完成调查、限定范围的实现或分析，只将结果交回。需要委派多项互不依赖的工作时，可在同一条消息提交多个启动调用。成员看不到父会话历史，`task` 应包含完成任务所需的背景与交付要求。模型按任务编写 `persona` 和 `task`，从参数枚举选择 `profile` 与工具注册名。候选集合不同时，参数说明只列出有预设限制的注册名，其他候选适用于全部预设。无工具可选时仅能提交空数组。见 [ADR 0120](../adr/0120-tool-declarations.md)。示例参数如下。
+`tool_start_role_agent` 一次创建并启动一个本地子会话。适合让成员在独立上下文完成调查、限定范围的实现或分析，只将结果交回。需要委派多项互不依赖的工作时，可在同一条消息提交多个启动调用。成员看不到父会话历史，`task` 应包含完成任务所需的背景与交付要求。模型按任务编写 `persona` 和 `task`，从参数枚举选择 `profile` 与工具名。`read_file` 和 `grep_file` 各自覆盖预设已允许的原件与工作区分支，不能因此获得写权限。候选集合不同时，参数说明只列出有预设限制的注册名，其他候选适用于全部预设。无工具可选时仅能提交空数组。见 [ADR 0120](../adr/0120-tool-declarations.md)。示例参数如下。
 
 ```json
-{"profile":"local","persona":"负责复核原始单据，区分记录和推断。","tools":["read_file"],"task":"核对指定批次的原始标识。","input_refs":["artifacts/art_017f1b750c4e93c75d88eedae197a180"]}
+{"profile":"local","persona":"负责复核原始单据，区分记录和推断。","tools":["read_file"],"task":"读取 artifacts/art_017f1b750c4e93c75d88eedae197a180 并核对批次标识。"}
 ```
 
-附件路径以当轮可见值为准。需要声明工作区输出时，`output_paths` 沿用普通派工契约。空工具列表表示只用文本。工具名不得重复，不得越过选定基础预设。实际可用项还受实时权限和资源限制。回执返回 `child_ref` 和 `activation_ref`，后续向相同子会话发送消息时复用角色，重新分工需新建会话。[设计与验收](../adr/0089-dynamic-role.md)
+本地角色共享[任务树中的文件](../adr/0064-continuable-agents-and-background-results.md#本地任务树的文件访问)，请在任务或消息里写明所需文件的完整路径。需要声明工作区输出时，`output_paths` 沿用普通派工契约。空工具列表表示只用文本。工具名不得重复，不得越过选定基础预设。实际可用项还受实时权限和资源限制。回执返回 `child_ref` 和 `activation_ref`，后续向相同子会话发送消息时复用角色，重新分工需新建会话。[设计与验收](../adr/0089-dynamic-role.md)
 
 ## 2. 对话可用的注册工具
 
@@ -119,9 +119,10 @@ LongDS Task 3 第 34 轮第 6 步的原始请求声明了仍使用 `resource_id`
 | 模型调用名 | 用途与可见性 | 参数 Schema 摘要 |
 | --- | --- | --- |
 | `tool_create_artifact` | 普通文稿写入阶段创建新草稿。 | 必填 `filename`（文件名）、`content_type`（三种类型见第 2.1 节）、`content`（正文），均为字符串。 |
+| `tool_write` | 写入完整 UTF-8 工作区文件，自动补建父目录。多人共享目录仅新建，有替换权时先读取已有文件。派工选择 `write`。 | 必填 `file_path`（获准根下的绝对文件路径）和 `content`（完整内容，允许空字符串）。 |
 | `tool_edit` | 精确替换可编辑草稿或已授权任务容器的 `/tmp` 中的现有文件。任务文件须先用 `tool_read_file` 读取。 | 必填 `file_path`、`old_string`、`new_string`。可选 `replace_all`，默认 `false` 并要求原文恰好匹配一次。匹配时统一换行，写回恢复文件的换行风格。 |
-| `tool_read_file` | 按已提供的路径读取文本文件，也可读取获准的 `/tmp` 文件并记录供编辑使用的版本。 | 必填 `file_path`。可选 `start_line`（起始行，默认 1）、`start_column`（长行续读起始列，默认 1）和 `limit`（最大行数，整数 1–2,000，默认 200）。 |
-| `tool_grep_file` | 已装配搜索时，按路径在当前可用文本文件中定位命中。 | 必填 `file_path`（材料或回执中的完整路径）与 `keyword`（1–400 字符的关键词或正则）。可选 `regex`（布尔，默认 `false`）和 `result_offset`（从回执取得的分页偏移，非负整数，默认 0）。 |
+| `tool_read_file` | 按已提供的路径读取文本文件，也可读取已授权的工作区文件并记录供编辑使用的版本。 | 必填 `file_path`。可选 `start_line`（起始行，默认 1）、`start_column`（长行续读起始列，默认 1）和 `limit`（最大行数，整数 1–2,000，默认 200）。 |
+| `tool_grep_file` | 已装配搜索时，按路径在当前可用文本文件中定位命中。 | 必填 `file_path`（材料或回执中的完整路径，或已声明的工作区绝对路径）与 `keyword`（1–400 字符的关键词或正则）。可选 `regex`（布尔，默认 `false`）和 `result_offset`（从回执取得的分页偏移，非负整数，默认 0）。 |
 | `tool_prepare_workspace_changes` | 当前 Web 会话绑定获准工作区时，提交有序变更清单供一次确认。 | 必填 `changes`（1–64 项）。每项用 `kind` 区分 `create_directory`（含 `path`）和 `move_file`（含 `source`、`destination`）。路径为授权工作区内的规范 POSIX 绝对路径。 |
 | `get_goal` | 查询常驻 Web 顶层会话的目标。 | 空对象 `{}`。无目标时返回 `{"goal":null}`。 |
 | `create_goal` | 根据直接用户委托创建需要跨轮继续的目标。 | 必填 `objective`。可选正整数 `max_goal_rounds`，默认 256。 |

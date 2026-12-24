@@ -14,9 +14,6 @@ from personal_agent.application.conversation.models import (
     FinalMessage,
     InteractionTrace,
 )
-from personal_agent.application.conversation.resource_projection import (
-    readable_resource_refs,
-)
 from personal_agent.application.conversation.session_inbox import submitted_turn_id
 from personal_agent.kernel.contracts.answer_result import ConversationAnswerSegment
 from personal_agent.kernel.contracts.background import DeferredOutput, ParentTaskBinding
@@ -79,13 +76,7 @@ class LocalChildAgent:
         def checkpoint() -> InteractionTrace:
             if not current_lease():
                 raise _ChildLeaseLost
-            parent = self._checkpoint(activation)
-            required = set(activation.input_refs)
-            for turn in self._journal.session_runs(principal=principal, session_id=session_id):
-                required.update(turn.input_artifact_refs)
-            if required and not required.issubset(readable_resource_refs(parent, self._journal)):
-                raise PermissionError("The child task's input resources are no longer authorized")
-            return parent
+            return self._checkpoint(activation)
 
         def dispatch_parent() -> InteractionTrace | None:
             try:
@@ -118,7 +109,6 @@ class LocalChildAgent:
                     source,
                     source_platform=activation.source_platform,
                     task=activation.message + self._workspace.instructions(activation),
-                    input_artifact_refs=activation.input_refs,
                     deadline=activation.deadline,
                 )
                 record = self._journal.get(turn_id)

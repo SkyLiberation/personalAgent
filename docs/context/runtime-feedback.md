@@ -80,7 +80,7 @@ Toolathlon `detect-revised-terms` 再次运行时，第 10、11 轮在原生工�
 | 本批 Agent 委派超出次数额度 | 超额项按原动作返回 `budget_exhausted`，指明委派额度耗尽，提示停止或请求追加。 |
 | 发起下一主决策时普通工具次数额度为零或已用尽 | 普通工具声明保留。末尾的 Step Context 提示依据已有结果直接作答，并说明仍无法核实的部分。步数、累计 token 或截止时间阻止主决策时，本次反馈没有可发送的模型请求。 |
 
-[工具和委托准入](../../src/personal_agent/plugins/core/tools/execution.py) · [批次额度分配](../../src/personal_agent/application/conversation/budget_plugin.py) · [工具参数校验](../../src/personal_agent/governance/registry.py)
+[工具和委托准入](../../src/personal_agent/plugins/core/tools/execution.py) · [批次额度分配](../../src/personal_agent/plugins/interaction/budget.py) · [工具参数校验](../../src/personal_agent/governance/registry.py)
 
 ## 5. 原件、执行结果与治理拦截
 

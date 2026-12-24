@@ -1,6 +1,5 @@
 """Typed committed references shared by session writers, projections and readers."""
 
-from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Annotated, Literal
 
@@ -55,6 +54,10 @@ class TurnChange(_Record):
         )
 
 
+class SessionCreated(_Record):
+    kind: Literal["session_created"] = "session_created"
+
+
 class InputChange(_Record):
     kind: Literal["input"] = "input"
     client_request_id: str
@@ -96,7 +99,7 @@ class SessionSandboxModeChanged(_Record):
 
 
 PublicChange = Annotated[
-    TurnChange | InputChange | GoalChange | DeferredChange | ActivityChange | SessionModelChange | PlanChange | TodoChange
+    SessionCreated | TurnChange | InputChange | GoalChange | DeferredChange | ActivityChange | SessionModelChange | PlanChange | TodoChange
     | SessionSandboxModeChanged,
     Field(discriminator="kind"),
 ]
@@ -149,19 +152,13 @@ class CommitCodec:
         self._schemas = schemas
         self.record_identity = canonical_digest((_FORMAT, schemas.identity))
 
-    def encode(self, items: tuple[Change, ...]) -> str:
+    def pack(self, items: tuple[Change, ...]) -> StoredCommit:
         stored = tuple(self._schemas.pack(item) if isinstance(item, PluginRecord) else item for item in items)
-        return StoredCommit(version=_FORMAT, items=stored).model_dump_json(warnings="error")
+        return StoredCommit(version=_FORMAT, items=stored)
 
-    def page(self, after: int, rows: Sequence[tuple[int, str]]) -> tuple[SessionCommit, ...]:
-        """Never expose a partial page across a gap. Consumers reset or refuse recovery."""
-        if any(seq != expected for expected, (seq, _) in enumerate(rows, after + 1)):
-            return ()
-        return tuple(self.decode(seq, raw) for seq, raw in rows)
-
-    def decode(self, seq: int, raw: str) -> SessionCommit:
+    def decode(self, seq: int, batch: StoredCommit) -> SessionCommit:
         items: list[Change] = []
-        for stored in StoredCommit.model_validate_json(raw).items:
+        for stored in batch.items:
             item = self._schemas.unpack(stored) if isinstance(stored, StoredRecord) else stored
             if item is not None:
                 items.append(item)

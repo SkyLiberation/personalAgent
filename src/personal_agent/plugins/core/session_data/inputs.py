@@ -37,6 +37,8 @@ from personal_agent.kernel.contracts.scope import (
 from personal_agent.kernel.contracts.tool import AgentPreset
 from personal_agent.plugins.core.session_data.operations import ensure_steering_open
 
+from personal_agent.kernel.contracts.derivation import canonical_digest
+
 from .commits import scope_key
 from .storage import SessionSignals
 from .transactions import SessionTransactions
@@ -48,18 +50,16 @@ class InputDelivery:
         self._signals = signals
 
     def inject_context(self, principal: AuthenticatedPrincipal, session_id: SessionId,
-                       fact: InjectedContext, *, goal_session_exists: bool = False) -> ContextDelivery:
-        with self._store.transaction(write=True) as tx:
-            scope = scope_key(principal, session_id)
+                       fact: InjectedContext) -> ContextDelivery:
+        scope = scope_key(principal, session_id)
+        with self._store.transaction(write=True, scope=scope) as tx:
             if fact.target_turn_id is not None:
                 trace = tx.latest(fact.target_turn_id)
                 if trace is None or (trace.principal, trace.session_id) != (principal, session_id):
                     raise ConversationOperationNotFound("轮次不存在")
                 closed = not eligible(trace, fact.target_turn_id)
             else:
-                if (not goal_session_exists and tx.tail(principal, session_id) is None
-                        and not tx.reserved(principal, session_id)):
-                    raise ConversationOperationNotFound("会话不存在")
+                tx.require_session(principal, session_id)
                 closed = False
             return tx.submit_context(scope, fact, closed=closed)
 
@@ -85,7 +85,11 @@ class InputDelivery:
 
     def queue_team_message(self, message: TeamMessage) -> TurnId | None:
         parent = message.sender.root
-        with self._store.turn_transaction(parent.turn_id, write=True) as (turn, tx):
+        scope = scope_key(parent.principal, message.recipient)
+        guards = (canonical_digest(scope_key(parent.principal, parent.session_id)),
+                  canonical_digest(("team", message.event_id)))
+        with (self._store.transaction(write=True, scope=scope, guards=guards) as tx,
+              self._store.turn_facts(parent.turn_id, tx, write=False) as turn):
             trace = turn.require_turn(parent)
             if trace.final_message is not None or parent in turn.state.closed_parents:
                 raise PermissionError("团队所属任务已结束")
@@ -99,7 +103,6 @@ class InputDelivery:
                 return None
             fact = InjectedContext(producer=TEAM_PRODUCER, event_id=message.event_id,
                                    target_turn_id=target, text=message.text)
-            scope = scope_key(parent.principal, message.recipient)
             tx.submit_context(scope, fact, closed=False)
         self._signals.notify(scope)
         return target
@@ -115,21 +118,19 @@ class InputDelivery:
             return tx.pending_context(trace, targeted=eligible(trace, trace.turn_id), general=eligible(trace, None))
 
     def submit_session_input(self, principal: AuthenticatedPrincipal, session_id: SessionId, item: SessionInput,
-                             *, binding: AgentPreset, goal_session_exists: bool = False) -> SessionInputReceipt:
+                             *, binding: AgentPreset) -> SessionInputReceipt:
         scope = scope_key(principal, session_id)
-        with self._store.transaction(write=True) as tx:
+        with self._store.transaction(write=True, scope=scope) as tx:
             existing = tx.receipt(principal, session_id, item.client_request_id, replay=item)
             if existing is not None:
                 return existing
             tail = tx.tail(principal, session_id)
-            exists = tail is not None or goal_session_exists
-            reserved = tx.reserved(principal, session_id)
-            if isinstance(item, FollowupInput):
-                if item.create_session and (exists or reserved):
-                    raise SessionInputConflict("session_exists")
-                if not item.create_session and not (exists or reserved):
-                    raise ConversationOperationNotFound("会话不存在")
-            else:
+            header = tx.header(principal, session_id)
+            if header is None:
+                raise ConversationOperationNotFound("会话不存在")
+            if header.agent_preset != binding:
+                raise ConversationOperationConflict("会话预设已变化")
+            if not isinstance(item, FollowupInput):
                 trace = tx.latest(item.target_turn_id)
                 if trace is None or (trace.principal, trace.session_id) != (principal, session_id):
                     raise ConversationOperationNotFound("轮次不存在")
@@ -137,20 +138,13 @@ class InputDelivery:
                     raise SessionInputConflict("target_closed", item.target_turn_id)
                 state = tx.deferred_state(item.target_turn_id)
                 ensure_steering_open(trace, state)
-            if tail is not None:
-                recorded = tail.agent_binding
-            else:
-                first = tx.followup(principal, session_id)
-                recorded = first.pending.agent_binding if first is not None else None
-            if recorded is not None and recorded != binding:
-                raise ConversationOperationConflict("会话预设已变化")
             change, receipt = tx.enqueue(principal, session_id, item, binding)
             tx.session(scope).append(change)
             return receipt
 
     def withdraw_session_input(self, principal: AuthenticatedPrincipal, session_id: SessionId,
                                request_id: str) -> SessionInputReceipt:
-        with self._store.transaction(write=True) as tx:
+        with self._store.transaction(write=True, scope=scope_key(principal, session_id)) as tx:
             before = tx.receipt(principal, session_id, request_id)
             if before is None:
                 raise ConversationOperationNotFound("输入不存在")
@@ -165,7 +159,7 @@ class InputDelivery:
 
     def reject_session_input(self, principal: AuthenticatedPrincipal, session_id: SessionId,
                              request_id: str, reason: str) -> None:
-        with self._store.transaction(write=True) as tx:
+        with self._store.transaction(write=True, scope=scope_key(principal, session_id)) as tx:
             change = tx.reject(principal, session_id, request_id, reason)
             if change is not None:
                 tx.session(scope_key(principal, session_id)).append(change)

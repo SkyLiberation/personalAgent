@@ -7,12 +7,15 @@ from personal_agent.kernel.contracts.resource import ResourceRef
 from personal_agent.application.artifacts.models import ContentDigest, TextPosition
 
 
-
 class OffloadedSource(BaseModel):
     """Projection of the execution-owned retrieval envelope; unknown length is incomplete."""
 
     resource_ref: ResourceRef
     total_lines: int | None = Field(default=None, ge=0)
+
+
+class FilePathArguments(BaseModel, frozen=True, extra="forbid"):
+    file_path: str = Field(min_length=1, max_length=256, description="使用工具回执或材料提供的完整文件路径。")
 
 
 class ReturnedSourceLine(BaseModel):

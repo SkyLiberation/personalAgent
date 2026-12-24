@@ -153,7 +153,7 @@ flowchart TD
 
 若主动读取早于转发，成功工具回执的 Journal 事务按稳定键补登记接收、结算对应预留，并标记该版本已消费。稍后转发命中同一版本时只确认源游标。新结果轮首版登记仅把待处理版本分配给该轮，首个模型步骤提交才标记消费。若两步之间进程退出，恢复已分配的结果轮。这区分了“结果有人负责处理”“模型输入已经登记”和“用户实际看到答复”三个时刻。
 
-**如何只开一次新轮。** 会话写锁内在同一 Journal 事务登记内部来源的首版 Turn、冻结当前会话前驱并绑定当批输入。用最早待领通知生成稳定结果轮键，重试返回同一 Turn。轮次的时间顺序接当前会话末尾，执行授权和预算仍取原任务。现有首轮校验区分普通用户和 Goal，需要在首版登记、历史重建、API 展示、模型上下文和费用结算中加入可信 `job_result` 来源，不伪造用户消息。原始 Bash 工具调用只有启动回执一份。后续结果按观察事实入历史。结果轮只获得当前授权可见的资料，不能因冻结前驱而引入另一个任务的私有资料。[原轮领取与等待事务](../../../src/personal_agent/application/conversation/deferred_journal.py) · [模型历史](../../../src/personal_agent/application/conversation/model_history.py) · [首版轮次与前驱存储](../../../src/personal_agent/infra/storage/sqlite_conversation_journal.py)
+**如何只开一次新轮。** 会话写锁内在同一 Journal 事务登记内部来源的首版 Turn、冻结当前会话前驱并绑定当批输入。用最早待领通知生成稳定结果轮键，重试返回同一 Turn。轮次的时间顺序接当前会话末尾，执行授权和预算仍取原任务。现有首轮校验区分普通用户和 Goal，需要在首版登记、历史重建、API 展示、模型上下文和费用结算中加入可信 `job_result` 来源，不伪造用户消息。原始 Bash 工具调用只有启动回执一份。后续结果按观察事实入历史。结果轮只获得当前授权可见的资料，不能因冻结前驱而引入另一个任务的私有资料。[原轮领取与等待事务](../../../src/personal_agent/plugins/core/session_data/deferred_journal.py) · [模型历史](../../../src/personal_agent/application/conversation/model_history.py) · [首版轮次与前驱存储](../../../src/personal_agent/plugins/core/session_data/persisted/persistence.py)
 
 ## 7. 故障边界、替换范围与实施顺序
 
@@ -166,7 +166,7 @@ flowchart TD
 | 入箱、普通收尾、`steer` 或人工决定并发 | 短事务复核最新修订、消费状态和目标。取消与撤权优先保护后续执行；已存在的执行回执保留原事实。进程内信号仅影响唤醒延迟，启动和兜底扫描都查持久状态。 |
 
 1. **启动决策与作业生命周期（J1、J5、J6）。** 先用 V7 记录当前模型看到的 Schema、实际选择与用户结果。若已经满足该契约，保留生效提示，仅随工具改名更新引用。若确认最早偏差是误把用户点名后台当成前提，按第 3.1 节修改两处提示，在相同工具与预算下复核。执行层复用 `BashExecutionService`、`BashExecutionRecords`、原生执行端口、冻结 Command 和 Artifact。拆开 `BashBackgroundJobs` 内同步串行的扫描、执行与转发，删除以正常 Turn 收尾作为 Bash 停止依据的分支。模型工具以 `job_list/job_output/job_kill` 替换 `job_status/cancel_job`，同步工厂、提示、观测名称和评测调用方。[工具工厂](../../../src/personal_agent/tools/bash.py) · [执行记录](../../../src/personal_agent/application/conversation/bash_records.py)
-2. **原轮等待与消费（J1、J2、J5）。** 扩展 `await_results` 的等待期限，复用等待状态、`steer` 提前让出及原 Step 恢复。替换 Bash 的 `settle_work → enqueue` 为一个 Journal 接收事务，对齐模型工具回执与自动通知消费。拆掉普通终答对所有活跃 Bash 的一刀切检查，事务收尾仍复查同轮待领通知。子激活的现有验收保持独立。[等待工具](../../../src/personal_agent/plugins/subagent/tool_subagent_control/controls.py) · [上下文投影](../../../src/personal_agent/application/conversation/deferred_runtime.py)
+2. **原轮等待与消费（J1、J2、J5）。** 扩展 `await_results` 的等待期限，复用等待状态、`steer` 提前让出及原 Step 恢复。替换 Bash 的 `settle_work → enqueue` 为一个 Journal 接收事务，对齐模型工具回执与自动通知消费。拆掉普通终答对所有活跃 Bash 的一刀切检查，事务收尾仍复查同轮待领通知。子激活的现有验收保持独立。[等待工具](../../../src/personal_agent/plugins/subagent/delegation/controls.py) · [上下文投影](../../../src/personal_agent/application/conversation/deferred_runtime.py)
 3. **宿主结果轮（J3、J4、J5）。** 接入会话收件箱候选的单写者和开轮事务，在内部端口增加来源与路由。`LoopScheduler` 负责发现后台就绪并发信号，会话驱动拥有唯一的原轮恢复／新轮开立决定。移除针对 Bash 的“最终消息一律晚到”、只可 `resume_parent` 的路径和对外 HTTP 连接的依赖。工作树已在 `SessionDrive` 和 SQLite Journal 中实现共同仲裁。统一用户写入口与通用插件被动注入的后续设计见会话收件箱第 6 节。Web 历史按原／结果轮显示关联，从新浏览器可重读。[宿主](../../../src/personal_agent/orchestration/loop_scheduler.py) · [用户收件箱设计](session-input-inbox.md)
 4. **切换与固化。** 新代码、新数据库与同版客户端一起部署，不建立旧协议读取、数据回填或双写。撤回使用原版本及其独立数据目录。验收后更新[现行 ADR 0064](../../adr/0064-continuable-agents-and-background-results.md)、[架构代码地图](../../architecture/code-map.md)和[Runtime 专题](../../topics/runtime.md)。
 

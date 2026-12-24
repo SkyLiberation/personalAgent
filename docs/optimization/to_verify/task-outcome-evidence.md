@@ -57,7 +57,7 @@ flowchart TD
 
 Web 在每条原用户请求旁提供“查看任务”。读接口为 `GET /api/conversation/sessions/{session_id}/tasks/{origin_turn_id}`，可携带同会话的授权观察游标。首次读取固定一个已提交位置并返回游标。结果含原始要求、已接入的补充、各轮答复、作业接收与领取、交付物，以及供下钻的轮次修订。每条都带出处，按会话提交顺序呈现。服务端已提交答复和浏览器实际显示使用各自的证据。
 
-SQLite 在同一读事务确定水位并取该水位下的范围及修订。索引以任务键查相关引用，随原记录提交更新，可从权威记录重建。针对同源 Goal，只取有来源的领取或交付条目。对于独立作业存储，统一视图采用 Journal 已接收的版本；如另开实时作业详情，明确显示它自己的观测版本。分页固定首屏水位和稳定次序。未保留的水位显式要求刷新。两页之间的新回报通过已有会话观察流提示刷新到新水位。各任务不新增常驻订阅。[会话读契约](../../../src/personal_agent/application/conversation/observation/session_observation.py) · [SQLite 提交索引](../../../src/personal_agent/infra/storage/sqlite_session_observation.py) · [现有聊天消费端](../../../frontend/src/sessionObservation.ts)
+会话快照确定水位并取该水位下的范围及修订。索引以任务键查相关引用，随原记录提交更新，可从权威记录重建。针对同源 Goal，只取有来源的领取或交付条目。对于独立作业存储，统一视图采用 Journal 已接收的版本；如另开实时作业详情，明确显示它自己的观测版本。分页固定首屏水位和稳定次序。未保留的水位显式要求刷新。两页之间的新回报通过已有会话观察流提示刷新到新水位。各任务不新增常驻订阅。[会话读契约](../../../src/personal_agent/application/conversation/observation/session_observation.py) · [会话提交视图](../../../src/personal_agent/plugins/core/session_data/persisted/events.py) · [现有聊天消费端](../../../frontend/src/sessionObservation.ts)
 
 当前聊天消息、任务条目及评测证据的共用契约和两处历史缺口的修复记录见[会话观察读模型](../completed/observation-read-model.md#6-验证结果)。
 
@@ -67,7 +67,7 @@ SQLite 在同一读事务确定水位并取该水位下的范围及修订。索�
 
 ### 4.1 让历史构造器留下可以重放的替换关系
 
-改造前，剪枝先记录可处理的步骤上界，随后由渲染决定哪些回执发生变化。`HistoryCompactionCheckpoint.sources` 记录累计覆盖范围。范围或前代指纹无法表达一条回执实际换了几次，或某次请求是否仍保留另一份原话。[剪枝规则](../../../src/personal_agent/application/conversation/history_tool_pruning.py) · [历史折叠](../../../src/personal_agent/plugins/core/session_store/surface.py)
+改造前，剪枝先记录可处理的步骤上界，随后由渲染决定哪些回执发生变化。`HistoryCompactionCheckpoint.sources` 记录累计覆盖范围。范围或前代指纹无法表达一条回执实际换了几次，或某次请求是否仍保留另一份原话。[剪枝规则](../../../src/personal_agent/plugins/context/compaction_tool_result_pruner/policy.py) · [历史折叠](../../../src/personal_agent/plugins/core/session_store/surface.py)
 
 在 Journal 边界持久化**仅针对模型历史**的追加和替换记录。每个有效历史节点指向原消息、工具回执或摘要原件，正文按已有资源与内容摘要复用。一个节点的稳定标识可用 `(turn_id, 创建修订, 修订内序号)`，其读取范围还绑定主体、会话和可见前驱。相同调用 ID 在其他轮次或步骤复用时仍有不同身份。入口接受“原节点和替换节点”或“摘要及其输入”，前端无需模拟写入逻辑。
 

@@ -38,7 +38,7 @@ def _sandbox_mode_response():
 
 
 def register_session_sandbox_routes(app: FastAPI, *, service: AgentService) -> None:
-    path = "/api/conversation/sessions/{session_id}/sandbox-mode"
+    path = "/api/sessions/{session_id}/sandbox-mode"
 
     @app.get(path, response_model=SandboxModeView)
     def read_sandbox_mode(session_id: WebSessionId, request: Request) -> SandboxModeView:
@@ -50,7 +50,7 @@ def register_session_sandbox_routes(app: FastAPI, *, service: AgentService) -> N
         with _sandbox_mode_response():
             return service.session_sandbox_mode(session_id, principal=resolve_principal(request), change=body)
 
-    @app.delete("/api/conversation/sessions/{session_id}/workspace", status_code=204)
+    @app.delete("/api/sessions/{session_id}/workspace", status_code=204)
     def close_workspace(session_id: WebSessionId, request: Request) -> Response:
         with _sandbox_mode_response():
             service.close_task_workspace(session_id, principal=resolve_principal(request))

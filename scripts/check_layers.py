@@ -58,6 +58,8 @@ def modules(package: str, *names: str) -> set[str]:
     return {f"{package}.{name}" for name in names}
 
 
+JSONL_PLUGIN = "plugins.session.session_persistence_jsonl"
+
 SDK_FREE = modules("plugins.llm.llm.infra", "chat_protocol", "observation", "prepared_call", "runtime") | {
     "orchestration.standalone_models", "plugins.llm.llm.plugin",
 }
@@ -99,7 +101,7 @@ def forbidden_imports(root: Path) -> dict[str, set[str]]:
         f"{loop}.model_decision", f"{loop}.turn_loop", f"{tools}.batch", service, f"{agent}.registry",
     }
     rules[f"{loop}.turn_loop"] |= turn_owners | drivers | {
-        prompt, invocations, f"{conversation}.budget", resource_policy, f"{tools}.batch", f"{tools}.execution",
+        prompt, invocations, f"{conversation}.execution_time", resource_policy, f"{tools}.batch", f"{tools}.execution",
     }
     rules[f"{agent}.events"] |= turn_owners | drivers | {
         prompt, "plugins.core.system_prompt.sections", resource_policy, f"{loop}.turn_policy", f"{loop}.requests",
@@ -119,7 +121,7 @@ def forbidden_imports(root: Path) -> dict[str, set[str]]:
         "application.bash_execution.models",
     }
     controls = modules(conversation, "todo", "todo_tools", "plan_mode", "user_questions")
-    rules[f"{tools}.batch"] |= controls | {f"{loop}.model_calls", f"{conversation}.mcp_approvals", "plugins.subagent.tool_subagent_control.controls"}
+    rules[f"{tools}.batch"] |= controls | {f"{loop}.model_calls", f"{conversation}.mcp_approvals", "plugins.subagent.delegation.controls"}
     rules[f"{loop}.step_settlement"] |= controls
     rules[f"{conversation}.final_delivery"] |= modules(conversation, "research_delivery", "plan_mode_tools") | {
         "application.retrieval_experiment.delivery",
@@ -129,7 +131,7 @@ def forbidden_imports(root: Path) -> dict[str, set[str]]:
         | modules(tools, "batch", "execution") | {"plugins.core.session_data.deferred_journal", service}
         | modules(conversation, "deferred_runtime", "job_result_turns", "final_delivery")
     ):
-        rules[source] |= modules(conversation, "budget_plugin", "execution_resources")
+        rules[source] |= {f"{conversation}.execution_resources", "plugins.interaction.budget"}
 
     # Host scheduling and driver construction go through the owning plugins.
     runtime = "orchestration.runtime"
@@ -137,7 +139,7 @@ def forbidden_imports(root: Path) -> dict[str, set[str]]:
     loop_plugin = f"{loop}.plugin"
     agent_plugin = f"{agent}.plugin"
     for source in (runtime, loop_plugin, coordinator, "orchestration.providers", "plugins.catalog"):
-        rules[source] |= modules(llm, "sdk", "catalog", "runtime", "prepared_call") | {"infra.storage.model_invocation_originals"}
+        rules[source] |= modules(llm, "sdk", "catalog", "runtime", "prepared_call")
     rules[runtime] |= modules(f"{loop}.host", "inbox", "drive", "scheduler") | {
         "orchestration.goal_host", "plugins.core.tools.plugin.Tools", "orchestration.plugin_api.SessionContributions",
     }
@@ -154,7 +156,7 @@ def forbidden_imports(root: Path) -> dict[str, set[str]]:
         rules[source] |= drivers
     rules[loop_plugin] |= execution | {"orchestration.agent_roles", "governance.registry", "governance.tool_registry"}
     rules[agent_plugin] |= decisions | {loop_plugin}
-    rules[f"{tools}.plugin"] |= modules(conversation, "goal_rounds", "deferred_runtime", "tool_result_spill") | {
+    rules[f"{tools}.plugin"] |= modules(conversation, "goal_rounds", "deferred_runtime") | {
         f"{loop}.model_calls", "orchestration.goal_host", "orchestration.deferred_tool_access",
         agent_plugin, "governance.native_registry",
     }
@@ -180,20 +182,11 @@ def forbidden_imports(root: Path) -> dict[str, set[str]]:
     for source in modules(llm, "runtime", "catalog"):
         rules[source] |= {f"{loop}.model_calls", journal}
 
-    # Only the selected persistence plugin may construct these adapters.
-    for directory in ("orchestration", "plugins"):
-        for path in (root / directory).rglob("*.py"):
-            source = module_name(path.relative_to(root))
-            if source != "plugins.session.sqlite_persistence":
-                rules[source] |= modules(
-                    "infra.storage", "model_invocation_originals", "sqlite_conversation_journal",
-                    "sqlite_session_reader", "sqlite_session_facts", "sqlite_session_observation",
-                    "sqlite_projection_cache",
-                )
-    for path in (root / "plugins/core/session_data").glob("*.py"):
-        rules[module_name(path.relative_to(root))] |= {"plugins.session.sqlite_persistence", "infra.storage"}
-    for name in ("sqlite_conversation_journal", "sqlite_session_facts", "sqlite_session_inbox", "sqlite_context_inbox"):
-        rules[f"infra.storage.{name}"] |= modules(
+    for path in (root / "plugins/core/session_data").rglob("*.py"):
+        rules[module_name(path.relative_to(root))].add("infra.storage")
+    persisted = "plugins.core.session_data.persisted"
+    for source in modules(persisted, "persistence", "facts", "inbox", "context_inbox", "events") | {f"{JSONL_PLUGIN}.infra.log"}:
+        rules[source] |= modules(
             "plugins.core.session_data", "inputs", "steps", "transactions", "operations", "deferred_journal",
         ) | {f"{conversation}.plan_transitions"}
     rules["plugins.core.session_store.store"] |= {
@@ -212,9 +205,9 @@ def forbidden_imports(root: Path) -> dict[str, set[str]]:
     readers = modules(f"{conversation}.observation", "session_observation", "lifecycle_reader", "task_outcome")
     owners = {f"{agent}.projections", f"{loop}.projections", "plugins.core.session_store.projections"}
     for path in (root / "plugins/session/session_projection").glob("*.py"):
-        rules[module_name(path.relative_to(root))] |= readers | owners | {"orchestration.session_views"}
-    rules["infra.storage.sqlite_projection_cache"] |= modules(views, "registry", "replay", "state") | owners
-    rules["infra.storage.sqlite_session_observation"] |= modules(views, "registry", "plugin", "state") | owners
+        rules[module_name(path.relative_to(root))] |= readers | owners | {"plugins.api.session_controller.host"}
+    rules[f"{JSONL_PLUGIN}.infra.projection_cache"] |= modules(views, "registry", "replay", "state") | owners
+    rules[f"{persisted}.observation"] |= modules(views, "registry", "plugin", "state") | owners
     return rules
 
 
@@ -272,6 +265,29 @@ def assignments(path: Path) -> dict[str, ast.expr]:
     }
 
 
+def registration_errors(root: Path, catalog: Path, extensions: ast.Dict, domains: dict[str, tuple[str, ...]]) -> list[str]:
+    """Check which PLUGIN each registration actually uses, including aliases."""
+    tree = ast.parse(catalog.read_text(encoding="utf-8"))
+    bindings = {
+        item.asname or item.name: resolve_name("." * node.level + node.module, f"{ROOT_PKG}.plugins")
+        for node in tree.body if isinstance(node, ast.ImportFrom) and node.module
+        for item in node.names if item.name == "PLUGIN"
+    }
+    registered = {
+        ast.literal_eval(key): bindings.get(value.id)
+        for key, value in zip(extensions.keys, extensions.values)
+        if key is not None and isinstance(value, ast.Name)
+    }
+    errors = []
+    for domain, names in domains.items():
+        for name in names:
+            directory = name.replace("-", "_")
+            entry = root / "plugins" / domain / directory / "plugin.py"
+            if registered.get(name) != f"{ROOT_PKG}.{module_name(entry.relative_to(root))}" or not entry.is_file():
+                errors.append(f"{name} must register PLUGIN from {entry.relative_to(root)}")
+    return errors
+
+
 def plugin_layout_errors(root: Path) -> list[str]:
     """Check plugin declarations against the deployment without importing the runtime."""
     names = ast.literal_eval(assignments(root / "kernel/config_models.py")["CORE_PLUGINS"])
@@ -285,12 +301,26 @@ def plugin_layout_errors(root: Path) -> list[str]:
     if required & extensions:
         errors.append(f"duplicate core and extension names: {sorted(required & extensions)}")
     imports = imports_for(catalog, "plugins.catalog")
+    sandbox = {ast.literal_eval(key) for key in declarations["SANDBOX_HOST"].keys}
+    plugins = ("sandbox-policy", "sandbox-local", "bash-sandbox", "fs-sandbox")
+    if sandbox != set(plugins) or sandbox & (required | extensions):
+        errors.append("sandbox plugins must be installed once by the host")
+    errors.extend(registration_errors(root, catalog, declarations["SANDBOX_HOST"], {"sandbox": plugins}))
+    for name in ("history", "compaction-tool-result-pruner", "tool-result-spill"):
+        module = f"{ROOT_PKG}.plugins.context.{name.replace('-', '_')}.plugin.PLUGIN"
+        if name not in extensions or module not in imports:
+            errors.append(f"missing context plugin registration: {name}")
+    if "session-persistence-jsonl" not in extensions or f"{ROOT_PKG}.{JSONL_PLUGIN}.plugin.PLUGIN" not in imports:
+        errors.append("session-persistence-jsonl must register the JSONL persistence plugin")
     if "mcp" not in extensions or f"{ROOT_PKG}.plugins.mcp.client.plugin.PLUGIN" not in imports:
         errors.append("mcp must register the MCP client plugin")
-    for name in ("subagent", "subagent-spawn", "subagent-external"):
-        module = f"{ROOT_PKG}.plugins.subagent.{name.replace('-', '_')}.plugin.PLUGIN"
-        if name not in extensions or module not in imports:
-            errors.append(f"missing subagent declaration: {name}")
+    if "tool-fs-search" not in extensions or f"{ROOT_PKG}.plugins.workspace.tool_fs_search.plugin.PLUGIN" not in imports:
+        errors.append("tool-fs-search must register the workspace search plugin")
+    errors.extend(registration_errors(root, catalog, declarations["EXTENSIONS"], {
+        "subagent": ("subagent", "subagent-spawn", "subagent-external", "delegation", "agent-communication",
+                     "dynamic-role", "gpt-researcher"),
+        "team": ("agent-team", "tool-agent-team"),
+    }))
     for name in names:
         entries = list((root / "plugins").glob(f"*/{name.replace('-', '_')}/plugin.py"))
         if len(entries) != 1:
@@ -326,6 +356,12 @@ def build_graph(root: Path, packages: set[str]):
             item.removeprefix(f"{ROOT_PKG}.") for item in imports if item.startswith(f"{ROOT_PKG}.")
         }
         forbidden = rules.pop(source, set()) & dependencies
+        if source.startswith(("plugins.core.", "application.", "infra.")):
+            forbidden.update(item for item in dependencies if item.startswith("plugins.api."))
+        if source.startswith("plugins.api."):
+            forbidden.update(item for item in dependencies if item.startswith((
+                "adapters.", "infra.", "orchestration.runtime", "orchestration.service",
+            )))
         if source.startswith(("plugins.core.", "application.", "plugins.subagent.subagent.")):
             for dependency in dependencies:
                 if not dependency.startswith("plugins.subagent."):
@@ -333,6 +369,29 @@ def build_graph(root: Path, packages: set[str]):
                 if source.startswith("plugins.subagent.subagent.") and dependency.startswith("plugins.subagent.subagent."):
                     continue
                 forbidden.add(dependency)
+        # Task assignment and messaging share discovery, never each other's implementation.
+        if source.startswith("plugins.team."):
+            for dependency in dependencies:
+                if dependency.startswith("plugins.subagent.") and not (
+                    source.startswith("plugins.team.agent_team.")
+                    and dependency.startswith("plugins.subagent.subagent.members")
+                ):
+                    forbidden.add(dependency)
+                if source.startswith("plugins.team.tool_agent_team.") and dependency.startswith("plugins.team.agent_team."):
+                    if dependency.split(".")[3] not in {"contracts", "service"}:
+                        forbidden.add(dependency)
+        if source.startswith("plugins.team.agent_team."):
+            forbidden.update(item for item in dependencies if item.startswith("plugins.team.tool_agent_team"))
+        if source != "plugins.catalog" and not source.startswith("plugins.team."):
+            forbidden.update(item for item in dependencies if item.startswith("plugins.team."))
+        # The driver and renderer consume ports. Only the catalog selects concrete policies.
+        for package in ("plugins.context.compaction_tool_result_pruner", "plugins.context.tool_result_spill"):
+            if not source.startswith(f"{package}.") and source != "plugins.catalog":
+                forbidden.update(item for item in dependencies if item == package or item.startswith(f"{package}."))
+        if not source.startswith(f"{JSONL_PLUGIN}.") and source != "plugins.catalog":
+            forbidden.update(item for item in dependencies if item == JSONL_PLUGIN or item.startswith(f"{JSONL_PLUGIN}."))
+        if source == "plugins.catalog":
+            forbidden.update(item for item in dependencies if item.startswith(f"{JSONL_PLUGIN}.infra"))
         if not source.startswith("plugins.mcp.client."):
             for dependency in dependencies:
                 if not dependency.startswith("plugins.mcp.client."):

@@ -48,5 +48,5 @@
 | 阅读问题 | 代码与契约 |
 | --- | --- |
 | 预设如何选择插件并限制可委派成员？ | [预设装配](../../src/personal_agent/orchestration/plugin_loader.py) · [角色选择](../../src/personal_agent/orchestration/agent_roles.py) |
-| 谁向负责人说明可选成员，谁限制子会话的工具？ | [派工工具](../../src/personal_agent/plugins/subagent/tool_subagent/start.py) · [动态角色](../../src/personal_agent/plugins/subagent/dynamic_role/plugin.py) · [派发授权](../../src/personal_agent/orchestration/deferred_tool_access.py) |
+| 谁向负责人说明可选成员，谁限制子会话的工具？ | [派工工具](../../src/personal_agent/plugins/subagent/delegation/start.py) · [动态角色](../../src/personal_agent/plugins/subagent/dynamic_role/plugin.py) · [派发授权](../../src/personal_agent/orchestration/deferred_tool_access.py) |
 | 成员结果如何回到派工任务，负责人如何跨轮次追问？ | [子会话和激活](../adr/0122-subagent-runtime.md) · [委派与续发](../../src/personal_agent/plugins/subagent/subagent/runtime.py) |

@@ -102,7 +102,7 @@ class Profile(_StrictBase):
     tool_plugins: tuple[PluginName, ...] = DEFAULT_TOOL_PLUGINS
     model_plugins: tuple[PluginName, ...] = DEFAULT_MODEL_PLUGINS
     subagent_plugins: tuple[PluginName, ...] = ("subagent-spawn", "subagent-external")
-    session_persistence: PluginName = "session-persistence-sqlite"
+    session_persistence: PluginName = "session-persistence-jsonl"
     plugins: tuple[PluginName, ...] = DEFAULT_PLUGINS
     presets: tuple[Preset, ...] = ()
     roots: tuple[PluginName, ...] = ()
@@ -112,6 +112,8 @@ class Profile(_StrictBase):
         if self.session_persistence in (*CORE_PLUGINS, *self.model_plugins, *self.tool_plugins, *self.plugins):
             raise ValueError("会话存储插件须由部署独立选择")
         AgentPreset.unique_plugins(self.tool_plugins)
+        if ("tool-registry-ptc" in self.tool_plugins) != ("ptc-runtime-node" in self.tool_plugins):
+            raise ValueError("tool-registry-ptc 与 ptc-runtime-node 必须配套装入 tool_plugins")
         if set(self.tool_plugins).intersection((*CORE_PLUGINS, *self.model_plugins, *self.plugins)):
             raise ValueError("工具基础插件必须独立装配")
         AgentPreset.unique_plugins(self.model_plugins)

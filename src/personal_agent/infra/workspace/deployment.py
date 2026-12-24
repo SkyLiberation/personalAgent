@@ -26,6 +26,11 @@ class WorkspaceDeployment(BaseModel):
         self.bash_authorization()
         return self
 
+    @property
+    def approval_binding(self) -> WorkspaceBinding | None:
+        return next((binding for binding in self.bindings
+                     if binding.directory and binding.directory.access == "approval"), None)
+
     def bash_authorization(self) -> BashExecutionAuthorization | None:
         if self.bash is None:
             return None

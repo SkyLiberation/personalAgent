@@ -13,7 +13,7 @@ from .context_materialization import FILE_READ_CAPABILITIES, GREP_FILE_CAPABILIT
 from .model_history import recorded_history_artifact_refs
 from .models import ActionObservation, DecisionFeedback, InteractionInput
 from .ports import ConversationRevisionStore, InteractionToolPort
-from .resource_projection import readable_resource_refs
+from .resource_projection import readable_file_refs
 from personal_agent.plugins.core.tools.step import HistoryResourceCheck, ToolStepCall, ToolStepHandler
 from .todo_tools import readable_todo_artifact_refs
 
@@ -54,7 +54,7 @@ class ArtifactReadContribution:
         trace = self._journal.get(call.scope.turn_id)
         try:
             resource_ref = resolve_artifact_file(
-                call.action.arguments["file_path"], readable_resource_refs(trace, self._journal),
+                call.action.arguments["file_path"], readable_file_refs(trace, self._journal),
                 principal=trace.principal, prompts=self._prompts,
             )
         except PermissionError:
@@ -72,7 +72,7 @@ class ArtifactReadContribution:
         action = call.action
         trace = self._journal.get(call.scope.turn_id)
         result = self._tools.invoke_interaction(
-            call.request(), allowed_resource_refs=readable_resource_refs(trace, self._journal),
+            call.request(), allowed_resource_refs=readable_file_refs(trace, self._journal),
         ).payload
         success = result["ok"] is True
         payload = result["data"] if success else result

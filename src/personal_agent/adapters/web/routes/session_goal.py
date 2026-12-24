@@ -30,10 +30,10 @@ def register_session_goal_routes(app: FastAPI, *, service: AgentService) -> None
             raise HTTPException(status_code=422 if invalid else 409, detail=exc.code) from exc
         return JSONResponse(content=view.tool_value())
 
-    @app.get("/api/conversation/sessions/{session_id}/goal", response_model=SessionGoalView)
+    @app.get("/api/sessions/{session_id}/goal", response_model=SessionGoalView)
     def read_session_goal(session_id: SessionId, request: Request):
         return goal_result(session_id, resolve_principal(request))
 
-    @app.post("/api/conversation/sessions/{session_id}/goal", response_model=SessionGoalView)
+    @app.post("/api/sessions/{session_id}/goal", response_model=SessionGoalView)
     def command_session_goal(session_id: SessionId, body: GoalCommandRequest, request: Request):
         return goal_result(session_id, resolve_principal(request), body.text)

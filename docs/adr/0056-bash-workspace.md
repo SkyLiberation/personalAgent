@@ -6,9 +6,9 @@ Toolathlon 的 GDP 用例已有可读原件。模型连续五次抄错会话目�
 
 ## 决定
 
-正式工具 `bash` 接受命令、用途说明和可选工作目录。Conversation 资源投影按当前任务和已授权的工作区模式选择只读输入。工具准入在轮次提交事务内冻结清单，Bash 执行记录组件绑定命令和回执，原生适配器按约定路径挂载并执行。模型消费 Bash 的 stdout、stderr 及退出状态。Artifact 保存冻结的命令、输入版本和双流，支持按原调用核对执行事实。 [资源投影](../../src/personal_agent/application/conversation/resource_projection.py) · [执行记录](../../src/personal_agent/application/conversation/bash_records.py)
+正式工具 `bash` 接受命令、用途说明和可选工作目录。Conversation 按[本地任务树](0064-continuable-agents-and-background-results.md#本地任务树的文件访问)确定可读文件，沙箱模式决定输入挂载位置。工具准入在轮次提交事务内冻结清单，Bash 执行记录组件绑定命令和回执，原生适配器按约定路径挂载并执行。模型消费 Bash 的 stdout、stderr 及退出状态。Artifact 保存冻结的命令、输入版本和双流，支持按原调用核对执行事实。 [资源投影](../../src/personal_agent/application/conversation/resource_projection.py) · [执行记录](../../src/personal_agent/application/conversation/bash_records.py)
 
-Bash 从会话沙箱策略取得目录绑定及访问权限，共享目录可按部署需要与具名 MCP 服务使用同一宿主目录。冻结的用户附件和已加载 Skill 脚本只读挂载。独立任务使用 `/workspace`，配置共享目录时使用 `/workspace/inputs`。命令摘要绑定部署身份和有效策略，失败或未知写入沿原执行事实处理。[Skill 资源接入](0058-skill-script-resources.md) · [会话沙箱决定](0076-session-workspace-sandbox.md)
+Bash 从会话沙箱策略取得目录绑定及访问权限，共享目录可按部署需要与具名 MCP 服务使用同一宿主目录。冻结的任务文件与本会话已加载的 Skill 脚本只读挂载。输入根下保留回执中的相对路径，可安全命名且名称唯一的用户附件另有 `attachments/` 别名。独立任务使用 `/workspace`，配置共享目录时使用 `/workspace/inputs`。命令摘要绑定部署身份和有效策略，失败或未知写入沿原执行事实处理。[Skill 资源接入](0058-skill-script-resources.md) · [会话沙箱决定](0076-session-workspace-sandbox.md)
 
 ## 取舍与防护
 
@@ -36,7 +36,7 @@ LongDS 的 `longds-bench` 要求同一任务的 Python 语句使用同一个 IPy
 
 2026-11-26 决定。LongDS 旧授权在服务保持装配时也会因独立到期时钟被恢复准入拒绝。上一轮以真实轮次回放了两种 Goal 模式的绑定校验。相同 LongDS 的 DeepSeek Harness `0.2.2-rc.5` 在单题运行实例内持续装配 Bash，任务终端和沙箱限制执行，命令采用 60 秒时限。本工程采用装配生命周期和单条命令限制，删除独立授权到期时间、工作区到期扫描与进程到期定时器。沿用受信部署文件、主体和会话绑定、许可摘要及工作区前驱约束。〔4、5、6〕
 
-Runtime 在启动时从工作区部署 JSON 装配许可。Conversation 以轮次开始时间和 `turn_timeout_seconds` 冻结单轮截止，[资源策略](0088-budget-plugin.md)依据已提交轮次核对任务消耗与适用上限。恢复沿用原截止、许可摘要和既有消耗。执行器负责单条命令时限和持久进程。服务关停结束持久进程并保留其任务盘。经认证的 `DELETE /api/conversation/sessions/{session_id}/workspace` 显式结束该任务盘的生命周期。旧部署和封存检查点沿原版本读取。[部署与任务盘关闭](../env.md#会话工作区沙箱)
+Runtime 在启动时从工作区部署 JSON 装配许可。Conversation 以轮次开始时间和 `turn_timeout_seconds` 冻结单轮截止，[执行时间核算](../../src/personal_agent/application/conversation/execution_time.py)依据已提交回执与未决预留核对累计执行秒数。模型累计用量上限由[预算插件](0088-budget-plugin.md)管理。恢复沿用原截止、许可摘要和既有消耗。执行器负责单条命令时限和持久进程。服务关停结束持久进程并保留其任务盘。经认证的 `DELETE /api/sessions/{session_id}/workspace` 显式结束该任务盘的生命周期。旧部署和封存检查点沿原版本读取。[部署与任务盘关闭](../env.md#会话工作区沙箱)
 
 2026-11-26 的两种 Goal 模式离线回放均在旧到期时刻取回原答复并接纳下一轮，沿用已发生的消耗。缺许可、摘要变化及跨主体、跨会话恢复均被拒绝。单轮过期时返回限制终态，未新增模型调用。当时的 Linux 探针确认合法前驱跨轮保留同一 Bash、环境变量和文件，旁支拒绝复用。命令超时结束进程，下一条合法命令可读同一任务的暂存文件。当时的关停探针同时核对了进程结束和旧工作区清理。普通及共享目录模式的定向探针也通过。〔7、8〕
 

@@ -87,19 +87,10 @@ Web 提供 Conversation、Artifact、工具和管理接口。端点、字段、�
 
 ### Web entry
 
-标准 entry 路径：
+[Web 会话控制器](../adr/0124-session-controller.md)只在 Web 宿主装配。HTTP 路由解析认证主体和请求。控制器把创建交给会话数据插件，把输入提交和轮次控制交给主循环。读取历史和订阅变化不激活 Agent。
 
-```text
-HTTP request
-  -> web/routes/conversation.py
-  -> ConversationMessage + authenticated principal
-  -> AgentService.converse()
-  -> ConversationService.respond()
-```
-
-适用于：
-
-- `POST /api/conversation/sessions/{session_id}/inputs` 持久受理补充或后续任务。用 `GET /api/conversation/sessions/{session_id}/observe` 跟随输入回执、轮次、审批项和交付。
+- `POST /api/sessions` 创建会话。客户端保存返回的 `session_id`。
+- `POST /api/sessions/{session_id}/inputs` 持久受理补充或后续任务。用 `GET /api/sessions/{session_id}/observe` 跟随输入回执、轮次、审批项和交付。
 
 ### 飞书 entry
 

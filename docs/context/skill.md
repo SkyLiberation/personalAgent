@@ -41,7 +41,7 @@
 ## 4. 历史裁剪、摘要与重读
 
 - **目录按当前请求生成。** 加载工具仍可用时，名称和描述会再次进入 Step Context。目录披露独立于旧工具历史，已加载正文沿普通原生工具回执接续。
-- **旧正文可先被裁剪。** 上下文达压时，符合条件的旧回执超过 8,192 个 Unicode 码点，可只保留前 4,096 和后 1,024 个码点，并标明省略量。最近两次已结算主决策受保护。此处计量的是渲染后的工具回执。工作摘要读取相同的短版及原调用 ID，已有的 `<skill_resources>` 仍在回执头部。[裁剪实现](../../src/personal_agent/application/conversation/history_tool_pruning.py) · [摘要取材](../../src/personal_agent/application/conversation/history_compaction_source.py)
+- **旧正文可先被裁剪。** 上下文达压时，符合条件的旧回执超过 8,192 个 Unicode 码点，可只保留前 4,096 和后 1,024 个码点，并插入固定省略标记。最新回执同样适用。此处计量的是渲染后的工具回执。工作摘要读取相同的短版及原调用 ID，已有的 `<skill_resources>` 仍在回执头部。[裁剪实现](../../src/personal_agent/plugins/context/compaction_tool_result_pruner/policy.py) · [摘要取材](../../src/personal_agent/application/conversation/history_compaction_source.py)
 - **摘要覆盖后，旧调用、回执及提醒退出模型请求。** 工作摘要概括旧交互。原回执可从 Journal 和覆盖该回执的历史快照追溯。已外置的正文由该回执引用的会话文件保存。当前读搜工具可用时，Runtime 按快照提供原件定位。技能仍可见且加载工具能执行时，模型也可以按名称重新加载。重复提醒按当前可见历史重新推导。[历史压缩规则](context-management.md#1-历史压缩) · [快照原件定位](agent-loop.md#31-压缩后如何定位工具原件)
 
 内联、外置及外置失败的正文投影均保留技能名称和来源。成功回执读取时校验这两个字段。重复提醒从可见成功回执取名称，正文外置不改变计数。[回执上限](tool.md#1-触发条件) · [提醒身份投影](../../src/personal_agent/application/conversation/model_history.py#L268) · [重构验收](../optimization/completed/skill-loading-refactor.md)

@@ -24,7 +24,7 @@ ConversationFailureReason: TypeAlias = (
         "context_capacity_exceeded", "output_capacity_exceeded",
         "capacity_profile_mismatch", "capacity_payload_unsupported",
         "model_selection_unavailable", "history_exchange_unsupported",
-        "run_deadline_exceeded", "model_token_budget_exhausted", "deferred_root_budget_exhausted",
+        "run_deadline_exceeded", "model_token_budget_exhausted", "model_step_budget_exhausted",
         "runtime_failure",
     ]
 )

@@ -53,6 +53,7 @@ from .execution import ToolExecution
 from .results import SpillPolicy, ToolResults
 from .session_tools import (
     CaptureToolAccess,
+    ProgramRegistry,
     SessionTools,
 )
 from .step import (
@@ -81,7 +82,7 @@ class ToolAuthorization(Protocol):
 def tool_executor(
     binding: AgentPreset, events: CapabilityEvents, prompts: PromptCatalog, audit: ToolAuditSink,
     policy: PolicyEngine, recorder: PolicyDecisionRecorder, access: ToolAuthorization,
-    workers: ExitStack, registry: ToolRegistry, stages: ToolStages, limits: ToolLimits,
+    workers: ExitStack, registry: ToolRegistry, stages: ToolStages, limits: ToolLimits, results: ToolResults,
 ) -> AnyOf[ToolExecutor, InteractionToolPort]:
     # Some contributions require the interaction port before their definitions exist.
     def current(candidate: ToolDefinition) -> bool:
@@ -89,7 +90,7 @@ def tool_executor(
         return live is not None and live.binding == candidate.binding
 
     gateway = ToolGateway(
-        current=current,
+        current=current, retain_dispatch=results.retain_dispatch,
         capability_events=events, prompts=prompts, audit_sink=audit, stages=stages, limits=limits,
         policy_engine=policy, policy_decisions=recorder, authorize_dispatch=partial(access.authorize, preset_id=binding.id),
     )
@@ -108,6 +109,7 @@ class Tools:
     behaviors: tuple[ToolGroup, ...]
     local: tuple[LocalOperations, ...]
     controls: tuple[ControlTool | ControlFactory, ...]
+    programs: ProgramRegistry | None
     directory: ToolDirectory | None
     journal: SessionData
     prompts: PromptCatalog
@@ -147,7 +149,7 @@ class Tools:
     ) -> BoundTools:
         """Bind one driver. Each projection and dispatch rechecks current permissions."""
         tools = self._session(
-            binding, validate_history, channels.can_ask, access(self.registry.get_definition), child=child,
+            binding, validate_history, channels.can_ask, access(self.registry.get_definition), child=child, rounds=rounds,
         )
         execution = ToolExecution(
             journal=self.journal, settlement=settlement, tools=tools, stages=self.stages, resources=resources, prompts=self.prompts,
@@ -161,7 +163,7 @@ class Tools:
 
     def _session(
         self, binding: AgentPreset, validate_history: HistoryResourceCheck | None,
-        can_ask: CanAsk, capture_access: CaptureToolAccess | None, *, child: bool,
+        can_ask: CanAsk, capture_access: CaptureToolAccess | None, *, child: bool, rounds: TurnPolicy,
     ) -> SessionTools:
         behaviors = tuple(g for g in self.behaviors if not child or g.child_grant is not None)
         local = () if child else self.local
@@ -178,6 +180,12 @@ class Tools:
             # Directory handlers re-read the bound session at admission and execution.
             return session.effective_capabilities(run_ref=call.scope.turn_id, source_platform=call.source_platform)
 
+        if (programs := self.programs) is not None:
+            handlers.append(ToolStepHandler(
+                programs.key, tool_names=frozenset({programs.name}), local=True, repeatable_in_batch=True,
+                execute=lambda call: programs.execute(call, session, rounds.dispatch_feedback),
+            ))
+
         registry = ToolStepHandlers(
             tuple(handlers),
             directory=self.directory,
@@ -191,7 +199,7 @@ class Tools:
         inherited = frozenset(name for item in behaviors if item.inherits_read_only for name in item.names)
         session = SessionTools(
             binding=binding, journal=self.journal.readonly,
-            allows=self.registry.allows,
+            allows=self.registry.allows, programs=self.programs,
             handlers=registry,
             port=self.executor,
             durable=durable,
@@ -237,7 +245,7 @@ class ToolHost:
 def build_tools(
     contributions: SessionContributions, stages: ToolStages, results: ToolResults,
     executor: ToolExecutor,
-    journal: SessionData,
+    journal: SessionData, programs: list[ProgramRegistry],
 ) -> Tools:
     registry = executor.registry
     plugins = contributions.installed.values()
@@ -251,6 +259,12 @@ def build_tools(
             group.register(registry)
         for source in plugin.sources:
             registry.register_source(source)
+    if len(programs) > 1:
+        raise ValueError("同一预设只能安装一个程序工具注册表")
+    if programs:
+        if programs[0].name in local_names:
+            raise ValueError("程序入口与本地操作重名")
+        local_names.add(programs[0].name)
     registry.seal(frozenset(local_names))
 
     groups = tuple(group for plugin in plugins for group in plugin.tools)
@@ -259,12 +273,12 @@ def build_tools(
         stages=stages, results=results, behaviors=groups,
         local=tuple(item for plugin in plugins for item in plugin.local),
         controls=tuple(control for plugin in plugins for control in plugin.controls),
-        directory=contributions.directory, journal=journal, prompts=contributions.prompts,
+        programs=programs[0] if programs else None, directory=contributions.directory, journal=journal, prompts=contributions.prompts,
     )
 
 
 PLUGIN = Plugin(
     host_services=(ToolLimits, ToolHost),
     services=(ToolStages, ToolResults, tool_executor, build_tools),
-    collects=(ToolHooks, SpillPolicy),
+    collects=(ToolHooks, SpillPolicy, ProgramRegistry),
 )

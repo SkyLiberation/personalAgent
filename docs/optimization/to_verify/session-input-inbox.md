@@ -48,7 +48,7 @@ flowchart TD
 | Interface，`routes/conversation.py`、`frontend/src/api.ts`、`App.tsx` | 展示两个发送选项，解析认证主体，把手势译成明确模式，呈现服务端回执与历史。 | 调用 Application 的提交、查询、撤回。跨标签页及刷新时重读服务端。 |
 | Application，扩展现有 `application/conversation/session_inbox.py` | 在已有 `PendingWebTurn` 上补齐两类用户投递的受理、幂等和回执。可信上下文另设内部写入口，校验生产者及可见范围。 | 用户输入依赖 Conversation 的目标轮准入。被动上下文只参与步前领取。 |
 | Application，现有 `conversation/service.py`、`journal.py`、`model_history.py` | Conversation 唯一决定当前轮能否接收补充、前驱能否释放、是否还有合法模型步骤。Journal 唯一提交轮次事实。历史组装只读取已接入的输入。 | 抽出并复用现有前驱检查、首版 Turn 构造和终态提交。循环只在步前、收尾、开轮三个边界与收件箱协作。 |
-| Infra，`infra/storage/sqlite_conversation_journal.py` 所在存储包 | 同一数据库连接执行队列写、条件更新与轮次修订。存储保证唯一性、顺序及事务回滚。 | 一个适配器可以实现两个窄 Port。跨事实的提交使用专门的事务方法，禁止在两个各自提交的 Repository 之间靠回调补写。内存实现遵守同一契约。 |
+| Infra，`plugins/core/session_data/persisted/persistence.py` 所在存储包 | 同一会话事务提交队列变化与轮次修订。存储保证唯一性、顺序及事务回滚。 | 一个适配器可以实现两个窄 Port。跨事实的提交使用专门的事务方法，禁止在两个各自提交的 Repository 之间靠回调补写。内存实现遵守同一契约。 |
 | Orchestration，现有 `runtime.py`、`session_drive.py` | `SessionDrive.advance` 持会话锁。先尝试续做可推进的当前轮，再处理最早用户请求、就绪作业结果和其他自动 Goal。 | `LoopScheduler` 扫描持久就绪状态，Goal 宿主复用同一仲裁。按[后台作业路由](background-jobs.md#6-结果如何进入原轮或新轮)选择同源 Goal 或独立结果轮，被动插件消息不构成调度候选。[会话驱动](../../../src/personal_agent/orchestration/session_drive.py) |
 
 保留现有“每个会话同一时刻一个执行者”，将**受理**移出长时间持有的执行锁。只在浏览器暂存后续消息会让关页直接丢工作。另建一个独立对话 Worker 则要与 Goal 宿主重复处理同一会话的优先级和唤醒。选择一个会话驱动的成本，是把现有依赖 HTTP 请求存活的部分移到宿主。收益可以通过“关页后仍开 B”和“Goal 不抢在 B 前面”直接验证。[现有会话锁](../../../src/personal_agent/application/conversation/journal_lock.py) · [Goal 宿主](../../../src/personal_agent/orchestration/goal_host.py) · [后台宿主](../../../src/personal_agent/orchestration/loop_scheduler.py) · [实际装配](../../../src/personal_agent/orchestration/runtime.py)
@@ -66,7 +66,7 @@ flowchart TD
 
 数据模型使用一张 `session_input` 表。保存作用域、请求 ID、数据库分配的单调 `sequence`、模式、指定目标、请求指纹、状态及接入位置。唯一键约束幂等，作用域与状态索引支持按会话扫描。待处理项保存原文和有序附件引用。**提交接入时，原文和引用转交 Turn Journal**，同一事务清除待处理正文并留下回执、指纹及目标位置。登记后正文由 Turn 的首条输入或 `TurnSteering` 提供，API 按身份读取。撤回只保留回执和指纹。指纹取服务端规范序列化后的业务字段，保留正文及附件顺序。幂等查询先检查访问权，再查重，最后才验证新提交的目标窗口，保证终态后重试仍能取得原回执。
 
-状态只描述投递事实。`queued` 表示已持久受理，`bound` 表示已接入指定轮的首条输入或 `after_step` 位置，`withdrawn` 表示用户先撤回，`undelivered` 表示已受理却遇到确定无法接入的边界并记录原因。等待前驱、运行中、等待确认、轮次完成与执行失败均从前驱或目标 Turn 投影。`bound` 本身不证明模型已读，实发输入由模型调用记录核对。跨主体读写返回与资源不存在一致的结果。附件在受理及开轮时分别核对主体和可见性，排队期间撤权的项记为 `undelivered`，后续合法项仍可推进。当前主体若已失去整个会话的使用权，先停止该主体的执行，逐项按重新授权或确定性失效处理。[既有稳定 Turn ID 与输入验证](../../../src/personal_agent/application/conversation/service.py) · [现有轮次存储](../../../src/personal_agent/infra/storage/sqlite_conversation_journal.py) · [模型调用记录](../../../src/personal_agent/application/conversation/model_invocations.py)
+状态只描述投递事实。`queued` 表示已持久受理，`bound` 表示已接入指定轮的首条输入或 `after_step` 位置，`withdrawn` 表示用户先撤回，`undelivered` 表示已受理却遇到确定无法接入的边界并记录原因。等待前驱、运行中、等待确认、轮次完成与执行失败均从前驱或目标 Turn 投影。`bound` 本身不证明模型已读，实发输入由模型调用记录核对。跨主体读写返回与资源不存在一致的结果。附件在受理及开轮时分别核对主体和可见性，排队期间撤权的项记为 `undelivered`，后续合法项仍可推进。当前主体若已失去整个会话的使用权，先停止该主体的执行，逐项按重新授权或确定性失效处理。[既有稳定 Turn ID 与输入验证](../../../src/personal_agent/application/conversation/service.py) · [现有轮次存储](../../../src/personal_agent/plugins/core/session_data/persisted/persistence.py) · [模型调用记录](../../../src/personal_agent/plugins/core/session_data/model_invocations.py)
 
 页面刷新时先读取会话输入，再按已绑定的 Turn ID 补读历史。若查询时尚未绑定，继续观察该请求 ID，绑定后切换到相应轮次。订阅处理“读取快照后立刻完成”的竞争，可先订阅唤醒再读已提交的轮次修订，每次唤醒重新读，终态只渲染一次。中途断开可从已提交的轮次重建回答、资源和待确认事项。这里复用现有收尾时发送答复的能力，无需为每个输出 token 建一份持久事件流。
 

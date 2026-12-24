@@ -136,7 +136,6 @@ class FeishuService(FeishuClientMixin):
                 session_id=session_id,
                 message=message,
                 client_request_id=request_id,
-                create_session=None,
                 principal=principal,
                 source_platform="feishu",
                 input_artifact_refs=artifact_refs,

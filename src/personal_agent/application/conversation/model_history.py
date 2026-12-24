@@ -19,7 +19,7 @@ from personal_agent.kernel.contracts.resource import ResourceRef
 from personal_agent.kernel.contracts.scope import ExecutionScope
 from personal_agent.kernel.prompt_registry import PromptCatalog
 
-from personal_agent.plugins.core.session.surface import SessionSurface, SurfaceMessage, history_digest_text, step_nodes
+from personal_agent.plugins.core.session.surface import SessionSurface, SurfaceMessage, step_nodes
 
 from .artifact_sources import tool_result_artifact_refs
 from .errors import ConversationOperationConflict
@@ -29,9 +29,8 @@ from .history_models import (
     HistoryCompactionCheckpoint,
     HistoryItemKey,
     HistoryNode,
-    HistoryPrune,
 )
-from .history_tool_pruning import prune_history_tool_result
+from .history_tool_pruning import VisibleToolResult
 from .interaction_projection import (
     ProjectedInteractionInput,
     render_decision_feedback,
@@ -84,7 +83,7 @@ class LoopHistoryView:
     todo_visible: bool
     prompt_additions: tuple[HistoryPromptAddition, ...]
     blocks: tuple[HistoryBlockBinding, ...]
-    candidate_prunes: tuple[HistoryPrune, ...]
+    tool_results: tuple[VisibleToolResult, ...]
     plan_review_visible: bool = False
 
 
@@ -117,7 +116,6 @@ def _summary_messages(context: LoopHistoryInput, answers: Mapping[str, int]) -> 
 
 def project_loop_history(
     context: LoopHistoryInput, *, project_summary: SummaryProjector | None,
-    prune_eligible: frozenset[tuple[str, int]],
 ) -> LoopHistoryView:
     """Derive normal and preview requests through the same surface and source mapping."""
     trace, previous, surface = context.trace, context.previous_turns, context.surface
@@ -132,7 +130,7 @@ def project_loop_history(
     answers = {message.source.turn_id: index for index, message in enumerate(context.messages)
                if message.source is not None and message.source.kind == "answer"}
     entries = _summary_messages(context, answers) if project_summary is not None else context.messages
-    rendering = _HistoryRendering(surface, prune_eligible, trace.revision + 1, [], [], context.feedback, context.readers)
+    rendering = _HistoryRendering(surface, [], [], context.feedback, context.readers)
     exchanges, unpaired, todo_visible = project_conversation_history(
         trace, previous, observations, answers=answers, prompts=context.prompts,
         todo=context.todo, rendering=rendering,
@@ -147,7 +145,7 @@ def project_loop_history(
     review_node = (HistoryNode(turn_id=trace.turn_id, kind="result", step_no=latest_review.step_no,
                                call_id=latest_review.call_id) if latest_review is not None else None)
     return LoopHistoryView(messages, exchanges, unpaired, todo_visible, prompt_additions, tuple(blocks),
-                           tuple(rendering.prunes),
+                           tuple(rendering.tool_results),
                            plan_review_visible=review_node is not None
                            and any(review_node in block.sources for block in rendering.blocks))
 
@@ -155,29 +153,19 @@ def project_loop_history(
 @dataclass(slots=True)
 class _HistoryRendering:
     surface: SessionSurface
-    prune_eligible: frozenset[tuple[str, int]]
-    revision: int
     blocks: list[HistoryBlockBinding]
-    prunes: list[HistoryPrune]
+    tool_results: list[VisibleToolResult]
     feedback: StepFeedback | None
     readers: HistoryReaders
 
     def bind(self, index: int, node: HistoryNode, part: str | None = None, *, role: HistoryBlockRole = "source") -> None:
         self.blocks.append(HistoryBlockBinding(section="model_history", index=index, part=part, sources=(node,), role=role))
 
-    def result(self, node: HistoryNode, text: str, prompts: PromptCatalog, *, eligible: bool) -> tuple[str, HistoryNode]:
-        if node in self.surface.pruned:
-            activated = self.surface.pruned[node]
+    def result(self, node: HistoryNode, text: str) -> tuple[str, HistoryNode]:
+        if activated := self.surface.pruned.get(node):
             return activated.shortened_text, activated.replacement
-        if not eligible or (node.turn_id, node.step_no) not in self.prune_eligible:
-            return text, node
-        shortened = prune_history_tool_result(text, prompts=prompts)
-        if len(shortened) >= len(text):
-            return text, node
-        replacement = node.model_copy(update={"created_revision": self.revision})
-        self.prunes.append(HistoryPrune(target=node, replacement=replacement,
-            source_digest=history_digest_text(text), shortened_digest=history_digest_text(shortened), shortened_text=shortened))
-        return shortened, replacement
+        self.tool_results.append(VisibleToolResult(node, text))
+        return text, node
 
 
 def recorded_history_artifact_refs(sources: Sequence[InteractionTrace]) -> frozenset[ResourceRef]:
@@ -412,27 +400,20 @@ def project_model_history(
                     rejection = item.observation.tool_rejection
                     if rejection is not None and rejection.phase == "before_dispatch":
                         role = "tool_feedback"
-                    else:
-                        content, effective_result = rendering.result(result_node, content, prompts,
-                            eligible=item.observation.status in {"succeeded", "failed", "cancelled"})
                     materials = (render_interaction_input(artifacts[ref], prompts=prompts)
                                  for ref in published.get(call_id, ()) if ref in artifacts)
                     content = "\n\n".join((content, *materials))
                 elif isinstance(item.observation, DecisionFeedback):
                     role = "tool_feedback"
-                results.append(ModelToolResult(call_id=call_id, content=content))
                 consumed.add(selected)
             elif call_id in dispositions:
                 disposition = dispositions[call_id]
                 snapshot = todo_snapshots.get(disposition.todo_ref) if disposition.todo_ref is not None else None
                 content = render_control_disposition(disposition, prompts=prompts, trace=trace, todo=snapshot)
-                shows_current_todo = (todo is not None and snapshot is not None and snapshot.ref == todo.ref
-                                      and result_node not in rendering.surface.pruned)
-                if not shows_current_todo:
-                    content, effective_result = rendering.result(result_node, content, prompts,
-                        eligible=disposition.status == "accepted")
-                results.append(ModelToolResult(call_id=call_id, content=content))
-                current_todo_visible |= shows_current_todo
+                current_todo_visible |= (
+                    todo is not None and snapshot is not None and snapshot.ref == todo.ref
+                    and result_node not in rendering.surface.pruned
+                )
             elif any(item.action_id == call_id for item in trace.accepted_tool_requests):
                 raise ConversationOperationConflict("原生工具调用仍缺少已接受执行的恢复结果")
             elif record.blocked_by is not None and (
@@ -441,12 +422,14 @@ def project_model_history(
                 feedback = keyed[rejected].observation
                 if not isinstance(feedback, DecisionFeedback):
                     raise ConversationOperationConflict("原生调用的拒绝记录类型不正确")
-                results.append(ModelToolResult(call_id=call_id,
-                    content=_paired_rejection_content(feedback, record.assistant, call_id, prompts)))
+                content = _paired_rejection_content(feedback, record.assistant, call_id, prompts)
                 consumed.add(rejected)
                 role = "tool_feedback"
             else:
                 raise ConversationOperationConflict("原生工具调用缺少真实结果或拒绝，不能续接")
+            if role == "tool_result":
+                content, effective_result = rendering.result(result_node, content)
+            results.append(ModelToolResult(call_id=call_id, content=content))
             rendered_results.append((effective_result, role))
         for protocol_index, exchange in enumerate(record.protocol_exchanges, offset + len(exchanges)):
             rendering.bind(protocol_index, assistant_node, "assistant")

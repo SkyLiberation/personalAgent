@@ -13,6 +13,8 @@ from personal_agent.kernel.contracts.tool import ConversationToolGroup, ToolDefi
 
 
 class ToolDefinitionSource(Protocol):
+    """Published tools are immutable. Replace objects on any contract or lease change."""
+
     @property
     def reserved_names(self) -> frozenset[str]: ...
 

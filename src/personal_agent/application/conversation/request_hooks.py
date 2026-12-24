@@ -14,9 +14,8 @@ from personal_agent.capabilities.contracts.model import (
 from personal_agent.kernel.contracts.resource import ResourceRef
 from personal_agent.kernel.contracts.scope import TurnId
 
-from personal_agent.plugins.core.session.surface import SurfacePreview
-
-from .history_models import HistoryPrune, InvocationHistoryBinding
+from .history_models import HistoryActivation, InvocationHistoryBinding
+from .history_tool_pruning import VisibleToolResult
 from .model_history import SummaryProjector
 from .models import CommittedUsage, InteractionTrace, TurnContextComposition
 
@@ -31,7 +30,7 @@ class LoopDecisionProjection:
     composition: TurnContextComposition
     sources: tuple[InteractionTrace, ...]
     history: InvocationHistoryBinding
-    candidate_prunes: tuple[HistoryPrune, ...]
+    tool_results: tuple[VisibleToolResult, ...]
 
     def with_capacity(self, capacity: ModelCapacityCheck | None, *,
                       history_input_pressure_tokens: int | None = None) -> "LoopDecisionProjection":
@@ -41,7 +40,7 @@ class LoopDecisionProjection:
 
 
 class LoopDecisionBuilder(Protocol):
-    def __call__(self, *, preview: SurfacePreview = SurfacePreview(),
+    def __call__(self, *, preview: HistoryActivation | None = None,
                  refresh_inputs: bool = False) -> LoopDecisionProjection: ...
 
 

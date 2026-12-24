@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 from personal_agent.kernel.contracts.scope import ExecutionScope
 
-from .budget import deadline_elapsed
+from .execution_time import deadline_elapsed
 from personal_agent.plugins.core.session_data.deferred_journal import DeferredTurnTransaction
 from .errors import ConversationOperationConflict, ConversationOperationNotFound
 from .models import ActionObservation, ConversationAnswerSegment, FinalMessage, InteractionTrace

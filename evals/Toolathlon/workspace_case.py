@@ -18,7 +18,7 @@ from uuid import uuid4
 from evals.Toolathlon import runner
 from evals.Toolathlon.confirmation_probe import MAPPINGS, MOVE, SERVER_ID, snapshot
 from evals.Toolathlon.workspace_inputs import upload_local_workspace_attachments
-from evals.conversation_http import EvalTurnRequest, UNVERIFIED_FLOW, await_interaction_result, effective_structured_model, interaction_path, resume_turn, submit_turn, turn_path
+from evals.conversation_http import EvalSession, EvalTurnRequest, UNVERIFIED_FLOW, await_interaction_result, effective_structured_model, interaction_path, resume_turn, submit_turn, turn_path
 from personal_agent.adapters.web.auth import WEB_OWNER_PRINCIPAL
 from personal_agent.application.workspace.sandbox import WorkspaceBinding, WorkspaceDirectoryBinding
 from personal_agent.infra.workspace.deployment import WorkspaceDeployment
@@ -123,7 +123,7 @@ def _exercise(args, base, server_id, workspace, question, key, other_key, report
 
     refs = upload_local_workspace_attachments(base, workspace, args.output, api_key=key)
     request = EvalTurnRequest(
-        session_id=session_id, text=question, create_session=True,
+        session_id=session_id, text=question,
         input_artifact_refs=refs, client_request_id="initial-workspace-request", plan_mode=args.review_plan,
     )
     report["turn"] = turn_result(request)
@@ -156,7 +156,7 @@ def _exercise(args, base, server_id, workspace, question, key, other_key, report
     route = interaction_path(session_id, turn_id, confirmation["request_id"], approval=True)
     choice = "reject" if args.scenario == "reject" else "approve"
     decision = {"command_digest": confirmation["command_digest"], "decision": choice}
-    response = resume_turn(base, turn_id, timeout=210, api_key=key)
+    response = resume_turn(base, session_id, turn_id, timeout=210, api_key=key)
     report["pending_replay"] = response.status_code, response.json()
     report["pending_duplicate"] = turn_result(request)
     report["invalid_key"] = _send(base, route, decision, other_key)
@@ -240,7 +240,8 @@ def _exercise(args, base, server_id, workspace, question, key, other_key, report
 
 
 def run(args, report):
-    session_id = "toolathlon-" + uuid4().hex
+    opening = EvalSession()
+    session_id = opening.session_id
     report["session_id"] = session_id
     workspace = args.output / "workspace"
     evidence = args.output / FILESYSTEM_EVIDENCE
@@ -297,6 +298,7 @@ def run(args, report):
             if not runner.wait_for_product(base, process, 120):
                 raise RuntimeError("Product Web process exited before startup.")
             report["model"] = effective_structured_model(args.output)
+            opening.create(base, key)
             report["approval_passed"] = _exercise(
                 args, base, server_id, workspace, question, key, other_key, report, session_id=session_id,
             )

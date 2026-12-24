@@ -18,7 +18,7 @@ from personal_agent.kernel.prompt_registry import PromptCatalog
 from personal_agent.plugins.core.agent.identity import AgentStart, RunAgent
 from .answer_results import DirectAnswerResult
 from .approvals import ApprovalDecision, ApprovalDecisionReceipt
-from .budget import deadline_elapsed
+from .execution_time import deadline_elapsed
 from .contributions import ParentServices
 from personal_agent.plugins.core.session_data.deferred_journal import DeferredConversationJournal
 from .deferred_runtime import parent_task
@@ -136,13 +136,12 @@ class ConversationService:
         message: ConversationMessage | None = None,
         turn_id: str | None = None,
         client_request_id: str | None = None,
-        create_session: bool | None = False,
         input_artifact_refs: tuple[ResourceRef, ...] = (),
         on_registered: Callable[[str], None] | None = None,
     ) -> ConversationTurnView:
         return self._respond(
             session_id=session_id, principal=principal, source_platform=source_platform, message=message,
-            turn_id=turn_id, client_request_id=client_request_id, create_session=create_session,
+            turn_id=turn_id, client_request_id=client_request_id,
             input_source=(WebFollowupSource(client_request_id=client_request_id)
                           if source_platform == "web" and message is not None and client_request_id else None),
             input_artifact_refs=input_artifact_refs, on_registered=on_registered,
@@ -150,14 +149,14 @@ class ConversationService:
 
     def run_delegated_turn(
         self, source: DelegatedTurnSource, *, source_platform: str, task: str,
-        input_artifact_refs: tuple[ResourceRef, ...], deadline: datetime,
+        deadline: datetime,
     ) -> ConversationTurnView:
         """Start or resume the one turn belonging to a leased local activation."""
         return self._respond(
             session_id=source.child_session_id, principal=source.parent.principal, source_platform=source_platform,
-            input_source=source, client_request_id=source.activation_id, create_session=None,
+            input_source=source, client_request_id=source.activation_id,
             activation_deadline=deadline,
-            message=ConversationMessage(role="user", content=task), input_artifact_refs=input_artifact_refs,
+            message=ConversationMessage(role="user", content=task),
         )
 
     def continue_session_goal(self, principal: AuthenticatedPrincipal, session_id: SessionId, *,
@@ -184,8 +183,7 @@ class ConversationService:
                 return False
             self._respond(session_id=session_id, principal=principal, source_platform="web",
                 message=ConversationMessage(role="system", content=prepared.instruction),
-                goal_round=prepared.source, goal_job_origin=prepared.binding, input_artifact_refs=prepared.attachments,
-                create_session=tail is None)
+                goal_round=prepared.source, goal_job_origin=prepared.binding, input_artifact_refs=prepared.attachments)
             return True
 
     def advance_deferred(self, binding: ParentTaskBinding) -> ConversationTurnView | None:
@@ -268,7 +266,7 @@ class ConversationService:
     def _respond(
         self, *, session_id: SessionId, principal: AuthenticatedPrincipal, source_platform: str,
         message: ConversationMessage | None = None, turn_id: str | None = None,
-        client_request_id: str | None = None, create_session: bool | None = False,
+        client_request_id: str | None = None,
         input_artifact_refs: tuple[ResourceRef, ...] = (), on_registered: Callable[[str], None] | None = None,
         goal_round: GoalRoundSource | None = None,
         goal_job_origin: ParentTaskBinding | None = None,
@@ -283,14 +281,12 @@ class ConversationService:
             if message.role != "user" or not client_request_id or turn_id is not None:
                 raise ConversationInputError("提交新轮次需要一条用户消息和请求标识")
             delegated = isinstance(input_source, DelegatedTurnSource)
-            if create_session is None and source_platform != "feishu" and not delegated:
-                raise ConversationInputError("此入口需明确创建或续接会话")
             run_ref = submitted_turn_id(principal, session_id, client_request_id)
             prior = self._journal.get(run_ref)
             if prior is not None and not delegated:
                 return self._submitted_turn_view(
                     prior, session_id, message, principal, source_platform, input_artifact_refs,
-                    create_session, on_registered,
+                    on_registered,
                 )
         elif turn_id is not None:
             run_ref = turn_id
@@ -311,10 +307,10 @@ class ConversationService:
                 elif prior is not None:
                     return self._submitted_turn_view(
                         prior, session_id, message, principal, source_platform, input_artifact_refs,
-                        create_session, on_registered,
+                        on_registered,
                     )
                 else:
-                    messages = self._next_turn_messages(session, message, create_session, source_platform)
+                    messages = self._next_turn_messages(session, message, source_platform)
                 try:
                     turn = self._respond_locked(
                         session=session,
@@ -327,7 +323,6 @@ class ConversationService:
                         goal_job_origin=prior.goal_job_origin if prior is not None else goal_job_origin,
                         input_source=input_source,
                         activation_deadline=activation_deadline,
-                        requested_session_creation=create_session if message is not None and message.role == "user" else None,
                     )
                 except ConversationOperationConflict:
                     trace = self._journal.get(run_ref)
@@ -390,20 +385,15 @@ class ConversationService:
                 raise
             return self._submitted_turn_view(
                 prior, session_id, message, principal, source_platform, input_artifact_refs,
-                create_session, on_registered,
+                on_registered,
             )
 
     def _next_turn_messages(
-        self, session: Session, message: ConversationMessage, create_session: bool | None, source_platform: str,
+        self, session: Session, message: ConversationMessage, source_platform: str,
     ) -> list[ConversationMessage]:
         principal, session_id = session.principal, session.session_id
-        tail = session.predecessor(create=create_session)
+        tail = session.last_turn()
         if tail is None:
-            if create_session is False and (
-                source_platform != "web" or self._rounds.goals is None
-                or self._rounds.goals.get(principal, session_id).goal is None
-            ):
-                raise ConversationOperationNotFound("会话不存在")
             return [message]
         self._tools.require_binding(tail)
         if (message.role == "user" and source_platform == "web" and self._rounds.goals is not None
@@ -425,13 +415,12 @@ class ConversationService:
         principal: AuthenticatedPrincipal,
         source_platform: str,
         input_artifact_refs: tuple[ResourceRef, ...],
-        create_session: bool | None,
         on_registered: Callable[[str], None] | None,
     ) -> ConversationTurnView:
         self._validate_turn_input(
             prior, session_id, list(prior.messages), principal, source_platform, input_artifact_refs,
         )
-        if prior.messages[-1] != message or create_session != prior.requested_session_creation:
+        if prior.messages[-1] != message:
             raise ConversationOperationConflict("请求标识已绑定不同的用户输入")
         if on_registered is not None:
             on_registered(prior.turn_id)
@@ -496,7 +485,6 @@ class ConversationService:
         on_registered: Callable[[str], None] | None = None,
         goal_round: GoalRoundSource | None = None,
         goal_job_origin: ParentTaskBinding | None = None,
-        requested_session_creation: bool | None = None,
         input_source: TurnInputSource | None = None,
         activation_deadline: datetime | None = None,
     ) -> ConversationTurnView:
@@ -544,7 +532,6 @@ class ConversationService:
                 goal_round=goal_round,
                 goal_job_origin=goal_job_origin,
                 direct_goal_command=direct_goal_command,
-                requested_session_creation=requested_session_creation,
                 input_source=input_source,
                 inherited_read_only=inherited_read_only,
                 answer_protocol_version=AnswerProtocolVersion.MARKDOWN_STATUS,

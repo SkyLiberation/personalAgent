@@ -19,6 +19,7 @@ from pydantic import (
     model_validator,
 )
 
+from personal_agent.application.workspace.sandbox import SCRATCH_ROOT
 from personal_agent.application.workspace.sandbox import (
     EffectiveSandboxPolicy,
     TaskWorkspaceAccess,
@@ -42,9 +43,6 @@ PROGRAM_MAX_BYTES = 128 * 1024
 BASH_STREAM_PREVIEW_BYTES = 64_000
 BASH_JOB_LIST_DEFAULT_LIMIT = 20
 BASH_JOB_LIST_MAX_LIMIT = 50
-BASH_DEFAULT_INPUTS_DIR = "/workspace"
-BASH_SHARED_INPUTS_DIR = "/workspace/inputs"
-BASH_TEMP_DIR = "/tmp"
 Digest = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
 Identifier = Annotated[str, Field(min_length=1)]
 Seconds = Annotated[float, Field(ge=0, allow_inf_nan=False)]
@@ -160,9 +158,6 @@ class BashWorkspaceFile(BashModel):
     resource_ref: ResourceRef
 
 
-BashInputScope = Literal["history", "task", "attachments"]
-
-
 class BashExecutionLimits(BashModel):
     timeout_seconds: PositiveSeconds = 60
     stdout_bytes: Annotated[int, Field(strict=True, gt=0, le=16 * 1024 * 1024)] = (
@@ -191,11 +186,10 @@ class BashExecutionProfile(BashModel):
 
 
 class BashExecutionSettings(BashModel):
-    """Process resources and budgets for a named workspace binding."""
+    """Process limits and permissions for a named workspace binding."""
 
     binding_id: Identifier
     turn_timeout_seconds: PositiveSeconds = 3600
-    max_total_tokens: PositiveInteger
     max_execution_seconds: PositiveSeconds
     limits: BashExecutionLimits = Field(default_factory=BashExecutionLimits)
     persistent_bash: bool = False
@@ -248,7 +242,7 @@ class BashExecutionAuthorization(BashExecutionSettings):
         payload = self.model_dump(mode="json", exclude_none=True)
         if self.retain_task_workspace:
             # A retained workspace must match the directory bound by its permit.
-            payload["task_workspace_root"] = BASH_TEMP_DIR
+            payload["task_workspace_root"] = SCRATCH_ROOT
         return canonical_digest(payload)
 
     def execution_profile(self) -> BashExecutionProfile:

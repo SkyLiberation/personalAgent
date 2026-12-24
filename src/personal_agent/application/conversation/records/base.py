@@ -69,6 +69,11 @@ class Admission(BaseModel, ABC):
         return False
 
     @property
+    def shared_files(self) -> tuple[ResourceRef, ...]:
+        """Only explicitly shareable files may cross a local delegation edge."""
+        return ()
+
+    @property
     def published(self) -> tuple[ResourceRef, ...] | None:
         return None
 

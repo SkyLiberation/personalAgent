@@ -18,7 +18,7 @@ import httpx
 from evals.Toolathlon import runner
 from evals.Toolathlon.confirmation_probe import SERVER_ID as FILESYSTEM_SERVER_ID, mapping, snapshot
 from evals.Toolathlon.workspace_inputs import upload_local_workspace_attachments
-from evals.conversation_http import EvalTurnRequest, UNVERIFIED_FLOW, effective_structured_model, submit_turn
+from evals.conversation_http import EvalSession, EvalTurnRequest, UNVERIFIED_FLOW, effective_structured_model, submit_turn
 from personal_agent.adapters.web.auth import WEB_OWNER_PRINCIPAL
 from personal_agent.application.conversation.session_inbox import submitted_turn_id
 from personal_agent.kernel.mcp_names import mcp_tool_name
@@ -151,7 +151,8 @@ print(json.dumps({"passed": bool(passed), "detail": detail}))
     return json.loads(result.splitlines()[-1])
 
 def _run(args, report: dict) -> bool:
-    session_id = "toolathlon-" + uuid4().hex
+    opening = EvalSession()
+    session_id = opening.session_id
     client_request_id = uuid4().hex
     turn_id = submitted_turn_id(WEB_OWNER_PRINCIPAL, session_id, client_request_id)
     report["session_id"] = session_id
@@ -216,9 +217,10 @@ def _run(args, report: dict) -> bool:
             )
             if report["preflight_passed"]:
                 refs = upload_local_workspace_attachments(base, workspace, args.output, api_key=api_key)
+                opening.create(base, api_key)
                 body = EvalTurnRequest(
                     session_id=session_id, text=question,
-                    client_request_id=client_request_id, create_session=True, input_artifact_refs=refs,
+                    client_request_id=client_request_id, input_artifact_refs=refs,
                 )
                 response = submit_turn(base, body, timeout=600, api_key=api_key)
                 if response.is_success:

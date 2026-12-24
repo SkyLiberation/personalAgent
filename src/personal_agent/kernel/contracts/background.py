@@ -1,5 +1,6 @@
 """Identity and immutable delivery contract for deferred Conversation work."""
 
+from dataclasses import dataclass
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -17,6 +18,16 @@ class ParentTaskBinding(_Record):
     principal: AuthenticatedPrincipal
     session_id: SessionId
     turn_id: TurnId
+
+
+@dataclass(frozen=True, slots=True)
+class LocalMember:
+    root: ParentTaskBinding
+    session_id: SessionId
+
+    @property
+    def is_lead(self) -> bool:
+        return self.session_id == self.root.session_id
 
 
 class DeferredWorkRef(_Record):

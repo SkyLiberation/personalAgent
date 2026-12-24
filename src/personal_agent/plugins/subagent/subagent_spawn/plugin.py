@@ -102,7 +102,7 @@ def spawn_provider(
             return unstarted_result(closed=attempt.closed)
         return local.cancel(activation, "cancelled" if attempt.closed else "timed_out")
 
-    return SubagentProvider("spawn", Capabilities(continuable=True, resources=True, roles=True), offers, advance)
+    return SubagentProvider("spawn", Capabilities(continuable=True, output_paths=True, roles=True), offers, advance)
 
 
 PLUGIN = Plugin(host_services=(spawn_provider,))

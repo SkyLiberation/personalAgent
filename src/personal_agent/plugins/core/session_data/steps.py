@@ -98,7 +98,7 @@ class ModelSteps:
     def update_session_model(self, principal: AuthenticatedPrincipal, session_id: SessionId,
                              request: SessionModelUpdate, check: Callable[[], None]) -> bool:
         scope = scope_key(principal, session_id)
-        with self._store.transaction(write=True) as tx:
+        with self._store.transaction(write=True, scope=scope) as tx:
             tx.require_session(principal, session_id)
             current = tx.model(scope)
             if request.expected_revision != current.revision:
@@ -147,7 +147,7 @@ class PlanSelections:
         if session_id.startswith("child_"):
             raise ConversationOperationNotFound("会话不存在")
         scope = scope_key(principal, session_id)
-        with self._store.transaction(write=True) as tx:
+        with self._store.transaction(write=True, scope=scope) as tx:
             if (replayed := tx.replay_plan(scope, command)) is not None:
                 return replayed
             tail = tx.tail(principal, session_id)

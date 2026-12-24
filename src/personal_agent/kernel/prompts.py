@@ -17,6 +17,7 @@ from personal_agent.kernel.prompt_templates.bash_execution import (
 )
 from personal_agent.kernel.prompt_templates.web_search import PROMPTS as WEB_SEARCH_PROMPTS
 from personal_agent.kernel.prompt_templates.skills import PROMPTS as SKILL_PROMPTS
+from personal_agent.kernel.prompt_templates.ptc import PROMPTS as PTC_PROMPTS
 from personal_agent.kernel.prompt_templates.mcp_loading import PROMPTS as MCP_LOADING_PROMPTS
 from personal_agent.kernel.prompt_templates.supplemental import PROMPTS as SUPPLEMENTAL_PROMPTS
 from personal_agent.kernel.prompt_templates.reading_feedback import PROMPTS as READING_FEEDBACK_PROMPTS
@@ -33,7 +34,7 @@ _PROMPTS: dict[str, PromptSpec] = {}
 for _group in (ARTIFACT_PROMPTS, CONVERSATION_PROMPTS,
                RUNTIME_PROMPTS,
                RETRIEVAL_EXPERIMENT_PROMPTS, BASH_EXECUTION_PROMPTS,
-               WEB_SEARCH_PROMPTS, SKILL_PROMPTS, MCP_LOADING_PROMPTS, SUPPLEMENTAL_PROMPTS, READING_FEEDBACK_PROMPTS,
+               WEB_SEARCH_PROMPTS, SKILL_PROMPTS, PTC_PROMPTS, MCP_LOADING_PROMPTS, SUPPLEMENTAL_PROMPTS, READING_FEEDBACK_PROMPTS,
                OWNED_FEEDBACK_PROMPTS, RESULT_FEEDBACK_PROMPTS, SERVICE_FEEDBACK_PROMPTS,
                CONTEXT_FEEDBACK_PROMPTS, SESSION_GOAL_PROMPTS, TODO_PROMPTS, PLAN_MODE_PROMPTS):
     if set(_group) & set(_PROMPTS):

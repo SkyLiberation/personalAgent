@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 from personal_agent.kernel.contracts.scope import ExecutionScope
 
 from .approvals import ApprovalClosure, ApprovalDecisionReceipt, apply_approval_decision
-from .budget import deadline_elapsed
+from .execution_time import deadline_elapsed
 from personal_agent.plugins.core.session_data.deferred_journal import DeferredTurnTransaction
 from .errors import ConversationFailureDetail, ConversationOperationConflict, ConversationOperationNotFound
 from personal_agent.plugins.core.session_data.journal import TurnJournal

@@ -9,10 +9,11 @@ from .models import ActionObservation, ArtifactSourceInput, InteractionInput, In
 from .source_reading import OffloadedSource
 
 
-def input_resource_refs(inputs: Iterable[InteractionInput]) -> tuple[ResourceRef, ...]:
+def input_resource_refs(inputs: Iterable[InteractionInput], *, include_sources: bool = True) -> tuple[ResourceRef, ...]:
+    """Source records also index private files. Share only explicit inputs and result publications."""
     refs: list[ResourceRef] = []
     for item in inputs:
-        if isinstance(item, ArtifactSourceInput):
+        if isinstance(item, ArtifactSourceInput) and include_sources:
             refs.append(item.resource.resource_ref)
         elif isinstance(item, ActionObservation) and item.deferred_notice is not None:
             refs.extend(item.deferred_notice.resources)

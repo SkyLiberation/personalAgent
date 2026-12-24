@@ -611,7 +611,7 @@ def read_task_outcome_evidence(archive: Path, grader: Path, *, legacy_history: b
     return TaskOutcomeEvidence(
         case_id=facts.run.case, principal=facts.task.principal, session_id=facts.task.session_id,
         origin_turn_id=facts.task.turn_id,
-        task_endpoint=f"/api/conversation/sessions/{quote(facts.task.session_id, safe='')}/tasks/"
+        task_endpoint=f"/api/sessions/{quote(facts.task.session_id, safe='')}/tasks/"
                       f"{quote(facts.task.turn_id, safe='')}",
         archive=archive, grader=grader, grader_sha256=_sha(grader), observation=facts.observation,
         archived_product_pass=grade.product_pass if grade is not None else None,

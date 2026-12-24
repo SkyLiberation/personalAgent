@@ -7,7 +7,7 @@ from typing import Protocol, Self, runtime_checkable
 
 from personal_agent.kernel.contracts.background import ParentTaskBinding
 
-from .deferred_results import DeferredBudgetLimits, DeferredReservation, DeferredTurnState, DeferredUsage
+from .deferred_results import DeferredBudgetLimits, DeferredReservation, DeferredTurnState
 from .models import ActionObservation, CommittedUsage, DecisionFeedback, InteractionTrace, ToolCallProposal
 from personal_agent.plugins.core.agent_loop.turn_policy import StopTurn
 
@@ -57,9 +57,9 @@ class ResourcePolicy(Protocol):
 
     def may_resume(self, trace: InteractionTrace) -> bool: ...
 
-    def shared_limits(self, trace: InteractionTrace) -> DeferredBudgetLimits: ...
+    def deferred_limits(self, trace: InteractionTrace) -> DeferredBudgetLimits: ...
 
-    def admits_reservation(self, usage: DeferredUsage, state: DeferredTurnState, limits: DeferredBudgetLimits,
+    def admits_reservation(self, state: DeferredTurnState, limits: DeferredBudgetLimits,
                            candidate: DeferredReservation) -> bool: ...
 
     def result_allowance(self, origin: InteractionTrace) -> ResultAllowance | None: ...

@@ -7,4 +7,4 @@
 | 把任务委派给成员，再汇总产物 | 启用本地子会话时，父会话授权输入和额度，子会话通过自己的对话循环执行。运行时将结果关联到原任务，父会话领取后继续 | 子任务回执说明实际执行情况，整体交付按父任务要求检查。[延迟结果交付](../adr/0064-continuable-agents-and-background-results.md) |
 | 结束本轮后继续推进会话目标 | 开启 Goal 的顶层 Web 会话中，宿主检查 Goal 状态及待处理工作，符合续轮条件时启动下一 Turn | 用户可以查询或更新该会话的目标，旧轮次受目标修订与暂停状态约束。[会话 Goal](../adr/0066-session-goal.md) |
 
-跟踪 Web 请求从[会话路由](../../src/personal_agent/adapters/web/routes/conversation.py)进入。运行时在[组合根](../../src/personal_agent/orchestration/runtime.py)选择具体服务，答复和执行反馈由[会话主循环](../../src/personal_agent/application/conversation/service.py)提交。真实题目如何经过这条路径，见[项目故事](01-project-story.md)。
+跟踪 Web 请求从[会话路由](../../src/personal_agent/adapters/web/routes/session_inputs.py)进入。运行时在[组合根](../../src/personal_agent/orchestration/runtime.py)选择具体服务，答复和执行反馈由[会话主循环](../../src/personal_agent/application/conversation/service.py)提交。真实题目如何经过这条路径，见[项目故事](01-project-story.md)。

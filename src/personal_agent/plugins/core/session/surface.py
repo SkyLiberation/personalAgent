@@ -6,7 +6,7 @@ from hashlib import sha256
 from typing import Literal
 
 from personal_agent.application.conversation.history_models import (
-    HistoryActivation, HistoryCompactionCheckpoint, HistoryNode, HistoryPrune, HistorySummaryLayout, HistoryTurnPosition,
+    HistoryCompactionCheckpoint, HistoryNode, HistoryPrune, HistorySummaryLayout, HistoryTurnPosition,
 )
 from personal_agent.application.conversation.models import ConversationMessage
 from personal_agent.kernel.contracts.scope import TurnId
@@ -26,14 +26,6 @@ class ConversationSlot:
     message: ConversationMessage
     source: HistoryNode
     index: int | None = None
-
-
-@dataclass(frozen=True, slots=True, kw_only=True)
-class SurfacePreview:
-    """One capacity measurement, never an instruction to persist an edit."""
-
-    candidate: HistoryActivation | None = None
-    prune_eligible: frozenset[tuple[str, int]] = frozenset()
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

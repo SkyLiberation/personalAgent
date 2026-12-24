@@ -6,9 +6,8 @@ from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import BaseTool, tool
 from pydantic import TypeAdapter
 
+from personal_agent.application.workspace.sandbox import SHARED_INPUTS_ROOT, SCRATCH_ROOT
 from personal_agent.application.bash_execution.models import (
-    BASH_SHARED_INPUTS_DIR,
-    BASH_TEMP_DIR,
     BashArgs,
     BashBackgroundShellArgs,
     BashJobAccepted,
@@ -70,12 +69,12 @@ def build_bash_tool(
     workspace = service.profile.workspace
     if workspace is not None:
         tool_description = prompts.render(
-            "bash_execution.shared_workspace", workspace_root=workspace.root, inputs_root=BASH_SHARED_INPUTS_DIR,
+            "bash_execution.shared_workspace", workspace_root=workspace.root, inputs_root=SHARED_INPUTS_ROOT,
         )
     elif service.profile.persistent_bash:
-        tool_description = prompts.render("bash_execution.persistent_bash", temp_dir=BASH_TEMP_DIR)
+        tool_description = prompts.render("bash_execution.persistent_bash", temp_dir=SCRATCH_ROOT)
     elif service.profile.task_workspace:
-        tool_description = prompts.render("bash_execution.task_workspace", temp_dir=BASH_TEMP_DIR)
+        tool_description = prompts.render("bash_execution.task_workspace", temp_dir=SCRATCH_ROOT)
     else:
         tool_description = prompts.get("bash_execution.description").template
     if jobs is not None:

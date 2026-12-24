@@ -31,6 +31,12 @@ class AcceptedBashToolRequest(ProcessAdmission):
         return self.sandbox_policy
 
     @property
+    def shared_files(self) -> tuple[ResourceRef, ...]:
+        if self.receipt is None:
+            return ()
+        return tuple(ref for ref in (self.receipt.stdout_ref, self.receipt.stderr_ref) if ref is not None)
+
+    @property
     def published(self) -> tuple[ResourceRef, ...] | None:
         if (receipt := self.receipt) is None:
             return None

@@ -10,7 +10,7 @@ from personal_agent.application.retrieval_experiment.models import (
 from personal_agent.kernel.contracts.scope import ExecutionScope
 
 from .artifact_sources import trace_resource_refs
-from .budget import execution_budget
+from .execution_time import execution_budget
 from .errors import ConversationOperationConflict
 from .models import InteractionTrace
 from .ports import ConversationRevisionStore

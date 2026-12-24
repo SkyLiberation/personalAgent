@@ -4,7 +4,7 @@
 
 ## 问题和取舍
 
-改前为 1701b38d 加[工作树快照](../../.tmp/projection-1218/before/personal_agent/)。在 src/personal_agent 下用 `rg -n 'isinstance\(item,|affects_lifecycle' infra/storage/sqlite_session_observation.py` 可见，增量帧从五类变更选择最新引用，生命周期按轮次和修订保留有事件的引用。两者都由 SQLite 适配器决定。额外的宿主插件要按多个提交派生状态，现有读取器只发布轮次事件，无法通过该入口获得输入排队等提交。[双仓追问库](../../.tmp/session-1218/recall/product-data/conversation_journal/)有 68 个会话提交，其中含 8 条输入变化。无已知丢失数据的产品故障。
+改前为 1701b38d 加[工作树快照](../../.tmp/projection-1218/before/personal_agent/)。在改前快照的 personal_agent 目录下用 `rg -n 'isinstance\(item,|affects_lifecycle' infra/storage/sqlite_session_observation.py` 可见，增量帧从五类变更选择最新引用，生命周期按轮次和修订保留有事件的引用。两者都由 SQLite 适配器决定。额外的宿主插件要按多个提交派生状态，现有读取器只发布轮次事件，无法通过该入口获得输入排队等提交。[双仓追问库](../../.tmp/session-1218/recall/product-data/conversation_journal/)有 68 个会话提交，其中含 8 条输入变化。无已知丢失数据的产品故障。
 
 在存储中继续增加分支会把新的派生规则绑到 SQL。仅靠单轮 TurnProjection 无法保留跨轮状态，它仍供评测使用。选用同一份已提交 SessionCommit，按注册的纯函数派生不同结果。保留全量 Web 快照的索引查询，避免每次重连重放全部历史。保留同一读事务中对精确修订和回执的物化，不将写入、审批、授权或模型选择改成依赖投影。
 

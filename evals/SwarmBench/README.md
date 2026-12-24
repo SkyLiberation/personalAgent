@@ -160,7 +160,7 @@ personalAgent 当时的单边验证选用 `bd_preview_015`、`bd_preview_001` �
 | `bd_preview_015` | 2 / 1 | 0 | 1,200 秒截止时仍在等待 | 0 / 6 | 0 |
 | `bd_preview_001` | 3 / 3 | 0 | 804.218 秒，返回共享执行额度已耗尽 | 0 / 15 | 0 |
 
-归档位于 `.tmp/swarmbench-20261206/personal-015-b/` 和 `.tmp/swarmbench-20261206/personal-001/`。`activation-observations.jsonl` 记录已受理激活的租约变化和实际落库轮次，两题均只有父轮次。子执行器用 Web 来源直接启动本地轮次，SQLite 创建 Web 轮次时会领取该会话已受理的输入。子会话没有对应输入，执行器遇到 `ConversationWriterBusy` 时将激活留待重试。[本地子会话入口](../../src/personal_agent/plugins/subagent/local_child.py) · [Web 输入领取](../../src/personal_agent/infra/storage/sqlite_session_inbox.py)
+归档位于 `.tmp/swarmbench-20261206/personal-015-b/` 和 `.tmp/swarmbench-20261206/personal-001/`。`activation-observations.jsonl` 记录已受理激活的租约变化和实际落库轮次，两题均只有父轮次。子执行器用 Web 来源直接启动本地轮次，SQLite 创建 Web 轮次时会领取该会话已受理的输入。子会话没有对应输入，执行器遇到 `ConversationWriterBusy` 时将激活留待重试。[现行子会话入口](../../src/personal_agent/plugins/subagent/subagent_spawn/host.py) · [Web 输入领取](../../src/personal_agent/plugins/core/session_data/persisted/inbox.py)
 
 `001` 的采集器在产品已提交额度限制答复后继续轮询，收到 HTTP 429。本次按同一次产品终态轨迹及封存文件重算官方成绩，表中耗时取产品轨迹。现行入口在正式终态停止轮询。`015` 首次接线时在 Web 输入排队期间读取轮次遇到 404，该次仅作诊断；表中成绩来自修正读取时机后的新会话。独立 MCP 烟测成功下载并校验一个文件，记录位于 `.tmp/swarmbench-20261206/personal-mcp-smoke/probe.json`。
 

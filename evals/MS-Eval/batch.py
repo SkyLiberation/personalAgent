@@ -16,7 +16,7 @@ from evals.run_deepseek_harness import sha256
 from evals.Toolathlon.runner import docker
 from evals.longDS.run_longds_harness import write_record
 from .agents import (
-    DEFERRED, DSH_TIMEOUT_SECONDS, OUTPUT_TOKENS, PERSONAL_TIMEOUT_SECONDS, TREE_BUDGET,
+    DEFERRED, DSH_TIMEOUT_SECONDS, OUTPUT_TOKENS, PERSONAL_TIMEOUT_SECONDS, RUN_BUDGET,
     ModelSettings, deepseek, personal, personal_profile,
 )
 from .deepagents_adapter import DEEPAGENTS_TIMEOUT_SECONDS, PACKAGES, run_graph
@@ -182,7 +182,7 @@ def run(args, gym: Path, versions: dict) -> int:
     write_record(output / "plan.json", {**versions, "cohort": args.cohort, "code": archive.code_identity(), "tasks": tasks,
                  "agent": args.agent, "jobs": args.jobs, "output_tokens": OUTPUT_TOKENS if args.agent == "deepagents" else None,
                  "trials": 1, "preflight_only": args.preflight_only, **profile,
-                 "budget": TREE_BUDGET.model_dump() if limited else None, "timeout": timeout, "task_image": batch.task_image,
+                 "budget": RUN_BUDGET.model_dump() if limited else None, "timeout": timeout, "task_image": batch.task_image,
                  "agent_image": batch.agent_image, "model": model.model, "host": urlsplit(model.base_url).hostname})
     rows = schedule(batch, tasks, args.jobs)
     archive.seal(output)

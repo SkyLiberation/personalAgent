@@ -6,6 +6,7 @@ from personal_agent.application.conversation.deferred_results import parent_task
 from personal_agent.application.conversation.deferred_runtime import (
     DeferredConversation,
 )
+from personal_agent.application.conversation.file_tools import role_file_tools
 from personal_agent.application.conversation.models import (
     EffectiveToolCapability,
     InteractionTrace,
@@ -32,8 +33,8 @@ from personal_agent.plugins.core.tools.step import ToolStepHandler
 from personal_agent.plugins.subagent.subagent.contracts import ChildRole
 from personal_agent.plugins.subagent.subagent.runtime import SubagentRuntime
 
-from ..tool_subagent.bindings import deferred_tool_definition
-from ..tool_subagent.start import start_child
+from ..delegation.bindings import deferred_tool_definition
+from ..delegation.start import start_child
 from .declaration import ScopedStartRoleAgent, StartRoleAgent, project_assignment
 
 
@@ -53,7 +54,8 @@ def dynamic_role(
 
     def project(tool: EffectiveToolCapability, trace: InteractionTrace, platform: str) -> EffectiveToolCapability:
         parent = parent_task(trace)
-        candidates = {name: access.role_tools(parent, preset, platform) for name, preset in presets.items()}
+        candidates = {name: tuple(sorted(role_file_tools(access.role_tools(parent, preset, platform))))
+                      for name, preset in presets.items()}
         return project_assignment(tool, candidates, prompts)
 
     def start(args: StartRoleAgent, context: ToolGatewayContext) -> ToolArtifact:
@@ -61,10 +63,10 @@ def dynamic_role(
             raise PermissionError(prompts.render("conversation.role.invalid"))
         parent = deferred.parent_for(context.execution_scope)
         paths = args.output_paths if isinstance(args, ScopedStartRoleAgent) else ()
-        allowed = access.role_tools(parent, presets[args.profile], context.source_platform or "web", paths)
+        allowed = role_file_tools(access.role_tools(parent, presets[args.profile], context.source_platform or "web", paths))
         if not set(args.tools).issubset(allowed):
             raise PermissionError(prompts.render("conversation.role.invalid"))
-        role = ChildRole(persona=args.persona, tools=args.tools)
+        role = ChildRole(persona=args.persona, tools=tuple(tool for name in args.tools for tool in allowed[name]))
         return start_child(
             args, context, parent=parent, agents=agents, output_paths_for=workspace.normalize_paths, role=role
         )

@@ -102,7 +102,7 @@ DeepSeek Harness 的 `dsh web` 默认在运行 Harness 的机器监听 `127.0.0.
 
 ### 4.5 跨设备发现与恢复
 
-跨设备切片采用 DeepSeek 的服务端会话列表。个人实例通过 Conversation 查询已经提交的 Journal 记录，`GET /api/conversation/sessions` 返回当前主体的会话摘要与最近 Turn 标识。选择会话后，`GET /api/conversation/sessions/{session_id}/turns` 返回该会话已提交的用户可见历史，按 Turn 顺序展示。查询先按完整主体限定范围，其他主体及不存在的会话返回 `404`。该机制沿用现有会话与 Turn 归属，无需写入第二份会话记录。[DeepSeek 会话列表](https://github.com/deepseek-ai/deepseek-harness/blob/841f76d3c51966375ebed9b25512ebce4ac02079/packages/api/session-controller/src/index.ts#L248-L258) · [现有 Journal 查询](../../../src/personal_agent/infra/storage/sqlite_conversation_journal.py#L242)
+跨设备切片采用 DeepSeek 的服务端会话列表。个人实例通过 Conversation 查询已经提交的 Journal 记录，`GET /api/conversation/sessions` 返回当前主体的会话摘要与最近 Turn 标识。选择会话后，`GET /api/conversation/sessions/{session_id}/turns` 返回该会话已提交的用户可见历史，按 Turn 顺序展示。查询先按完整主体限定范围，其他主体及不存在的会话返回 `404`。该机制沿用现有会话与 Turn 归属，无需写入第二份会话记录。[DeepSeek 会话列表](https://github.com/deepseek-ai/deepseek-harness/blob/841f76d3c51966375ebed9b25512ebce4ac02079/packages/api/session-controller/src/index.ts#L248-L258) · [现有 Journal 查询](../../../src/personal_agent/plugins/core/session_data/persisted/reader.py)
 
 新浏览器登录后从该列表选择会话，之后用已有 Turn 查询和 SSE 提交、续接任务。DeepSeek 的 `follow` 将历史快照和后续增量编排到同一条流。首版使用现有 SSE 及已提交历史查询，跨设备验收覆盖会话发现、查看和继续对话，实时同步等需求另取证据。[DeepSeek 历史与增量](https://github.com/deepseek-ai/deepseek-harness/blob/841f76d3c51966375ebed9b25512ebce4ac02079/packages/api/session-controller/src/web/controller.ts#L26-L76)
 

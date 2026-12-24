@@ -28,8 +28,8 @@ from evals.Toolathlon.runner import container, postgres_url, product_environment
 from personal_agent.kernel.config_models import DeferredWorkConfig, ModelCapacityConfig
 from personal_agent.adapters.web.routes.conversation import ObservedTurnResponse
 from personal_agent.application.conversation.session_inbox import submitted_turn_id
-from personal_agent.infra.storage.sqlite_session_reader import (
-    SqliteSessionReader,
+from personal_agent.plugins.session.session_persistence_jsonl.infra.reader import (
+    JsonlSessionReader,
 )
 from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal
 from .evidence import child_activations
@@ -40,7 +40,8 @@ TIMEOUT = 1200
 
 
 @contextmanager
-def personal(out, root, port, token, args):
+def personal(out, opening, port, token, args):
+    root = opening.session_id
     with container(
         "pgvector/pgvector:pg17",
         "-p",
@@ -101,7 +102,8 @@ def personal(out, root, port, token, args):
             if not wait_for_product(base, process, 60):
                 raise RuntimeError("Conversation Web failed to start")
             owner = env["PERSONAL_AGENT_WEB_OWNER_KEY"]
-            endpoint = f"/api/conversation/sessions/{root}/turns"
+            opening.create(base, owner)
+            endpoint = f"/api/sessions/{root}/turns"
 
             def submit(prompt, number, directory):
                 previous = (
@@ -113,7 +115,6 @@ def personal(out, root, port, token, args):
                     session_id=root,
                     text=prompt,
                     client_request_id=uuid4().hex,
-                    create_session=number == 1,
                 )
                 receipt = (
                     submit_input(base, root, body, api_key=owner, timeout=30)
@@ -149,7 +150,7 @@ def personal(out, root, port, token, args):
                     trace = request(base, turn_path(turn["turn_id"]), api_key=owner)
                     write_record(directory / (turn["turn_id"] + ".trace.json"), trace)
                     children.update(child_activations(trace))
-                journal = SqliteSessionReader(
+                journal = JsonlSessionReader(
                     out / "product-data/conversation_journal"
                 )
                 principal = AuthenticatedPrincipal.model_validate(trace["principal"])

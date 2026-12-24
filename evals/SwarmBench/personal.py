@@ -10,7 +10,7 @@ from urllib.error import HTTPError
 from uuid import uuid4
 
 from evals.conversation_http import (
-    EvalTurnRequest,
+    EvalSession, EvalTurnRequest,
     request,
     submit_input,
     turn_path,
@@ -71,7 +71,7 @@ def environment(out, database, connector, model_env):
 
 
 def outcome_work(base, owner, session, origin):
-    path = f"/api/conversation/sessions/{session}/tasks/{origin}?limit=100"
+    path = f"/api/sessions/{session}/tasks/{origin}?limit=100"
     page = request(base, path, api_key=owner, timeout=30)
     items = list(page["items"])
     while page["next"]:
@@ -90,7 +90,6 @@ def run_conversation(base, owner, prompt, out, session, *, timeout=TIMEOUT, on_d
         session_id=session,
         text=prompt,
         client_request_id=uuid4().hex,
-        create_session=True,
     )
     write_record(out / "request.json", body.model_dump(mode="json"))
     response = submit_input(base, session, body, api_key=owner, timeout=15)
@@ -102,7 +101,7 @@ def run_conversation(base, owner, prompt, out, session, *, timeout=TIMEOUT, on_d
         try:
             turns = request(
                 base,
-                f"/api/conversation/sessions/{session}/turns",
+                f"/api/sessions/{session}/turns",
                 api_key=owner,
                 timeout=30,
             )
@@ -145,7 +144,7 @@ def run_conversation(base, owner, prompt, out, session, *, timeout=TIMEOUT, on_d
         }
     # Collect all root turns, including a still-running turn at the deadline.
     for turn in request(
-        base, f"/api/conversation/sessions/{session}/turns", api_key=owner, timeout=30
+        base, f"/api/sessions/{session}/turns", api_key=owner, timeout=30
     ):
         trace = request(base, turn_path(turn["turn_id"]), api_key=owner, timeout=30)
         write_record(out / f"{turn['turn_id']}.trace.json", trace)
@@ -163,7 +162,8 @@ def run_conversation(base, owner, prompt, out, session, *, timeout=TIMEOUT, on_d
 def run(args):
     args.out.mkdir(parents=True, exist_ok=False)
     out = args.out.resolve()
-    session = "swarm-" + uuid4().hex
+    opening = EvalSession()
+    session = opening.session_id
     token = secrets.token_urlsafe(32)
     with (
         episode(args.source.resolve(), args.instance, out, bridge_token=token) as (
@@ -235,6 +235,7 @@ def run(args):
                         )
                     started = monotonic()
                     try:
+                        opening.create(base, owner)
                         result = run_conversation(base, owner, prompt, out, session)
                     except Exception as exc:
                         write_record(

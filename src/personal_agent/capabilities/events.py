@@ -28,7 +28,7 @@ class ModelGeneration:
 class FileAccess:
     scope: ExecutionScope
     call_id: str
-    operation: Literal["read", "edit"]
+    operation: Literal["read", "edit", "write"]
 
 
 @dataclass(frozen=True, slots=True)

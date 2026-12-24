@@ -28,10 +28,16 @@ def native_registry(prompts: PromptCatalog) -> ToolRegistry:
     return NativeToolRegistry(prompts)
 
 
+@dataclass(slots=True)
+class _Catalog:
+    source: ToolDefinitionSource
+    entries: tuple[RegisteredTool, ...] = ()
+
+
 @dataclass(frozen=True, slots=True)
 class _Mount:
     names: frozenset[str]
-    item: RegisteredTool | ToolDefinitionSource
+    item: RegisteredTool | _Catalog
     identity: str | None = None
 
 
@@ -72,8 +78,9 @@ class NativeToolRegistry:
         return self._install(_Mount(entry.names, entry))
 
     def register_source(self, source: ToolDefinitionSource) -> Dispose:
-        mount = _Mount(source.reserved_names | source.reserved_operations, source)
-        self._source_entries(source)
+        catalog = _Catalog(source)
+        mount = _Mount(source.reserved_names | source.reserved_operations, catalog)
+        self._source_entries(catalog)
         return self._install(mount)
 
     def restrict(self, *, allow: frozenset[str] | None = None, deny: frozenset[str] = frozenset()) -> Dispose:
@@ -131,8 +138,15 @@ class NativeToolRegistry:
             labels = ", ".join(sorted(collisions))
             raise ValueError(f"Tool binding names or identifiers already registered: {labels}")
 
-    def _source_entries(self, source: ToolDefinitionSource) -> tuple[RegisteredTool, ...]:
-        entries = tuple(self._entry(tool) for tool in source.list_tools())
+    def _source_entries(self, catalog: _Catalog) -> tuple[RegisteredTool, ...]:
+        source = catalog.source
+        published = source.list_tools()
+        previous = catalog.entries
+        if len(previous) == len(published) and all(
+            entry.adapter is tool for entry, tool in zip(previous, published)
+        ):
+            return previous
+        entries = tuple(self._entry(tool) for tool in published)
         reserved_names = source.reserved_names
         reserved_ids = reserved_names | source.reserved_operations
         names: set[str] = set()
@@ -144,6 +158,7 @@ class NativeToolRegistry:
                 raise ValueError(f"Tool {definition.name!r} publishes an unreserved operation identifier")
             self._check_name_collisions(entry.names, names)
             names.update(entry.names)
+        catalog.entries = entries
         return entries
 
     def allows(self, name: str) -> bool:

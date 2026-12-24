@@ -5,39 +5,21 @@ from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, ExitStack, contextmanager
 from functools import partial
 from threading import Lock
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from personal_agent.agents import AgentGateway
 from personal_agent.application.artifacts import ArtifactService
-from personal_agent.application.conversation.approvals import (
-    ApprovalDecision,
-    ApprovalDecisionReceipt,
-)
+from personal_agent.application.conversation import ConversationMessage, ConversationTurnView
+from personal_agent.kernel.contracts.resource import ResourceRef
 from personal_agent.application.conversation.errors import (
     ConversationInputError,
-    ConversationOperationNotFound,
 )
 from personal_agent.application.conversation.injected_context import ProducerId
-from personal_agent.application.conversation.models import (
-    ConversationSessionSummary,
-    ConversationTurnView,
-)
 from personal_agent.application.conversation.observation.diagnostics import (
     ConversationDiagnostics,
 )
 from personal_agent.application.conversation.observation.lifecycle_reader import (
     LifecycleReader,
-)
-from personal_agent.application.conversation.observation.session_observation import (
-    ObservedTurn,
-)
-from personal_agent.application.conversation.observation.task_outcome import (
-    TaskOutcomePage,
-)
-from personal_agent.application.conversation.plan_mode import (
-    PlanModeCommand,
-    PlanModeSelection,
-    PlanReviewVote,
 )
 from personal_agent.application.conversation.resource_policy import ResourcePolicy
 from personal_agent.application.conversation.session_events import SessionConsumer
@@ -45,13 +27,8 @@ from personal_agent.application.conversation.session_goal import (
     SessionGoalView,
     is_goal_command,
 )
-from personal_agent.application.conversation.session_inbox import SessionInput
-from personal_agent.application.conversation.workspace_file_tools import (
-    WorkspaceFileContribution,
-)
 from personal_agent.application.workspace.sandbox import (
     SandboxModeChange,
-    SandboxModeUnavailable,
     SandboxModeView,
 )
 from personal_agent.capabilities.contracts.model import ModelRuntime
@@ -61,9 +38,7 @@ from personal_agent.governance.tool_registry import ToolRegistry
 from personal_agent.infra.storage.postgres_tool_governance_store import (
     PostgresToolGovernanceStore,
 )
-from personal_agent.infra.workspace.directories import WorkspaceUnavailable
 from personal_agent.kernel.config import Settings
-from personal_agent.kernel.contracts.background import ParentTaskBinding
 from personal_agent.kernel.contracts.policy import (
     EntryPolicyDenied,
     EntrySource,
@@ -75,7 +50,6 @@ from personal_agent.kernel.contracts.scope import (
     AuthenticatedPrincipal,
     ExecutionScope,
     SessionId,
-    TurnId,
 )
 from personal_agent.kernel.langsmith_tracing import configure_langsmith_environment
 from personal_agent.kernel.observability import PolicyDecisionRecorder
@@ -86,7 +60,7 @@ from personal_agent.orchestration.capability_inventory import (
     build_runtime_capability_inventory,
 )
 from personal_agent.orchestration.session_host import SessionHost
-from personal_agent.orchestration.workspace_sandbox import WorkspaceSandbox
+from personal_agent.plugins.sandbox.sandbox_policy.host import SessionSandbox
 from personal_agent.plugins.core.agent.events import (
     AgentExtension,
 )
@@ -105,7 +79,9 @@ from personal_agent.plugins.core.tools.plugin import ToolHost
 from personal_agent.plugins.execution.bash import InstalledBash
 from personal_agent.plugins.mcp.client.source import MCPToolSource
 from personal_agent.plugins.llm.llm.session_model import SessionModels
-from .session_views import WebSessionViews
+from personal_agent.plugins.api.session_controller.controller import SessionController
+from personal_agent.plugins.core.session_data.identity import SessionIdentities
+from personal_agent.kernel.contracts.derivation import canonical_digest
 from personal_agent.plugins.session.session_projection.registry import (
     ProjectionRegistry,
 )
@@ -168,7 +144,7 @@ class AgentRuntime:
         self._policy_decisions = get(PolicyDecisionRecorder)
         self.artifact_service = get(ArtifactService)
         self._history = get(ReadonlySessionData)
-        self._workspace_sandbox = get(WorkspaceSandbox)
+        self._sandbox = get(SessionSandbox)
         self.llm = get(ModelRuntime)
         self.session_models = get(SessionModels)
         roles = get(AgentRoles)
@@ -178,8 +154,6 @@ class AgentRuntime:
         gateway = get(AgentGateway) if "delegation" in settings.root_plugins else None
         self.subagents = get(SubagentRuntime) if gateway is not None else None
         bash = get(InstalledBash)
-        self._bash_lifecycle = bash.lifecycle
-        self._workspace_files = get(WorkspaceFileContribution | None)
         scheduler = get(SubagentScheduler | None) if self.subagents is not None else None
         jobs = bash.background
         originals = get(ModelInvocationOriginals)
@@ -200,7 +174,8 @@ class AgentRuntime:
             gateway=gateway, profiles=self.subagents.profiles if self.subagents is not None else {},
         )
         self.session_projections = get(ProjectionRegistry)
-        self._views = get(WebSessionViews)
+        self._identities = get(SessionIdentities)
+        self.session_controller = get(SessionController) if host_web_sessions else None
         self._agent_history = get(AgentHistory)
         resources.enter_context(self.agent_loop.host(
             web_sessions=host_web_sessions, pump_agents=scheduler.pump if scheduler is not None else None,
@@ -280,59 +255,35 @@ class AgentRuntime:
             execution_mode="entry", permission_scope="agent:entry",
         ))
 
-    def converse(self, *, principal: AuthenticatedPrincipal, source_platform: EntrySource, **kwargs):
-        if kwargs.get("session_id", "").startswith("child_"):
-            raise PermissionError("Child sessions are only accessible through their direct parent")
+    def create_cli_session(self, principal: AuthenticatedPrincipal, request_id: str,
+                           named: SessionId | None = None) -> SessionId:
+        self.authorize_entry(principal, "cli")
+        return self._identities.create(principal, "cli", request_id, named=named).session_id
+
+    def converse(
+        self, *, principal: AuthenticatedPrincipal, source_platform: Literal["cli", "feishu"],
+        session_id: SessionId, message: ConversationMessage | None = None, turn_id: str | None = None,
+        client_request_id: str | None = None, input_artifact_refs: tuple[ResourceRef, ...] = (),
+        on_registered: Callable[[str], None] | None = None,
+    ) -> ConversationTurnView:
+        if source_platform not in ("cli", "feishu"):
+            raise ConversationInputError("Web 会话请使用会话控制器")
+        if session_id.startswith("child_"):
+            raise PermissionError("子会话只能由直接父会话访问")
         self.authorize_entry(principal, source_platform)
-        message = kwargs.get("message")
-        if message is not None and (source_platform == "web" or is_goal_command(message.content)):
-            raise ConversationInputError("请使用会话输入入口或 Web Goal 命令入口。")
-        preset = kwargs.pop("preset", None)
-        if source_platform == "web":
-            with self.agent_loop.inbox.resume(principal, kwargs["session_id"], preset) as conversation:
-                return conversation.respond(principal=principal, source_platform=source_platform, **kwargs)
-        conversation = self.agents.root(principal, kwargs["session_id"], preset)
-        return conversation.respond(principal=principal, source_platform=source_platform, **kwargs)
+        if message is not None and is_goal_command(message.content):
+            raise ConversationInputError("请使用 Web Goal 命令入口。")
+        if source_platform == "feishu" and message is not None:
+            self._identities.create(principal, "feishu", canonical_digest(session_id), named=session_id)
+        conversation = self.agents.root(principal, session_id)
+        return conversation.respond(
+            principal=principal, source_platform=source_platform, session_id=session_id,
+            message=message, turn_id=turn_id, client_request_id=client_request_id,
+            input_artifact_refs=input_artifact_refs, on_registered=on_registered,
+        )
 
     def bind_session_context_producer(self, producer: ProducerId):
         return self.agent_loop.inbox.bind_producer(producer)
-
-    def submit_session_input(self, principal: AuthenticatedPrincipal, session_id: SessionId, item: SessionInput):
-        return self.agent_loop.inbox.submit(principal, session_id, item)
-
-    def stop_web_turn(self, principal: AuthenticatedPrincipal, session_id: SessionId, turn_id: TurnId) -> ConversationTurnView:
-        return self.agent_loop.inbox.stop(principal, session_id, turn_id)
-
-    def set_plan_mode(self, principal: AuthenticatedPrincipal, session_id: SessionId,
-                      command: PlanModeCommand) -> PlanModeSelection:
-        return self.agent_loop.inbox.set_plan_mode(principal, session_id, command)
-
-    def session_inputs(self, principal: AuthenticatedPrincipal, session_id: SessionId, *, after: int, limit: int):
-        return self.agent_loop.inbox.inputs(principal, session_id, after=after, limit=limit)
-
-    def session_input(self, principal: AuthenticatedPrincipal, session_id: SessionId, request_id: str):
-        return self.agent_loop.inbox.receipt(principal, session_id, request_id)
-
-    def withdraw_session_input(self, principal: AuthenticatedPrincipal, session_id: SessionId, request_id: str):
-        return self.agent_loop.inbox.withdraw(principal, session_id, request_id)
-
-    def observe_session(self, principal: AuthenticatedPrincipal, session_id: SessionId, cursor: str | None):
-        self.authorize_entry(principal, "web", preflight=True)
-        return self._views.observation.frame(principal, session_id, cursor)
-
-    async def wait_session(self, principal: AuthenticatedPrincipal, session_id: SessionId):
-        self.authorize_entry(principal, "web", preflight=True)
-        idle = await self._views.observation.wait(principal, session_id)
-        self.authorize_entry(principal, "web", preflight=True)
-        return idle
-
-    def read_task_outcome(self, task: ParentTaskBinding, *, at: str | None, after: str | None,
-                          limit: int) -> TaskOutcomePage:
-        self.authorize_entry(task.principal, "web", preflight=True)
-        return self._views.outcomes.read(task, at=at, after=after, limit=limit)
-
-    def subscribe_session(self, principal: AuthenticatedPrincipal, session_id: SessionId, hint):
-        return self._views.observation.subscribe(principal, session_id, hint)
 
     def project_session(
         self, principal: AuthenticatedPrincipal, consumers: tuple[SessionConsumer, ...],
@@ -379,63 +330,17 @@ class AgentRuntime:
         if not decision.allowed:
             raise EntryPolicyDenied(decision.reason)
 
-    def list_conversation_sessions(
-        self, *, principal: AuthenticatedPrincipal,
-    ) -> tuple[ConversationSessionSummary, ...]:
-        self.authorize_entry(principal, "web", preflight=True)
-        return tuple(session for session in self._history.list_sessions(principal=principal)
-                     if not session.session_id.startswith("child_"))
-
-    def conversation_session_history(
-        self, session_id: SessionId, *, principal: AuthenticatedPrincipal,
-    ) -> tuple[ObservedTurn, ...]:
-        self.authorize_entry(principal, "web", preflight=True)
-        if session_id.startswith("child_"):
-            raise ConversationOperationNotFound("conversation session not found")
-        return self._views.observation.history(principal, session_id)
-
-    def answer_plan_review(self, *, principal: AuthenticatedPrincipal, session_id: SessionId,
-                           turn_id: TurnId, request_id: str, vote: PlanReviewVote):
-        return self.agent_loop.inbox.answer_plan_review(principal, session_id, turn_id, request_id, vote)
-
-    def answer_question(self, *, principal: AuthenticatedPrincipal, session_id: SessionId,
-                        turn_id: TurnId, request_id: str, answer: str):
-        return self.agent_loop.inbox.answer_question(principal, session_id, turn_id, request_id, answer)
-
-    def decide_approval(self, *, principal: AuthenticatedPrincipal, session_id: SessionId, turn_id: TurnId,
-                        request_id: str, command_digest: str, decision: ApprovalDecision) -> ApprovalDecisionReceipt:
-        return self.agent_loop.inbox.decide_approval(
-            principal, session_id, turn_id, request_id, command_digest, decision,
-        )
-
     def session_sandbox_mode(
         self, session_id: SessionId, *, principal: AuthenticatedPrincipal, change: SandboxModeChange | None = None,
     ) -> SandboxModeView:
         self.authorize_entry(principal, "web", preflight=change is None)
         self._history.require_session(principal, session_id)
-        policies = self._workspace_sandbox.policies
-        view = policies.view(principal, session_id)
-        if view is None or session_id.startswith("child_"):
-            raise ConversationOperationNotFound("该会话未绑定沙箱")
-        if change is None:
-            return view
-        return policies.change(principal, session_id, change,
-                               stop_idle_work=lambda: self._bash_lifecycle.retire_session(principal, session_id))
+        return self._sandbox.mode(principal, session_id, change)
 
     def close_task_workspace(self, session_id: SessionId, *, principal: AuthenticatedPrincipal) -> None:
         self.authorize_entry(principal, "web")
         self._history.require_session(principal, session_id)
-        sandbox = self._workspace_sandbox
-        binding = sandbox.policies.binding_for(principal, session_id)
-        task = sandbox.directories.task(binding) if binding is not None else None
-        if session_id.startswith("child_") or task is None or self._workspace_files is None:
-            raise ConversationOperationNotFound("该会话未绑定任务盘")
-        with sandbox.policies.exclusive(principal, session_id):
-            self._bash_lifecycle.retire_session(principal, session_id)
-            try:
-                task.close(self._workspace_files.forget_workspace)
-            except WorkspaceUnavailable as error:
-                raise SandboxModeUnavailable(str(error)) from error
+        self._sandbox.close_task_workspace(principal, session_id)
 
     # ---- digest / intent (formerly RuntimeEntryMixin) ----
 

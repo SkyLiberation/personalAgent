@@ -6,7 +6,7 @@
 
 ## 1. 为什么要收拢写入口
 
-personalAgent 已具备持久的会话变更流。SQLite 在业务事务里写入 `session_change` 和关联索引，Web 从同一会话游标读取快照或增量。当前重复的是**把事务内的追加和事务外的通知配对**。Journal 在模型选择、输入受理、撤回、拒绝、轮次提交五处分别处理；Goal Store 另外接收通知函数，并用 `written` 标记判断是否唤醒读者。六处都必须认清最后一次可能回滚的位置。[Journal 写入](../../../src/personal_agent/infra/storage/sqlite_conversation_journal.py) · [Goal 事务](../../../src/personal_agent/infra/storage/sqlite_session_goal.py) · [现行会话契约](../../adr/0068-web-session-observation.md)
+personalAgent 已具备持久的会话变更流。SQLite 在业务事务里写入 `session_change` 和关联索引，Web 从同一会话游标读取快照或增量。当前重复的是**把事务内的追加和事务外的通知配对**。Journal 在模型选择、输入受理、撤回、拒绝、轮次提交五处分别处理；Goal Store 另外接收通知函数，并用 `written` 标记判断是否唤醒读者。六处都必须认清最后一次可能回滚的位置。[Journal 写入](../../../src/personal_agent/plugins/core/session_data/persisted/persistence.py) · [Goal 事务](../../../src/personal_agent/plugins/core/session_data/persisted/goal.py) · [现行会话契约](../../adr/0068-web-session-observation.md)
 
 本地基线来自 personalAgent 提交 `904f364` 加开始本次改动前的工作树，其中包含模型请求恢复实现。已归档的两页账单和离线回放表明，原链路可以在断线后追上提交，并在索引写失败时整体回滚。本次解决同一项事务责任分散在六处的问题。[原行为与运行记录](../to_verify/session-observation.md#5-落地验证)
 
@@ -31,7 +31,7 @@ personalAgent 已具备持久的会话变更流。SQLite 在业务事务里写�
 | R3　监听与补读 | 数据库提交成功并释放写锁后，每个非空批次向其作用域发一次进程内提示。提示只唤醒读者，可合并或丢失。消费者从自己的游标顺序处理提交，处理完一批再推进位置，重连或重复投递按提交位置归并。 |
 | R4　业务隔离 | 订阅按已授权主体和会话建立，回调只设置唤醒信号。查询、渲染和采集在读者自己的流程中执行。监听失败、撤权或页面关闭时，已提交的业务结果有效。审批决定、工具派发和任务恢复仍通过各自的合法入口。 |
 
-**装配位置。** 在现有 SQLite 会话存储模块中封装事务生命周期和批次写入，复用原来的编号、轮次头、消息及任务索引。Journal 创建 Goal Store 时将同一事务写入能力交给它。Turn 内部的协作者沿用外层连接和同一个追加对象；只能取得追加能力的协作者不能提交事务。应用层继续拥有变更类型及用户可见变化的选择规则。Web 持有现有读接口，执行工具无需依赖 SQLite、Web 或监听器注册表。[存储与索引](../../../src/personal_agent/infra/storage/sqlite_session_observation.py) · [变更类型与读接口](../../../src/personal_agent/application/conversation/observation/session_observation.py) · [Turn 的变更选择](../../../src/personal_agent/application/conversation/observation/turn_updates.py)
+**装配位置。** 在现有 SQLite 会话存储模块中封装事务生命周期和批次写入，复用原来的编号、轮次头、消息及任务索引。Journal 创建 Goal Store 时将同一事务写入能力交给它。Turn 内部的协作者沿用外层连接和同一个追加对象；只能取得追加能力的协作者不能提交事务。应用层继续拥有变更类型及用户可见变化的选择规则。Web 持有现有读接口，执行工具无需依赖 SQLite、Web 或监听器注册表。[存储与索引](../../../src/personal_agent/plugins/core/session_data/persisted/events.py) · [变更类型与读接口](../../../src/personal_agent/application/conversation/observation/session_observation.py) · [Turn 的变更选择](../../../src/personal_agent/application/conversation/observation/turn_updates.py)
 
 ## 3. 从业务动作到回调
 
@@ -60,9 +60,9 @@ with self.observation.transaction(write=True) as tx:
 | 索引写失败 | 模型选择也回滚。读者看到 A，序号与回调次数均不增加。 |
 | 数据库提交后进程退出，来不及唤醒页面 | B 已生效。页面重连后使用原游标读到模型切换。确认成功与否以持久记录为准。 |
 
-Web 的注册方式沿用 `subscribe_session(principal, session_id, hint)`。正式路由先订阅，再读首次快照或增量，后续按提示或定时复查水位。这里的回调没有业务载荷；关心步骤结束的消费者在读出的 `TurnChange.closed_steps` 中辨认步骤，关心模型切换的页面筛选 `kind="model"`。新增只读消费者只需接入这条读取链。[模型选择入口](../../../src/personal_agent/infra/storage/sqlite_conversation_journal.py#L154) · [Web 订阅顺序](../../../src/personal_agent/adapters/web/routes/conversation.py#L286) · [页面对模型变更的消费](../../../frontend/src/App.tsx#L266)
+Web 的注册方式沿用 `subscribe_session(principal, session_id, hint)`。正式路由先订阅，再读首次快照或增量，后续按提示或定时复查水位。这里的回调没有业务载荷；关心步骤结束的消费者在读出的 `TurnChange.closed_steps` 中辨认步骤，关心模型切换的页面筛选 `kind="model"`。新增只读消费者只需接入这条读取链。[模型选择入口](../../../src/personal_agent/plugins/core/session_data/steps.py) · [Web 订阅顺序](../../../src/personal_agent/adapters/web/routes/conversation.py#L286) · [页面对模型变更的消费](../../../frontend/src/App.tsx#L266)
 
-**同一事务含多个事件。** 以 Goal 自动开轮为例，开轮模块确认轮号并产生 `GoalChange`，Conversation 保存新轮修订并产生 `TurnChange`。二者由最外层事务按既有顺序追加，共用一次提交和一次唤醒。这样，页面不会在一个有效游标处只看到“Goal 已开轮”却读不到同次提交的新轮。重复受理由原请求身份或领域版本识别；按变更内容去重会误删后来再次出现的合法状态。[Goal 开轮与 Turn 插入](../../../src/personal_agent/infra/storage/sqlite_conversation_journal.py#L637)
+**同一事务含多个事件。** 以 Goal 自动开轮为例，开轮模块确认轮号并产生 `GoalChange`，Conversation 保存新轮修订并产生 `TurnChange`。二者由最外层事务按既有顺序追加，共用一次提交和一次唤醒。这样，页面不会在一个有效游标处只看到“Goal 已开轮”却读不到同次提交的新轮。重复受理由原请求身份或领域版本识别；按变更内容去重会误删后来再次出现的合法状态。[Goal 开轮与 Turn 插入](../../../src/personal_agent/plugins/core/session_data/transactions.py)
 
 ## 4. 同版替换与删除
 

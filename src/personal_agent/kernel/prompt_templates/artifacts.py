@@ -4,6 +4,30 @@ from personal_agent.kernel.prompt_registry import PromptSpec
 
 
 PROMPTS = {
+    "workspace.write.description": PromptSpec(
+        name="workspace.write.description", version="v1", owner="workspace",
+        template="在工作区新建完整 UTF-8 文本文件，自动创建缺失的父目录。",
+    ),
+    "workspace.write.create_only": PromptSpec(
+        name="workspace.write.create_only", version="v1", owner="workspace",
+        template="当前只能新建文件，已有文件不会被覆盖。",
+    ),
+    "workspace.write.replace": PromptSpec(
+        name="workspace.write.replace", version="v1", owner="workspace",
+        template="仅在 {roots} 下可整文件替换，覆盖前须读取当前版本。",
+    ),
+    "workspace.write.file_path": PromptSpec(
+        name="workspace.write.file_path", version="v1", owner="workspace",
+        template="先填写已授权根目录下的绝对文件路径，包含文件名。",
+    ),
+    "workspace.write.content": PromptSpec(
+        name="workspace.write.content", version="v1", owner="workspace",
+        template="完整 UTF-8 文本，空字符串表示空文件。",
+    ),
+    "workspace.write.guidance": PromptSpec(
+        name="workspace.write.guidance", version="v1", owner="workspace",
+        template="保存脚本、数据或报告到指定工作区路径时，优先直接用 tool_write 一次写入。不要把目录当作文件写入。只修改部分内容时优先使用可用的精确编辑工具。",
+    ),
     "artifact.write.description": PromptSpec(
         name="artifact.write.description",
         version="v6-canonical-write",
@@ -46,9 +70,12 @@ PROMPTS = {
     ),
     **{
         f"workspace.file.{name}": PromptSpec(
-            name=f"workspace.file.{name}", version="v1", owner="workspace", template=message,
+            name=f"workspace.file.{name}", version="v2", owner="workspace", template=message,
         )
         for name, message in {
+            "exists": "目标已存在，未覆盖。允许替换时先读取最新版本，否则选择新文件名。",
+            "parent": "父路径包含普通文件或链接，请改用真实目录。",
+            "write_failed": "文件写入失败，请检查目录权限和可用空间。",
             "invalid_path": "请使用工具声明中的完整工作区文件路径。",
             "permission": "当前会话权限或目录绑定不允许此文件操作。",
             "regular_file": "请指定工作区中的普通文本文件。",
@@ -58,9 +85,9 @@ PROMPTS = {
             "directory": "工作区目录当前不可用。",
             "unreadable": "工作区文件不可读。",
             "busy": "工作区被占用，请稍后重试。",
-            "deadline": "当前轮次已到截止时间，不能开始新的工作区编辑。",
+            "deadline": "当前轮次已到截止时间，不能开始新的工作区写入。",
             "utf8": "请选择 UTF-8 文本文件。",
-            "unknown": "工作区编辑的结果无法确认。请读取当前文件并核对。",
+            "unknown": "工作区写入的结果无法确认。请读取当前文件并核对。",
         }.items()
     },
     **{

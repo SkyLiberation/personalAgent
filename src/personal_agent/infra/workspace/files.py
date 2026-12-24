@@ -14,8 +14,10 @@ from uuid import uuid4
 
 from personal_agent.application.workspace.files import (
     WorkspaceDirectory,
-    WorkspaceEditCommand,
+    WorkspaceMutationCommand,
     WorkspaceEditResult,
+    WorkspaceWriteResult,
+    WriteFileArguments,
     WorkspaceFileError,
     WorkspaceFileTarget,
 )
@@ -62,22 +64,43 @@ class LocalWorkspaceFiles:
         except OSError as error:
             raise WorkspaceFileError("unreadable") from error
 
-    def edit(self, directory: WorkspaceDirectory, command: WorkspaceEditCommand) -> WorkspaceEditResult:
-        if not directory.writable:
+    def mutate(
+        self, directory: WorkspaceDirectory, command: WorkspaceMutationCommand,
+    ) -> WorkspaceEditResult | WorkspaceWriteResult:
+        args = command.arguments
+        create = command.expected_version is None
+        if not (directory.can_create if create else directory.can_replace):
             raise WorkspaceFileError("permission", kind="permission")
         try:
-            with _parent(directory, command.target) as (parent, name), _read_file(parent, name) as (content, before):
-                if sha256(content).hexdigest() != command.expected_version:
-                    raise _stale()
-                filesystem = os.fstatvfs(parent)
-                edited, count = command.edit.replace(content, max_bytes=filesystem.f_bavail * filesystem.f_frsize)
-                result = WorkspaceEditResult(
-                    file_path=command.edit.file_path, replacements=count, content_digest=sha256(edited).hexdigest(),
-                )
-                _replace(directory, command.target, parent, name, before, edited)
+            with _parent(directory, command.target, create=create) as (parent, name):
+                before = None
+                if create:
+                    if not isinstance(args, WriteFileArguments):
+                        raise WorkspaceFileError("unobserved")
+                    content = args.content.encode("utf-8")
+                else:
+                    with _read_file(parent, name) as (current, before):
+                        if sha256(current).hexdigest() != command.expected_version:
+                            raise _stale()
+                        if isinstance(args, WriteFileArguments):
+                            current.decode("utf-8")
+                            content = args.content.encode("utf-8")
+                        else:
+                            filesystem = os.fstatvfs(parent)
+                            content, count = args.replace(current, max_bytes=filesystem.f_bavail * filesystem.f_frsize)
+                digest = sha256(content).hexdigest()
+                if isinstance(args, WriteFileArguments):
+                    result = WorkspaceWriteResult(
+                        file_path=args.file_path, operation="create" if create else "update", content_digest=digest,
+                    )
+                else:
+                    result = WorkspaceEditResult(file_path=args.file_path, replacements=count, content_digest=digest)
+                _publish(directory, command.target, parent, name, before, content)
                 return result
         except FileNotFoundError as error:
             raise _stale() from error
+        except OSError as error:
+            raise WorkspaceFileError("write_failed") from error
 
 
 def _stale() -> WorkspaceFileError:
@@ -89,7 +112,9 @@ def _identity(metadata: os.stat_result) -> tuple[int, int]:
 
 
 @contextmanager
-def _parent(directory: WorkspaceDirectory, target: WorkspaceFileTarget) -> Iterator[tuple[int, str]]:
+def _parent(
+    directory: WorkspaceDirectory, target: WorkspaceFileTarget, *, create: bool = False,
+) -> Iterator[tuple[int, str]]:
     if sys.platform != "linux" or directory.physical_identity is None:
         raise WorkspaceFileError("platform", kind="not_executed")
     if (directory.logical_root, directory.identity) != (target.logical_root, target.root_identity):
@@ -108,10 +133,19 @@ def _parent(directory: WorkspaceDirectory, target: WorkspaceFileTarget) -> Itera
         if root_identity != directory.physical_identity:
             raise WorkspaceFileError("permission", kind="permission")
         for part in relative.parts[:-1]:
+            if create:
+                try:
+                    os.mkdir(part, mode=0o755, dir_fd=parent)
+                except FileExistsError:
+                    pass
+                else:
+                    os.fsync(parent)
             try:
                 next_parent = os.open(part, flags, dir_fd=parent)
             except FileNotFoundError:
                 raise
+            except NotADirectoryError as error:
+                raise WorkspaceFileError("parent", kind="invalid_param") from error
             except OSError as error:
                 raise WorkspaceFileError("permission", kind="permission") from error
             os.close(parent)
@@ -146,30 +180,42 @@ def _file_version(metadata: os.stat_result) -> tuple[tuple[int, int], int, int, 
     return _identity(metadata), metadata.st_size, metadata.st_mtime_ns, metadata.st_ctime_ns, metadata.st_nlink
 
 
-def _replace(
+def _publish(
     directory: WorkspaceDirectory, target: WorkspaceFileTarget, parent: int, name: str,
-    before: os.stat_result, content: bytes,
+    before: os.stat_result | None, content: bytes,
 ) -> None:
-    temporary = f".pa-edit-{uuid4().hex}"
+    temporary = f".pa-write-{uuid4().hex}"
     descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, mode=0o600, dir_fd=parent)
-    replaced = False
+    published = False
     try:
-        with os.fdopen(descriptor, "wb") as stream:
-            stream.write(content)
-            os.fchmod(stream.fileno(), stat.S_IMODE(before.st_mode))
-            stream.flush()
-            os.fsync(stream.fileno())
-        with _parent(directory, target) as (current, current_name):
-            if _identity(os.fstat(current)) != _identity(os.fstat(parent)) or _file_version(before) != _file_version(
-                os.stat(current_name, dir_fd=current, follow_symlinks=False)
-            ):
-                raise _stale()
-            os.replace(temporary, name, src_dir_fd=parent, dst_dir_fd=parent)
-            replaced = True
-            os.fsync(parent)
-    finally:
-        if not replaced:
-            try:
+        try:
+            with os.fdopen(descriptor, "wb") as stream:
+                stream.write(content)
+                if before is not None:
+                    os.fchmod(stream.fileno(), stat.S_IMODE(before.st_mode))
+                stream.flush()
+                os.fsync(stream.fileno())
+                with _parent(directory, target) as (current, current_name):
+                    if _identity(os.fstat(current)) != _identity(os.fstat(parent)):
+                        raise _stale()
+                    if before is None:
+                        # Link only if absent. A competing creator must never lose its file.
+                        try:
+                            os.link(f"/proc/self/fd/{stream.fileno()}", name, dst_dir_fd=parent, follow_symlinks=True)
+                        except FileExistsError as error:
+                            raise WorkspaceFileError("exists", kind="invalid_param") from error
+                    else:
+                        if _file_version(before) != _file_version(os.stat(current_name, dir_fd=current, follow_symlinks=False)):
+                            raise _stale()
+                        os.replace(temporary, name, src_dir_fd=parent, dst_dir_fd=parent)
+                    published = True
+                    if _identity(os.stat(name, dir_fd=parent, follow_symlinks=False)) != _identity(os.fstat(stream.fileno())):
+                        raise RuntimeError("Workspace publication target changed")
+        finally:
+            if not published or before is None:
                 os.unlink(temporary, dir_fd=parent)
-            except FileNotFoundError:
-                pass
+        os.fsync(parent)
+    except OSError as error:
+        if published:
+            raise RuntimeError("Workspace publication could not be confirmed") from error
+        raise

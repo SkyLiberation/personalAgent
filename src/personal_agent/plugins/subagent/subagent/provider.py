@@ -22,7 +22,7 @@ from .contracts import (
 @dataclass(frozen=True, slots=True)
 class Capabilities:
     continuable: bool = False
-    resources: bool = False
+    output_paths: bool = False
     roles: bool = False
 
 
@@ -117,8 +117,8 @@ class ProviderRegistry:
             raise PermissionError("成员的执行 Provider 已变化")
         child.require_current(member.profile, member.preset)
         capabilities = member.provider.capabilities
-        if (activation.input_refs or child.output_paths) and not capabilities.resources:
-            raise PermissionError("该 Agent 只能接收任务文本。")
+        if child.output_paths and not capabilities.output_paths:
+            raise PermissionError("该 Agent 不支持指定工作区输出路径。")
         if child.role is not None and not capabilities.roles:
             raise PermissionError("该 Agent 不支持动态角色")
         self._authorize(member.profile, gateway_context(activation))

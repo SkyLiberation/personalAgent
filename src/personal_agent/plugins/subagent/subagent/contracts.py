@@ -87,7 +87,6 @@ class ChildActivation(_Record):
     session: ChildSession
     parent: ParentTaskBinding
     message: str
-    input_refs: tuple[ResourceRef, ...]
     source_platform: str
     deadline: datetime
     time_budget_seconds: int

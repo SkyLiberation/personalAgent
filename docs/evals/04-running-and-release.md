@@ -10,7 +10,7 @@ ClawArena-Team 用同一条命令运行一个或全部场景。默认配对运�
 
 [τ²-bench Telecom 运行入口](../../evals/τ²-bench/README.md)将上游模拟客户逐轮接入同一客服会话，支持 personalAgent 和 DeepSeek Harness 的独立评分。
 
-LongDS、Toolathlon 及后续采集 Conversation 用户结果的评测复用 [conversation_http.py](../../evals/conversation_http.py) 启动正式 HTTP 应用、检查就绪并提交对话。各数据集入口保留自己的题目、材料、工具环境和评分，不维护第二套产品对话执行链。
+LongDS、Toolathlon 及后续采集 Conversation 用户结果的评测复用 [conversation_http.py](../../evals/conversation_http.py) 启动正式 HTTP 应用、检查就绪并提交对话。新会话用 `EvalSession.create` 调用 [Web 创建入口](../api.md#post-apisessions)。沙箱若需提前绑定，取同一对象的 `session_id` 预配，创建后核对回执。重启后用原会话及轮次恢复。各数据集入口保留自己的题目、材料、工具环境和评分，不维护第二套产品对话执行链。
 
 [MS-Eval](../../evals/MS-Eval/README.md#ms-24-会话事件等待) 和 [CooperBench](../../evals/CooperBench/README.md) 需要等待整棵会话树收尾。两者共用 `submit_session_input` 校验输入回执，再由 `wait_for_session` 调用一次根会话的 `POST /wait`。服务端依据[会话提交事件和空闲条件](../adr/0068-web-session-observation.md#会话空闲等待)返回最后一轮及答复。等待超时由各数据集按各自评分契约处理。需要跟随指定轮次或中途交互的评测继续使用会话观察流。
 
@@ -287,7 +287,7 @@ LongDS 单题与套件配置 Bash、文件与 Artifact、会话控制和技能�
 
 LongDS 单题采集可用 `--no-network` 禁止任务访问网络。任务工作区由 `--bash --task-workspace` 选择，使用固定 Bash 镜像和 Docker 端点。
 
-LongDS 在提交下一条用户消息前，以已知模型总用量（输入含缓存加输出）检查 `--task-token-limit`。本 Agent 的正式采集把同一整题额度传给 Web 进程和 Bash 授权，绑定授权的运行按跨轮已知用量进行模型与动作准入。每轮最多 40 次主决策。`turn-XX.generation-usage.json` 记录采集段截至该轮的累计值，`report.json` 记录该段终态用量。两份记录都提供输入、输出、缓存读取、缓存写入、折算未缓存输入和缓存命中率。恢复从检查点带入已知消费参与预算判断，分项归档仍按采集段保留。用量分项、缺失语义及额度来源见[LongDS 用量与预算](../budge/README.md#评测中的独立预算)。
+LongDS 在提交下一条用户消息前，以已知模型总用量（输入含缓存加输出）检查 `--task-token-limit`。本 Agent 的正式采集用同一数值设置 Web 预算插件的单轮上限。整题阈值和已用量随评测检查点保存，恢复时拒绝变更阈值。每轮最多 40 次主决策。`turn-XX.generation-usage.json` 记录采集段截至该轮的累计值，`report.json` 记录该段终态用量。两份记录都提供输入、输出、缓存读取、缓存写入、折算未缓存输入和缓存命中率。恢复从检查点带入已知消费参与预算判断，分项归档仍按采集段保留。用量分项、缺失语义及额度来源见[LongDS 用量与预算](../budge/README.md#评测中的独立预算)。
 
 ### DynaRev 同轮补充对照
 

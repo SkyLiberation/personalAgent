@@ -17,13 +17,13 @@ from personal_agent.kernel.contracts.tool_result import model_result_contract
 from personal_agent.kernel.contracts.tool_runtime import ToolGatewayContext
 from personal_agent.kernel.prompt_registry import PromptCatalog
 
-from .context_materialization import GREP_FILE_CAPABILITY, READ_FILE_CAPABILITY
+from .context_materialization import READ_FILE_CAPABILITY
 from .file_reading import ArtifactReadResult, ReadFileArguments, read_file_text
-from .file_search import ArtifactSearchPort, GrepFileArguments, SourceSearchResult, grep_file_text
 from .ports import InteractionArtifactPort
+from .source_reading import FilePathArguments
 
 
-Args = TypeVar("Args", bound=BaseModel)
+Args = TypeVar("Args", bound=FilePathArguments)
 Result = TypeVar("Result", bound=BaseModel)
 
 
@@ -33,11 +33,13 @@ _ARTIFACT_READING = ToolGovernance(
 )
 
 
-def _read_definition(
+def artifact_text_tool(
+    artifacts: InteractionArtifactPort,
+    prompts: PromptCatalog,
     name: str,
     args: type[Args],
     result: type[Result],
-    execute: Callable[[Args, ToolGatewayContext], Result],
+    execute: Callable[[ArtifactTextSnapshot, Args], Result],
     *,
     description: str,
 ) -> ToolDefinition[Args, Result]:
@@ -53,7 +55,12 @@ def _read_definition(
     )
 
     def invoke(arguments: Args, context: ToolGatewayContext) -> ToolArtifact:
-        return ToolArtifact(ok=True, data=execute(arguments, context).model_dump(mode="json"))
+        principal = context.execution_scope.principal
+        ref = resolve_artifact_file(
+            arguments.file_path, context.allowed_resource_refs, principal=principal, prompts=prompts,
+        )
+        snapshot = artifacts.read_snapshot(ref, principal=principal, owner=principal)
+        return ToolArtifact(ok=True, data=execute(snapshot, arguments).model_dump(mode="json"))
 
     return ToolDefinition(
         name=name, description=description, input_schema=schema, binding=binding, governance=_ARTIFACT_READING,
@@ -62,33 +69,11 @@ def _read_definition(
     )
 
 
-def _snapshot(
-    artifacts: InteractionArtifactPort, path: str, context: ToolGatewayContext, prompts: PromptCatalog,
-) -> ArtifactTextSnapshot:
-    principal = context.execution_scope.principal
-    ref = resolve_artifact_file(path, context.allowed_resource_refs, principal=principal, prompts=prompts)
-    return artifacts.read_snapshot(ref, principal=principal, owner=principal)
-
-
 def artifact_reader(artifacts: InteractionArtifactPort, prompts: PromptCatalog) -> ToolDefinition:
-    def read(arguments: ReadFileArguments, context: ToolGatewayContext) -> ArtifactReadResult:
-        snapshot = _snapshot(artifacts, arguments.file_path, context, prompts)
+    def read(snapshot: ArtifactTextSnapshot, arguments: ReadFileArguments) -> ArtifactReadResult:
         return read_file_text(snapshot, arguments=arguments, prompts=prompts)
 
-    return _read_definition(
-        READ_FILE_CAPABILITY, ReadFileArguments, ArtifactReadResult, read,
+    return artifact_text_tool(
+        artifacts, prompts, READ_FILE_CAPABILITY, ReadFileArguments, ArtifactReadResult, read,
         description=prompts.get("conversation.read_file.description").template,
-    )
-
-
-def artifact_searcher(
-    artifacts: InteractionArtifactPort, matcher: ArtifactSearchPort, prompts: PromptCatalog,
-) -> ToolDefinition:
-    def grep(arguments: GrepFileArguments, context: ToolGatewayContext) -> SourceSearchResult:
-        snapshot = _snapshot(artifacts, arguments.file_path, context, prompts)
-        return grep_file_text(snapshot, arguments=arguments, matcher=matcher, prompts=prompts)
-
-    return _read_definition(
-        GREP_FILE_CAPABILITY, GrepFileArguments, SourceSearchResult, grep,
-        description=prompts.get("conversation.grep_file.description").template,
     )

@@ -11,6 +11,7 @@ from . import (
     web_search,
     skills,
     mcp_loading,
+    ptc,
     supplemental,
     reading_feedback,
     owned_feedback,
@@ -26,7 +27,7 @@ from .metadata import METADATA_TRANSLATIONS
 
 TRANSLATIONS: dict[str, PromptTranslation] = {}
 for _module in (artifacts, conversation,
-                runtime, retrieval_experiment, bash_execution, web_search, skills, mcp_loading,
+                runtime, retrieval_experiment, bash_execution, web_search, skills, mcp_loading, ptc,
                 supplemental, reading_feedback, owned_feedback, result_feedback,
                 service_feedback, context_feedback, session_goal, todo, plan_mode):
     if set(TRANSLATIONS) & set(_module.TRANSLATIONS):

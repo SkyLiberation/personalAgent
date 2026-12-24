@@ -22,7 +22,7 @@ ROSTER = (
 )
 CONTROLS = ("subagent", "send_message", "wait_agent", "list_agents")
 VERSION = "0.2.3-alpha.4"
-NATIVE_IMAGE = f"personal-agent-ms-native:{VERSION}-ms4c1bbd3"
+NATIVE_IMAGE = f"personal-agent-ms-native:{VERSION}-ms4c1bbd3-rg16"
 NATIVE_PERMISSIONS = {
     "bash": "mcp__local__python_execute",
     "read": "mcp__filesystem__read_file",

@@ -1,39 +1,40 @@
 from __future__ import annotations
 
 from personal_agent.application.text_edit import LiteralTextEdit
-from personal_agent.application.workspace.files import WORKSPACE_EDIT
+from personal_agent.application.workspace.files import WORKSPACE_EDIT, WORKSPACE_WRITE, WriteFileArguments
 from personal_agent.kernel.contracts.derivation import canonical_digest
 from personal_agent.kernel.contracts.scope import ExecutionScope
 from personal_agent.kernel.prompt_registry import PromptCatalog
 
-from ..budget import deadline_elapsed
+from ..execution_time import deadline_elapsed
 from personal_agent.plugins.core.tools.durable_tools import DurableToolPolicy, admission_fields
 from ..models import ActionObservation, InteractionTrace
 from ..ports import ConversationRevisionStore
-from ..records import AcceptedToolRequest, AcceptedWorkspaceEditToolRequest
+from ..records import AcceptedToolRequest, AcceptedWorkspaceMutation
 from ..todo import TodoItemRef
 from personal_agent.plugins.core.tools.step import ToolStepCall
 from ..workspace_file_tools import WorkspaceFileContribution
 
 
-class WorkspaceEditPolicy(DurableToolPolicy):
-    name = WORKSPACE_EDIT
+class WorkspaceMutationPolicy(DurableToolPolicy):
 
     def __init__(self, journal: ConversationRevisionStore,
                  prompts: PromptCatalog, files: WorkspaceFileContribution) -> None:
         super().__init__(journal, prompts)
         self._files = files
 
-    def prepare(self, call: ToolStepCall, todo_item: TodoItemRef | None) -> AcceptedWorkspaceEditToolRequest:
-        args = LiteralTextEdit.model_validate(call.action.arguments)
-        return AcceptedWorkspaceEditToolRequest(
-            **admission_fields(call, args, todo_item), arguments=args, sandbox_policy=self._files.policies.resolve(call.scope),
+    def prepare(self, call: ToolStepCall, todo_item: TodoItemRef | None) -> AcceptedWorkspaceMutation:
+        schema = WriteFileArguments if self.name == WORKSPACE_WRITE else LiteralTextEdit
+        args = schema.model_validate(call.action.arguments)
+        return AcceptedWorkspaceMutation(
+            **admission_fields(call, args, todo_item), tool_name=self.name, arguments=args,
+            sandbox_policy=self._files.mutation_policy(call.scope),
         )
 
     @staticmethod
-    def _request(trace: InteractionTrace, action_id: str) -> AcceptedWorkspaceEditToolRequest | None:
+    def _request(trace: InteractionTrace, action_id: str) -> AcceptedWorkspaceMutation | None:
         request = trace.accepted_request(action_id)
-        return request if isinstance(request, AcceptedWorkspaceEditToolRequest) else None
+        return request if isinstance(request, AcceptedWorkspaceMutation) else None
 
     def dispatch_rejection(self, trace: InteractionTrace, action_id: str) -> dict[str, object] | None:
         request = self._request(trace, action_id)
@@ -45,7 +46,7 @@ class WorkspaceEditPolicy(DurableToolPolicy):
         return None
 
     def recover_observation(self, trace: InteractionTrace, request: AcceptedToolRequest) -> ActionObservation | None:
-        if not isinstance(request, AcceptedWorkspaceEditToolRequest):
+        if not isinstance(request, AcceptedWorkspaceMutation):
             raise TypeError("workspace recovery requires its accepted request")
         if request.failure is not None:
             return request.failure
@@ -67,3 +68,11 @@ class WorkspaceEditPolicy(DurableToolPolicy):
     def record_failure(self, scope: ExecutionScope, observation: ActionObservation) -> None:
         if observation.status == "failed":
             self._files.records.reject(scope, observation)
+
+
+class WorkspaceEditPolicy(WorkspaceMutationPolicy):
+    name = WORKSPACE_EDIT
+
+
+class WorkspaceWritePolicy(WorkspaceMutationPolicy):
+    name = WORKSPACE_WRITE
