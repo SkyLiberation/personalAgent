@@ -15,7 +15,6 @@ from personal_agent.kernel.contracts.background import (
     ParentTaskBinding,
 )
 from personal_agent.kernel.contracts.scope import ExecutionScope
-from personal_agent.kernel.prompt_registry import PromptCatalog
 
 from .models import (
     BASH_JOB_LIST_MAX_LIMIT,
@@ -35,6 +34,11 @@ from .models import (
 )
 from .ports import BashArtifactPort, BashBackgroundExecutionPort, BashBackgroundJobPort
 
+BASH_EXECUTION_BACKGROUND_FORBIDDEN_TEXT = 'The current task cannot access this background Bash job.'
+
+BASH_EXECUTION_BACKGROUND_DENIED_TEXT = 'No background Bash job slot is available for the current task.'
+
+
 logger = logging.getLogger(__name__)
 _SCAN_INTERVAL_SECONDS = 0.5
 _DELIVERY_BATCH_SIZE = 32
@@ -51,7 +55,7 @@ class BashBackgroundJobs:
         publish: Callable[[BashExecutionCommand, BashBackendOutcome], BashExecutionReceipt],
         locate_input: Callable[[BashInputIdentity, ExecutionScope], Path],
         reserve: Callable[[ParentTaskBinding, DeferredWorkRef], bool],
-        enqueue: Callable[[CompletionNotice], object], prompts: PromptCatalog, clock: Callable[[], datetime],
+        enqueue: Callable[[CompletionNotice], object], clock: Callable[[], datetime],
         is_parent_closed: Callable[[ParentTaskBinding], bool] | None,
         authorize: Callable[[ExecutionScope, ParentTaskBinding, DeferredWorkRef, BashJobOperation], bool] | None,
         max_workers: int,
@@ -71,7 +75,6 @@ class BashBackgroundJobs:
         self._locate_input = locate_input
         self._reserve = reserve
         self._enqueue = enqueue
-        self._prompts = prompts
         self._clock = clock
         self._is_parent_closed = is_parent_closed
         self._authorize = authorize
@@ -108,14 +111,14 @@ class BashBackgroundJobs:
 
     def parent_for(self, scope: ExecutionScope) -> ParentTaskBinding:
         if scope.principal != self._principal:
-            raise PermissionError(self._prompts.render("bash_execution.background.forbidden"))
+            raise PermissionError(BASH_EXECUTION_BACKGROUND_FORBIDDEN_TEXT)
         return self._parent_for(scope)
 
     def register(self, command: BashExecutionCommand) -> BashJobAccepted:
         source = BashJobSource.from_command(command)
         self._jobs.register(source)
         if self._admit(source).admission != "accepted":
-            raise PermissionError(self._prompts.render("bash_execution.background.denied"))
+            raise PermissionError(BASH_EXECUTION_BACKGROUND_DENIED_TEXT)
         self._scan_wake.set()
         return BashJobAccepted(job_ref=source.work)
 
@@ -145,7 +148,7 @@ class BashBackgroundJobs:
         self.parent_for(scope)
         record = self._jobs.get(work.id) if work.kind == "job" else None
         if record is None or not self._authorized(record, scope, operation):
-            raise PermissionError(self._prompts.render("bash_execution.background.forbidden"))
+            raise PermissionError(BASH_EXECUTION_BACKGROUND_FORBIDDEN_TEXT)
         return record
 
     def output(self, work: DeferredWorkRef, scope: ExecutionScope) -> BashJobStatus:
@@ -297,10 +300,10 @@ class BashBackgroundJobs:
     def _notice(self, record: BashJobRecord, receipt: BashExecutionReceipt, *, version: int,
                 holds_capacity: bool) -> CompletionNotice:
         source = record.source
-        summary = self._prompts.render("bash_execution.background.notice", job_id=source.command_digest,
+        summary = 'Background Bash job {job_id} settled with status {status}.'.format(job_id=source.command_digest,
                                        status=receipt.status)
         if receipt.process_exit_code is not None:
-            summary += " " + self._prompts.render("bash_execution.background.exit_code", code=receipt.process_exit_code)
+            summary += " " + 'Exit code {code}.'.format(code=receipt.process_exit_code)
         refs = tuple(ref for ref in (receipt.input_manifest_ref, receipt.stdout_ref, receipt.stderr_ref) if ref is not None)
         return CompletionNotice(
             work=source.work, parent=source.parent, version=version, summary=summary,

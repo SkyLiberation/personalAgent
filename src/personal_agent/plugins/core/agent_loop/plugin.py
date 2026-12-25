@@ -23,7 +23,6 @@ from personal_agent.capabilities.contracts.model_failure import (
 )
 from personal_agent.kernel.config import Settings
 from personal_agent.kernel.observability import PolicyDecisionRecorder
-from personal_agent.kernel.prompt_registry import PromptCatalog
 from personal_agent.orchestration.deferred_tool_access import DeferredToolAccess
 from personal_agent.orchestration.goal_host import InstalledGoal
 from personal_agent.orchestration.plugin_api import Plugin, SessionContributions
@@ -64,7 +63,7 @@ def request_recovery(handlers: list[RequestErrorHandler]) -> RequestRecovery:
 
 def agent_loop(
     agents: Agents, presets: list[LoopPreset], host: SessionHost, tools: ToolHost,
-    settings: Settings, sessions: SessionStore, storage: LoopStorage, prompts: PromptCatalog, models: ModelBindings,
+    settings: Settings, sessions: SessionStore, storage: LoopStorage, models: ModelBindings,
     system_prompt: SystemPrompt, access: DeferredToolAccess, bash_authorization: BashExecutionAuthorization | None, goal: InstalledGoal,
     decisions: PolicyDecisionRecorder, artifacts: ArtifactService, answer: DirectAnswerResult,
 ) -> Iterator[AgentLoop]:
@@ -86,15 +85,14 @@ def agent_loop(
             resources = resources.for_child(request.parent, unscoped=access.uses_unscoped_tools)
 
         bash = bash_authorization if request is None or access.uses_unscoped_tools else None
-        profiles = ExecutionProfiles(journal.readonly, bash, services.deployment, prompts)
+        profiles = ExecutionProfiles(journal.readonly, bash, services.deployment)
         channels = InteractionChannels(
             lambda principal, platform: request is None and platform == "web" and host.entry_allowed(principal, platform),
             answer.config.test_mode, services.workspace_changes,
         )
         calls = ModelCalls(
             models=models.bind(setup.lifecycle.model_stream, child=request is not None),
-            journal=journal.readonly, model_invocations=storage.invocations, resources=resources, prompts=prompts,
-            runtime_checkpoint=request.check_active if request is not None else None,
+            journal=journal.readonly, model_invocations=storage.invocations, resources=resources, runtime_checkpoint=request.check_active if request is not None else None,
         )
         bind_access = (partial(access.parent_access, local_access=goal.allows_parent) if request is None
                        else request.bind_access)
@@ -125,22 +123,22 @@ def _build_driver(
 ) -> AgentDriver:
     request, lifecycle = setup.child, setup.lifecycle
     journal, invocations = storage.journal, storage.invocations
-    resources, prompts = calls.resources, calls.prompts
+    resources = calls.resources
     context = bindings.bind_context(calls)
-    rounds = services.rounds or GoalRounds(None, prompts)
-    jobs = JobResultTurns(storage.deliveries, prompts, resources) if services.deferred is not None else None
+    rounds = services.rounds or GoalRounds(None)
+    jobs = JobResultTurns(storage.deliveries, resources) if services.deferred is not None else None
     settlement = StepSettlement(
         deliveries=storage.deliveries,
-        journal=journal, model_invocations=invocations, artifact_port=artifacts, prompts=prompts,
+        journal=journal, model_invocations=invocations, artifact_port=artifacts,
     )
     events = AgentEvents(
-        prompts, journal.subscriptions, dispatch=lifecycle, context=context,
+        journal.subscriptions, dispatch=lifecycle, context=context,
     )
     delivery = FinalDelivery(
         deliveries=storage.deliveries, inputs=storage.inputs,
         agent_events=events, journal=journal.readonly, settlement=settlement,
-        policy=DeliveryPolicy(services.deferred, invocations, profiles, prompts, test_mode=answer.config.test_mode),
-        prompts=prompts, artifact_port=artifacts,
+        policy=DeliveryPolicy(services.deferred, invocations, profiles, test_mode=answer.config.test_mode),
+        artifact_port=artifacts,
     )
     bound = registry.bind(
         bindings.binding, access=bind_access, child=request is not None, resources=resources, reconcile=calls.reconcile, channels=channels,
@@ -153,14 +151,13 @@ def _build_driver(
         entry=profiles.instruction, wrapup_notice=rounds.wrapup_notice,
     )
     builder = DecisionRequestBuilder(
-        sessions=sessions, journal=journal.readonly, resources=resources, tools=tools, answer_result=answer, prompts=prompts,
-        model_invocations=invocations, job_results=jobs,
+        sessions=sessions, journal=journal.readonly, resources=resources, tools=tools, answer_result=answer, model_invocations=invocations, job_results=jobs,
         agent_events=events, policy=rounds,
     )
     decisions = ModelDecisions(
         calls=calls, settlement=settlement, agent_events=events,
         requests=LoopRequests(storage.inputs, calls, tools, builder, prompt, events, services.deferred, delivery),
-        answer_result=answer, tools=tools, prompts=prompts, action_diagnostics_reveal_field_names=reveal_fields,
+        answer_result=answer, tools=tools, action_diagnostics_reveal_field_names=reveal_fields,
     )
     loop = TurnLoop(
         journal=journal, inputs=storage.inputs, calls=calls, decisions=decisions, delivery=delivery,
@@ -170,7 +167,7 @@ def _build_driver(
         inputs=storage.inputs, deliveries=storage.deliveries, interactions=storage.interactions,
         run_turn=lifecycle.bind(events, loop.run), calls=calls, delivery=delivery, channels=channels, tools=tools,
         services=services, profiles=profiles, rounds=rounds, job_results=jobs, sessions=sessions, journal=journal, resources=resources,
-        answer_result=answer, artifact_port=artifacts, policy_decisions=policy_decisions, prompts=prompts,
+        answer_result=answer, artifact_port=artifacts, policy_decisions=policy_decisions,
     )
     return AgentDriver(service, events, bindings.hooks)
 

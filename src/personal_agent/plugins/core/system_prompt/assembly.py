@@ -19,6 +19,7 @@ from personal_agent.application.conversation.models import (
 from personal_agent.application.conversation.plan_mode import direct_user_task
 from personal_agent.application.conversation.todo import TodoSnapshot
 from personal_agent.application.conversation.todo_tools import (
+    TODO_RECOVERY_TEXT,
     render_todo_recovery,
     todo_history_node,
 )
@@ -29,10 +30,12 @@ from personal_agent.capabilities.contracts.model import (
 from personal_agent.kernel.contracts.derivation import canonical_digest
 from personal_agent.kernel.contracts.scope import ExecutionScope
 from personal_agent.kernel.contracts.tool import AgentPreset
-from personal_agent.kernel.prompt_registry import PromptCatalog, PromptSpec
+from personal_agent.kernel.contracts.prompt import PromptSpec
 from personal_agent.kernel.subscriptions import Bindings
 
+import personal_agent.plugins.core.system_prompt.instructions as instructions
 from .sections import PromptContext, PromptProvider, RenderedSections, render_sections
+from personal_agent.application.conversation.execution_profile import EXECUTION_RESTRICTION_ACTIVE_TEXT
 
 
 @dataclass(frozen=True, slots=True)
@@ -77,8 +80,7 @@ class StepMessage:
 class SystemPrompt:
     """One deployment's prompt bindings. Only root drivers see temporary registrations."""
 
-    def __init__(self, catalog: PromptCatalog) -> None:
-        self._catalog = catalog
+    def __init__(self) -> None:
         self._providers: Bindings[PromptProvider] | None = Bindings()
 
     def close(self) -> None:
@@ -106,14 +108,13 @@ class SystemPrompt:
             temporary = self._active()
             return providers if member else (*providers, *temporary)
 
-        return DriverPrompt(self._catalog, binding, entry, wrapup_notice, snapshot)
+        return DriverPrompt(binding, entry, wrapup_notice, snapshot)
 
 
 @dataclass(frozen=True, slots=True)
 class DriverPrompt:
     """Resolve this driver's preset and host providers against one captured tool step."""
 
-    catalog: PromptCatalog
     binding: AgentPreset
     entry: Callable[[InteractionTrace], PromptSpec | None]
     wrapup_notice: Callable[[InteractionTrace], PromptSpec | None]
@@ -148,13 +149,9 @@ class PromptStep:
     restored: tuple[PromptLayout, PromptContent] | None = None
     _sections: tuple[PromptContext, RenderedSections] | None = None
 
-    @property
-    def catalog(self) -> PromptCatalog:
-        return self.driver.catalog
-
     def assemble(self, trace: InteractionTrace, capabilities: EffectiveCapabilities,
                  definitions: tuple[ModelActionDefinition, ...], *, test_mode: bool,
-                 wrapup: bool, exhausted: bool) -> PromptAssembly:
+                 wrapup: bool, exhausted: bool, tool_prompt: PromptProvider | None = None) -> PromptAssembly:
         current = trace.pending_main_decision if self.restored else trace.preparing_model_step
         if (trace.agent_binding != self.driver.binding or trace.turn_scope != self.scope
                 or current is None or current.invocation_id != self.invocation_id):
@@ -162,27 +159,35 @@ class PromptStep:
         guidance_actions = () if exhausted else definitions
         context = PromptContext.project(trace, capabilities, guidance_actions, test_mode=test_mode,
                                         wrapup=wrapup, exhausted=exhausted)
-        primary = self.catalog.get("conversation.action")
+        primary = instructions.ACTION
         if self.restored:
             layout, content = self.restored
             if context.visibility() != layout.visibility:
                 raise ValueError("窗口恢复不能改变原请求的提示可见范围")
         else:
-            content = self._render(primary, context)
+            content = self._render(primary, context, None if exhausted else tool_prompt)
         return PromptAssembly(context, guidance_actions, primary, content)
 
-    def _render(self, primary: PromptSpec, context: PromptContext) -> PromptContent:
-        task = self.catalog.get("conversation.analysis.direct_task")
-        test = self.catalog.get("conversation.test_mode") if context.test_mode else None
-        head = primary.render(research_entry=self.entry.template if self.entry else "") + task.template
-        if self._sections is None or self._sections[0] != context:
+    def _render(self, primary: PromptSpec, context: PromptContext, tool_prompt: PromptProvider | None) -> PromptContent:
+        task = instructions.DIRECT_TASK
+        test = instructions.TEST_MODE if context.test_mode else None
+        native = () if tool_prompt else (
+            instructions.NATIVE_CALL, instructions.NATIVE_PROTOCOL,
+        )
+        head = primary.render(
+            execution=native[0].template if native else "",
+            native_protocol=native[1].template if native else "",
+            research_entry=self.entry.template if self.entry else "",
+        ) + task.template
+        if tool_prompt is not None or self._sections is None or self._sections[0] != context:
             names = {item.name for item in (primary, task, self.entry, test) if item is not None}
-            self._sections = context, render_sections(self.providers, context, names)
+            providers = (*self.providers, tool_prompt) if tool_prompt else self.providers
+            self._sections = context, render_sections(providers, context, names)
         sections = self._sections[1]
-        instructions = sections.system if test is None else (*sections.system, test)
+        system_blocks = sections.system if test is None else (*sections.system, test)
         return PromptContent(
-            content="\n\n".join([head, *(block.template for block in instructions)]),
-            version="+".join(block.version for block in (primary, task, *instructions)),
+            content="\n\n".join([head, *(block.template for block in system_blocks)]),
+            version="+".join(block.version for block in (primary, task, *native, *system_blocks)),
             step_text="\n\n".join(block.template for block in sections.context),
             step_versions=sections.versions,
         )
@@ -197,8 +202,8 @@ class PromptStep:
         sections = []
         todo_source = None
         if todo is not None and not context.test_mode:
-            sections.append(render_todo_recovery(todo, prompts=self.catalog))
-            versions.append(self.catalog.get("conversation.todo.recovery").version)
+            sections.append(render_todo_recovery(todo))
+            versions.append(TODO_RECOVERY_TEXT.version)
             todo_source = todo_history_node(todo, trace, history)
         span = None
         rendered = assembly.rendered
@@ -208,7 +213,7 @@ class PromptStep:
             sections.append(text)
         versions.extend(rendered.step_versions)
         if context.exhausted:
-            feedback = self.catalog.get("conversation.context.tool_calls_exhausted")
+            feedback = instructions.CALLS_EXHAUSTED
             sections.append(feedback.template)
             versions.append(feedback.version)
         messages = []
@@ -230,12 +235,12 @@ class PromptStep:
             notices.append(notice.template)
             versions.append(notice.version)
         if context.restrictions:
-            spec = self.catalog.get("conversation.execution_restriction.active")
+            spec = EXECUTION_RESTRICTION_ACTIVE_TEXT
             notices.append(spec.render(mode=", ".join(sorted(context.restrictions))))
             versions.append(spec.version)
         if context.planning:
             interactive = direct_user_task(trace) and not context.test_mode
-            spec = self.catalog.get("conversation.plan_mode.active" if interactive else "conversation.plan_mode.no_channel")
+            spec = instructions.PLAN_ACTIVE if interactive else instructions.PLAN_NO_CHANNEL
             notices.append(spec.template)
             versions.append(spec.version)
         plan = trace.plan_mode
@@ -245,7 +250,7 @@ class PromptStep:
             current = decision if decision is not None and decision.revision == review.revision else None
             payload = {"plan": review.model_dump(mode="json"),
                        "decision": current.model_dump(mode="json") if current is not None else None}
-            spec = self.catalog.get("conversation.plan_mode.review_context")
+            spec = instructions.PLAN_REVIEW
             notices.append(spec.render(review=json.dumps(payload, ensure_ascii=False)))
             versions.append(spec.version)
             source = HistoryNode(turn_id=trace.turn_id, kind="result", step_no=review.step_no, call_id=review.call_id)

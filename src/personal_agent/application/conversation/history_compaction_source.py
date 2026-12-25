@@ -7,7 +7,6 @@ import json
 from personal_agent.application.artifacts.models import TextPosition
 from personal_agent.application.artifacts.text_coordinates import TextCoordinates
 from personal_agent.capabilities.contracts.model import ModelAssistantMessage
-from personal_agent.kernel.prompt_registry import PromptCatalog
 
 from .interaction_projection import ProjectedInteractionInput, render_interaction_input
 from .context_materialization import materialize_interaction_inputs
@@ -15,6 +14,27 @@ from .history_models import HistoryCompactionCheckpoint, HistoryNode, HistoryPru
 from .model_history import decision_input_indices, input_identity, render_control_disposition
 from .models import ActionObservation, InteractionInput, InteractionTrace, ModelDecisionRecord
 from .skills import LOAD_SKILL_CAPABILITY
+from personal_agent.application.conversation.history_text import CONTEXT_HISTORY_PARTIAL_TEXT
+
+CONTEXT_HISTORY_PROTOCOL_RESULT_TEXT = """Receipt for call `{call_id}`
+
+{text}"""
+
+CONTEXT_HISTORY_GOAL_ROUND_TEXT = """## Automatic goal turn `{run_ref}`
+
+System continuation instruction
+
+{question}"""
+
+CONTEXT_HISTORY_RUN_TEXT = """## Run `{run_ref}`
+
+Original user request
+
+{question}"""
+
+CONTEXT_HISTORY_CALL_TEXT = 'Original call `{tool_name}` with call ID `{call_id}`. Original arguments {arguments}.'
+
+TODO_SUMMARY_PROGRESS_TEXT = 'Saved Todo progress: {items}. The runtime restores the checklist and its references.'
 
 
 def history_digest(value: object) -> str:
@@ -149,56 +169,54 @@ def select_coverage(
     return tuple(selected)
 
 
-def _assistant_history(assistant: ModelAssistantMessage, *, prompts: PromptCatalog,
-                       compacted_todo_calls: set[str] | None = None) -> tuple[str, ...]:
+def _assistant_history(assistant: ModelAssistantMessage, *, compacted_todo_calls: set[str] | None = None) -> tuple[str, ...]:
     parts = []
     if text := assistant.visible_text:
-        parts.append(prompts.render("conversation.context.history_assistant", text=text))
+        parts.append('Assistant text at the time\n\n{text}'.format(text=text))
     for call in assistant.payload.get("tool_calls") or ():
         if compacted_todo_calls and call["id"] in compacted_todo_calls:
             continue
         function = call.get("function")
         if isinstance(function, dict):
-            parts.append(prompts.render("conversation.context.history_call", call_id=call["id"],
+            parts.append(CONTEXT_HISTORY_CALL_TEXT.format(call_id=call["id"],
                 tool_name=function.get("name", ""), arguments=function.get("arguments", "")))
     return tuple(parts)
 
 
-def _summarizer_observation(item: InteractionInput, *, prompts: PromptCatalog, prune: HistoryPrune | None) -> str:
+def _summarizer_observation(item: InteractionInput, *, prune: HistoryPrune | None) -> str:
     if prune is not None:
-        return prompts.render("conversation.context.history_protocol_result", call_id=prune.target.call_id,
+        return CONTEXT_HISTORY_PROTOCOL_RESULT_TEXT.format(call_id=prune.target.call_id,
                               text=prune.shortened_text)
-    projected, = materialize_interaction_inputs((item,), actions=(), prompts=prompts)
+    projected, = materialize_interaction_inputs((item,), actions=())
     if isinstance(projected, ActionObservation):
         if projected.todo_item is not None:
             projected = projected.model_copy(update={"todo_item": None})
         if projected.capability_id == LOAD_SKILL_CAPABILITY and projected.status == "succeeded":
             content = render_interaction_input(ProjectedInteractionInput(observation=projected),
-                prompts=prompts, native_tool_result=True)
-            return prompts.render("conversation.context.history_protocol_result", call_id=projected.action_id,
+                native_tool_result=True)
+            return CONTEXT_HISTORY_PROTOCOL_RESULT_TEXT.format(call_id=projected.action_id,
                                   text=content)
         retrieval = projected.payload.get("retrieval")
         if isinstance(retrieval, dict):
             projected = projected.model_copy(update={"payload": {
                 **projected.payload, "retrieval": {key: value for key, value in retrieval.items() if key != "read_more"},
             }})
-    return render_interaction_input(ProjectedInteractionInput(observation=projected), prompts=prompts)
+    return render_interaction_input(ProjectedInteractionInput(observation=projected))
 
 
 def _summarizer_decision(
-    trace: InteractionTrace, record: ModelDecisionRecord, *, prompts: PromptCatalog, pruned: Mapping[HistoryNode, HistoryPrune],
+    trace: InteractionTrace, record: ModelDecisionRecord, *, pruned: Mapping[HistoryNode, HistoryPrune],
 ) -> str:
-    parts = [prompts.render("conversation.context.history_decision", turn=record.step_no)]
+    parts = ['### Model decision {turn}'.format(turn=record.step_no)]
     for exchange in record.protocol_exchanges:
-        parts.extend(_assistant_history(exchange.assistant, prompts=prompts))
-        parts.extend(prompts.render("conversation.context.history_protocol_result",
+        parts.extend(_assistant_history(exchange.assistant))
+        parts.extend(CONTEXT_HISTORY_PROTOCOL_RESULT_TEXT.format(
             call_id=result.call_id, text=result.content) for result in exchange.results)
         parts.extend(exchange.runtime_feedback)
     assert record.assistant is not None
     completed_todo_calls = {item.call_id for item in record.dispositions if item.todo_ref is not None}
-    parts.extend(_assistant_history(record.assistant, prompts=prompts, compacted_todo_calls=completed_todo_calls))
-    parts.extend(_summarizer_observation(trace.inputs[index], prompts=prompts,
-                 prune=pruned.get(HistoryNode(turn_id=trace.turn_id, kind="result", step_no=record.step_no,
+    parts.extend(_assistant_history(record.assistant, compacted_todo_calls=completed_todo_calls))
+    parts.extend(_summarizer_observation(trace.inputs[index], prune=pruned.get(HistoryNode(turn_id=trace.turn_id, kind="result", step_no=record.step_no,
                                              call_id=key.action_id)) if (key := input_identity(trace.inputs[index])) is not None else None)
                  for index in decision_input_indices(trace, record))
     for disposition in record.dispositions:
@@ -208,14 +226,14 @@ def _summarizer_decision(
                 items = [{"status": item.status, **({"content": item.content}
                          if todo.artifact_ref is None or item.status == "in_progress" else {})}
                          for item in todo.items]
-                parts.append(prompts.render("conversation.todo.summary_progress",
+                parts.append(TODO_SUMMARY_PROGRESS_TEXT.format(
                     items=json.dumps(items, ensure_ascii=False, separators=(",", ":"))))
             continue
         prune = pruned.get(HistoryNode(turn_id=trace.turn_id, kind="result", step_no=record.step_no,
                                       call_id=disposition.call_id))
         text = (prune.shortened_text if prune is not None
-                else render_control_disposition(disposition, prompts=prompts, trace=trace))
-        parts.append(prompts.render("conversation.context.history_protocol_result", call_id=disposition.call_id, text=text))
+                else render_control_disposition(disposition, trace=trace))
+        parts.append(CONTEXT_HISTORY_PROTOCOL_RESULT_TEXT.format(call_id=disposition.call_id, text=text))
     if question := next((item for item in trace.questions if item.step_no == record.step_no and item.answer is not None), None):
         parts.append(json.dumps({"role": "user", "content": question.answer}, ensure_ascii=False))
     return "\n\n".join(parts)
@@ -223,20 +241,19 @@ def _summarizer_decision(
 
 def render_history_run(
     trace: InteractionTrace, coverage: HistoryRunCoverage, *, after_turn: int, pruned: Mapping[HistoryNode, HistoryPrune],
-    prompts: PromptCatalog,
 ) -> str:
     """Build only the model view. Snapshot export keeps the original typed data."""
-    key = "conversation.context.history_goal_round" if trace.goal_round is not None else "conversation.context.history_run"
-    parts = [prompts.render(key, run_ref=coverage.run_ref, question=trace.messages[-1].content)]
+    template = CONTEXT_HISTORY_GOAL_ROUND_TEXT if trace.goal_round is not None else CONTEXT_HISTORY_RUN_TEXT
+    parts = [template.format(run_ref=coverage.run_ref, question=trace.messages[-1].content)]
     if trace.direct_goal_command is not None:
-        parts.append(prompts.render("conversation.context.history_run",
+        parts.append(CONTEXT_HISTORY_RUN_TEXT.format(
                                     run_ref=coverage.run_ref, question=trace.direct_goal_command))
-    parts.extend(_summarizer_decision(trace, record, prompts=prompts, pruned=pruned)
+    parts.extend(_summarizer_decision(trace, record, pruned=pruned)
                  for record in main_decisions(trace)
                  if after_turn < record.step_no <= coverage.through_turn)
     final = trace.final_message
     if coverage.includes_final and final is not None:
-        parts.append(prompts.render("conversation.context.history_final", disposition=final.disposition, text=final.message))
+        parts.append('Runtime recorded a delivery of type `{disposition}`.\n\n{text}'.format(disposition=final.disposition, text=final.message))
     else:
-        parts.append(prompts.get("conversation.context.history.partial").template)
+        parts.append(CONTEXT_HISTORY_PARTIAL_TEXT)
     return "\n\n".join(parts)

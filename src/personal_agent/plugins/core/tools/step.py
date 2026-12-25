@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import JsonValue
 
-from personal_agent.application.conversation.interaction_views import ApprovalRequest
+from personal_agent.application.conversation.deferred_results import AWAIT_RESULTS
 from personal_agent.application.conversation.models import (
     ActionObservation,
     DecisionFeedback,
@@ -32,12 +32,13 @@ from personal_agent.kernel.contracts.resource import ResourceRef
 from personal_agent.kernel.contracts.scope import ExecutionScope
 from personal_agent.kernel.contracts.tool import ConversationToolGroup
 from personal_agent.kernel.contracts.tool_origin import ModelToolOrigin
-from personal_agent.kernel.prompt_registry import PromptCatalog
 
 from .control_tools import ControlTool, ControlToolCall
 from .requests import DIRECT_BRANCH, ActionProjection, ToolRequestCompiler
 
 if TYPE_CHECKING:
+    from personal_agent.application.conversation.approvals import ApprovalOperation
+    from personal_agent.plugins.core.system_prompt.sections import PromptProvider
     from personal_agent.application.conversation.model_history import (
         HistoryFeedback,
         HistoryReaders,
@@ -80,7 +81,7 @@ class ToolStepHandler:
     admit: Callable[[ToolStepCall], DecisionFeedback | None] | None = None
     execute: Callable[[ToolStepCall], ActionObservation | DecisionFeedback] | None = None
     present: Callable[[ToolStepCall, dict[str, Any]], ToolPresentation] | None = None
-    prepare_approval: Callable[[ToolStepCall, InteractionTrace, int, bool, TodoItemRef | None], ApprovalRequest] | None = None
+    prepare_approval: Callable[[ToolStepCall, InteractionTrace, int, TodoItemRef | None], ApprovalOperation] | None = None
     local: bool = False
     repeatable_in_batch: bool = False
     history_feedback: Callable[[], HistoryFeedback] | None = None
@@ -90,9 +91,10 @@ class ToolStepHandler:
 @dataclass(frozen=True, slots=True)
 class ToolStep:
     definitions: tuple[ModelActionDefinition, ...]
-    prompts: PromptCatalog
     _handlers: ToolStepHandlers
     _settled: frozenset[str] = frozenset()
+    tool_prompt: PromptProvider | None = None
+    guidance: tuple[ModelActionDefinition, ...] = ()
     by_name: Mapping[str, ModelActionDefinition] = field(init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
@@ -103,6 +105,14 @@ class ToolStep:
                 reason_code="provider_action_definition_invalid",
             )
         object.__setattr__(self, "by_name", MappingProxyType(entries))
+
+    def returns_to_host(self, definition: ModelActionDefinition) -> bool:
+        """Session transitions have to commit through the outer step."""
+        if definition.control is not None or definition.kind == "answer_result" or definition.target_name == AWAIT_RESULTS:
+            return True
+        return any((handler.local and handler.prepare_approval is None) or handler.present is not None
+                   for branch in definition.tool_branches
+                   if (handler := self._handlers.resolve(branch.handler_key)) is not None)
 
     def _require_declared(self, definition: ModelActionDefinition) -> None:
         if self.by_name.get(definition.name) is not definition:
@@ -143,7 +153,7 @@ class ToolStep:
 
     def bind(self, definition: ModelActionDefinition, arguments: dict[str, Any]) -> tuple[ModelToolBranch, dict[str, Any]]:
         branch, compiler = self.select(definition, arguments)
-        return branch, compiler(arguments, self.prompts) if compiler is not None else arguments
+        return branch, compiler(arguments) if compiler is not None else arguments
 
 
 LocalCapability = tuple[ConversationToolGroup, Callable[[InteractionTrace, str], EffectiveToolCapability | None]]

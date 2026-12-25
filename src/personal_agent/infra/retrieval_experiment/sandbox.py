@@ -6,8 +6,6 @@ contracts; this runner confirms process termination and preserves actual bytes.
 
 from __future__ import annotations
 
-from personal_agent.kernel.prompt_registry import PromptCatalog
-from personal_agent.kernel.prompts import DEFAULT_PROMPTS
 
 from contextlib import closing
 
@@ -28,7 +26,14 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Literal, Protocol
 from pydantic import TypeAdapter
 
-from personal_agent.application.bash_execution.models import validate_execution_filename
+from personal_agent.application.bash_execution.models import (
+    validate_execution_filename,
+    BASH_RECOVERY_CAPTURE_BINDING_TEXT,
+    BASH_RECOVERY_OUTPUT_INCOMPLETE_TEXT,
+)
+
+BASH_RECOVERY_IDENTITY_MISSING_TEXT = 'The candidate directory is missing its original identity; re-execution is forbidden.'
+
 
 if TYPE_CHECKING:
     from docker.models.containers import Container
@@ -675,21 +680,20 @@ def _recover_program(
     output_dir: Path,
     job_key: str,
     input_sha256: Mapping[str, str] | None = None,
-    prompts: PromptCatalog = DEFAULT_PROMPTS,
 ) -> SandboxResult:
     """原候选完整输出可复用；失去capture的在途进程只确认停止，不重启。"""
     from docker import DockerClient
 
     record_path = output_dir / "job.json"
     if not record_path.is_file():
-        raise RuntimeError(prompts.render('bash_recovery.identity_missing'))
+        raise RuntimeError(BASH_RECOVERY_IDENTITY_MISSING_TEXT)
     raw = asdict(TypeAdapter(_JobRecord).validate_json(record_path.read_bytes()))
     expected_name = "retrieval-candidate-" + job_key[:40]
     if input_sha256 is not None:
         hashes = dict(input_sha256)
     else:
         if program is None or inputs is None:
-            raise ValueError(prompts.render('bash_recovery.input_digest'))
+            raise ValueError('Python recovery requires exact input digests or original artifacts.')
         hashes = {"program.py": hashlib.sha256(program.read_bytes()).hexdigest()}
         hashes.update(
             {
@@ -703,7 +707,7 @@ def _recover_program(
         or raw["job_key"] != job_key
         or raw["input_sha256"] != hashes
     ):
-        raise ValueError(prompts.render('bash_recovery.identity_mismatch'))
+        raise ValueError('The original candidate identity differs from the recovery request.')
     saved_path = output_dir / "result.json"
     if saved_path.is_file():
         saved = asdict(TypeAdapter(_SavedResult).validate_json(saved_path.read_bytes()))
@@ -720,7 +724,7 @@ def _recover_program(
             or saved["stdout_bytes"] > raw["limits"]["stdout_bytes"]
             or saved["stderr_bytes"] > raw["limits"]["stderr_bytes"]
         ):
-            raise ValueError(prompts.render('bash_recovery.capture_binding'))
+            raise ValueError(BASH_RECOVERY_CAPTURE_BINDING_TEXT)
         if saved["status"] != "unknown":
             if (
                 not (output_dir / "stdout.json").is_file()
@@ -745,12 +749,12 @@ def _recover_program(
             if len(stdout) != saved["stdout_bytes"] or hashlib.sha256(
                 stdout
             ).hexdigest() != saved.get("stdout_sha256"):
-                raise ValueError(prompts.render('bash_recovery.output_incomplete'))
+                raise ValueError(BASH_RECOVERY_OUTPUT_INCOMPLETE_TEXT)
             if len(stderr_raw) != saved["stderr_bytes"] or (
                 saved["stderr_sha256"]
                 and hashlib.sha256(stderr_raw).hexdigest() != saved["stderr_sha256"]
             ):
-                raise ValueError(prompts.render('bash_recovery.stderr_incomplete'))
+                raise ValueError('The original Python stderr capture is incomplete.')
             return SandboxResult(
                 saved["container_id"],
                 saved["status"],

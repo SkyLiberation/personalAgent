@@ -7,14 +7,14 @@ from datetime import UTC, datetime
 
 from personal_agent.kernel.contracts.scope import ExecutionScope
 
-from .approvals import ApprovalClosure, ApprovalDecisionReceipt, apply_approval_decision
+from .approvals import ApprovalClosure, ApprovalDecisionReceipt, apply_approval_decision, close_approval
 from .execution_time import deadline_elapsed
 from personal_agent.plugins.core.session_data.deferred_journal import DeferredTurnTransaction
 from .errors import ConversationFailureDetail, ConversationOperationConflict, ConversationOperationNotFound
 from personal_agent.plugins.core.session_data.journal import TurnJournal
 from .models import ConversationAnswerSegment, DecisionFeedback, FinalMessage, InteractionTrace, ToolCallInterval
 from .user_questions import ClarificationReply, QuestionClosure
-from .workspace_changes import WORKSPACE_CHANGES, WorkspaceChangeReceipt
+from .workspace_changes import WORKSPACE_CHANGES
 
 
 class TurnInteractions:
@@ -50,27 +50,23 @@ class TurnInteractions:
     @staticmethod
     def _close_approval(turn: DeferredTurnTransaction, reason: ApprovalClosure) -> None:
         trace = turn.trace
-        operation = trace.pending_mcp_approval or trace.pending_workspace_approval
+        operation = trace.pending_approval
         if operation is None:
             return
         message = {"expired": "本轮运行期限已到，审批已关闭，操作未执行。",
                    "cancelled": "用户已停止审批，操作未执行。",
                    "channel_unavailable": "原审批渠道或工作区授权已撤销，操作未执行。"}[reason]
-        action_id = operation.command.scope.task_id
-        if trace.pending_mcp_approval is not None:
-            field, name, origin = "mcp_approvals", operation.command.tool_name, operation.command.origin
-            ended = operation.model_copy(update={"closed_reason": reason})
-        else:
-            field, name, origin = "workspace_changes", WORKSPACE_CHANGES, operation.origin
-            ended = operation.model_copy(update={"closed_reason": reason, "receipt": WorkspaceChangeReceipt(
-                command_digest=operation.command.digest, status="blocked", outcomes=())})
-        record = trace.require_tool_decision(origin, action_id)
+        action_id = operation.origin.parent_call_id or operation.request_id
+        record = trace.require_tool_decision(operation.origin, operation.request_id)
+        name = (trace.pending_mcp_approval.command.tool_name if trace.pending_mcp_approval else WORKSPACE_CHANGES)
+        if operation.origin.parent_call_id:
+            name = next(x.tool_name for x in record.tool_intervals if x.call_id == action_id)
+        trace = close_approval(trace, operation, reason)
         feedback = DecisionFeedback(action_id=action_id, action_name=name, decision_turn=record.step_no,
             reason_code=reason, message=message, disposition="fail_closed").before_dispatch()
         intervals = ToolCallInterval.settle_batch((action_id,), datetime.now(UTC),
                                                   pending={item.call_id: item for item in record.tool_intervals})
-        changes = {field: tuple(ended if item == operation else item for item in getattr(trace, field)),
-                   "inputs": (*trace.inputs, feedback), "revision": trace.revision + 1,
+        changes = {"revision": trace.revision, "inputs": (*trace.inputs, feedback),
                    "model_decisions": tuple(item.consume().with_tool_intervals(intervals) if item == record else item
                                             for item in trace.model_decisions)}
         if reason == "cancelled":

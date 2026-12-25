@@ -7,7 +7,6 @@ from typing import cast
 from personal_agent.application.artifacts.models import artifact_file_path
 from personal_agent.kernel.contracts.resource import ResourceRef
 from personal_agent.kernel.contracts.scope import ExecutionScope, TurnId
-from personal_agent.kernel.prompt_registry import PromptCatalog
 
 from .analysis_tasks import TaskHistorySource
 from personal_agent.plugins.core.tools.control_tools import ControlTool, ControlToolCall, ControlToolContext, ControlToolResult, control_definition
@@ -16,6 +15,40 @@ from .models import DecisionFeedback, InteractionTrace, ModelCallDisposition
 from .ports import InteractionArtifactPort
 from .task_identity import task_binding
 from .todo import TodoItemRef, TodoSnapshot, TodoWriteArguments, TodoWriteRefused, replace_todos
+from personal_agent.kernel.contracts.prompt import PromptSpec
+
+TODO_RECOVERY_TEXT = PromptSpec('conversation.todo.recovery', 'v1-en.1', """## Todo for this task
+
+These are all last-reported items with their exact references and states. On the next `todo_write`, include every item that should remain and reuse its ref from this list or the tool receipt.
+
+{checklist}""")
+
+TODO_SNAPSHOT_PATH_TEXT = (
+    'Read `{path}` with the available file-reading tool to recover the full wording of this '
+    'checklist version. All member references and states are listed above.'
+)
+
+TODO_DESCRIPTION = (
+    'Maintain the execution checklist for this task. Submit the complete replacement list. '
+    'Omitting an old item removes it, and an empty list clears it. Keep an old item by '
+    'submitting its exact ref and new status. Supply content for genuinely new items. Use at '
+    'most twelve items and one in_progress item. Use pending, in_progress, or completed. New '
+    'evidence may reopen completed items. Handle simple tasks directly.'
+)
+
+TODO_ERRORS = {
+    'stale_version': (
+        'The checklist baseline or item reference has expired. Use the exact references from this '
+        "step's current checklist or the latest receipt."
+    ),
+    'unknown_item': (
+        'The item reference does not identify a current member. Use a current item reference or '
+        'provide content for a new item.'
+    ),
+    'duplicate_item': 'Keep each old item at most once in the replacement checklist.',
+    'active_limit': 'Only one item can be in progress at a time.',
+    'reading_copy_unavailable': 'The full reading copy is unavailable. Shorten new items, keep retained items by reference, and retry.',
+}
 
 
 _INLINE_CONTENT_CHARS = 1_600
@@ -79,15 +112,15 @@ def _list_json(todo: TodoSnapshot, *, include_all_content: bool) -> str:
     }, ensure_ascii=False, separators=(",", ":"))
 
 
-def render_todo_receipt(todo: TodoSnapshot, *, prompts: PromptCatalog) -> str:
+def render_todo_receipt(todo: TodoSnapshot) -> str:
     text = _list_json(todo, include_all_content=todo.artifact_ref is None)
     if todo.artifact_ref is not None:
-        text += "\n" + prompts.render("conversation.todo.snapshot_path", path=artifact_file_path(todo.artifact_ref))
+        text += "\n" + TODO_SNAPSHOT_PATH_TEXT.format(path=artifact_file_path(todo.artifact_ref))
     return text
 
 
-def render_todo_recovery(todo: TodoSnapshot, *, prompts: PromptCatalog) -> str:
-    return prompts.render("conversation.todo.recovery", checklist=render_todo_receipt(todo, prompts=prompts))
+def render_todo_recovery(todo: TodoSnapshot) -> str:
+    return TODO_RECOVERY_TEXT.render(checklist=render_todo_receipt(todo))
 
 
 def _reading_copy(todo: TodoSnapshot, trace: InteractionTrace, artifacts: InteractionArtifactPort) -> ResourceRef:
@@ -102,10 +135,10 @@ def _reading_copy(todo: TodoSnapshot, trace: InteractionTrace, artifacts: Intera
         source_artifact_refs=(), evidence_refs=())
 
 
-def todo_write_tool(prompts: PromptCatalog, artifacts: InteractionArtifactPort | None, history: TaskHistorySource) -> ControlTool:
+def todo_write_tool(artifacts: InteractionArtifactPort | None, history: TaskHistorySource) -> ControlTool:
     def reject(call: ControlToolCall, reason: str) -> ControlToolResult:
         return ControlToolResult(feedback=DecisionFeedback(action_id=call.call_id, reason_code=f"todo_{reason}",
-            message=prompts.get(f"conversation.todo.{reason}").template, repairable_fields=("todos",)))
+            message=TODO_ERRORS[reason], repairable_fields=("todos",)))
 
     def settle(call: ControlToolCall, context: ControlToolContext) -> ControlToolResult:
         trace = context.trace
@@ -124,6 +157,6 @@ def todo_write_tool(prompts: PromptCatalog, artifacts: InteractionArtifactPort |
             disposition=ModelCallDisposition(call_id=call.call_id, operation="todo_write", status="accepted",
                                              todo_ref=todo.ref))
 
-    return ControlTool(control_definition("todo_write", "todo_write", prompts.get("conversation.todo.description").template,
+    return ControlTool(control_definition("todo_write", "todo_write", TODO_DESCRIPTION,
         TodoWriteArguments.model_json_schema(), failure="provider_action_todo_payload_invalid"),
         TodoWriteArguments, settle, planning_safe=False, available_in_job=True)

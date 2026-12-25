@@ -21,7 +21,6 @@
 | [REL：迁移、ADR 与完成门禁](migration-release.md) | 兼容例外、迁移、ADR 与分类完成检查 |
 | [DOC：文档模块规范](../AGENTS.md) | 文档事实治理、生命周期与检查 |
 | [EVM：评测模块规范](evaluation.md) | 公开数据集统一接入、选样、评分、结果归档与总结、运行成本控制 |
-| [生产 Prompt 模块规范](../../src/personal_agent/kernel/prompt_templates/AGENTS.md) | `PromptSpec` 注册、序列化、版本与消费检查 |
 | [仓库技能规范](../../.agents/skills/AGENTS.md) | 项目技能正文、界面摘要、跨技能引用和证据链接 |
 | [REF：外部机制参考](external-reference.md) | 以 DeepSeek Harness 为主要参考的智能体机制调研、源码核对和引用方式 |
 

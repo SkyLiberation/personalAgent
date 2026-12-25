@@ -2,7 +2,6 @@
 
 from personal_agent.application.conversation.team_messaging import TeamInbox
 from personal_agent.kernel.contracts.tool import AgentPreset
-from personal_agent.kernel.prompt_registry import PromptCatalog
 from personal_agent.orchestration.plugin_api import (
     Plugin,
     PluginContribution,
@@ -20,12 +19,12 @@ def peer_channel(directory: MemberDirectory | None, inbox: TeamInbox, binding: A
     return PeerChannel(MemberMessaging(directory, inbox))
 
 
-def communication_tools(channels: list[PeerChannel], prompts: PromptCatalog) -> PluginContribution:
+def communication_tools(channels: list[PeerChannel]) -> PluginContribution:
     (channel,) = channels
     if channel.messaging is None:
         return PluginContribution()
     members = ToolGroup(
-        member_definitions(channel.messaging, prompts),
+        member_definitions(channel.messaging),
         child_grant=lambda scope, _name, _args: channel.allows_child(scope),
     )
     return PluginContribution(tools=(members,))

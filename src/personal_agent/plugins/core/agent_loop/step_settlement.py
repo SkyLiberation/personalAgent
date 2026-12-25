@@ -19,6 +19,7 @@ from personal_agent.application.conversation.errors import (
     ConversationSteeringPending,
 )
 from personal_agent.application.conversation.mcp_approvals import MCPApprovalOperation
+from personal_agent.application.conversation.workspace_changes import WorkspaceChangeOperation
 from personal_agent.application.conversation.model_history import (
     input_identity,
     recorded_history_artifact_refs,
@@ -39,7 +40,6 @@ from personal_agent.application.conversation.models import (
 from personal_agent.application.conversation.ports import InteractionArtifactPort
 from personal_agent.capabilities.contracts.model import StructuredModelResponse
 from personal_agent.kernel.contracts.resource import ResourceRef
-from personal_agent.kernel.prompt_registry import PromptCatalog
 from personal_agent.plugins.core.session_data.deferred_journal import (
     DeferredConversationJournal,
 )
@@ -48,6 +48,13 @@ from personal_agent.plugins.core.session_data.model_invocations import (
     ConversationModelInvocations,
 )
 from personal_agent.plugins.core.tools.control_tools import ControlToolResult
+
+SERVICE_ARTIFACT_UNAVAILABLE_TEXT = 'The committed original is currently unavailable: {resource}. It was not re-executed or replaced.'
+
+SERVICE_ARTIFACT_UNAVAILABLE_REPAIR = (
+    'Continue using the originals that remain available, or state the missing material honestly. '
+    'The original may be read again after it is restored; do not guess its contents.'
+)
 
 
 @dataclass(slots=True)
@@ -72,7 +79,6 @@ class StepSettlement:
     deliveries: DeferredConversationJournal
     model_invocations: ConversationModelInvocations
     artifact_port: InteractionArtifactPort | None
-    prompts: PromptCatalog
 
     def append_artifact_sources(self, run_ref: str, inputs: list[InteractionInput]) -> None:
         artifacts = self.artifact_port
@@ -98,8 +104,8 @@ class StepSettlement:
                     action_id = f"artifact-unavailable:{ref.resource_id}:{ref.revision}"
                     if not any(isinstance(item, DecisionFeedback) and item.action_id == action_id for item in inputs):
                         inputs.append(DecisionFeedback(action_id=action_id, reason_code="artifact_unavailable",
-                            message=self.prompts.render('conversation.service.artifact_unavailable', resource=ref.model_dump_json()),
-                            required_repair=self.prompts.render('conversation.service.artifact_unavailable_repair')))
+                            message=SERVICE_ARTIFACT_UNAVAILABLE_TEXT.format(resource=ref.model_dump_json()),
+                            required_repair=SERVICE_ARTIFACT_UNAVAILABLE_REPAIR))
                     continue
                 inputs.append(ArtifactSourceInput(resource=resource))
                 existing.add(ref)
@@ -108,7 +114,7 @@ class StepSettlement:
         self, work: TurnProgress, *,
         final_message: FinalMessage | None = None,
         control: ControlToolResult | None = None,
-        approval: MCPApprovalOperation | None = None,
+        approval: MCPApprovalOperation | WorkspaceChangeOperation | None = None,
         model_response: StructuredModelResponse | None = None,
         tool_intervals: tuple[ToolCallInterval, ...] = (),
         deferred_wait: DeferredWait | None = None,
@@ -149,8 +155,6 @@ class StepSettlement:
         decisions = _update_decisions(
             prior, inputs=inputs, step_no=step_no, dispositions=call_dispositions, tool_intervals=tool_intervals)
         projected = control.project(prior) if control is not None else prior
-        if approval is not None:
-            projected = approval.project(projected)
         next_trace = InteractionTrace.model_validate({
             **dict(projected),
             "revision": prior.revision + 1,
@@ -169,6 +173,8 @@ class StepSettlement:
             "preparing_model_step": None if final_message is not None else prior.preparing_model_step,
             "timing": prior.timing.finish() if final_message is not None and prior.timing else prior.timing,
         })
+        if approval is not None:
+            next_trace = approval.project(next_trace)
         try:
             if deferred_wait is not None:
                 wait_start = next(record.input_start for record in next_trace.model_decisions if record.step_no == step_no)

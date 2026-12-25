@@ -42,6 +42,8 @@ from personal_agent.plugins.core.tools.session_tools import (
 
 from .deferred_workspace import DeferredWorkspace
 from .plugin_api import SessionContributions
+from personal_agent.plugins.subagent.dynamic_role.instructions import ROLE_CONTEXT_TEXT
+
 
 if TYPE_CHECKING:
     from personal_agent.plugins.core.tools.plugin import DefinitionLookup, Tools
@@ -203,7 +205,7 @@ def specialize_child(base: SessionContributions, role: ChildRole) -> SessionCont
         "tools": binding.tools.restrict(ConversationToolProfile(allow=role.tools)),
         "config_digest": canonical_digest((binding.config_digest, role.model_dump(mode="json"))),
     })
-    spec = base.prompts.get("conversation.role.context")
+    spec = ROLE_CONTEXT_TEXT
     persona = PromptVariable("persona", json.dumps(role.persona, ensure_ascii=False))
     provider = PromptProvider((PromptSection(spec, "context", variables=(persona,)),))
     return replace(base, binding=narrowed, prompt_providers=(*base.prompt_providers, provider))

@@ -9,7 +9,6 @@ from typing import Generic, Literal, TypeVar
 from pydantic import BaseModel, ConfigDict, Field
 
 from personal_agent.kernel.contracts.scope import ExecutionScope
-from personal_agent.kernel.prompt_registry import PromptCatalog
 from personal_agent.kernel.subscriptions import Bindings
 from personal_agent.kernel.timing import ProcessInstant
 
@@ -133,7 +132,7 @@ class TurnProjection(Generic[_State, _Output]):
 
 
 def _step_events(
-    trace: InteractionTrace, record: ModelDecisionRecord, prompts: PromptCatalog, seq: int,
+    trace: InteractionTrace, record: ModelDecisionRecord, seq: int,
 ) -> Iterator[StepStartEvent | AssistantMessageEvent | ToolCallEvent | ToolResultEvent]:
     assert record.step_no is not None
     scope, step, revision = trace.turn_scope, record.step_no, trace.revision
@@ -176,14 +175,14 @@ def _step_events(
                             name=function["name"], arguments=arguments)
         if item is None:
             continue
-        bounded = materialize_interaction_inputs((item,), prompts=prompts)
+        bounded = materialize_interaction_inputs((item,))
         projected, = project_interaction_inputs(bounded)
         seq += 1
         yield ToolResultEvent(
             seq=seq, source_seq=seq - 1, status=item.status, dispatch_settled=item.payload.get("dispatch_settled") is not False,
             scope=scope, step=step, revision=revision,
             call_id=item.action_id, name=item.capability_id, arguments=arguments,
-            result=render_interaction_input(projected, prompts=prompts, native_tool_result=True),
+            result=render_interaction_input(projected, native_tool_result=True),
         )
 
 
@@ -200,7 +199,7 @@ class TurnLifecycle:
     step: int = 0
     supplements: int = 0
 
-    def advance(self, trace: InteractionTrace, consume: SessionConsumer, prompts: PromptCatalog, *,
+    def advance(self, trace: InteractionTrace, consume: SessionConsumer, *,
                 terminal: TerminalDisposition | None = None) -> None:
         # Deferred state may finish at a later session commit without a new trace revision.
         if self.ended or trace.revision < self.revision or (trace.revision == self.revision and terminal is None):
@@ -216,7 +215,7 @@ class TurnLifecycle:
             self.original_sent = True
         self._supplements(trace, consume)
         for record in trace.settled_after(self.step):
-            for index, event in enumerate(_step_events(trace, record, prompts, self.seq - self.step_offset + 1)):
+            for index, event in enumerate(_step_events(trace, record, self.seq - self.step_offset + 1)):
                 if index >= self.step_offset:
                     consume(event)
                     self.seq += 1

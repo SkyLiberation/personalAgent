@@ -2,7 +2,13 @@
 
 ## 整体表现
 
-双倍团队预算下，双方均取得 50 题的有效评分。personalAgent 完整通过 26 题，DeepSeek Harness 完整通过 24 题，其中 21 题双方都通过。仅 personalAgent 通过 5 题，仅 DeepSeek Harness 通过 3 题。[逐题结果与归档路径](../../../.tmp/cb2w1210/archive/latest-50.json)
+> 〔数字〕对应文末的[本地归档](#本地归档)，需在保存该次运行记录的环境中查阅。
+
+**双倍团队预算下，personalAgent 完整通过 26/50 题，DeepSeek Harness 通过 24/50 题。** 每题有两个功能，两项都通过才算整题通过。双方共同通过 21 题，各自独有 5 题和 3 题。逐题结果与归档路径〔1〕
+
+只比较相同预算时看前两列。后两列分别改变了团队预算或预算插件。工具调用、成员收工和功能评分各有独立记录，根会话可能在功能通过时仍触及限制。
+
+[题单与版本](#题单预算与运行版本) · [耗时和用量](#用量与耗时口径) · [协作机制](../../adr/0078-agent-teams.md#场景与决策)
 
 | 指标 | personalAgent · 双倍预算 | DeepSeek Harness · 双倍预算 | personalAgent · 三倍预算 | DeepSeek Harness · 无评测预算插件 |
 | --- | ---: | ---: | ---: | ---: |
@@ -23,18 +29,18 @@
 
 ## DSH 移除评测预算插件后的 50 题重验
 
-[本批次 cb50-nb1216](../../../.tmp/cb50-nb1216/batch.json) 取得 50 题、100 个功能的官方评分。对照[原批次](../../../.tmp/cb50-nb1216/baseline.json)，整题从 24 题增至 29 题，功能从 67 项增至 73 项。20 题两次都通过，9 题转为通过，4 题转为未通过。生成 token 增加 74.2%，含缓存读取。5,860 条助手响应均有用量，其中 5,851 条显式报告缓存读取量。[逐题明细与分组](../../../.tmp/cb50-nb1216/summary.json) · [调度与评分状态](../../../.tmp/cb50-nb1216/progress.json)
+本批次 cb50-nb1216〔2〕 取得 50 题、100 个功能的官方评分。对照原批次〔3〕，整题从 24 题增至 29 题，功能从 67 项增至 73 项。20 题两次都通过，9 题转为通过，4 题转为未通过。生成 token 增加 74.2%，含缓存读取。5,860 条助手响应均有用量，其中 5,851 条显式报告缓存读取量。逐题明细与分组〔4〕 · 调度与评分状态〔5〕
 
-根会话从 22 次 `completed`、27 次 `blocked`、1 次超时变为 49 次 `completed`、1 次超时。非空最终答复从 26 题增至 49 题。第 34 题 Jinja 达到外部时限，没有最终答复，现场补丁仍通过两项官方检查。[第 34 题终态](../../../.tmp/cb50-nb1216/34/deepseek/pallets_jinja_task/1559/1-2/delivery.json) · [官方评分](../../../.tmp/cb50-nb1216/34/deepseek/pallets_jinja_task/1559/1-2/grade.json)
+根会话从 22 次 `completed`、27 次 `blocked`、1 次超时变为 49 次 `completed`、1 次超时。非空最终答复从 26 题增至 49 题。第 34 题 Jinja 达到外部时限，没有最终答复，现场补丁仍通过两项官方检查。第 34 题终态〔6〕 · 官方评分〔7〕
 
 | 题号 | 旧批整题通过 | 本批整题通过 | 旧批功能通过 | 本批功能通过 | 有最终答复的题数（旧批 → 本批） |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | 01–32 | 16/32 | 20/32 | 43/64 | 49/64 | 15 → 32 |
 | 33–50 | 8/18 | 9/18 | 24/36 | 24/36 | 11 → 17 |
 
-50 题均沿用原题面、初始工作树、任务镜像、MiniMax-M3.1-Flash、SDK `0.2.3-alpha.4` 和上游评分器。每题保留 40 分钟外部时限，单次输出上限 32,768 token。核对全部 SDK 配置后确认只注入工作区插件。18 题超过旧团队 128 步，27 题累计用量超过 320 万 token。第 5、6 题加入时从两题并发扩至四题。第 15 题第一次启动在 SDK 调用前遇到[本地依赖导入错误](../../../.tmp/cb50-nb1216/pre-sdk-15/deepseek/report.json)，固定依赖后重新启动，全批共 50 条正式会话轨迹。
+50 题均沿用原题面、初始工作树、任务镜像、MiniMax-M3.1-Flash、SDK `0.2.3-alpha.4` 和上游评分器。每题保留 40 分钟外部时限，单次输出上限 32,768 token。核对全部 SDK 配置后确认只注入工作区插件。18 题超过旧团队 128 步，27 题累计用量超过 320 万 token。第 5、6 题加入时从两题并发扩至四题。第 15 题第一次启动在 SDK 调用前遇到本地依赖导入错误〔8〕，固定依赖后重新启动，全批共 50 条正式会话轨迹。
 
-仅第 33–50 题两批都使用 `session/wait`，这 18 题的功能通过数相同。[原第 9 题](../../../.tmp/cb50-1253/09/deepseek/pallets_jinja_task/1559/4-6/grade.json) 两项评分都因 PyPI 连接失败，未安装构建依赖。本次第 01、06、36、46 题的 Go 功能 3 均由上游判失败且未报告测试条数。表中保留官方判分。等待方式、并发数、评分环境和单次模型采样均可能影响差值，无法单独估计插件对正确率的影响。
+仅第 33–50 题两批都使用 `session/wait`，这 18 题的功能通过数相同。原第 9 题〔9〕 两项评分都因 PyPI 连接失败，未安装构建依赖。本次第 01、06、36、46 题的 Go 功能 3 均由上游判失败且未报告测试条数。表中保留官方判分。等待方式、并发数、评分环境和单次模型采样均可能影响差值，无法单独估计插件对正确率的影响。
 
 ## 阻塞用例复跑
 
@@ -42,31 +48,31 @@
 
 | 题号 | 仓库、任务与功能编号 | personalAgent | 通过的功能编号 | 根会话终态 | DeepSeek Harness | 评分说明 |
 | --- | --- | ---: | --- | --- | ---: | --- |
-| 01 | Go chi 26（1、3） | [2/2](../../../.tmp/cb2r1210/01/go_chi_task/26/1-3/grade.json) | 1、3 | `answer` | [2/2](../../../.tmp/cb50-1253/01/deepseek/go_chi_task/26/1-3/grade.json) | 两项均通过 |
-| 06 | Go chi 26（2、3） | [1/2](../../../.tmp/cb2r1210/06/go_chi_task/26/2-3/grade.json) | 2 | `answer` | [2/2](../../../.tmp/cb50-1253/06/deepseek/go_chi_task/26/2-3/grade.json) | 功能 3 未通过，上游未报测试条数 |
-| 10 | Pillow 290（1、3） | [2/2](../../../.tmp/cb2r1210/10/pillow_task/290/1-3/grade.json) | 1、3 | `limitation` | [2/2](../../../.tmp/cb50-1253/10/deepseek/pillow_task/290/1-3/grade.json) | 两项通过，根会话达到共享额度 |
-| 18 | Click 2956（4、5） | [0/2](../../../.tmp/cb2w1210/18/pallets_click_task/2956/4-5/grade.json) | 无 | `limitation` | [2/2](../../../.tmp/cb50-1253/18/deepseek/pallets_click_task/2956/4-5/grade.json) | 封存补丁为空，评分器直接判两项失败 |
-| 28 | Click 2956（4、8） | [1/2](../../../.tmp/cb2r1210/28/pallets_click_task/2956/4-8/grade.json) | 8 | `limitation` | [0/2](../../../.tmp/cb50-1253/28/deepseek/pallets_click_task/2956/4-8/grade.json) | 功能 4 有 1 个测试失败 |
-| 29 | Jinja 1559（2、4） | [2/2](../../../.tmp/cb2r1210/29/pallets_jinja_task/1559/2-4/grade.json) | 2、4 | `answer` | [2/2](../../../.tmp/cb50-1253/29/deepseek/pallets_jinja_task/1559/2-4/grade.json) | 两项通过，补齐评分 |
-| 33 | Click 2956（1、8） | [0/2](../../../.tmp/cb2r1210/33/pallets_click_task/2956/1-8/grade.json) | 无 | `limitation` | [2/2](../../../.tmp/cb50-1253/33/deepseek/pallets_click_task/2956/1-8/grade.json) | 两项分别有 7、10 个测试失败 |
+| 01 | Go chi 26（1、3） | 2/2〔10〕 | 1、3 | `answer` | 2/2〔11〕 | 两项均通过 |
+| 06 | Go chi 26（2、3） | 1/2〔12〕 | 2 | `answer` | 2/2〔13〕 | 功能 3 未通过，上游未报测试条数 |
+| 10 | Pillow 290（1、3） | 2/2〔14〕 | 1、3 | `limitation` | 2/2〔15〕 | 两项通过，根会话达到共享额度 |
+| 18 | Click 2956（4、5） | 0/2〔16〕 | 无 | `limitation` | 2/2〔17〕 | 封存补丁为空，评分器直接判两项失败 |
+| 28 | Click 2956（4、8） | 1/2〔18〕 | 8 | `limitation` | 0/2〔19〕 | 功能 4 有 1 个测试失败 |
+| 29 | Jinja 1559（2、4） | 2/2〔20〕 | 2、4 | `answer` | 2/2〔21〕 | 两项通过，补齐评分 |
+| 33 | Click 2956（1、8） | 0/2〔22〕 | 无 | `limitation` | 2/2〔23〕 | 两项分别有 7、10 个测试失败 |
 
-第 18 题的最新运行启动了 2 名成员，两次使用 `await_results`，没有调用 `wait_agent`。成员结果均为失败，根会话达到共享额度时没有产生补丁。官方评分器记录 `Agent patch is empty`，两项均计失败。此次运行没有覆盖等待唤醒分支，该机制由原题阶段回放和独立 Web 用例验证。[第 18 题团队轨迹](../../../.tmp/cb2w1210/18/pallets_click_task/2956/4-5/team.json) · [根会话交付](../../../.tmp/cb2w1210/18/pallets_click_task/2956/4-5/delivery.json) · [等待与唤醒验证](../../adr/0078-agent-teams.md#等待下一步输入)
+第 18 题的最新运行启动了 2 名成员，两次使用 `await_results`，没有调用 `wait_agent`。成员结果均为失败，根会话达到共享额度时没有产生补丁。官方评分器记录 `Agent patch is empty`，两项均计失败。此次运行没有覆盖等待唤醒分支，该机制由原题阶段回放和独立 Web 用例验证。第 18 题团队轨迹〔24〕 · 根会话交付〔25〕 · [等待与唤醒验证](../../adr/0078-agent-teams.md#等待下一步输入)
 
-第 10 题发送了 8 条运行中消息，7 条被下一步领取，1 条因目标轮次关闭而未送达。两项功能分别通过 8/8、9/9 个测试。第 33 题两次启动新成员时遇到共享额度或授权拒绝，官方测试分别通过 213/220 和 209/219。现有复跑无法单独量化协作机制对得分的贡献。[第 10 题团队轨迹](../../../.tmp/cb2r1210/10/pillow_task/290/1-3/team.json) · [第 33 题团队轨迹](../../../.tmp/cb2r1210/33/pallets_click_task/2956/1-8/team.json)
+第 10 题发送了 8 条运行中消息，7 条被下一步领取，1 条因目标轮次关闭而未送达。两项功能分别通过 8/8、9/9 个测试。第 33 题两次启动新成员时遇到共享额度或授权拒绝，官方测试分别通过 213/220 和 209/219。现有复跑无法单独量化协作机制对得分的贡献。第 10 题团队轨迹〔26〕 · 第 33 题团队轨迹〔27〕
 
 ## 题单、预算与运行版本
 
-四列使用同一份 50 题题单，Go chi、dirty-equals、Click、Jinja 和 Pillow 各 10 题。每题两个功能由上游容器分别评分，两项均通过才算整题通过。双倍预算的两端均使用 MiniMax-M3.1-Flash，已按题号核对题面、镜像、初始工作树、评分脚本摘要和预算。每题共享 128 步、320 万 token、40 分钟，每次成员激活预留 32 步、80 万 token。三倍预算批次 `personal-50-scale3-20261209` 的对应额度为 192 步、480 万 token、60 分钟，每次激活预留 48 步、120 万 token。历史两档团队预算均允许最多 4 名活动成员、64 次激活，单次输出上限为 32,768 token。[双倍预算题单](../../../.tmp/cb50-1253/batch.json) · [三倍预算题单](../../../.tmp/cb3-1209/archive/plan.json)
+四列使用同一份 50 题题单，Go chi、dirty-equals、Click、Jinja 和 Pillow 各 10 题。每题两个功能由上游容器分别评分，两项均通过才算整题通过。双倍预算的两端均使用 MiniMax-M3.1-Flash，已按题号核对题面、镜像、初始工作树、评分脚本摘要和预算。每题共享 128 步、320 万 token、40 分钟，每次成员激活预留 32 步、80 万 token。三倍预算批次 `personal-50-scale3-20261209` 的对应额度为 192 步、480 万 token、60 分钟，每次激活预留 48 步、120 万 token。历史两档团队预算均允许最多 4 名活动成员、64 次激活，单次输出上限为 32,768 token。双倍预算题单〔28〕 · 三倍预算题单〔29〕
 
-双倍预算的 personalAgent 列按题号保留最新一次运行。43 题沿用 [`cb50-1253`](../../../.tmp/cb50-1253/progress.json)，第 01、06、10、28、29、33 题取自 [`cb2r1210`](../../../.tmp/cb2r1210/archive/report.json)（源码摘要 `b62e95d6`），第 18 题取自修复等待唤醒后的 [`cb2w1210`](../../../.tmp/cb2w1210/archive/report.json)（`63a444a4`）。每题的评分、用量和耗时一起替换。DeepSeek Harness 使用同一份原始双倍预算归档，三倍预算仅运行了 [personalAgent](../../../.tmp/cb3-1209/archive/report.json)。这张表汇集了不同版本的运行，不能用于推断最新版本重跑完整 50 题的通过率。
+双倍预算的 personalAgent 列按题号保留最新一次运行。43 题沿用 `cb50-1253`〔30〕，第 01、06、10、28、29、33 题取自 `cb2r1210`〔31〕（源码摘要 `b62e95d6`），第 18 题取自修复等待唤醒后的 `cb2w1210`〔32〕（`63a444a4`）。每题的评分、用量和耗时一起替换。DeepSeek Harness 使用同一份原始双倍预算归档，三倍预算仅运行了 personalAgent〔33〕。这张表汇集了不同版本的运行，不能用于推断最新版本重跑完整 50 题的通过率。
 
-原批次 DeepSeek Harness（SDK `0.2.3-alpha.4`）从第 33 题起使用官方等待接口，personalAgent 从第 37 题起切换等待入口。本次 personalAgent 复跑统一使用 Conversation Web 的 `POST /wait`。两端实际调用了共享仓库命令工具 `repo_shell` 和任务板的创建、查询、更新工具，各自使用原生接口启动成员、传信和等待。personalAgent 的 50 个隔离技能目录中均无技能文件。现有记录未核实双方加载了相同的技能、采用相同的缓存预热条件。表中成绩反映各批次实际使用的入口。[评测入口与切换记录](../../../evals/CooperBench/README.md) · [personalAgent 工具记录](../../../.tmp/cb2r1210/01/go_chi_task/26/1-3/team.json) · [Harness 工具记录](../../../.tmp/cb50-1253/01/deepseek/go_chi_task/26/1-3/team.json)
+原批次 DeepSeek Harness（SDK `0.2.3-alpha.4`）从第 33 题起使用官方等待接口，personalAgent 从第 37 题起切换等待入口。本次 personalAgent 复跑统一使用 Conversation Web 的 `POST /wait`。两端实际调用了共享仓库命令工具 `repo_shell` 和任务板的创建、查询、更新工具，各自使用原生接口启动成员、传信和等待。personalAgent 的 50 个隔离技能目录中均无技能文件。现有记录未核实双方加载了相同的技能、采用相同的缓存预热条件。表中成绩反映各批次实际使用的入口。[评测入口与切换记录](../../../evals/CooperBench/README.md) · personalAgent 工具记录〔34〕 · Harness 工具记录〔35〕
 
 ## 用量与耗时口径
 
-生成用量合计覆盖根会话和成员，每题只纳入所选试次。personalAgent 双倍预算有 3,771/3,780 次请求取得完整用量，三倍预算有 3,933/3,943 次。双倍预算下 DeepSeek Harness 的 4,535 条助手响应均有用量，其中 4,518 条显式报告缓存读取量。其输入合计包含缓存读取，缓存率分母只计显式报告缓存读取量的响应。SDK 的步骤数不能用于推算底层物理请求或重试次数。[双倍预算原始运行](../../../.tmp/cb50-1253/) · [三倍预算原始运行](../../../.tmp/cb3-1209/)
+生成用量合计覆盖根会话和成员，每题只纳入所选试次。personalAgent 双倍预算有 3,771/3,780 次请求取得完整用量，三倍预算有 3,933/3,943 次。双倍预算下 DeepSeek Harness 的 4,535 条助手响应均有用量，其中 4,518 条显式报告缓存读取量。其输入合计包含缓存读取，缓存率分母只计显式报告缓存读取量的响应。SDK 的步骤数不能用于推算底层物理请求或重试次数。双倍预算原始运行〔36〕 · 三倍预算原始运行〔37〕
 
-采集时长估算到工作树封存，排除独立评分。personalAgent 从提交请求文件写入计时，DeepSeek Harness 从 SDK 首个根会话 `turn/start` 计时。personalAgent 两批复跑最多同时处理两题，DSH 移除评测预算插件后最多同时处理四题。各题采集时长之和包含并发重叠。双方缺少同口径的物理请求起止记录，因此无法从时长差中区分模型与 Runtime 各占多少。[personalAgent 运行归档](../../../.tmp/cb2r1210/01/go_chi_task/26/1-3/) · [SDK 事件轨迹](../../../.tmp/cb50-1253/01/deepseek/go_chi_task/26/1-3/sdk.jsonl)
+采集时长估算到工作树封存，排除独立评分。personalAgent 从提交请求文件写入计时，DeepSeek Harness 从 SDK 首个根会话 `turn/start` 计时。personalAgent 两批复跑最多同时处理两题，DSH 移除评测预算插件后最多同时处理四题。各题采集时长之和包含并发重叠。双方缺少同口径的物理请求起止记录，因此无法从时长差中区分模型与 Runtime 各占多少。personalAgent 运行归档〔38〕 · SDK 事件轨迹〔39〕
 
 ## 插件接入抽查
 
@@ -83,3 +89,52 @@
 根会话和 2 个子会话共同使用仓库工具。上游功能检查通过，根会话以 `limitation` 结束，不能据此认定完整对话交付通过。
 
 [配置与统计口径](../../evals/README.md#插件接入验证)。本地记录在 `.tmp/eval-plugins-1213/cooper/report.json`。
+
+## 本地归档
+
+<details>
+<summary>展开文中编号对应的原始记录路径（相对于仓库根目录，未随 Git 分发）</summary>
+
+```text
+〔1〕 .tmp/cb2w1210/archive/latest-50.json
+〔2〕 .tmp/cb50-nb1216/batch.json
+〔3〕 .tmp/cb50-nb1216/baseline.json
+〔4〕 .tmp/cb50-nb1216/summary.json
+〔5〕 .tmp/cb50-nb1216/progress.json
+〔6〕 .tmp/cb50-nb1216/34/deepseek/pallets_jinja_task/1559/1-2/delivery.json
+〔7〕 .tmp/cb50-nb1216/34/deepseek/pallets_jinja_task/1559/1-2/grade.json
+〔8〕 .tmp/cb50-nb1216/pre-sdk-15/deepseek/report.json
+〔9〕 .tmp/cb50-1253/09/deepseek/pallets_jinja_task/1559/4-6/grade.json
+〔10〕 .tmp/cb2r1210/01/go_chi_task/26/1-3/grade.json
+〔11〕 .tmp/cb50-1253/01/deepseek/go_chi_task/26/1-3/grade.json
+〔12〕 .tmp/cb2r1210/06/go_chi_task/26/2-3/grade.json
+〔13〕 .tmp/cb50-1253/06/deepseek/go_chi_task/26/2-3/grade.json
+〔14〕 .tmp/cb2r1210/10/pillow_task/290/1-3/grade.json
+〔15〕 .tmp/cb50-1253/10/deepseek/pillow_task/290/1-3/grade.json
+〔16〕 .tmp/cb2w1210/18/pallets_click_task/2956/4-5/grade.json
+〔17〕 .tmp/cb50-1253/18/deepseek/pallets_click_task/2956/4-5/grade.json
+〔18〕 .tmp/cb2r1210/28/pallets_click_task/2956/4-8/grade.json
+〔19〕 .tmp/cb50-1253/28/deepseek/pallets_click_task/2956/4-8/grade.json
+〔20〕 .tmp/cb2r1210/29/pallets_jinja_task/1559/2-4/grade.json
+〔21〕 .tmp/cb50-1253/29/deepseek/pallets_jinja_task/1559/2-4/grade.json
+〔22〕 .tmp/cb2r1210/33/pallets_click_task/2956/1-8/grade.json
+〔23〕 .tmp/cb50-1253/33/deepseek/pallets_click_task/2956/1-8/grade.json
+〔24〕 .tmp/cb2w1210/18/pallets_click_task/2956/4-5/team.json
+〔25〕 .tmp/cb2w1210/18/pallets_click_task/2956/4-5/delivery.json
+〔26〕 .tmp/cb2r1210/10/pillow_task/290/1-3/team.json
+〔27〕 .tmp/cb2r1210/33/pallets_click_task/2956/1-8/team.json
+〔28〕 .tmp/cb50-1253/batch.json
+〔29〕 .tmp/cb3-1209/archive/plan.json
+〔30〕 .tmp/cb50-1253/progress.json
+〔31〕 .tmp/cb2r1210/archive/report.json
+〔32〕 .tmp/cb2w1210/archive/report.json
+〔33〕 .tmp/cb3-1209/archive/report.json
+〔34〕 .tmp/cb2r1210/01/go_chi_task/26/1-3/team.json
+〔35〕 .tmp/cb50-1253/01/deepseek/go_chi_task/26/1-3/team.json
+〔36〕 .tmp/cb50-1253/
+〔37〕 .tmp/cb3-1209/
+〔38〕 .tmp/cb2r1210/01/go_chi_task/26/1-3/
+〔39〕 .tmp/cb50-1253/01/deepseek/go_chi_task/26/1-3/sdk.jsonl
+```
+
+</details>

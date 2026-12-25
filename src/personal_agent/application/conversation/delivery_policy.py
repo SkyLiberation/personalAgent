@@ -2,7 +2,6 @@
 
 from dataclasses import dataclass
 
-from personal_agent.kernel.prompt_registry import PromptCatalog
 
 from .deferred_runtime import DeferredConversation
 from .errors import ConversationFailure
@@ -17,7 +16,6 @@ class DeliveryPolicy:
     deferred: DeferredConversation | None
     invocations: ConversationModelInvocations
     profiles: ExecutionProfiles
-    prompts: PromptCatalog
     test_mode: bool
 
     def prepare(self, trace: InteractionTrace, usage: CommittedUsage,
@@ -25,10 +23,10 @@ class DeliveryPolicy:
         if decision.disposition != "answer":
             return decision
         if self.deferred is not None:
-            feedback = self.deferred.delivery_feedback(trace, usage, self.invocations, self.prompts)
+            feedback = self.deferred.delivery_feedback(trace, usage, self.invocations)
             if feedback is not None:
                 return feedback
-        return review_answer(trace, decision, prompts=self.prompts, test_mode=self.test_mode)
+        return review_answer(trace, decision, test_mode=self.test_mode)
 
     def verify(self, trace: InteractionTrace, *, restoring: bool) -> DecisionFeedback | None:
         feedback = self.profiles.verify(trace, restoring=restoring)

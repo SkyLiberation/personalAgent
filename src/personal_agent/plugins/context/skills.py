@@ -19,7 +19,6 @@ from personal_agent.infra.skill_files import (
 )
 from personal_agent.kernel.config import Settings
 from personal_agent.kernel.contracts.tool import AgentPreset
-from personal_agent.kernel.prompt_registry import PromptCatalog
 from personal_agent.orchestration.plugin_api import PluginContribution, ToolGroup
 from personal_agent.plugins.execution.bash import InstalledBash
 from personal_agent.tools.load_skill import build_load_skill_tool
@@ -40,7 +39,6 @@ def skill_service(
     binding: AgentPreset,
     journal: ConversationRevisionStore,
     artifacts: ArtifactService,
-    prompts: PromptCatalog,
 ) -> SkillToolContribution | None:
     if not any(provider.libraries for provider in providers):
         return None
@@ -51,13 +49,13 @@ def skill_service(
         publish = partial(
             publish_skill_scripts, input_root=script_input_root, read_scripts=read_skill_scripts, artifacts=artifacts
         )
-    return SkillToolContribution(catalog, publish, journal=journal, prompts=prompts)
+    return SkillToolContribution(catalog, publish, journal=journal)
 
 
-def skill_tools(skills: SkillToolContribution | None, prompts: PromptCatalog) -> PluginContribution:
+def skill_tools(skills: SkillToolContribution | None) -> PluginContribution:
     if skills is None:
         return PluginContribution()
-    definitions = (build_load_skill_tool(skills.catalog, prompts=prompts),) if skills.catalog.available else ()
+    definitions = (build_load_skill_tool(skills.catalog),) if skills.catalog.available else ()
     return PluginContribution(
         tools=(ToolGroup(definitions, step=skills.handler if definitions else None),),
         prompt_providers=(skills.guidance(),),

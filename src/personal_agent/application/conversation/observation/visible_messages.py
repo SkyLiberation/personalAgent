@@ -7,7 +7,6 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from personal_agent.kernel.contracts.scope import TurnId
-from personal_agent.kernel.prompts import DEFAULT_PROMPTS
 
 from ..deferred_results import AWAIT_RESULTS, DEFERRED_CLOSED_TEXT, WAITING_TEXT
 from ..interaction_views import pending_interaction
@@ -76,7 +75,7 @@ def _progress(trace: InteractionTrace) -> tuple[MessageDraft, ...]:
 def _turn_notice(trace: InteractionTrace, *, waiting: bool, deferred_closed: bool,
                  progress: tuple[MessageDraft, ...]) -> MessageDraft | None:
     if (pending := pending_interaction(trace)) is not None:
-        return MessageDraft("notice", f"{pending.type}:{pending.request_id}", pending.notice(DEFAULT_PROMPTS))
+        return MessageDraft("notice", f"{pending.type}:{pending.request_id}", pending.notice())
     if trace.final_message is not None:
         return MessageDraft("answer", "answer", trace.final_message.message)
     if trace.workspace_changes:

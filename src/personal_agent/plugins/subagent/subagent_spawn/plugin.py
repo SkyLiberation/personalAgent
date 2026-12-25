@@ -8,7 +8,6 @@ from personal_agent.kernel.config import Settings
 from personal_agent.kernel.config_models import DeferredWorkConfig
 from personal_agent.kernel.contracts.agent import AgentGovernance, SubagentProfile
 from personal_agent.kernel.contracts.tool import AgentPreset
-from personal_agent.kernel.prompt_registry import PromptCatalog
 from personal_agent.orchestration.agent_roles import AgentRoles
 from personal_agent.orchestration.deferred_tool_access import DeferredToolAccess
 from personal_agent.orchestration.deferred_workspace import DeferredWorkspace
@@ -29,14 +28,18 @@ from personal_agent.plugins.subagent.subagent.provider import (
 
 from .host import LocalChildAgent
 
+DEFERRED_PRESET_TEXT = (
+    'Local children use the fixed preset {preset_id}. Their tool allow-list is {tools}. Specify '
+    'the work you need the child to perform in its task.'
+)
+
 
 def _local_profile(
-    config: DeferredWorkConfig, prompts: PromptCatalog, local_preset: AgentPreset | None
+    config: DeferredWorkConfig, local_preset: AgentPreset | None
 ) -> SubagentProfile:
     local_description = "Run a bounded task in a separate child session and continue it with new evidence later."
     if local_preset is not None:
-        local_description += " " + prompts.render(
-            "conversation.deferred.preset",
+        local_description += " " + DEFERRED_PRESET_TEXT.format(
             preset_id=local_preset.id,
             tools=", ".join(local_preset.tools.allow or ()) or "—",
         )
@@ -62,7 +65,6 @@ def _local_profile(
 def spawn_provider(
     settings: Settings,
     roles: AgentRoles,
-    prompts: PromptCatalog,
     sessions: SessionStore,
     journal: SessionData,
     workspace: DeferredWorkspace,
@@ -74,7 +76,7 @@ def spawn_provider(
 ) -> SubagentProvider:
     config = settings.deferred_work
     children = {
-        name: _local_profile(config, prompts, roles.children.get(name))
+        name: _local_profile(config, roles.children.get(name))
         for name in roles.local_profiles
         if config.local_agents
     }

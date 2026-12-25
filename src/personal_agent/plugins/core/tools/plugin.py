@@ -9,6 +9,7 @@ from typing import Protocol
 
 from dishka import AnyOf
 
+from personal_agent.application.conversation.approvals import ApprovalService
 from personal_agent.application.conversation.final_delivery import FinalDelivery
 from personal_agent.application.conversation.models import (
     ChildToolScope,
@@ -30,7 +31,6 @@ from personal_agent.kernel.contracts.tool_runtime import (
     ToolGatewayContext,
 )
 from personal_agent.kernel.observability import PolicyDecisionRecorder
-from personal_agent.kernel.prompt_registry import PromptCatalog
 from personal_agent.orchestration.agent_roles import AgentRoles
 from personal_agent.orchestration.plugin_api import (
     CanAsk,
@@ -80,7 +80,7 @@ class ToolAuthorization(Protocol):
 
 
 def tool_executor(
-    binding: AgentPreset, events: CapabilityEvents, prompts: PromptCatalog, audit: ToolAuditSink,
+    binding: AgentPreset, events: CapabilityEvents, audit: ToolAuditSink,
     policy: PolicyEngine, recorder: PolicyDecisionRecorder, access: ToolAuthorization,
     workers: ExitStack, registry: ToolRegistry, stages: ToolStages, limits: ToolLimits, results: ToolResults,
 ) -> AnyOf[ToolExecutor, InteractionToolPort]:
@@ -91,10 +91,10 @@ def tool_executor(
 
     gateway = ToolGateway(
         current=current, retain_dispatch=results.retain_dispatch,
-        capability_events=events, prompts=prompts, audit_sink=audit, stages=stages, limits=limits,
+        capability_events=events, audit_sink=audit, stages=stages, limits=limits,
         policy_engine=policy, policy_decisions=recorder, authorize_dispatch=partial(access.authorize, preset_id=binding.id),
     )
-    executor = ToolExecutor(registry, gateway, prompts)
+    executor = ToolExecutor(registry, gateway)
     workers.callback(executor.close)
     return executor
 
@@ -109,10 +109,10 @@ class Tools:
     behaviors: tuple[ToolGroup, ...]
     local: tuple[LocalOperations, ...]
     controls: tuple[ControlTool | ControlFactory, ...]
+    approval: ApprovalService | None
     programs: ProgramRegistry | None
     directory: ToolDirectory | None
     journal: SessionData
-    prompts: PromptCatalog
 
     @property
     def registry(self) -> ToolRegistry:
@@ -149,21 +149,20 @@ class Tools:
     ) -> BoundTools:
         """Bind one driver. Each projection and dispatch rechecks current permissions."""
         tools = self._session(
-            binding, validate_history, channels.can_ask, access(self.registry.get_definition), child=child, rounds=rounds,
+            binding, validate_history, channels.can_ask, access(self.registry.get_definition), child=child,
         )
         execution = ToolExecution(
-            journal=self.journal, settlement=settlement, tools=tools, stages=self.stages, resources=resources, prompts=self.prompts,
-            results=self.results, approval_channel_open=channels.approval_channel_open, policy=rounds,
+            journal=self.journal, settlement=settlement, tools=tools, stages=self.stages, resources=resources, results=self.results, approval=self.approval, approval_channel_open=channels.approval_channel_open, policy=rounds,
         )
         batch = ToolBatch(
             journal=self.journal.readonly, settlement=settlement, delivery=delivery, execution=execution,
-            reconcile=reconcile, resources=resources, prompts=self.prompts, deferred=deferred,
+            reconcile=reconcile, resources=resources, deferred=deferred,
         )
         return BoundTools(tools, batch)
 
     def _session(
         self, binding: AgentPreset, validate_history: HistoryResourceCheck | None,
-        can_ask: CanAsk, capture_access: CaptureToolAccess | None, *, child: bool, rounds: TurnPolicy,
+        can_ask: CanAsk, capture_access: CaptureToolAccess | None, *, child: bool,
     ) -> SessionTools:
         behaviors = tuple(g for g in self.behaviors if not child or g.child_grant is not None)
         local = () if child else self.local
@@ -183,7 +182,6 @@ class Tools:
         if (programs := self.programs) is not None:
             handlers.append(ToolStepHandler(
                 programs.key, tool_names=frozenset({programs.name}), local=True, repeatable_in_batch=True,
-                execute=lambda call: programs.execute(call, session, rounds.dispatch_feedback),
             ))
 
         registry = ToolStepHandlers(
@@ -194,7 +192,7 @@ class Tools:
             local_capabilities=tuple(capability for _, group in local for capability in group),
         )
         durable = DurableTools(
-            tuple(item.durable for item in behaviors if item.durable is not None), self.journal, self.prompts
+            tuple(item.durable for item in behaviors if item.durable is not None), self.journal
         )
         inherited = frozenset(name for item in behaviors if item.inherits_read_only for name in item.names)
         session = SessionTools(
@@ -203,7 +201,6 @@ class Tools:
             handlers=registry,
             port=self.executor,
             durable=durable,
-            prompts=self.prompts,
             capture_access=capture_access,
             inherits_read_only=inherited,
             batch_guards=tuple((item.names, item.check_batch) for item in behaviors if item.check_batch is not None),
@@ -245,7 +242,7 @@ class ToolHost:
 def build_tools(
     contributions: SessionContributions, stages: ToolStages, results: ToolResults,
     executor: ToolExecutor,
-    journal: SessionData, programs: list[ProgramRegistry],
+    journal: SessionData, programs: list[ProgramRegistry], approvals: list[ApprovalService],
 ) -> Tools:
     registry = executor.registry
     plugins = contributions.installed.values()
@@ -259,6 +256,8 @@ def build_tools(
             group.register(registry)
         for source in plugin.sources:
             registry.register_source(source)
+    if len(approvals) > 1:
+        raise ValueError("同一预设只能安装一个审批服务")
     if len(programs) > 1:
         raise ValueError("同一预设只能安装一个程序工具注册表")
     if programs:
@@ -273,12 +272,13 @@ def build_tools(
         stages=stages, results=results, behaviors=groups,
         local=tuple(item for plugin in plugins for item in plugin.local),
         controls=tuple(control for plugin in plugins for control in plugin.controls),
-        programs=programs[0] if programs else None, directory=contributions.directory, journal=journal, prompts=contributions.prompts,
+        approval=approvals[0] if approvals else None,
+        programs=programs[0] if programs else None, directory=contributions.directory, journal=journal,
     )
 
 
 PLUGIN = Plugin(
     host_services=(ToolLimits, ToolHost),
     services=(ToolStages, ToolResults, tool_executor, build_tools),
-    collects=(ToolHooks, SpillPolicy, ProgramRegistry),
+    collects=(ToolHooks, SpillPolicy, ProgramRegistry, ApprovalService),
 )

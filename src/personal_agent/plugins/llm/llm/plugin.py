@@ -11,7 +11,6 @@ from personal_agent.capabilities.contracts.model_failure import (
 from personal_agent.capabilities.events import CapabilityEvents
 from personal_agent.infra.model_providers import ModelAdapter
 from personal_agent.kernel.config import Settings
-from personal_agent.kernel.prompt_registry import PromptCatalog
 from personal_agent.orchestration.plugin_api import Plugin
 from personal_agent.orchestration.session_host import SessionHost
 from personal_agent.plugins.core.session_data.journal import ReadonlySessionData
@@ -34,11 +33,11 @@ MODEL_EXTENSIONS = (ModelAdapter, RequestErrorHandler)
 
 
 def build_llm(
-    settings: Settings, prompts: PromptCatalog, adapters: list[ModelAdapter], recovery: RequestRecovery,
+    settings: Settings, adapters: list[ModelAdapter], recovery: RequestRecovery,
 ) -> Iterator[ModelRuntime]:
     routes = ModelRoutes(settings, adapters)
     try:
-        yield LlmRuntime(routes, prompts, recovery, trace_payload_policy(settings.langsmith))
+        yield LlmRuntime(routes, recovery, trace_payload_policy(settings.langsmith))
     finally:
         routes.close()
 

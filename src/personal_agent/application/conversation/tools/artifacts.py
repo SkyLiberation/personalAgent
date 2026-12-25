@@ -3,7 +3,6 @@ from __future__ import annotations
 from personal_agent.application.artifacts.models import ArtifactWriteReceipt
 from personal_agent.kernel.contracts.derivation import canonical_digest
 from personal_agent.kernel.contracts.scope import ExecutionScope
-from personal_agent.kernel.prompt_registry import PromptCatalog
 
 from ..artifact_records import record_artifact_result
 from personal_agent.plugins.core.tools.durable_tools import DurableToolPolicy, admission_fields
@@ -21,12 +20,12 @@ class ArtifactWritePolicy(DurableToolPolicy):
     name = "write_artifact"
 
     def __init__(self, journal: ConversationRevisionStore,
-                 prompts: PromptCatalog, artifact_port: InteractionArtifactPort) -> None:
-        super().__init__(journal, prompts)
+                 artifact_port: InteractionArtifactPort) -> None:
+        super().__init__(journal)
         self._artifact_port = artifact_port
 
     def prepare(self, call: ToolStepCall, todo_item: TodoItemRef | None) -> AcceptedArtifactToolRequest:
-        args = WriteArtifactArgs.model_validate(call.action.arguments, context=self._prompts)
+        args = WriteArtifactArgs.model_validate(call.action.arguments)
         return AcceptedArtifactToolRequest(**admission_fields(call, args, todo_item), arguments=args)
 
     def dispatch_rejection(self, trace: InteractionTrace, action_id: str) -> dict[str, object] | None:

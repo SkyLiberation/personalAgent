@@ -1,7 +1,5 @@
 """Bind child execution to the live parent grant."""
 
-from functools import partial
-
 from personal_agent.application.conversation.contributions import ParentServices
 from personal_agent.application.conversation.deferred_runtime import (
     DeferredConversation,
@@ -12,7 +10,6 @@ from personal_agent.application.conversation.tools.collaboration import (
 from personal_agent.kernel.config import Settings
 from personal_agent.kernel.contracts.tool import AgentPreset
 from personal_agent.kernel.contracts.tool_origin import ModelToolOrigin
-from personal_agent.kernel.prompt_registry import PromptCatalog
 from personal_agent.orchestration.deferred_workspace import DeferredWorkspace
 from personal_agent.orchestration.plugin_api import (
     Plugin,
@@ -37,7 +34,6 @@ def delegation_tools(
     settings: Settings,
     deferred: DeferredConversation,
     workspace_grants: DeferredWorkspace,
-    prompts: PromptCatalog,
     bash: InstalledBash,
     channels: list[PeerChannel],
     policies: list[CollaborationPolicy],
@@ -54,7 +50,7 @@ def delegation_tools(
             raise PermissionError("Deferred work requires an original Conversation action")
         return deferred.parent_for(context.execution_scope)
 
-    controls = [wait_definition(parent_for_tool, deferred, prompts)]
+    controls = [wait_definition(parent_for_tool, deferred)]
     if profiles:
         controls.append(
             start_definition(
@@ -70,19 +66,18 @@ def delegation_tools(
             parent_for_tool,
             agents,
             channel.messaging if channel else None,
-            prompts,
             can_start=bool(profiles),
         )
     )
     actions = ToolGroup(
         tuple(controls),
         inherits_read_only=True,
-        check_batch=partial(deferred_batch_rejections, prompts=prompts),
+        check_batch=deferred_batch_rejections,
         child_grant=lambda scope, name, _args: (
             name == "send_to_agent" and channel is not None and channel.allows_child(scope)
         ),
     )
-    guidance = collaboration_guidance(prompts, tuple(policies), jobs=jobs is not None)
+    guidance = collaboration_guidance(tuple(policies), jobs=jobs is not None)
     return PluginContribution(
         tools=(actions,),
         prompt_providers=(guidance,),

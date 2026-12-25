@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from personal_agent.kernel.prompt_registry import PromptCatalog
-from personal_agent.kernel.prompts import DEFAULT_PROMPTS
 
 from dataclasses import asdict
 from copy import deepcopy
@@ -40,14 +38,16 @@ from personal_agent.kernel.contracts.tool import (
     ToolInvocationEvent,
 )
 
+EXECUTION_FAILED_TEXT = 'Tool execution failed.'
+
 
 _GATEWAY_CONTEXT_KEY = "__personal_agent_gateway_context"
 
 
-def require_gateway_context(config: RunnableConfig, *, prompts: PromptCatalog = DEFAULT_PROMPTS) -> ToolGatewayContext:
+def require_gateway_context(config: RunnableConfig) -> ToolGatewayContext:
     context = config.get("configurable", {}).get(_GATEWAY_CONTEXT_KEY)
     if not isinstance(context, ToolGatewayContext):
-        raise PermissionError(prompts.render('tools.context_missing'))
+        raise PermissionError('The tool is missing a trusted execution context.')
     return context
 
 
@@ -133,12 +133,12 @@ def _artifact_from(outcome: ToolArtifact | dict[str, Any]) -> ToolArtifact:
     return ToolArtifact.model_validate(outcome)
 
 
-def tool_response(outcome: ToolArtifact | dict[str, Any], *, prompts: PromptCatalog = DEFAULT_PROMPTS) -> tuple[str, ToolArtifact]:
+def tool_response(outcome: ToolArtifact | dict[str, Any]) -> tuple[str, ToolArtifact]:
     artifact = _artifact_from(outcome)
     content = (
         json.dumps(artifact.data, ensure_ascii=False, default=str)
         if artifact.ok
-        else str(artifact.error or prompts.render('tools.execution_failed'))
+        else str(artifact.error or EXECUTION_FAILED_TEXT)
     )
     return content, artifact
 
@@ -161,8 +161,7 @@ def tool_governance(tool: BaseTool) -> ToolGovernance:
 
 
 def tool_definition(
-    tool: BaseTool, *, prompts: PromptCatalog = DEFAULT_PROMPTS,
-    group: ConversationToolGroup | None = None,
+    tool: BaseTool, *, group: ConversationToolGroup | None = None,
 ) -> ToolDefinition[dict[str, Any], Any]:
     """Adapt a LangChain implementation at its assembly boundary."""
     extras = tool.extras or {}
@@ -201,7 +200,7 @@ def tool_definition(
         if json_validator is not None:
             json_validator.validate(arguments)
         elif isinstance(arg_model, type):
-            arg_model.model_validate(arguments, context=prompts)
+            arg_model.model_validate(arguments)
         return arguments
 
     def execute(arguments: dict[str, Any], context: ToolGatewayContext) -> ToolArtifact:
@@ -214,7 +213,7 @@ def tool_definition(
             return artifact
         if isinstance(artifact, dict) and "ok" in artifact:
             return ToolArtifact.model_validate(artifact)
-        return tool_failure(str(getattr(message, "content", prompts.render("tools.execution_failed"))))
+        return tool_failure(str(getattr(message, "content", EXECUTION_FAILED_TEXT)))
 
     return ToolDefinition(
         approval_visible_arguments=extras.get("approval_visible_arguments"),

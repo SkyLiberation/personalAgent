@@ -29,7 +29,6 @@ from personal_agent.kernel.contracts.tool_runtime import (
     ToolAuditSink,
     ToolGatewayContext,
 )
-from personal_agent.kernel.prompt_registry import PromptCatalog
 from personal_agent.kernel.subscriptions import serial
 from personal_agent.tools.base import tool_failure
 
@@ -74,10 +73,9 @@ def validate_result(definition: ToolDefinition, output: ToolArtifact) -> str | N
 
 
 class ToolPipeline:
-    def __init__(self, prompts: PromptCatalog, events: CapabilityEvents, stages: ToolStages,
+    def __init__(self, events: CapabilityEvents, stages: ToolStages,
                  limits: ToolLimits, current: Callable[[ToolDefinition], bool] | None) -> None:
         self._current = current
-        self._prompts = prompts
         self._events = events
         self._guards = (self._expired, self._rate_limit)
         self._stages = stages
@@ -118,7 +116,7 @@ class ToolPipeline:
             logger.exception("工具限流策略失败")
             return Dispatch(tool_failure("工具限流策略失败。", error_kind="not_executed"),
                             timed_out=event.previous_timeout)
-        output = tool_failure(self._prompts.render("tool_gateway.rate_limited", tool_name=definition.name),
+        output = tool_failure('Tool {tool_name} reached its rate limit; try again later.'.format(tool_name=definition.name),
                               error_kind="transient")
         return Dispatch(output, timed_out=event.previous_timeout, rate_limited=True)
 
@@ -164,7 +162,9 @@ class ToolPipeline:
     def _run(self, event: Attempt, arguments: Any, audit: ToolAuditSink | None, audit_id: int | None) -> Dispatch:
         definition, context, attempts = event.definition, event.context, event.completed
         attempt = ToolAttempt(audit, audit_id, self._entry_writer, self._current)
-        if context.deadline is None:
+        # A caller deadline also guards queue entry. It must not move an inline
+        # operation off the thread holding the session writer's reentrant lock.
+        if context.deadline is None or definition.governance.timeout_seconds is None:
             output = attempt.run(definition, arguments, context)
         else:
             try:
@@ -193,8 +193,7 @@ class ToolPipeline:
         elif in_progress and definition.governance.business_effect != "read":
             kind = "unknown"
         output = tool_failure(
-            self._prompts.render(
-                "tool_gateway.timed_out", tool_name=definition.name,
+            'Tool {tool_name} timed out (>{seconds}s).'.format(tool_name=definition.name,
                 seconds=definition.governance.timeout_seconds,
             ),
             error_kind=kind,

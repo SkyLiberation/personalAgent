@@ -147,6 +147,9 @@ class SessionDrive:
     ) -> bool | None:
         """False holds the queue behind a wait. Only None permits other work."""
         principal = session.principal
+        if tail.pending_approval and tail.pending_approval.origin.parent_call_id:
+            # Acquiring this lease means the program waiting for a vote no longer exists.
+            return self._interactions.refresh_approval(tail, available=lambda _: False).revision != tail.revision
         if tail.pending_question is not None or tail.awaiting_approval:
             # Only refresh a durable wait here. Follow-ups and job notices stay queued for this session.
             return conversation.refresh_waiting_interaction(tail).revision != tail.revision

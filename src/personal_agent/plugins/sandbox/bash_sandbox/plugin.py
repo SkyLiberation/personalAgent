@@ -14,7 +14,6 @@ from personal_agent.infra.bash_execution.backend import NativeBashExecutionBacke
 from personal_agent.infra.workspace.deployment import WorkspaceDeployment
 from personal_agent.infra.workspace.directories import LocalWorkspaceDirectories
 from personal_agent.kernel.config import Settings
-from personal_agent.kernel.prompt_registry import PromptCatalog
 from personal_agent.orchestration.deferred_tool_access import DeferredToolAccess
 from personal_agent.orchestration.plugin_api import Plugin
 from personal_agent.plugins.core.session_data.journal import ReadonlySessionData
@@ -54,7 +53,7 @@ def bash_profile(settings: Settings, bash_authorization: BashExecutionAuthorizat
     return None
 
 
-def bash_backend(settings: Settings, prompts: PromptCatalog, access: BashSandbox,
+def bash_backend(settings: Settings, access: BashSandbox,
                  directories: LocalWorkspaceDirectories, sandbox: ProcessSandbox | None,
                  profile: BashExecutionProfile | None,
                  deferred_tools: DeferredToolAccess) -> Iterator[NativeBashExecutionBackend | None]:
@@ -67,8 +66,7 @@ def bash_backend(settings: Settings, prompts: PromptCatalog, access: BashSandbox
     bash_execution = NativeBashExecutionBackend(
         work_root=settings.data_dir / "bash_execution_jobs",
         profile=profile, access=access, sandbox=sandbox,
-        directories=directories, prompts=prompts,
-        foreground_cancellation=partial(deferred_tools.cancellation, "bash"),
+        directories=directories, foreground_cancellation=partial(deferred_tools.cancellation, "bash"),
     )
     try:
         yield bash_execution

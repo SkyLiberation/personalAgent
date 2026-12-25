@@ -5,7 +5,6 @@ from typing import Literal
 
 from pydantic import BaseModel, ValidationError
 
-from personal_agent.kernel.prompt_registry import PromptCatalog
 
 from ..errors import ConversationOperationConflict, ConversationOperationNotFound, ConversationOriginalMissing
 from ..history_models import HistoryBlockRole, HistoryNode, HistoryTurnPosition
@@ -65,10 +64,9 @@ def _excerpt(text: str, around: int = 0) -> str:
 
 
 class InvocationHistory:
-    def __init__(self, revision: RevisionReader, request: ModelRequestReader, prompts: PromptCatalog) -> None:
+    def __init__(self, revision: RevisionReader, request: ModelRequestReader) -> None:
         self._revision = revision
         self._request = request
-        self._prompts = prompts
 
     def read(self, trace: InteractionTrace, invocation_id: str, *, node: str | None,
              search: str | None) -> InvocationHistoryView:
@@ -141,11 +139,11 @@ class InvocationHistory:
         for index in reversed(decision_input_indices(turn, record)):
             observation = turn.inputs[index]
             if (key := input_identity(observation)) is not None and key.action_id == node.call_id:
-                bounded = materialize_interaction_inputs((observation,), prompts=self._prompts)
+                bounded = materialize_interaction_inputs((observation,))
                 projected, = project_interaction_inputs(bounded)
-                return _excerpt(render_interaction_input(projected, prompts=self._prompts, native_tool_result=True))
+                return _excerpt(render_interaction_input(projected, native_tool_result=True))
         if (disposition := next((item for item in record.dispositions if item.call_id == node.call_id), None)) is not None:
-            return _excerpt(render_control_disposition(disposition, prompts=self._prompts, trace=turn))
+            return _excerpt(render_control_disposition(disposition, trace=turn))
         return None
 
     def _project(self, history, node, search, options, load) -> InvocationHistoryView:

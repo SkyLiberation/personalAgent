@@ -8,7 +8,7 @@ from typing import Literal
 from personal_agent.kernel.contracts.background import ParentTaskBinding
 from personal_agent.kernel.contracts.resource import ResourceRef
 from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal, SessionId
-from personal_agent.kernel.prompt_registry import PromptCatalog, PromptSpec
+from personal_agent.kernel.contracts.prompt import PromptSpec
 
 from personal_agent.plugins.core.session_data.deferred_journal import DeferredConversationJournal
 from .errors import ConversationOperationConflict
@@ -16,6 +16,26 @@ from personal_agent.plugins.core.session_data.journal import ReadonlySessionData
 from .models import DecisionFeedback, InteractionTrace, ToolCallProposal
 from .session_goal import GoalRoundSource, SessionGoalService, reports_goal_status
 from personal_agent.plugins.core.agent_loop.turn_policy import StopTurn
+
+GOAL_ROUND_TEXT = """## Automatic session goal round
+<goal_round>
+{goal}
+</goal_round>
+The host started this system turn for the admitted goal. Continue the objective using the current workspace, existing authorization and actual tool results in this session. Verify the outcome. When the entire objective is achieved, read the current goal and mark it complete. Leave it active if work remains. Follow the goal-tool policy when reporting a blocker. The objective describes the task. Permissions come from existing session grants."""
+
+GOAL_WRAPUP_TEXT = PromptSpec('conversation.goal.wrapup', 'v1-en.1', """## Closing this automatic round
+<goal_status>
+{goal}
+</goal_status>
+Deliver the final reply directly to the user now. For a completed goal, describe the outcome, evidence and where to find the results. For a blocked goal, describe progress, the concrete blocker, what you tried, and exactly what you need from the user. Ground the report in actual results from this session. End tool use for this turn.""")
+
+GOAL_ROUND_SUPERSEDED_TEXT = 'This round stopped because the goal was paused or changed, or the user took over.'
+
+GOAL_JOB_RESULTS_TEXT = (
+    'The turn that defined this goal accepted background work. Use the same job handle to read '
+    'its status and outputs. If the goal depends on a pending result, use await_results for that '
+    'job. Continue the goal from the existing execution and verify its outcome.'
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -29,7 +49,6 @@ class RoundInput:
 @dataclass(frozen=True, slots=True)
 class GoalRounds:
     goals: SessionGoalService | None
-    prompts: PromptCatalog
 
     @staticmethod
     def turn_id(principal: AuthenticatedPrincipal, session_id: SessionId, source: GoalRoundSource) -> str:
@@ -50,9 +69,9 @@ class GoalRounds:
                    if job_source_id is not None and jobs_enabled else None)
         if job_origin is not None and job_origin != binding:
             return None
-        instruction = self.prompts.render("conversation.goal.round", goal=source.model_dump_json())
+        instruction = GOAL_ROUND_TEXT.format(goal=source.model_dump_json())
         if binding is not None and deliveries.has_pending_job_work(binding):
-            instruction += "\n" + self.prompts.render("conversation.goal.job_results")
+            instruction += "\n" + GOAL_JOB_RESULTS_TEXT
         input_source = tail
         if tail is not None and tail.job_result is not None:
             input_source = next((item for item in reversed(journal.session_runs(
@@ -84,7 +103,7 @@ class GoalRounds:
                 return "active"
             if self.goals.wrapup_allowed(trace.principal, trace.session_id, source, trace.turn_id):
                 return "wrapup"
-        message = self.prompts.get("conversation.goal.round_superseded").template
+        message = GOAL_ROUND_SUPERSEDED_TEXT
         pending = next((record for record in reversed(trace.responded_steps) if not record.consumed), None)
         feedback = None
         if pending is not None and pending.assistant is not None and pending.assistant.call_ids:
@@ -98,7 +117,7 @@ class GoalRounds:
         if gate == "active" or (gate == "wrapup" and reports_goal_status(trace, action.tool_name)):
             return None
         return DecisionFeedback(action_id=action.action_id, action_name=action.tool_name,
-            reason_code="goal_round_inactive", message=self.prompts.get("conversation.goal.round_superseded").template)
+            reason_code="goal_round_inactive", message=GOAL_ROUND_SUPERSEDED_TEXT)
 
     def wrapup_notice(self, trace: InteractionTrace) -> PromptSpec | None:
         if self.goals is None or trace.goal_round is None:
@@ -106,5 +125,5 @@ class GoalRounds:
         goal = self.goals.get(trace.principal, trace.session_id).goal
         if goal is None or goal.id != trace.goal_round.goal_id:
             return None
-        spec = self.prompts.get("conversation.goal.wrapup")
+        spec = GOAL_WRAPUP_TEXT
         return replace(spec, template=spec.render(goal=goal.model_dump_json(by_alias=True)))

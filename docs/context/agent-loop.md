@@ -22,7 +22,7 @@
 
 **历史原话去重回放。** LongDS Task 3 第 34 轮曾在用户消息之外重复发送 24,571 字节的带行号原话。该旧版的补丁引用和回放范围如下。[请求样本](../../.tmp/nyc3u-1120/c/sdk/2efc03d42dd442e5bfe5b4026af033b0.http.request.json)
 
-定向验收对 Task 3 第 2 轮首请求和第 34 轮末次请求分别作一次离线布局对照。在已交付答复去重的基线上，核对消失的原话区、同步更新的稳定指令及逐字保留的 `user` 消息。复用第 5 轮实际跨轮目标补丁走现有解码及准入，核对第 4 轮来源仍可绑定。执行中英文 Catalog 注册检查和适用静态检查。此验收覆盖确定性布局与引用契约。
+定向验收对 Task 3 第 2 轮首请求和第 34 轮末次请求分别作一次离线布局对照。在已交付答复去重的基线上，核对消失的原话区、同步更新的稳定指令及逐字保留的 `user` 消息。复用第 5 轮实际跨轮目标补丁走现有解码及准入，核对第 4 轮来源仍可绑定。执行指令装配检查和适用静态检查。此验收覆盖确定性布局与引用契约。
 
 两份布局对照均通过，第 34 轮保留 34 条用户原话。第 5 轮的三份实际目标补丁均绑定了第 4 轮来源。[离线验收结果](../../.tmp/nyc3-user-source-dedupe-20261120/report.json)
 
@@ -36,9 +36,9 @@ MCP 工具结果在请求内展示一份正文。工具调用与结果按原顺�
 
 `tool_load_skill` 可执行时，Step Context 附加技能目录。完整正文按原调用 ID 在工具历史中接续，重复调用提醒随对应批次回执发送。[Skill 请求、回执与历史保留](skill.md)
 
-**LOOP-BUDGET-3 移除主请求的预算数值和低余额提醒。** Netflix Task 2 第 2 轮首份实发请求的 `messages[31]` 以 `## Current step: runtime budget` 开头，依次包含额度、剩余秒数和技能目录。Conversation 主请求构造处移除预算数值和低余额提醒，双语 System Prompt 删除对应说明。预算组件继续依据已提交用量、授权和原截止执行准入。已发生的动作拒绝仍按调用回传。[旧实发请求](../../.tmp/longds-openblas-one-20261125/personal/sdk/5eed166d148742f6abe40bd35b57134f.http.request.json) · [预算组件职责](../budge/README.md)
+**LOOP-BUDGET-3 移除主请求的预算数值和低余额提醒。** Netflix Task 2 第 2 轮首份实发请求的 `messages[31]` 以 `## Current step: runtime budget` 开头，依次包含额度、剩余秒数和技能目录。Conversation 主请求构造处移除预算数值和低余额提醒，系统指令删除对应说明。预算组件继续依据已提交用量、授权和原截止执行准入。已发生的动作拒绝仍按调用回传。[旧实发请求](../../.tmp/longds-openblas-one-20261125/personal/sdk/5eed166d148742f6abe40bd35b57134f.http.request.json) · [预算组件职责](../budge/README.md)
 
-以封存的 Netflix Task 2 第 1 轮首步、第 2 轮首步及后一模型步各做一次真实阶段回放。通过现有主请求构造和 Provider 序列化核对开场和跨轮请求，预期仅删预算提示、修改对应 System Prompt，保留原用户消息、工具定义、原生配对与技能目录。以同一阶段关闭技能目录的对照核对空尾部不会生成消息，并核对旧 Journal 开关字段可以读取。完成双语 Catalog、配置和适用静态检查后，使用第 2 轮首步完整候选请求发一次真实模型请求，保留原模型、工具和 32,768 输出上限，取得实际请求与返回后停止，不派发工具。此次验证覆盖请求契约，LongDS 得分及缓存收益待单独评测。
+以封存的 Netflix Task 2 第 1 轮首步、第 2 轮首步及后一模型步各做一次真实阶段回放。通过现有主请求构造和 Provider 序列化核对开场和跨轮请求，预期仅删预算提示、修改对应 System Prompt，保留原用户消息、工具定义、原生配对与技能目录。以同一阶段关闭技能目录的对照核对空尾部不会生成消息，并核对旧 Journal 开关字段可以读取。完成该版本的提示、配置和适用静态检查后，使用第 2 轮首步完整候选请求发一次真实模型请求，保留原模型、工具和 32,768 输出上限，取得实际请求与返回后停止，不派发工具。此次验证覆盖请求契约，LongDS 得分及缓存收益待单独评测。
 
 三份回放请求的工具定义、用户原话、原生历史及技能目录一致，每份少发送 317 字节。无计划接续且不提供技能目录的对照省略尾部消息，含旧开关的 Journal 首次读取成功。第 2 轮首步重建后的请求实发一次，MiniMax 返回 HTTP 200，实际请求与预期一致。验证止于该模型响应。[核对报告](../../.tmp/longds-no-budget-context-20261126/report.json) · [实发请求](../../.tmp/longds-no-budget-context-20261126/live/turn02-step1/sdk/bff85e753c154570b7a4bedeec90a440.http.request.json)
 
@@ -208,7 +208,7 @@ Netflix Task 2 的 2 GiB 正式轨迹在第 1 轮末次请求与第 2 轮首请�
 | 可见输入和最终发送消息 | [输入物化](../../src/personal_agent/application/conversation/context_materialization.py)、[模型契约](../../src/personal_agent/capabilities/contracts/model.py)、[服务方适配](../../src/personal_agent/plugins/llm/llm/infra/sdk.py)：核对选材、模型历史交换及最终角色和顺序 |
 | 主循环压缩后的原件定位 | [历史插件](../../src/personal_agent/application/conversation/history_compaction.py)关联回执与原件，将已渲染的定位交给历史读取接口。[主请求](../../src/personal_agent/plugins/core/agent_loop/decision_request.py)追加该接口返回的上下文，[服务方适配](../../src/personal_agent/plugins/llm/llm/infra/sdk.py)按角色和顺序发送。 |
 | 业务结果检查 | [检索实验交付](../../src/personal_agent/application/conversation/research_delivery.py)负责绑定报告与实验凭据。 |
-| 稳定职责、工具说明和动态反馈 | [主循环 Prompt](../../src/personal_agent/kernel/prompt_templates/conversation.py)及[会话 Goal Prompt](../../src/personal_agent/kernel/prompt_templates/session_goal.py)各自注册中文和英文版本。 |
+| 稳定职责、工具说明和动态反馈 | [系统插件](../../src/personal_agent/plugins/core/system_prompt/instructions.py)与[工具插件](../../src/personal_agent/plugins/core/tools/requests.py)提供单套英文指令。[会话 Goal 消息](../../src/personal_agent/application/conversation/session_goal_tools.py)和[轮次指令](../../src/personal_agent/application/conversation/goal_rounds.py)由对应业务代码提供。 |
 
 修改上下文模式时，先用[模型上下文管理 skill](../../.agents/skills/manage-model-context/SKILL.md)更新本页的顺序、分支条件、来源与状态，再同步受影响的唯一生产设计、实现和引用。新增其他模型任务时，在[目录索引](README.md)增加独立正文，不把其上下文混入本页。
 

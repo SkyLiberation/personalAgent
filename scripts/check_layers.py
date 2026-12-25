@@ -314,9 +314,8 @@ def plugin_layout_errors(root: Path) -> list[str]:
         errors.append("session-persistence-jsonl must register the JSONL persistence plugin")
     if "mcp" not in extensions or f"{ROOT_PKG}.plugins.mcp.client.plugin.PLUGIN" not in imports:
         errors.append("mcp must register the MCP client plugin")
-    if "tool-fs-search" not in extensions or f"{ROOT_PKG}.plugins.workspace.tool_fs_search.plugin.PLUGIN" not in imports:
-        errors.append("tool-fs-search must register the workspace search plugin")
     errors.extend(registration_errors(root, catalog, declarations["EXTENSIONS"], {
+        "workspace": ("tool-fs", "tool-fs-search"),
         "subagent": ("subagent", "subagent-spawn", "subagent-external", "delegation", "agent-communication",
                      "dynamic-role", "gpt-researcher"),
         "team": ("agent-team", "tool-agent-team"),

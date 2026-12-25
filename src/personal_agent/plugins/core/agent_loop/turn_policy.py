@@ -8,7 +8,7 @@ from personal_agent.application.conversation.models import (
     InteractionTrace,
     ToolCallProposal,
 )
-from personal_agent.kernel.prompt_registry import PromptSpec
+from personal_agent.kernel.contracts.prompt import PromptSpec
 
 
 @dataclass(frozen=True, slots=True)

@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from personal_agent.kernel.prompt_registry import PromptCatalog
-from personal_agent.kernel.prompts import DEFAULT_PROMPTS
 
 import hashlib
 import shutil
@@ -103,15 +101,15 @@ def _new_directory(path: Path) -> Path:
     return path
 
 
-def load_manifest(path: Path, *, prompts: PromptCatalog = DEFAULT_PROMPTS) -> DatasetManifest:
+def load_manifest(path: Path) -> DatasetManifest:
     manifest = DatasetManifest.model_validate(read_json(path))
     for name, expected in manifest.artifact_sha256.items():
         if sha256_file(path.parent / name) != expected:
-            raise ValueError(prompts.render('experiment_controller.dataset_digest', artifact_name=name))
+            raise ValueError('Dataset artifact digest mismatch: {artifact_name}'.format(artifact_name=name))
     return manifest
 
 
-def load_result(path: Path, *, prompts: PromptCatalog = DEFAULT_PROMPTS) -> ExperimentResult:
+def load_result(path: Path) -> ExperimentResult:
     result = ExperimentResult.model_validate(read_json(path))
     for artifact in (
         result.artifacts.rankings,
@@ -120,7 +118,7 @@ def load_result(path: Path, *, prompts: PromptCatalog = DEFAULT_PROMPTS) -> Expe
         result.artifacts.per_query,
     ):
         if sha256_file(path.parent / artifact.path) != artifact.sha256:
-            raise ValueError(prompts.render('experiment_controller.result_digest', path=artifact.path))
+            raise ValueError('Result artifact digest mismatch: {path}'.format(path=artifact.path))
     return result
 
 

@@ -11,15 +11,7 @@ import subprocess
 import tempfile
 import threading
 
-from pydantic import BaseModel, Field
-
 from personal_agent.application.conversation.file_search import Utf8Match
-from personal_agent.kernel.prompt_registry import PromptCatalog
-
-
-class SearchConfig(BaseModel, frozen=True, extra="forbid"):
-    timeout_ms: int = Field(default=30_000, strict=True, gt=0, le=2**31 - 1)
-    raw_output_max_bytes: int = Field(default=20_000_000, strict=True, gt=0)
 
 
 @cache
@@ -37,8 +29,8 @@ def packaged_ripgrep() -> Path:
 
 @dataclass(frozen=True, slots=True)
 class Ripgrep:
-    config: SearchConfig
-    prompts: PromptCatalog
+    timeout_ms: int
+    raw_output_max_bytes: int
 
     def find(self, text: str, *, keyword: str, regex: bool) -> tuple[Utf8Match, ...]:
         output = self._run_ripgrep(text, keyword=keyword, regex=regex)
@@ -57,7 +49,7 @@ class Ripgrep:
         try:
             binary = packaged_ripgrep()
         except (PackageNotFoundError, OSError) as error:
-            raise RuntimeError(self.prompts.render("artifact_search.engine_missing")) from error
+            raise RuntimeError('ripgrep is not installed. Body-text search cannot run.') from error
         args = [str(binary), "--no-config", "--json", "--text", "--multiline", "--ignore-case"]
         if not regex:
             args.append("--fixed-strings")
@@ -73,20 +65,20 @@ class Ripgrep:
                 def expire():
                     expired.set()
                     process.kill()
-                timer = threading.Timer(self.config.timeout_ms / 1000, expire)
+                timer = threading.Timer(self.timeout_ms / 1000, expire)
                 timer.start()
                 try:
                     while chunk := process.stdout.read1(65536):
                         output.extend(chunk)
-                        if len(output) > self.config.raw_output_max_bytes:
-                            raise RuntimeError(self.prompts.render("artifact_search.output_limit"))
+                        if len(output) > self.raw_output_max_bytes:
+                            raise RuntimeError('Search-engine output exceeded capacity. Incomplete matches were not returned. Narrow the search expression.')
                     code = process.wait()
                     if expired.is_set():
-                        raise TimeoutError(self.prompts.render("artifact_search.timeout"))
+                        raise TimeoutError('Body-text search timed out. The unfinished search was not interpreted as zero matches.')
                     if code not in (0, 1):
                         errors.seek(0)
                         detail = errors.read(4096).decode("utf-8", errors="replace")
-                        raise ValueError(self.prompts.render("artifact_search.failed") + detail)
+                        raise ValueError('The search expression or engine failed: ' + detail)
                 finally:
                     timer.cancel()
                     if process.poll() is None:

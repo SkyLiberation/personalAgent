@@ -42,13 +42,20 @@ class ToolResultRendering(BaseModel):
 
 @dataclass(frozen=True, slots=True)
 class ToolResultContract(Generic[Result]):
-    validator: Callable[[object], Result]
+    result_type: type[BaseModel] | TypeAdapter[Result]
     renderer: Callable[[Result], ToolResultRendering]
     renders_failure_data: bool = False
     definition_ref: str = "json-result.v1"
 
     def validate(self, data: object) -> Result:
-        return self.validator(data)
+        if isinstance(self.result_type, TypeAdapter):
+            return self.result_type.validate_python(data)
+        return self.result_type.model_validate(data)
+
+    def output_schema(self) -> dict:
+        if isinstance(self.result_type, TypeAdapter):
+            return self.result_type.json_schema()
+        return self.result_type.model_json_schema()
 
     def render(self, data: object) -> ToolResultRendering:
         return ToolResultRendering.model_validate(self.renderer(self.validate(data)))
@@ -62,8 +69,8 @@ def _render_json(data: JsonValue) -> ToolResultRendering:
     return ToolResultRendering(preview=preview if isinstance(preview, str) else None)
 
 
-JSON_TOOL_RESULT = ToolResultContract(_JSON_VALUE.validate_python, _render_json)
+JSON_TOOL_RESULT = ToolResultContract(_JSON_VALUE, _render_json)
 
 
-def model_result_contract(validator: Callable[[object], Result], *, definition_ref: str) -> ToolResultContract[Result]:
-    return ToolResultContract(validator, lambda _: ToolResultRendering(), definition_ref=definition_ref)
+def model_result_contract(result_type: type[BaseModel], *, definition_ref: str) -> ToolResultContract[Result]:
+    return ToolResultContract(result_type, lambda _: ToolResultRendering(), definition_ref=definition_ref)

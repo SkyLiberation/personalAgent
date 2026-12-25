@@ -22,6 +22,9 @@ ROSTER = (
 )
 CONTROLS = ("subagent", "send_message", "wait_agent", "list_agents")
 VERSION = "0.2.3-alpha.4"
+SPILL_INLINE_TOKENS = 12_500
+SUBCALL_CONCURRENCY = 1
+NODE_API = False
 NATIVE_IMAGE = f"personal-agent-ms-native:{VERSION}-ms4c1bbd3-rg16"
 NATIVE_PERMISSIONS = {
     "bash": "mcp__local__python_execute",
@@ -87,7 +90,7 @@ def write_profile(directory: Path, root: str, model: ModelSettings, config: MCPS
     rows = [
         *({"id": key, "disabled": True} for key in (
             "llm-deepseek", "filesystem", "persistent-bash", "persistent-pwsh",
-            "terminal-bash", "terminal-pwsh", "mcp-resources",
+            "terminal-bash", "terminal-pwsh", "mcp-resources", "tool-registry-native",
         )),
         {"id": "sandbox", "config": {
             "runnerCommand": ["/usr/bin/bwrap", "--unshare-net", "--unsetenv", KEY_ENV],
@@ -102,6 +105,10 @@ def write_profile(directory: Path, root: str, model: ModelSettings, config: MCPS
         {"id": "agent-loop", "config": {"maxParallelToolCalls": 1}},
         {"insert": [
             plugin("fs-sandbox"),
+            plugin("ptc-runtime-node", disableNodeApi=not NODE_API),
+            plugin("tool-registry-ptc", maxParallelSubCalls=SUBCALL_CONCURRENCY),
+            plugin("spill-local", root="/dsh-records/spills"),
+            plugin("spill-policy", maxInlineTokens=SPILL_INLINE_TOKENS),
             plugin("shell-env"),
             plugin("bash-sandbox", cwd=WORKSPACE, timeoutMs=60_000, maxTimeoutMs=60_000),
             plugin("tool-bash", enableRunInBackground=False, promoteOnTimeout=False),

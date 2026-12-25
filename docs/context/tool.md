@@ -8,6 +8,12 @@
 
 组合根为已启用能力注册本地工具。实际部署查看 `GET /api/capabilities/inventory` 的 `presets[].local_tools`，其中包含注册名、曝光级别、描述和完整输入 Schema。各预设的 MCP 名称见 `mcp_tools`，远端映射和外部成员在[部署清单](../api.md#get-apicapabilitiesinventory)中单列。[组合根注册](../../src/personal_agent/orchestration/runtime.py) · [能力清单投影](../../src/personal_agent/orchestration/capability_inventory.py) · [工具参数明细](local-tools.md)
 
+### 文件和 Bash 的选择
+
+单项操作的说明和参数放在[文件声明](../../src/personal_agent/plugins/workspace/file_actions.py)和 [Bash 插件](../../src/personal_agent/plugins/execution/bash.py)。在本步同时开放 Bash 与对应文件工具时，已知路径内的文本查看用 `tool_read_file`，单文件正文定位用 `tool_grep_file`。需要上下文且同一路径可读时，以命中行号作为读取起点。路径发现、执行程序和管道由 Bash 处理。文件范围取决于实际分支，工作区编辑须有当前版本，草稿编辑只生成新快照。
+
+完整文件优先用 `tool_write`，受新建或替换权限约束。已开放工作区编辑时，局部修改优先用 `tool_edit`。命令结束后检查状态和可用退出码，后台受理只表示任务已提交。沙箱或审批拒绝后不可换工具绕过。上述选择规则由模型消费，执行权限仍由准入、授权和沙箱校验。原生声明与 PTC 的 SDK 使用同一份操作说明，PTC 仍须通过 `run_code` 调用。
+
 ### Conversation 的本地工具
 
 下表使用模型请求中的调用名。普通注册工具通常由注册名加 `tool_` 得到调用名。`write_artifact` 由 Conversation 投影为 `tool_create_artifact` 和可用的 `tool_edit`。普通工具声明由部署装配、主体权限、工具组、本轮执行限制和收尾状态决定。普通工具次数额度在派发前检查，耗尽时保留这些声明。[工具组配置](local-tools.md#conversation-工具组配置) · [模型动作声明](../../src/personal_agent/plugins/core/tools/requests.py) · [额度收尾反馈](agent-loop.md#11-普通工具额度耗尽后的收尾反馈)
@@ -17,7 +23,7 @@
 | `files_and_artifacts` | `tool_read_file`、`tool_grep_file` | 按 `file_path` 读取和搜索当前有权访问的文本。搜索依赖已装配的搜索适配器。两项操作均可用于已授权的共享目录或任务盘文件。模型可在任务正文写明路径，Runtime 按[任务树](../adr/0064-continuable-agents-and-background-results.md#本地任务树的文件访问)授予读取权。 |
 | `files_and_artifacts` | `tool_write` | [原生写入](../adr/0076-session-workspace-sandbox.md#原生工作区写入)用于在已授权目录保存完整文件，自动创建父目录。局部修改优先使用可用的精确编辑操作。 |
 | `files_and_artifacts` | `tool_create_artifact`、`tool_edit` | 创建草稿，或精确替换既有草稿中的文本。工作区开放精确编辑时，`tool_edit` 也可直接编辑其中已读取的文件。 |
-| `bash` | `tool_bash` | 在隔离容器中执行命令。本轮须绑定执行许可且有可用的执行预算。 |
+| `bash` | `tool_bash` | 在 Linux 进程沙箱中执行命令。本轮须绑定执行许可且有可用的执行预算。 |
 | `skills` | `tool_load_skill` | 按当前会话可见的技能名称读取说明。[Skill 处理流程](skill.md) |
 | `network` | `tool_web_search`、`tool_web_read` | 发现网页来源，或读取指定 URL 的正文。搜索依赖可用搜索配置，读取依赖网页抓取服务。 |
 | `workspace_changes` | `tool_prepare_workspace_changes` | 在绑定了获准工作区的入口，提交建目录和移动文件的清单供确认。 |
@@ -131,4 +137,6 @@ GDP 的第 26 轮提交了已写入正确表格的答复。旧检查要求单独
 
 ## 程序化工具调用
 
-[ADR 0125](../adr/0125-ptc.md) 的 PTC 预设在本步工具定义中用 `run_code` 替换程序可用的 MCP 函数。描述包含运行约定和按本步权限生成的函数目录。只有工具契约或授权、加载范围变化才更换目录。程序用 `await tools.名称(参数)` 读取完整回执，选择需要的内容交给 `inspect`。历史只接续本次程序与整体回执。超限输出沿用本页的会话文件及预览规则。程序异常和子调用失败须核对已产生的效果，不能据此推断回滚。
+[ADR 0125](../adr/0125-ptc.md) 的 PTC 预设在系统指令区插入 `tools:ptc-only` 和 `tools:sdk`。使用说明、`ToolArgsMap`、`ToolOutputMap` 和 `tools` 声明由插件从本步有效操作生成。工具说明只作数据。SDK 和程序校验沿用工具自身的必填字段，仅对直接提交给提供方的严格函数转换必填集合。提供方收到 `run_code` 的参数契约，已绑定函数不再作为独立原生工具声明。PTC 的使用说明替换主提示的原生操作协议。明确限制或失败由 SDK 独立提交，正常终答仍使用助手正文，需审批的操作同样通过 SDK 调用，宿主对实际子调用单独询问，不授予整个程序权限。无可用程序工具、预算耗尽或收尾时不投放 SDK。角色、授权、加载和契约不变时保持声明顺序和内容稳定。恢复使用原请求，派发时核对当前绑定。
+
+程序用 `await tools.名称(参数)` 取完整结果，`inspect` 输出必要内容。回执只接续程序整体输出或交由宿主处理的操作，超限按本页预览和文件规则处理。状态控制和等待须独立调用。异常不表示先前效果已撤销。

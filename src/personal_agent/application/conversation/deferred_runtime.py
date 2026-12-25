@@ -8,7 +8,6 @@ from personal_agent.kernel.config_models import DeferredWorkConfig
 from personal_agent.kernel.contracts.background import CompletionNotice, DeferredWorkRef, ParentTaskBinding
 from personal_agent.kernel.contracts.scope import ExecutionScope
 from personal_agent.kernel.contracts.tool import AgentPreset
-from personal_agent.kernel.prompt_registry import PromptCatalog
 
 from personal_agent.plugins.core.session_data.records import PluginRecord
 from .deferred_wait import AwaitResults, pending_results_feedback
@@ -70,7 +69,7 @@ class DeferredConversation:
         )
 
     def delivery_feedback(self, trace: InteractionTrace, usage: CommittedUsage,
-                          invocations: ConversationModelInvocations, prompts: PromptCatalog) -> DecisionFeedback | None:
+                          invocations: ConversationModelInvocations) -> DecisionFeedback | None:
         if not self._blocks_delivery(trace):
             return None
         actions = ()
@@ -79,7 +78,7 @@ class DeferredConversation:
                            if item.step_no == trace.current_step_no), None)
             if record is not None:
                 actions = invocations.model_request(trace.turn_id, record).action_definitions
-        return pending_results_feedback(actions, prompts)
+        return pending_results_feedback(actions)
 
     def _blocks_delivery(self, trace: InteractionTrace) -> bool:
         parent = result_owner(trace)

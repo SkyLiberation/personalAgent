@@ -98,7 +98,7 @@ def model_originals(backend: SessionBackend) -> ModelInvocationOriginals:
     return backend.originals
 
 
-def session_readers(backend: SessionBackend) -> AnyOf[SessionObservationPort, LifecycleSource, ProjectionSource]:
+def session_readers(backend: SessionBackend) -> AnyOf[SessionObservationPort, LifecycleSource, ProjectionSource, SessionSignals]:
     return backend.observations
 
 

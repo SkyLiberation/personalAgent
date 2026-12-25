@@ -5,8 +5,6 @@ from urllib.request import Request, urlopen
 
 from personal_agent.application.capture.models import UrlCaptureResult
 from personal_agent.application.capture.ports import CaptureError, UrlCaptureProvider
-from personal_agent.kernel.prompt_registry import PromptCatalog
-from personal_agent.kernel.prompts import DEFAULT_PROMPTS
 
 from .html import extract_html_text
 from .response import read_response
@@ -15,8 +13,6 @@ from .response import read_response
 class BuiltinUrlCaptureProvider(UrlCaptureProvider):
     name = "builtin"
 
-    def __init__(self, *, prompts: PromptCatalog = DEFAULT_PROMPTS) -> None:
-        self._prompts = prompts
 
     def capture(self, url: str) -> UrlCaptureResult:
         request = Request(
@@ -28,7 +24,7 @@ class BuiltinUrlCaptureProvider(UrlCaptureProvider):
         )
         try:
             with urlopen(request, timeout=12) as response:
-                body = read_response(response, prompts=self._prompts)
+                body = read_response(response)
                 content_type = response.headers.get_content_type()
                 charset = response.headers.get_content_charset() or "utf-8"
         except HTTPError as exc:

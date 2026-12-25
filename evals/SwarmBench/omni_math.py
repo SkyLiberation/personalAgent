@@ -86,7 +86,7 @@ def run_web(out, model, model_env, prompt, ready):
             raise ValueError("Insufficient output capacity")
         env.update(
             STRUCTURED_MODEL_CAPACITY=cap.model_copy(update={"max_output_tokens": OUTPUT_LIMIT}).model_dump_json(),
-            PERSONAL_AGENT_PROMPT_LANGUAGE="en", PERSONAL_AGENT_SESSION_MODEL_ROUTES="[]",
+            PERSONAL_AGENT_SESSION_MODEL_ROUTES="[]",
             PERSONAL_AGENT_CONVERSATION_TOOLS='{"enabled_groups":["conversation_control"]}',
             PERSONAL_AGENT_E2E_TRACE_DIR=str(out / "e2e"), PERSONAL_AGENT_PRODUCT_EVIDENCE_DIR=str(out / "product"),
             PERSONAL_AGENT_INTERACTION_MAX_MODEL_TURNS=str(BUDGET.max_model_steps),

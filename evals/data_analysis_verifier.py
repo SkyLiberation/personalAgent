@@ -38,7 +38,6 @@ from personal_agent.capabilities.contracts.model import (
 from personal_agent.orchestration.standalone_models import build_structured_model_client
 from personal_agent.kernel.config import Settings
 from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal, ExecutionScope
-from personal_agent.kernel.prompts import create_prompt_catalog
 
 EVIDENCE_FILE = "data-analysis-evidence.jsonl"
 REVIEWS_FILE = "data-analysis-reviews.jsonl"
@@ -237,11 +236,10 @@ def main() -> None:
     parser.add_argument("capture", type=Path, help="Finished Web capture directory")
     args = parser.parse_args()
     settings = Settings.from_env()
-    client = build_structured_model_client(settings.structured, settings.langsmith,
-                                           prompts=create_prompt_catalog(settings.prompt_language))
+    client = build_structured_model_client(settings.structured, settings.langsmith)
     if client is None:
         parser.error("The verifier requires a structured model configuration")
-    language = settings.prompt_language
+    language = "en"
     count = review_capture(args.capture, client, PROMPTS[language], compactor=AnalysisHistoryCompactor(client, language))
     print(json.dumps({"reviewed_steps": count, "report": str(args.capture / REVIEWS_FILE)}))
 

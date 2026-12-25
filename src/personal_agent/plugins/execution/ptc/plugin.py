@@ -1,104 +1,96 @@
-"""Expose a step's directly callable MCP operations through one program entry."""
+"""Mount a single program entry over the session's authorized model actions."""
 
-import json
-from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from pydantic import ValidationError
 
-from personal_agent.application.conversation.models import (
-    ActionObservation, DecisionFeedback, EffectiveCapabilities, EffectiveToolCapability,
-    InteractionTrace, ToolCallProposal,
-)
-from personal_agent.capabilities.contracts.model import ModelActionDefinition
+from personal_agent.application.conversation.answer_results import DirectAnswerResult
+from personal_agent.application.conversation.errors import ConversationOperationConflict
+from personal_agent.application.conversation.models import ActionObservation, EffectiveToolCapability, FinalMessage
 from personal_agent.governance.native_registry import native_registry
 from personal_agent.governance.tool_registry import ToolRegistry
+from personal_agent.kernel.config import Settings
 from personal_agent.kernel.contracts.derivation import canonical_digest
 from personal_agent.kernel.contracts.tool import ToolBindingIdentity
-from personal_agent.kernel.prompt_registry import PromptCatalog
 from personal_agent.orchestration.plugin_api import Plugin
-from personal_agent.plugins.core.session_data.journal import SessionData
+from personal_agent.plugins.core.system_prompt.sections import PromptProvider, PromptSection, PromptVariable
+from personal_agent.plugins.core.tools.control_tools import ControlToolCall
 from personal_agent.plugins.core.tools.requests import project_tool_action, project_tool_branch
-from personal_agent.plugins.core.tools.session_tools import ProgramRegistry, SessionTools
-from personal_agent.plugins.core.tools.step import ToolStepCall
+from personal_agent.plugins.core.tools.session_tools import ProgramHost, ProgramRegistry
+from personal_agent.plugins.core.tools.step import ToolStep, ToolStepCall
 
+from .audit import DispatchJournal
 from .dispatch import ProgramDispatch
 from .runtime import Program, ProgramError, ProgramRuntime, ProgramScope
+from .instructions import PROGRAM_RULES, SDK
+from .sdk import render_sdk
+from personal_agent.application.conversation.mcp_records import MCP_WRITE_UNKNOWN_TEXT
 
 
 @dataclass(frozen=True, slots=True)
 class PtcRegistry:
     registry: ToolRegistry
     runtime: ProgramRuntime
-    prompts: PromptCatalog
-    journal: SessionData
+    answer: DirectAnswerResult
+    journal: DispatchJournal
     name = "run_code"
-    key = "ptc.v1"
+    key = "ptc.v2"
 
-    def _targets(self, capabilities: EffectiveCapabilities) -> dict[str, EffectiveToolCapability]:
-        # Only direct bindings. Approval, workspace grants and custom lifecycle handlers stay native.
-        eligible = {
-            tool.name: tool.binding for entry in self.registry.entries()
-            if (tool := entry.definition).binding.remote_name and not tool.governance.requires_confirmation
-            and tool.resource_locator_arg is None and tool.approval_visible_arguments is None
-        }
-        return {t.name: t for t in capabilities.tools if t.handler_key is None and t.binding is not None
-                and eligible.get(t.name) == t.binding}
-
-    def _binding(self, targets: dict[str, EffectiveToolCapability]) -> ToolBindingIdentity:
+    def _binding(self, step: ToolStep) -> ToolBindingIdentity:
         return ToolBindingIdentity(
             operation_id=self.name, branch_id=self.key,
-            definition_digest=canonical_digest({
-                name: tool.binding.model_dump(mode="json") for name, tool in targets.items()
-            }),
+            definition_digest=canonical_digest([action.model_dump(mode="json") for action in step.definitions]),
         )
 
-    def project(self, capabilities: EffectiveCapabilities,
-                actions: tuple[ModelActionDefinition, ...]) -> tuple[ModelActionDefinition, ...]:
-        targets = self._targets(capabilities)
-        if not targets:
-            return actions
-        native = tuple(action for action in actions if action.target_name not in targets)
-        if any(action.name == self.name for action in native):
+    def project(self, step: ToolStep) -> ToolStep:
+        if not step.definitions:
+            return step
+        if self.name in step.by_name:
             raise ValueError("Duplicate program entry")
-        catalog = json.dumps({
-            name: {"description": tool.description, "parameters": tool.input_schema, "readOnly": tool.read_only}
-            for name, tool in targets.items()
-        }, separators=(",", ":"), ensure_ascii=False)
+        tools = {entry.definition.name: entry.definition for entry in self.registry.entries()}
+        branches = [b for action in step.definitions for b in action.tool_branches]
         entry = EffectiveToolCapability(
-            name=self.name, wire_name=self.name, description=self.prompts.render("ptc.program", catalog=catalog),
-            input_schema=Program.model_json_schema(), strict=False, handler_key=self.key,
-            binding=self._binding(targets), concurrency="exclusive", safely_retryable=False,
-            read_only=all(t.read_only for t in targets.values()),
-            planning_safe=all(t.planning_safe for t in targets.values()),
+            name=self.name, wire_name=self.name, description=(
+                'Submit an isolated TypeScript async function body in code and its purpose in description. Use '
+                'the SDK in the system message. timeoutMs defaults to 120000, max 600000.'
+            ),
+            input_schema=Program.model_json_schema(), strict=False, handler_key=self.key, binding=self._binding(step),
+            concurrency="exclusive", safely_retryable=False,
+            read_only=all(b.read_only for b in branches), planning_safe=all(b.planning_safe for b in branches),
         )
         program = project_tool_action(entry, description=entry.description, branches=(project_tool_branch(entry),))
-        return (program, *native)
-
-    def execute(self, call: ToolStepCall, session: SessionTools,
-                check: Callable[[InteractionTrace, ToolCallProposal], DecisionFeedback | None]) -> ActionObservation:
-        targets = self._targets(session.effective_capabilities(
-            run_ref=call.scope.turn_id, source_platform=call.source_platform,
+        provider = PromptProvider(sections=(
+            PromptSection(PROGRAM_RULES, order=900),
+            PromptSection(SDK, order=901, variables=(
+                PromptVariable("sdk", render_sdk(step, tools)),
+            )),
         ))
-        dispatch = ProgramDispatch(call, targets, session, check, self.journal)
+        return replace(step, definitions=(program,), guidance=step.definitions, tool_prompt=provider)
+
+    def execute(self, call: ToolStepCall, execution: ProgramHost) -> ActionObservation | ControlToolCall | FinalMessage:
+        session = execution.tools
+        trace = execution.journal.get(call.scope.turn_id)
+        capabilities = session.effective_capabilities(run_ref=call.scope.turn_id, source_platform=call.source_platform)
+        step = session.declarations(trace, capabilities, self.answer)
+        binding = self._binding(step)
+        dispatch = ProgramDispatch(call, step, execution, self.answer, self.journal)
         try:
-            if not targets or self._binding(targets) != call.action.binding:
+            if not step.definitions or binding != call.action.binding:
                 raise ProgramError("Tool bindings changed. Use the current catalog.")
             if dispatch.was_started():
                 dispatch.unknown = True
-                raise ProgramError(self.prompts.get("mcp.write.unknown").template)
+                raise ProgramError(MCP_WRITE_UNKNOWN_TEXT)
             program = Program.model_validate(call.action.arguments)
             scope = ProgramScope(call.scope.principal.principal_id, call.scope.session_id, call.scope.turn_id,
-                                 call.action.binding.definition_digest)
-            output = self.runtime.run(scope, program, tuple(targets), dispatch)
-            return dispatch.observation(output)
-        except (ProgramError, ValidationError, OSError) as exc:
+                                 binding.definition_digest)
+            output = self.runtime.run(scope, program, tuple(step.by_name), dispatch)
+            return dispatch.handoff or dispatch.observation(output)
+        except (ProgramError, ValidationError, OSError, ConversationOperationConflict) as exc:
             return dispatch.observation("", error=str(exc)[:4096])
 
 
-def programs(registry: ToolRegistry, runtime: ProgramRuntime, prompts: PromptCatalog,
-             journal: SessionData) -> ProgramRegistry:
-    return PtcRegistry(registry, runtime, prompts, journal)
+def programs(registry: ToolRegistry, runtime: ProgramRuntime, answer: DirectAnswerResult, settings: Settings) -> ProgramRegistry:
+    return PtcRegistry(registry, runtime, answer, DispatchJournal(settings.data_dir / "ptc_dispatches"))
 
 
 PLUGIN = Plugin(services=(native_registry, programs))

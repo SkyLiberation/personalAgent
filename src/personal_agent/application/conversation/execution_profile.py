@@ -8,12 +8,18 @@ from personal_agent.application.artifacts.models import ContentDigest
 from personal_agent.application.bash_execution.models import BashExecutionAuthorization
 from personal_agent.kernel.contracts.resource import ResourceRef
 from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal, SessionId
-from personal_agent.kernel.prompt_registry import PromptCatalog, PromptSpec
+from personal_agent.kernel.contracts.prompt import PromptSpec
 
 from .analysis_tasks import TaskHistorySource
 from .bash_authorization import delegated_bash_parent, require_bash_authorization
 from .errors import ConversationFailure
 from .models import DecisionFeedback, DelegatedTurnSource, InteractionTrace, TurnInputSource
+
+SERVICE_EXPERIMENT_RESTORE_VALIDATION_UNAVAILABLE_TEXT = 'Experiment completion validation is unavailable; the completed answer cannot be restored.'
+
+SERVICE_EXPERIMENT_DELIVERY_CHECK_UNAVAILABLE_TEXT = 'The experiment delivery service is unavailable; the report submission cannot be checked.'
+
+EXECUTION_RESTRICTION_ACTIVE_TEXT = PromptSpec('conversation.execution_restriction.active', 'v1-direct-turn-en.1', 'Execution restriction for this turn: {mode}.')
 
 
 @dataclass(frozen=True, slots=True)
@@ -42,7 +48,6 @@ class ExecutionProfiles:
     journal: TaskHistorySource
     authorization: BashExecutionAuthorization | None
     deployment: Deployment | None
-    prompts: PromptCatalog
 
     def bind(self, principal: AuthenticatedPrincipal, session: SessionId, attachments: tuple[ResourceRef, ...],
              source: TurnInputSource | None, activation_deadline: datetime | None, now: datetime,
@@ -92,8 +97,10 @@ class ExecutionProfiles:
         if trace.deployment_digest is None:
             return None
         if self.deployment is None:
-            key = ("conversation.service.experiment_restore_validation_unavailable" if restoring
-                   else "conversation.service.experiment_delivery_check_unavailable")
-            raise ConversationFailure(self.prompts.render(key))
+            message = (
+                SERVICE_EXPERIMENT_RESTORE_VALIDATION_UNAVAILABLE_TEXT if restoring
+                else SERVICE_EXPERIMENT_DELIVERY_CHECK_UNAVAILABLE_TEXT
+            )
+            raise ConversationFailure(message)
         self.require_binding(trace)
         return self.deployment.verify(trace, restoring=restoring)

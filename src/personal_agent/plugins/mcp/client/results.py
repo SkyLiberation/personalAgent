@@ -128,4 +128,4 @@ def _render_mcp(output: MCPToolOutput) -> ToolResultRendering:
     )
 
 
-MCP_RESULT_CONTRACT = ToolResultContract(MCPToolOutput.model_validate, _render_mcp, definition_ref="mcp-result.v2")
+MCP_RESULT_CONTRACT = ToolResultContract(MCPToolOutput, _render_mcp, definition_ref="mcp-result.v2")

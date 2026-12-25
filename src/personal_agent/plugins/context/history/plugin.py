@@ -13,17 +13,16 @@ from personal_agent.application.conversation.ports import (
     InteractionArtifactPort,
 )
 from personal_agent.capabilities.contracts.model import ModelCatalog
-from personal_agent.kernel.prompt_registry import PromptCatalog
 from personal_agent.orchestration.plugin_api import Plugin, PluginContribution
 
 
 def history(journal: ConversationRevisionStore, artifacts: InteractionArtifactPort,
-            prompts: PromptCatalog, catalog: ModelCatalog,
+            catalog: ModelCatalog,
             pruners: list[ToolResultPruner]) -> PluginContribution:
     if not catalog.has_fixed_model:
         return PluginContribution()
     (pruner,) = pruners or (None,)
-    factory = partial(bind_history_context, journal=journal, artifacts=artifacts, prompts=prompts, pruner=pruner)
+    factory = partial(bind_history_context, journal=journal, artifacts=artifacts, pruner=pruner)
     return PluginContribution(context_hooks_factory=factory)
 
 

@@ -147,7 +147,6 @@ def settings_from_env(settings_cls: type):
             if os.getenv("PERSONAL_AGENT_RETRIEVAL_EXPERIMENT_CONFIG")
             else None
         ),
-        prompt_language=os.getenv("PERSONAL_AGENT_PROMPT_LANGUAGE", "zh"),
         skill_root=Path(skill_root) if (skill_root := os.getenv("PERSONAL_AGENT_SKILL_ROOT")) else None,
         skill_scopes=SkillScopesConfig.model_validate_json(os.getenv("PERSONAL_AGENT_SKILL_SCOPES") or "{}"),
         workspace_sandbox_config_path=(

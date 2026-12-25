@@ -4,7 +4,6 @@ from personal_agent.application.text_edit import LiteralTextEdit
 from personal_agent.application.workspace.files import WORKSPACE_EDIT, WORKSPACE_WRITE, WriteFileArguments
 from personal_agent.kernel.contracts.derivation import canonical_digest
 from personal_agent.kernel.contracts.scope import ExecutionScope
-from personal_agent.kernel.prompt_registry import PromptCatalog
 
 from ..execution_time import deadline_elapsed
 from personal_agent.plugins.core.tools.durable_tools import DurableToolPolicy, admission_fields
@@ -15,12 +14,14 @@ from ..todo import TodoItemRef
 from personal_agent.plugins.core.tools.step import ToolStepCall
 from ..workspace_file_tools import WorkspaceFileContribution
 
+WORKSPACE_FILE_DEADLINE_TEXT = 'The current turn has reached its deadline. A new workspace mutation cannot start.'
+
 
 class WorkspaceMutationPolicy(DurableToolPolicy):
 
     def __init__(self, journal: ConversationRevisionStore,
-                 prompts: PromptCatalog, files: WorkspaceFileContribution) -> None:
-        super().__init__(journal, prompts)
+                 files: WorkspaceFileContribution) -> None:
+        super().__init__(journal)
         self._files = files
 
     def prepare(self, call: ToolStepCall, todo_item: TodoItemRef | None) -> AcceptedWorkspaceMutation:
@@ -41,7 +42,7 @@ class WorkspaceMutationPolicy(DurableToolPolicy):
         if request is not None and request.command is None and deadline_elapsed(trace.run_deadline_at):
             return {
                 "ok": False, "error_kind": "permission", "data": None, "evidence": [],
-                "error": self._prompts.render("workspace.file.deadline"),
+                "error": WORKSPACE_FILE_DEADLINE_TEXT,
             }
         return None
 

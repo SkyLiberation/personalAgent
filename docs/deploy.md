@@ -1,6 +1,8 @@
 # 本地开发与部署
 
-从仓库根目录运行以下命令。前端命令使用 `--prefix frontend` 指定目录。
+在仓库根目录操作。首次启动需要 uv、Node.js、npm、Docker Compose 和可用的模型凭据。完整应用使用构建后的前端，单独开发前端时再启动 [Vite](#6-启动前端)。
+
+[安装依赖](#1-安装-python-依赖) · [配置模型](#3-配置环境变量) · [启动应用](#5-启动后端) · [容器部署](#docker-compose)
 
 ## 1. 安装 Python 依赖
 
@@ -8,7 +10,7 @@
 uv sync
 ```
 
-正文搜索需要 `ripgrep`，部署前确认 `rg --version` 可执行；Python 依赖安装不会提供该二进制。[Dockerfile](../Dockerfile)声明安装 `ripgrep`。后端只以固定参数调用搜索进程，工具契约见 [ADR 0024](adr/0024-plain-source-tools-and-inline-citations.md)。
+正文搜索依赖 `ripgrep`，请用 `rg --version` 检查。容器镜像由 [Dockerfile](../Dockerfile) 安装该工具。
 
 ## 2. 安装前端依赖
 
@@ -18,11 +20,15 @@ npm --prefix frontend install
 
 ## 3. 配置环境变量
 
+仅在还没有 `.env` 时复制[示例配置](../.env.example)，保留已有实例的凭据。
+
 ```bash
 cp .env.example .env
 ```
 
-填写主模型的 `STRUCTURED_*`、Postgres 及所需外部服务配置。直接回答与结构化决策的模型参数及覆盖方式见[环境变量说明](env.md#provider-选择与参数绑定)。
+- 沿用示例中的 MiniMax 模型时填写 `MINIMAX_API_KEY`。切换模型时按[提供方配置](env.md#provider-选择与参数绑定)同步设置 `STRUCTURED_*`。
+- 为本机应用设置 `PERSONAL_AGENT_WEB_OWNER_KEY`。示例里的 `PERSONAL_AGENT_POSTGRES_URL` 对应下方 Compose 数据库。
+- 默认使用原生工具。批量调用 MCP 时可以按[插件配置](env.md#运行时插件)选用 PTC。
 
 ## 4. 启动 Postgres
 
@@ -34,7 +40,7 @@ Compose 将主机的 `127.0.0.1:15432` 转发到容器的 `postgres:5432`。样�
 
 ## 5. 启动后端
 
-设置 `PERSONAL_AGENT_WEB_OWNER_KEY`，启动 Postgres，并按[构建前端](#7-构建前端)生成静态资源。随后启动本机服务：
+本机首次启动或修改前端后，先[构建前端](#7-构建前端)，再启动应用。
 
 ```bash
 uv run personal-agent web
@@ -70,9 +76,7 @@ Get-NetTCPConnection -LocalPort 8000 -State Listen -ErrorAction SilentlyContinue
 npm --prefix frontend run dev
 ```
 
-默认地址：
-
-- Frontend: `http://127.0.0.1:3000`
+默认开发地址为 `http://127.0.0.1:3000`。
 
 如端口已占用，可运行 `npm --prefix frontend run dev -- --port <端口号>`。使用 Vite 代理时，将实际开发来源写入 [Web 鉴权配置](env.md#web-鉴权与来源)。
 
@@ -86,13 +90,17 @@ npm --prefix frontend run build
 
 ## 8. 验证运行结果
 
+浏览器打开 `http://127.0.0.1:8000/`，使用已配置的访问密钥登录，发送一个简短问题并检查答复。只验证命令行对话时可以在仓库根目录运行以下命令。
+
+```bash
+uv run personal-agent entry "什么是服务降级？请给一个例子"
+```
+
 正式评测的命令、前置条件和证据分类见[评测执行与发布](evals/04-running-and-release.md)。
 
 ## 日志位置
 
-当前运行日志默认写入项目根目录：
-
-- `log/run.log`
+默认运行日志为 `log/run.log`，路径相对于仓库根目录。
 
 ## Docker Compose
 

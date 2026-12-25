@@ -699,8 +699,12 @@ class InteractionTrace(_StrictModel):
         return next((item for item in self.workspace_changes if item.pending_approval), None)
 
     @property
+    def pending_approval(self) -> MCPApprovalOperation | WorkspaceChangeOperation | None:
+        return self.pending_mcp_approval or self.pending_workspace_approval
+
+    @property
     def awaiting_approval(self) -> bool:
-        return self.pending_mcp_approval is not None or self.pending_workspace_approval is not None
+        return self.pending_approval is not None
 
     @property
     def pending_main_decision(self) -> ModelDecisionRecord | None:
@@ -849,14 +853,22 @@ class InteractionTrace(_StrictModel):
     def has_unsettled_mcp_writes(self) -> bool:
         if not self.mcp_write_dispatches:
             return False
-        settled = {(item.action_id, item.capability_id, item.execution_request_digest) for item in self.inputs
+        # The request digest binds the entry name and arguments. A handoff keeps
+        # the inner capability (e.g. await_results) for the session to interpret.
+        settled = {(item.action_id, item.execution_request_digest) for item in self.inputs
                    if isinstance(item, ActionObservation) and item.status in {"succeeded", "failed"}}
-        return any((dispatch.action_id, dispatch.tool_name, dispatch.request_digest) not in settled
+        return any((dispatch.action_id, dispatch.request_digest) not in settled
                    for dispatch in self.mcp_write_dispatches)
 
     def require_tool_decision(self, origin: ModelToolOrigin, action_id: str) -> ModelDecisionRecord:
         record = next((step for step in self.responded_steps if step.invocation_id == origin.invocation_id), None)
-        if record is None or record.assistant is None or action_id not in record.assistant.call_ids:
+        parent = origin.parent_call_id
+        if parent is not None and (not action_id.startswith("ptc_") or record is None or not any(
+            interval.call_id == parent and interval.accepted and interval.local_handler and interval.settled_at is None
+            for interval in record.tool_intervals
+        )):
+            raise ConversationOperationConflict("子调用缺少已受理且未结算的程序入口")
+        if record is None or record.assistant is None or (parent or action_id) not in record.assistant.call_ids:
             raise ConversationOperationConflict("工具调用缺少匹配的原主模型决策")
         return record
 

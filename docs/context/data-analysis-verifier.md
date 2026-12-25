@@ -1,12 +1,16 @@
 # 数据分析核验器上下文模式
 
-数据分析核验是 `evals` 的显式评测扩展。闭环评测在工具步骤结束后核验实际处理，`fail` 建议随原工具结果进入下一次 Loop LLM 请求。主模型决定是否复算、补证或继续。离线观察仍可通过采集文件单独复核。
+**核验器检查刚完成的分析步骤，主模型决定是否复算。** 核验依据是用户原话、工具参数、实际代码与执行结果。失败意见随原工具回执进入后续请求。最终答复由独立评分器评判，见 [LongDS Lite 对照](../problems/longds/lite-24-summary.md)。
+
+> 〔数字〕对应文末的[本地归档](#本地归档)，需在保存该次运行记录的环境中查阅。
+
+| 运行方式 | 何时核验 | 会影响主模型的下一步吗？ |
+| --- | --- | --- |
+| 默认会话 | 不装配数据分析核验器 | 不会 |
+| LongDS `--analysis-feedback` | 每个有工具证据的步骤结束后 | 会把 `fail` 意见交给主模型 |
+| `--observer analysis` | 先采集，结束后单独运行核验 | 不会，只生成分析报告 |
 
 LongDS Task 2 第 2 轮曾把用户要求的最多八席候选名单缩成前五名，导致进入、保留和退出的市场都算错。这个用例提供了可复验的输入和错误处理口径。[LongDS Task 2 问题记录](../problems/longDS.md)
-
-旧版核验协议要求模型复述工具调用 ID。Task 2 的 `retry` 归档中，119 次核验有 7 次因 ID 不匹配而被丢弃。第 9 轮第 2 步的核验返回了具体意见，但 ID 少了一段。Hook 已知道当前待核验步骤及其原生工具交换，因此改由 Hook 关联失败意见，移除模型输入输出中的专用 ID 字段和对应拦截。[原始核验报告](../../.tmp/longds-task2-verifier-feedback-20261127/retry/data-analysis-reviews.jsonl)
-
-DS-STAR 在代码执行后将题目、计划、脚本和执行输出交给 Verifier，并由运行器依据判定选择是否修订。本评测复用执行后核验及反馈顺序。Loop LLM 消费具体意见并选择后续动作。[DS-STAR 核验 Prompt](https://github.com/google-research/ds-star/blob/6c05b01e30f01489af12708e99eda932e44d10ba/agents/prompts.py#L117-L138) · [DS-STAR 调用顺序](https://github.com/google-research/ds-star/blob/6c05b01e30f01489af12708e99eda932e44d10ba/agents/ds_star.py#L71-L119)
 
 ## 1. Hook 接入
 
@@ -19,15 +23,19 @@ DS-STAR 在代码执行后将题目、计划、脚本和执行输出交给 Verif
 | DA-3 记录核验结果 | 闭环模式在 `step/end` 核验已提交的工具步骤 | 将用户原话、本步工具名、参数、结果和先前判定交给核验模型。按原轮次和步骤记录结果。 |
 | DA-4 注入失败反馈 | 下一次主模型请求包含对应的原生工具交换 | Hook 使用 `step/end` 的 `scope` 和 `step` 匹配工具交换，把该步骤的 `fail` 意见追加到原工具回执之后。`pass` 和核验不可用留在评测报告。 |
 
-Journal 拥有会话与工具执行事实。`evals/data_analysis_loop_hook.py` 拥有评测核验、判定和 `fail` 投影。Agent 的决策准备扩展增量读取 Session 事件。Session 从已结算的原生交换生成 `tool/result`，核验器通过 `TurnProjection` 按作用域收集证据，`step/end` 触发核验并清空本步证据，采集记录以该事件的 `seq` 定位。独立观察者还可在 `turn/end` 清理残留，决策扩展不接收终态。跨轮可见的历史与反馈保留在本次运行的会话范围。通用请求装配接收绑定原工具交换的反馈，在计量、请求摘要和 Journal 登记前并入已有 `runtime_feedback`。生产入口默认空装配，Verifier 专属状态与 Prompt 留在 `evals`。[Hook 契约](../architecture/hooks.md#评测-hook-接入)
+会话日志保存工具执行事实。[评测 Hook](../../evals/data_analysis_loop_hook.py)通过 `TurnProjection` 收集证据，按 `step/end` 的 `seq` 标识记录并清空本步证据。独立观察者可在 `turn/end` 清理残留，决策准备扩展不接收终态。核验历史与反馈仅在本次运行的对应会话生效。
+
+[核验判定与提示词](../../evals/data_analysis_verifier.py)由评测模块维护。主请求装配在计量、计算请求摘要和登记日志前，将绑定原工具交换的意见并入 `runtime_feedback`。
 
 ### 装配与故障边界
 
-LongDS `baseline` 使用 `--analysis-feedback` 启用闭环。独立观察使用 `--observer analysis`，采集结束后运行 `python -m evals.data_analysis_verifier <运行目录>` 生成报告。两种模式都保存工具证据和独立判定。未传 Hook 时沿用默认空订阅。
+LongDS `baseline` 的[运行说明](../evals/04-running-and-release.md#评测-hook-装配)给出两种评测配置。选择独立观察时，采集结束后用 `python -m evals.data_analysis_verifier <运行目录>` 生成报告。
 
 采集沿用 Hook 的恢复与去重语义。闭环从新会话运行，反馈按源轮次与有效步骤匹配可见的工具回执。请求因预算重算时复用已产生的意见。同一运行内已发送的反馈随仍可见的原工具交换接续。工具调用 ID 用于原生工具协议和采集证据的追溯。模型按步骤核验，意见用代码、参数或结果说明问题。核验请求失败或回复不符合输出契约时，报告记录核验不可用，主循环沿原路径推进。
 
 ## 2. 判定与反馈
+
+DS-STAR 在代码执行后将题目、计划、脚本和执行输出交给 Verifier，并由运行器依据判定选择是否修订。本评测复用执行后核验及反馈顺序。Loop LLM 消费具体意见并选择后续动作。[DS-STAR 核验 Prompt](https://github.com/google-research/ds-star/blob/6c05b01e30f01489af12708e99eda932e44d10ba/agents/prompts.py#L117-L138) · [DS-STAR 调用顺序](https://github.com/google-research/ds-star/blob/6c05b01e30f01489af12708e99eda932e44d10ba/agents/ds_star.py#L71-L119)
 
 核验以工具实际做的处理为准。只加载、读取或预览材料属于非分析步骤，例如用 `read` 查看文件，或用 Python 读入 CSV 后仅展示前几行。筛选、清洗、连接、汇总、计算指标等会改变分析数据或结论，属于数据分析步骤。
 
@@ -111,11 +119,13 @@ System Prompt
 
 ### 核验历史压缩
 
-Task 2 的 `retry` 运行中，旧核验器连续 44 次在本地容量检查被拒。第一次拒绝的估计输入为 468,230 tokens，模型窗口扣除输出与协议预留后只剩 467,520 tokens。[原运行日志](../../.tmp/longds-task2-verifier-feedback-20261127/retry/server.log)
+Task 2 的 `retry` 运行中，旧核验器连续 44 次在本地容量检查被拒。第一次拒绝的估计输入为 468,230 tokens，模型窗口扣除输出与协议预留后只剩 467,520 tokens。原运行日志〔1〕
 
 DA-5。闭环 Hook 和离线核验入口都装配核验历史压缩器。它在核验请求准备阶段使用有效模型容量和与主循环相同的压力阈值。压缩只覆盖较早已经核验结束的步骤，把原工具证据和历史判定合成一份工作摘要。用户原话、近期完整步骤和当前待核验步骤保持原文，摘要请求和核验请求各自计入评测报告。下一次压缩消费上次摘要与新增的旧步骤。原始证据、判定与摘要模型响应继续追加到原评测记录。摘要不可用、截断或重建请求未缩小时使用原请求及原容量门禁。
 
 ## 4. 验收
+
+旧版核验协议要求模型复述工具调用 ID。Task 2 的 `retry` 归档中，119 次核验有 7 次因 ID 不匹配而被丢弃。第 9 轮第 2 步的核验返回了具体意见，但 ID 少了一段。Hook 已知道当前待核验步骤及其原生工具交换，因此改由 Hook 关联失败意见，移除模型输入输出中的专用 ID 字段和对应拦截。原始核验报告〔2〕
 
 | 需求 | 预期证据 |
 | --- | --- |
@@ -129,28 +139,58 @@ DA-5。闭环 Hook 和离线核验入口都装配核验历史压缩器。它在�
 
 正式 Web 预览验证装配、采集、离线交接和主流程隔离。2026-11-25 封存的 Netflix Task 2 用于单独研究分析判定准确性。两类结果各自记录。[Hook 回放说明](../optimization/completed/conversation-lifecycle.md)
 
-移除 Loop 反馈正文的调用 ID 时，用 Task 2 第 1 轮 Step 14 的封存请求各回放一次中英文模板。两种模板均在原工具回执之后附加修订意见，原请求的其余字段一致。[正文回放报告](../../.tmp/data-analysis-feedback-call-id-20261127/replay-report.json)
+移除 Loop 反馈正文的调用 ID 时，用 Task 2 第 1 轮 Step 14 的封存请求各回放一次中英文模板。两种模板均在原工具回执之后附加修订意见，原请求的其余字段一致。正文回放报告〔3〕
 
-移除 Runtime 的反馈 ID 校验后，使用第 9 轮第 2 步的完整封存上下文向 MiniMax 发起 1 次核验。模型返回 `fail` 和 1 条问题。将该实际意见交给 Hook 后，序列化的 Loop 请求在原工具回执之后增加 1 条反馈，其余请求字段与对照一致。本次覆盖核验请求及反馈投影。[步骤回放报告](../../.tmp/data-analysis-step-feedback-20261127/report.json)
+移除 Runtime 的反馈 ID 校验后，使用第 9 轮第 2 步的完整封存上下文向 MiniMax 发起 1 次核验。模型返回 `fail` 和 1 条问题。将该实际意见交给 Hook 后，序列化的 Loop 请求在原工具回执之后增加 1 条反馈，其余请求字段与对照一致。本次覆盖核验请求及反馈投影。步骤回放报告〔4〕
 
-核验历史压缩回放使用旧运行第一次超窗时的完整已记录历史。换用当前无 ID 的核验协议后，同一输入在压缩前估计为 462,272 tokens，触发前置压力阈值。MiniMax 生成摘要后，重建请求估计为 105,547 tokens，原用户消息及待核验步骤原样保留，模型返回 `pass`。本次发出 1 次摘要调用和 1 次核验调用。`pass` 是本次判定，属于容量和投影验证。[真实回放报告](../../.tmp/compaction-plugins-20261127/report.json)
+核验历史压缩回放使用旧运行第一次超窗时的完整已记录历史。换用当前无 ID 的核验协议后，同一输入在压缩前估计为 462,272 tokens，触发前置压力阈值。MiniMax 生成摘要后，重建请求估计为 105,547 tokens，原用户消息及待核验步骤原样保留，模型返回 `pass`。本次发出 1 次摘要调用和 1 次核验调用。`pass` 是本次判定，属于容量和投影验证。真实回放报告〔5〕
 
 ### 2026-11-27 闭环接入验证
 
-正式 Web 各跑一次默认组和闭环组的同类附件读取。均交付附件原文，各用 2 次主模型请求。闭环组的额外核验判为非分析 `pass`，主请求沿用原读取回执。使用 Task 2 第 1 轮 Step 14 的封存真实 `fail` 重放后续主请求。意见位于原工具结果之后，移除该条意见后，实发请求 JSON 与封存请求相同。真实主模型提出用全库计算画像、用窗口计算足迹的 Bash 调用。此回放停在动作提议阶段。重核同一步得到 `pass`，核验准确性和最终任务得分仍需另行评估。[Web 验证](../../.tmp/data-analysis-loop-feedback-20261127/local-bypass/smoke-summary.json) · [实发请求及动作报告](../../.tmp/data-analysis-loop-feedback-20261127/replay-report.json)
+正式 Web 各跑一次默认组和闭环组的同类附件读取。均交付附件原文，各用 2 次主模型请求。闭环组的额外核验判为非分析 `pass`，主请求沿用原读取回执。使用 Task 2 第 1 轮 Step 14 的封存真实 `fail` 重放后续主请求。意见位于原工具结果之后，移除该条意见后，实发请求 JSON 与封存请求相同。真实主模型提出用全库计算画像、用窗口计算足迹的 Bash 调用。此回放停在动作提议阶段。重核同一步得到 `pass`，核验准确性和最终任务得分仍需另行评估。Web 验证〔6〕 · 实发请求及动作报告〔7〕
 
 ### 2026-11-27 评测 Hook 隔离验证
 
-两组各提交一次中文附件预览。默认空订阅组与显式 Hook 组均返回附件原文，各用 2 次主模型请求和 1 条成功读取回执。显式 Hook 组在 Web 退出后发出 1 次独立核验，报告为非分析 `pass`。同一封存 LongDS 步骤在移除生产接入前后的主模型请求摘要一致。[正式 Web 检查](../../.tmp/data-analysis-hooks-isolation-20261127/smoke-summary.json) · [封存请求摘要](../../.tmp/data-analysis-hooks-isolation-20261127/after-projection.json)
+两组各提交一次中文附件预览。默认空订阅组与显式 Hook 组均返回附件原文，各用 2 次主模型请求和 1 条成功读取回执。显式 Hook 组在 Web 退出后发出 1 次独立核验，报告为非分析 `pass`。同一封存 LongDS 步骤在移除生产接入前后的主模型请求摘要一致。正式 Web 检查〔8〕 · 封存请求摘要〔9〕
 
 ### 2026-11-27 生产内候选的历史回放
 
-首版回放三个封存步骤。文件预览正确返回非分析 `pass`。核验器放行了把两组候选名单截成前五名再求差集的步骤，发现了另一条轨迹用全量合格名单求差集的问题，但给出了和输出排名冲突的名单。关闭开关时同一封存步骤的主模型请求一致，额外模型调用为 0。开启时已核对失败反馈的配对和原工具回执的保真。[只读回放](../../.tmp/data-analysis-verifier-20261127/preview.review.json) · [错用前五](../../.tmp/data-analysis-verifier-20261127/wrong_shortlist.review.json) · [全量求差](../../.tmp/data-analysis-verifier-20261127/revised_shortlist.review.json)
+首版回放三个封存步骤。文件预览正确返回非分析 `pass`。核验器放行了把两组候选名单截成前五名再求差集的步骤，发现了另一条轨迹用全量合格名单求差集的问题，但给出了和输出排名冲突的名单。关闭开关时同一封存步骤的主模型请求一致，额外模型调用为 0。开启时已核对失败反馈的配对和原工具回执的保真。只读回放〔10〕 · 错用前五〔11〕 · 全量求差〔12〕
 
-最小充分输入诊断保留两轮用户原话和当前真实步骤，省略此前工具步骤。错用前五在该诊断中仍被放行。记录显示「前五」被读作名单规模，尽管第 1 轮将展示五项与保留最多八项分别规定。全量求差仍能命中，但反馈把留存与退出混淆。本次只调整核验 Prompt，要求把各自作用的限制绑定到实际计算，并在确认证据错误时提出复算方向。具体数值只有当前证据直接支持时才写入反馈。[最小输入漏判](../../.tmp/data-analysis-verifier-20261127/wrong_shortlist.minimum.json) · [最小输入反馈失准](../../.tmp/data-analysis-verifier-20261127/revised_shortlist.minimum.json)
+最小充分输入诊断保留两轮用户原话和当前真实步骤，省略此前工具步骤。错用前五在该诊断中仍被放行。记录显示「前五」被读作名单规模，尽管第 1 轮将展示五项与保留最多八项分别规定。全量求差仍能命中，但反馈把留存与退出混淆。本次只调整核验 Prompt，要求把各自作用的限制绑定到实际计算，并在确认证据错误时提出复算方向。具体数值只有当前证据直接支持时才写入反馈。最小输入漏判〔13〕 · 最小输入反馈失准〔14〕
 
-候选沿用 MiniMax-M3.1-Flash，并用四个封存步骤回放。只读和正确差集返回 `pass`，前五差集和全量差集仍被放行，未达到预先规定的零漏放判据。当时撤回修订、恢复首版 Prompt，并保持生产开关关闭。按失败早停保留每个输入的一次候选判定。[候选错用前五](../../.tmp/data-analysis-verifier-20261127/v2-first/wrong_shortlist.review.json) · [候选全量求差](../../.tmp/data-analysis-verifier-20261127/v2-first/revised_shortlist.review.json) · [正确计算对照](../../.tmp/data-analysis-verifier-20261127/v2-first/correct_shortlist.review.json) · [局部修复验证规则](../../.agents/skills/analyze-proposal-progress/SKILL.md#32-局部语义判断类修复的重复验证)
+候选沿用 MiniMax-M3.1-Flash，并用四个封存步骤回放。只读和正确差集返回 `pass`，前五差集和全量差集仍被放行，未达到预先规定的零漏放判据。当时撤回修订、恢复首版 Prompt，并保持生产开关关闭。按失败早停保留每个输入的一次候选判定。候选错用前五〔15〕 · 候选全量求差〔16〕 · 正确计算对照〔17〕 · [局部修复验证规则](../../.agents/skills/analyze-proposal-progress/SKILL.md#32-局部语义判断类修复的重复验证)
 
 独立的正式入口检查以中文附件读取请求进入 Web。分别在默认关闭和显式开启配置下开新会话，各运行一次。核对用户拿到附件原文，读取工具回执保持有效，关闭时无数据分析核验调用，开启时只读步骤记录非分析 `pass` 且不向主请求追加意见。首次关闭样本因模型未定位到附件路径而请求澄清。保留首个归档，第二组在两臂的用户输入中均给出与上传原件对应的工具路径。该检查验证装配与正常交付，LongDS 语义判定沿用前述独立判据。
 
-第二组各一次，均通过正式 Web 入口交付附件首行，两臂各发送两次主模型请求、各保留一条成功的原读取回执。关闭臂未发送数据分析核验请求，开启臂发送一次，收到用户原话和实际输出，判定为非分析 `pass`。双方实发的主模型请求均无数据分析失败反馈。[关闭结果](../../.tmp/data-analysis-verifier-20261127/web-exact-path/disabled/report.json) · [开启结果](../../.tmp/data-analysis-verifier-20261127/web-exact-path/enabled/report.json) · [开启实发检查](../../.tmp/data-analysis-verifier-20261127/web-exact-path/enabled/wire-report.json)
+第二组各一次，均通过正式 Web 入口交付附件首行，两臂各发送两次主模型请求、各保留一条成功的原读取回执。关闭臂未发送数据分析核验请求，开启臂发送一次，收到用户原话和实际输出，判定为非分析 `pass`。双方实发的主模型请求均无数据分析失败反馈。关闭结果〔18〕 · 开启结果〔19〕 · 开启实发检查〔20〕
+
+## 本地归档
+
+<details>
+<summary>展开文中编号对应的原始记录路径（相对于仓库根目录，未随 Git 分发）</summary>
+
+```text
+〔1〕 .tmp/longds-task2-verifier-feedback-20261127/retry/server.log
+〔2〕 .tmp/longds-task2-verifier-feedback-20261127/retry/data-analysis-reviews.jsonl
+〔3〕 .tmp/data-analysis-feedback-call-id-20261127/replay-report.json
+〔4〕 .tmp/data-analysis-step-feedback-20261127/report.json
+〔5〕 .tmp/compaction-plugins-20261127/report.json
+〔6〕 .tmp/data-analysis-loop-feedback-20261127/local-bypass/smoke-summary.json
+〔7〕 .tmp/data-analysis-loop-feedback-20261127/replay-report.json
+〔8〕 .tmp/data-analysis-hooks-isolation-20261127/smoke-summary.json
+〔9〕 .tmp/data-analysis-hooks-isolation-20261127/after-projection.json
+〔10〕 .tmp/data-analysis-verifier-20261127/preview.review.json
+〔11〕 .tmp/data-analysis-verifier-20261127/wrong_shortlist.review.json
+〔12〕 .tmp/data-analysis-verifier-20261127/revised_shortlist.review.json
+〔13〕 .tmp/data-analysis-verifier-20261127/wrong_shortlist.minimum.json
+〔14〕 .tmp/data-analysis-verifier-20261127/revised_shortlist.minimum.json
+〔15〕 .tmp/data-analysis-verifier-20261127/v2-first/wrong_shortlist.review.json
+〔16〕 .tmp/data-analysis-verifier-20261127/v2-first/revised_shortlist.review.json
+〔17〕 .tmp/data-analysis-verifier-20261127/v2-first/correct_shortlist.review.json
+〔18〕 .tmp/data-analysis-verifier-20261127/web-exact-path/disabled/report.json
+〔19〕 .tmp/data-analysis-verifier-20261127/web-exact-path/enabled/report.json
+〔20〕 .tmp/data-analysis-verifier-20261127/web-exact-path/enabled/wire-report.json
+```
+
+</details>

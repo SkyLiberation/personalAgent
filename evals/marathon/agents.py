@@ -91,7 +91,6 @@ def personal(
             if value := env.get("STRUCTURED_" + name):
                 env["OPENAI_" + name] = value
         env.update(
-            PERSONAL_AGENT_PROMPT_LANGUAGE="en",
             PERSONAL_AGENT_WEB_SEARCH_ALLOWED_DOMAINS="marathon-offline.invalid",
             PERSONAL_AGENT_POLICY_DENY_SCOPES="network:read",
             PERSONAL_AGENT_CONVERSATION_TOOLS='{"enabled_groups":["bash","conversation_control"]}',

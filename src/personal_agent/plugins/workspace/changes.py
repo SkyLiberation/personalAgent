@@ -39,7 +39,6 @@ from personal_agent.kernel.contracts.tool_runtime import (
 )
 from personal_agent.kernel.mcp_names import mcp_tool_name
 from personal_agent.kernel.observability import PolicyDecisionRecorder
-from personal_agent.kernel.prompt_registry import PromptCatalog
 from personal_agent.orchestration.plugin_api import PluginContribution
 from personal_agent.plugins.sandbox.sandbox_policy.policy import SandboxPolicyService
 from personal_agent.infra.workspace.deployment import WorkspaceDeployment
@@ -126,12 +125,11 @@ def _verify_container_binding(server: MCPServerConfig, directory: WorkspaceDirec
 class _WorkspaceToolPort:
     def __init__(
         self, gateway: ToolGateway, source: MCPToolSource,
-        bindings: dict[str, ToolBindingIdentity], prompts: PromptCatalog, directory: WorkspaceDirectoryBinding,
+        bindings: dict[str, ToolBindingIdentity], directory: WorkspaceDirectoryBinding,
     ) -> None:
         self._gateway = gateway
         self._source = source
         self._bindings = bindings
-        self._prompts = prompts
         self._directory = directory
 
     def _resolve(self, kind: str) -> ToolDefinition | None:
@@ -139,7 +137,7 @@ class _WorkspaceToolPort:
         provider_tool = self._source.get_tool(name)
         if provider_tool is None:
             return None
-        definition = tool_definition(provider_tool, prompts=self._prompts)
+        definition = tool_definition(provider_tool)
         return definition if self._bindings[kind].has_same_contract(definition.binding) else None
 
     def permitted(self, kind, scope: ExecutionScope) -> bool:
@@ -212,7 +210,7 @@ class WorkspaceOperations:
 
 def workspace_changes(
     settings: Settings, mcp_sources: tuple[MCPToolSource, ...], *,
-    deployment: WorkspaceDeployment, prompts: PromptCatalog,
+    deployment: WorkspaceDeployment,
 ) -> WorkspaceOperations | None:
     binding = deployment.approval_binding
     if binding is None or "workspace" not in settings.root_plugins:
@@ -238,7 +236,7 @@ def workspace_changes(
         tool = source.get_tool(name)
         if tool is None:
             raise ValueError(f"工作区映射不存在：{name}")
-        definition = tool_definition(tool, prompts=prompts)
+        definition = tool_definition(tool)
         identity = definition.binding
         governance = definition.governance
         if (identity.server_id != source.server_id or identity.remote_name != kind
@@ -262,20 +260,20 @@ def workspace_tools(
     operations: WorkspaceOperations | None, policies: SandboxPolicyService,
     registry: ToolRegistry, stages: ToolStages, limits: ToolLimits,
     policy: PolicyEvaluator, decisions: PolicyDecisionRecorder, audit: ToolAuditSink,
-    journal: SessionData, prompts: PromptCatalog,
+    journal: SessionData,
 ) -> Iterator[PluginContribution]:
     if operations is None:
         yield PluginContribution()
         return
     gateway = ToolGateway(
         stages=stages, limits=limits, current=lambda _: registry.allows(WORKSPACE_CHANGES),
-        policy_engine=policy, policy_decisions=decisions, audit_sink=audit, prompts=prompts,
+        policy_engine=policy, policy_decisions=decisions, audit_sink=audit,
     )
     try:
-        port = _WorkspaceToolPort(gateway, operations.source, operations.bindings, prompts, operations.directory)
+        port = _WorkspaceToolPort(gateway, operations.source, operations.bindings, operations.directory)
         service = WorkspaceChangeService(operations.approval, port, journal, policies)
         yield PluginContribution(
-            local=((service.tool_handler(prompts), (("workspace_changes", service.tool_capability),)),),
+            local=((service.tool_handler(), (("workspace_changes", service.tool_capability),)),),
             parent=ParentServices(workspace_changes=service),
         )
     finally:

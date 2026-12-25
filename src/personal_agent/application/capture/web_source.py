@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from personal_agent.kernel.prompt_registry import PromptCatalog
-from personal_agent.kernel.prompts import DEFAULT_PROMPTS
 
 from typing import Literal
 
@@ -11,6 +9,8 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from personal_agent.application.capture.models import UrlCaptureResult
 from personal_agent.kernel.models import WebSearchResult
+
+WEB_SOURCE_BODY_LIMIT_TEXT = 'The source body exceeds the single-call capacity; an incomplete body was not delivered.'
 
 
 MAX_URL_RESPONSE_BYTES = 4 * 1024 * 1024
@@ -21,8 +21,8 @@ WEB_SOURCE_FORMAT = "web-source-text-v2"
 class WebSearchArgs(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    query: str = Field(min_length=1, max_length=400, description="要搜索的公网信息问题或关键词，最多 400 个字符。")
-    limit: int = Field(default=5, ge=1, le=10, description="返回搜索结果数量，范围 1-10。")
+    query: str = Field(min_length=1, max_length=400, description="The public-web information question or keywords to search, at most 400 characters.")
+    limit: int = Field(default=5, ge=1, le=10, description="Number of search results to return, in the range 1-10.")
 
 
 class WebSearchOutput(WebSearchArgs):
@@ -42,9 +42,8 @@ class WebReadOutput(BaseModel):
     source_text: str
 
 
-def source_body_text(source: UrlCaptureResult, *, max_bytes: int, prompts: PromptCatalog = DEFAULT_PROMPTS) -> str:
+def source_body_text(source: UrlCaptureResult, *, max_bytes: int) -> str:
     """Store the captured body verbatim; source metadata stays in WebReadOutput."""
     if len(source.text.encode("utf-8")) > max_bytes:
-        raise ValueError(prompts.render('web_source.body_limit'))
+        raise ValueError(WEB_SOURCE_BODY_LIMIT_TEXT)
     return source.text
-

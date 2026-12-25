@@ -35,7 +35,6 @@ from personal_agent.kernel.contracts.tool_origin import ModelToolOrigin
 from personal_agent.kernel.contracts.tool import (
     ToolArtifact,
     ToolAuditCall,
-    ToolCallerTimeout,
     ToolDefinition,
     ToolErrorKind,
     ToolExecutionAttempt,
@@ -51,8 +50,6 @@ from personal_agent.kernel.observability import (
     _current_langsmith_run_id,
     record_tool_audit,
 )
-from personal_agent.kernel.prompt_registry import PromptCatalog
-from personal_agent.kernel.prompts import DEFAULT_PROMPTS
 from personal_agent.tools.base import tool_failure, tool_invocation_event, url_allowed
 
 logger = logging.getLogger(__name__)
@@ -101,17 +98,15 @@ class ToolGateway:
         stages: ToolStages, limits: ToolLimits,
         current: Callable[[ToolDefinition], bool] | None = None,
         retain_dispatch: Callable[[ExecutionScope, str, ToolArtifact], ResourceRef | None] | None = None,
-        prompts: PromptCatalog = DEFAULT_PROMPTS,
         authorize_dispatch: Callable[[ToolDefinition, dict[str, Any], ToolGatewayContext], bool] | None = None,
     ) -> None:
         self._events = capability_events or CapabilityEvents()
-        self._prompts = prompts
         self._authorize_dispatch = authorize_dispatch
         self._retain_dispatch = retain_dispatch
         self.audit_sink = audit_sink
-        self._policy = policy_engine or PolicyEngine(prompts=prompts)
+        self._policy = policy_engine or PolicyEngine()
         self._policy_decisions = policy_decisions or PolicyDecisionRecorder()
-        self._pipeline = ToolPipeline(prompts, self._events, stages, limits, current)
+        self._pipeline = ToolPipeline(self._events, stages, limits, current)
         self._retry = limits.retry
         self._drain = Condition()
         self._active = 0
@@ -204,10 +199,8 @@ class ToolGateway:
                 update={"dispatch_settled": output.dispatch_settled})
 
         self._record_invocation(
-            definition, args, dispatch.output, call, scope, audit_id, (perf_counter() - started) * 1000,
-            timed_out=dispatch.timed_out, caller_timeout=dispatch.caller_timeout,
-            rate_limited=dispatch.rate_limited, confirmed=confirmed,
-            result_validation_error=validation_error,
+            definition, args, dispatch, call, scope, audit_id, (perf_counter() - started) * 1000,
+            confirmed=confirmed, result_validation_error=validation_error,
         )
         return output
 
@@ -421,7 +414,7 @@ class ToolGateway:
                 continue
             if not url_allowed(value, governance.allowed_domains):
                 return _PolicyViolation(
-                    self._prompts.render('tool_gateway.domain_denied', tool_name=definition.name),
+                    'The target URL of tool {tool_name} is outside the allowed domain list.'.format(tool_name=definition.name),
                     kind="permission",
                 )
         return None
@@ -430,18 +423,16 @@ class ToolGateway:
         self,
         definition: ToolDefinition,
         args: dict[str, Any],
-        output: ToolArtifact,
+        dispatch: Dispatch,
         call: ToolAuditCall,
         scope: ExecutionScope,
         audit_id: int | None,
         latency_ms: float,
         *,
-        caller_timeout: ToolCallerTimeout | None,
-        timed_out: bool = False,
-        rate_limited: bool = False,
         confirmed: bool = False,
         result_validation_error: str | None = None,
     ) -> None:
+        output = dispatch.output
         event = tool_invocation_event(
             definition,
             call=call,
@@ -449,10 +440,12 @@ class ToolGateway:
             output=output,
             latency_ms=latency_ms,
             langsmith_run_id=_current_langsmith_run_id(),
-            timed_out=timed_out,
-            rate_limited=rate_limited,
+            timed_out=dispatch.timed_out,
+            rate_limited=dispatch.rate_limited,
         ).model_copy(update={
-            "confirmed": confirmed, "caller_timeout": caller_timeout, "result_validation_error": result_validation_error,
+            "confirmed": confirmed,
+            "caller_timeout": dispatch.caller_timeout,
+            "result_validation_error": result_validation_error,
         })
         if (isinstance(call.origin, ModelToolOrigin) and call.origin.parent_call_id
                 and self._retain_dispatch is not None and result_validation_error is None):

@@ -56,7 +56,6 @@ def environment(out, database, connector, model_env):
         PERSONAL_AGENT_PROFILE=profile.model_dump_json(),
         PERSONAL_AGENT_CONVERSATION_TOOLS="{}",
         PERSONAL_AGENT_ANSWER_RESULT="{}",
-        PERSONAL_AGENT_PROMPT_LANGUAGE="en",
         PERSONAL_AGENT_INTERACTION_MAX_MODEL_TURNS="64",
         PERSONAL_AGENT_INTERACTION_MAX_TOTAL_TOKENS="1600000",
         PERSONAL_AGENT_INTERACTION_MAX_TOOL_CALLS="unlimited",

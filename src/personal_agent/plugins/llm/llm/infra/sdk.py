@@ -176,7 +176,6 @@ class OpenAIModelClient:
 
     def __init__(self, binding: AdapterBinding) -> None:
         self._config = binding.config
-        self._prompts = binding.prompts
         self._route = binding.route
         self._authorize_dispatch = binding.authorize
         self._trust_environment = binding.trust_environment
@@ -215,7 +214,7 @@ class OpenAIModelClient:
             cursor = position
             messages.extend({"role": "system", "content": content} for content in exchange.context_before)
             if isinstance(exchange, ModelRuntimeFeedback):
-                messages.append(encode_runtime_feedback(exchange, prompts=self._prompts))
+                messages.append(encode_runtime_feedback(exchange))
                 continue
             if isinstance(exchange, ModelUserHistoryMessage):
                 messages.append({"role": "user", "content": exchange.user_text})
@@ -237,9 +236,6 @@ class OpenAIModelClient:
             kwargs["max_tokens"] = output_limit
         if request.kind == "text" and request.response_format is not None:
             response_format = deepcopy(request.response_format)
-            if response_format.get("type") == "json_schema":
-                declaration = response_format["json_schema"]
-                declaration["schema"] = self._prompts.localize_schema(declaration["schema"])
             kwargs["response_format"] = response_format
         if request.kind == "tool_calling" and request.action_definitions:
             kwargs["tools"] = [

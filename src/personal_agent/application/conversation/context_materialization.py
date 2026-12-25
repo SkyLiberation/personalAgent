@@ -15,8 +15,14 @@ from personal_agent.application.conversation.models import (
 )
 from personal_agent.application.conversation.observation_bounds import fit_observation_preview, tool_payload_max_bytes
 from personal_agent.capabilities.contracts.model import ModelActionDefinition
-from personal_agent.kernel.prompt_registry import PromptCatalog
-from personal_agent.kernel.prompts import DEFAULT_PROMPTS
+
+SERVICE_ARTIFACT_REPAIR_UNAVAILABLE_TEXT = 'No declared read or search action accepts original `{file_path}` in this request.'
+
+SERVICE_ARTIFACT_REPAIR_READ_TEXT = 'Use `{tool}` with `file_path` set to `{file_path}` and choose a relevant `start_line`.'
+
+SERVICE_ARTIFACT_REPAIR_SEARCH_TEXT = 'Use `{tool}` with `file_path` set to `{file_path}` and a `keyword` to locate relevant content.'
+
+SERVICE_ARTIFACT_REFETCH_TEXT = 'Duplicate tool call. Execution skipped.'
 
 
 READ_FILE_CAPABILITY = "read_file"
@@ -32,28 +38,23 @@ def file_read_actions(actions: Sequence[ModelActionDefinition]) -> tuple[ModelAc
 def _file_reading_guidance(
     file_path: str,
     actions: Sequence[ModelActionDefinition],
-    *,
-    prompts: PromptCatalog,
 ) -> str:
     guidance = []
     for action in file_read_actions(actions):
-        template = ("conversation.service.artifact_repair_read" if action.target_name == READ_FILE_CAPABILITY
-                    else "conversation.service.artifact_repair_search")
-        guidance.append(prompts.render(template, tool=action.name, file_path=file_path))
-    return " ".join(guidance) or prompts.render(
-        "conversation.service.artifact_repair_unavailable", file_path=file_path)
+        template = (SERVICE_ARTIFACT_REPAIR_READ_TEXT if action.target_name == READ_FILE_CAPABILITY
+                    else SERVICE_ARTIFACT_REPAIR_SEARCH_TEXT)
+        guidance.append(template.format(tool=action.name, file_path=file_path))
+    return " ".join(guidance) or SERVICE_ARTIFACT_REPAIR_UNAVAILABLE_TEXT.format(file_path=file_path)
 
 
 def _materialize_artifact_repair(
     feedback: DecisionFeedback,
     actions: Sequence[ModelActionDefinition],
-    *,
-    prompts: PromptCatalog,
 ) -> DecisionFeedback:
     ref = feedback.artifact_recovery_ref
     if ref is None:
         return feedback
-    repair = _file_reading_guidance(artifact_file_path(ref), actions, prompts=prompts)
+    repair = _file_reading_guidance(artifact_file_path(ref), actions)
     return feedback.model_copy(update={"required_repair": repair, "artifact_recovery_ref": None})
 
 
@@ -68,12 +69,11 @@ def _with_offloaded_preview(
     actions: Sequence[ModelActionDefinition],
     *,
     previously_omitted: int | None,
-    prompts: PromptCatalog,
     result_view: ToolResultView | None,
 ) -> dict:
     retrieval = compact_payload["retrieval"]
     path = artifact_file_path(ResourceRef.model_validate(retrieval["resource_ref"]))
-    guide = _file_reading_guidance(path, actions, prompts=prompts)
+    guide = _file_reading_guidance(path, actions)
     projected = {**compact_payload, "retrieval": {**retrieval, "read_more": guide}}
     return fit_observation_preview(projected, preview or "", previously_omitted=previously_omitted,
                                    max_bytes=tool_payload_max_bytes(result_view))
@@ -83,7 +83,6 @@ def materialize_interaction_inputs(
     inputs: Iterable[InteractionInput],
     *,
     actions: Sequence[ModelActionDefinition] | None = None,
-    prompts: PromptCatalog = DEFAULT_PROMPTS,
 ) -> tuple[InteractionInput, ...]:
     """Project committed observations for the current model consumer.
 
@@ -98,7 +97,7 @@ def materialize_interaction_inputs(
     for item in inputs:
         if isinstance(item, DecisionFeedback) and item.reason_code == OFFLOADED_OUTPUT_REFETCH:
             materialized.append(item.model_copy(update={
-                "message": prompts.get("conversation.service.artifact_refetch").template,
+                "message": SERVICE_ARTIFACT_REFETCH_TEXT,
                 "repairable_fields": (),
                 "required_repair": "",
                 "artifact_recovery_ref": None,
@@ -106,7 +105,7 @@ def materialize_interaction_inputs(
             continue
         if isinstance(item, DecisionFeedback) and item.artifact_recovery_ref is not None:
             materialized.append(
-                _materialize_artifact_repair(item, actions, prompts=prompts) if actions is not None
+                _materialize_artifact_repair(item, actions) if actions is not None
                 else item.model_copy(update={"artifact_recovery_ref": None})
             )
             continue
@@ -136,7 +135,6 @@ def materialize_interaction_inputs(
                 compact_payload, _observation_preview(item.payload),
                 actions if item.status == "succeeded" else (),
                 previously_omitted=omitted if isinstance(omitted, int) and omitted >= 0 else None,
-                prompts=prompts,
                 result_view=item.result_view,
             )
         materialized.append(item.model_copy(update={"payload": compact_payload}))

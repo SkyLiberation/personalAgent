@@ -21,7 +21,7 @@ from personal_agent.kernel.contracts.scope import (
     TurnId,
 )
 from personal_agent.kernel.contracts.tool import PluginName
-from personal_agent.kernel.prompt_registry import PromptSpec
+from personal_agent.kernel.contracts.prompt import PromptSpec
 
 if TYPE_CHECKING:
     from personal_agent.application.conversation.models import (

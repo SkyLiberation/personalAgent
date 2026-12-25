@@ -60,7 +60,8 @@ def accept_tool_request(
         return latest.model_copy(update={
             "revision": latest.revision + 1,
             "accepted_tool_requests": (*latest.accepted_tool_requests, accepted),
-            "model_decisions": latest.decisions_with_tool_intervals(request.origin, (interval,)),
+            "model_decisions": (latest.model_decisions if request.origin.parent_call_id is not None
+                                else latest.decisions_with_tool_intervals(request.origin, (interval,))),
         })
 
     journal.update(scope, accept)

@@ -18,7 +18,6 @@ from personal_agent.application.conversation.request_hooks import (
 )
 from personal_agent.governance.tool_registry import ToolDefinitionSource, ToolRegistry
 from personal_agent.kernel.contracts.tool import AgentPreset, ToolDefinition
-from personal_agent.kernel.prompt_registry import PromptCatalog
 from personal_agent.plugins.core.agent.events import AgentExtension
 from personal_agent.plugins.core.agent_loop.model_calls import ModelCalls
 from personal_agent.plugins.core.session_data.records import PluginRecord
@@ -144,7 +143,6 @@ class SessionContributions:
 
     binding: AgentPreset
     installed: Mapping[str, PluginContribution]
-    prompts: PromptCatalog
     directory: ToolDirectory | None
     hooks: tuple[AgentExtension, ...]
     prompt_providers: tuple[PromptProvider, ...]
@@ -152,8 +150,7 @@ class SessionContributions:
     parent: ParentServices
 
     @classmethod
-    def combine(cls, binding: AgentPreset, contributions: list[InstalledContribution],
-                prompts: PromptCatalog) -> "SessionContributions":
+    def combine(cls, binding: AgentPreset, contributions: list[InstalledContribution]) -> "SessionContributions":
         installed = {item.name: item.value for item in contributions}
         plugins = installed.values()
         if not all(isinstance(plugin, PluginContribution) for plugin in plugins):
@@ -165,7 +162,7 @@ class SessionContributions:
         if len(factories) > 1:
             raise ValueError("同一预设只能安装一个上下文工厂")
         return cls(
-            binding, MappingProxyType(installed), prompts, directories[0] if directories else None,
+            binding, MappingProxyType(installed), directories[0] if directories else None,
             hooks=tuple(hook for plugin in plugins for hook in plugin.hooks),
             prompt_providers=tuple(provider for plugin in plugins for provider in plugin.prompt_providers),
             context_hooks_factory=factories[0] if factories else None,

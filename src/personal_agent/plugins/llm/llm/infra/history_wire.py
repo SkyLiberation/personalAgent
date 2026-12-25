@@ -10,7 +10,7 @@ from personal_agent.capabilities.contracts.model import (
     ModelRuntimeFeedback,
     ModelToolExchange,
 )
-from personal_agent.kernel.prompt_registry import PromptCatalog
+from personal_agent.application.conversation.history_text import REJECTED_OUTPUT_EXCERPT_TEXT
 
 
 def encode_tool_exchange(
@@ -80,8 +80,8 @@ def encode_tool_exchange(
     return messages
 
 
-def encode_runtime_feedback(feedback: ModelRuntimeFeedback, *, prompts: PromptCatalog) -> dict[str, str]:
+def encode_runtime_feedback(feedback: ModelRuntimeFeedback) -> dict[str, str]:
     content = feedback.feedback
     if (output := feedback.rejected_output) is not None and (public := output.public_json()):
-        content += "\n\n" + prompts.render("conversation.rejected_output_excerpt", excerpt=public)
+        content += "\n\n" + REJECTED_OUTPUT_EXCERPT_TEXT.render(excerpt=public)
     return {"role": "system", "content": content}

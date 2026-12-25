@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from personal_agent.kernel.prompt_registry import PromptCatalog
-from personal_agent.kernel.prompts import DEFAULT_PROMPTS
 
 import hashlib
 import json
@@ -11,6 +9,9 @@ import math
 from typing import Annotated, Literal, Mapping, TypeAlias
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, TypeAdapter
+
+EXPERIMENT_RANKINGS_FINITE_SCORE_TEXT = 'Document {document_id} in query {query_id} does not have a finite numeric score.'
+
 
 BEIR_COMMIT = "ef83d29307061c65d04b035b4f4e7c18bd8374af"
 Identifier = Annotated[str, StringConstraints(strict=True, min_length=1)]
@@ -172,29 +173,28 @@ def dataset_binding(manifest: DatasetManifest) -> DatasetBinding:
 
 def validate_rankings(
     raw: object, manifest: DatasetManifest, retrieve_k: int, *, truncate: bool = False,
-    prompts: PromptCatalog = DEFAULT_PROMPTS,
 ) -> Rankings:
     """统一排序；仅检索器可裁剪 backend 的额外一个 self-match 候选。"""
     if not isinstance(raw, Mapping) or set(raw) != set(manifest.query_ids):
-        raise ValueError(prompts.render('experiment_rankings.coverage'))
+        raise ValueError('Rankings must contain every query in the current split exactly once.')
     known_documents = set(manifest.document_ids)
     rankings: Rankings = {}
     for qid in manifest.query_ids:
         scores = raw[qid]
         if not isinstance(scores, Mapping):
-            raise ValueError(prompts.render('experiment_rankings.scores', query_id=qid))
+            raise ValueError('Rankings for query {query_id} must be a document-to-score mapping.'.format(query_id=qid))
         if len(scores) > retrieve_k + (1 if truncate else 0):
-            raise ValueError(prompts.render('experiment_rankings.depth', query_id=qid))
+            raise ValueError('Query {query_id} exceeds retrieve_k.'.format(query_id=qid))
         checked: dict[str, float] = {}
         for docid, score in scores.items():
             if not isinstance(docid, str) or docid not in known_documents:
-                raise ValueError(prompts.render('experiment_rankings.document', query_id=qid, document_id=docid))
+                raise ValueError('Query {query_id} contains an unknown document: {document_id}'.format(query_id=qid, document_id=docid))
             if (
                 isinstance(score, bool)
                 or not isinstance(score, (int, float))
                 or not math.isfinite(score)
             ):
-                raise ValueError(prompts.render('experiment_rankings.finite_score', query_id=qid, document_id=docid))
+                raise ValueError(EXPERIMENT_RANKINGS_FINITE_SCORE_TEXT.format(query_id=qid, document_id=docid))
             if docid != qid:
                 checked[docid] = float(score)
         ordered = sorted(

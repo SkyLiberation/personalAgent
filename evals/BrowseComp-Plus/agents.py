@@ -71,7 +71,6 @@ def personal(question: Question, output: Path, port: int, model_env: Path, model
         env = product_environment(output, postgres_url(database), [product_mcp(port, tools)], model_env)
         auth = env["PERSONAL_AGENT_WEB_OWNER_KEY"]
         env.update(
-            PERSONAL_AGENT_PROMPT_LANGUAGE="en",
             PERSONAL_AGENT_POLICY_DENY_SCOPES="network:read",
             PERSONAL_AGENT_WEB_SEARCH_ALLOWED_DOMAINS=f"{tools.server_id}-offline.invalid",
             PERSONAL_AGENT_E2E_TRACE_DIR=str(output / "e2e"),

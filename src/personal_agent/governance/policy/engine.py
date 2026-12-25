@@ -11,8 +11,6 @@ file or env parsing.
 
 from __future__ import annotations
 
-from personal_agent.kernel.prompt_registry import PromptCatalog
-from personal_agent.kernel.prompts import DEFAULT_PROMPTS
 
 import logging
 from dataclasses import dataclass, field
@@ -20,6 +18,9 @@ from typing import Literal
 
 from personal_agent.governance.policy.invariants import react_autonomy_blocked
 from personal_agent.kernel.contracts.policy import PolicyDecision, PolicyInput
+
+POLICY_AGENT_CONFIRMATION_TEXT = 'Agent {agent_id} is a high-risk delegation and requires user confirmation before execution.'
+
 
 logger = logging.getLogger(__name__)
 
@@ -54,8 +55,7 @@ class PolicyEngine:
     4. Default allow.
     """
 
-    def __init__(self, rules: PolicyRules | None = None, *, prompts: PromptCatalog = DEFAULT_PROMPTS) -> None:
-        self._prompts = prompts
+    def __init__(self, rules: PolicyRules | None = None) -> None:
         self._rules = rules or PolicyRules()
 
     @property
@@ -81,22 +81,22 @@ class PolicyEngine:
         rules = self._rules
         if request.principal_id in rules.deny_users:
             return PolicyDecision.deny(
-                self._prompts.render('policy.deny_user', user_id=request.principal_id),
+                'Policy prohibits user {user_id} from performing this action.'.format(user_id=request.principal_id),
                 rule="override.deny_user",
             )
         if request.source_platform and request.source_platform in rules.deny_sources:
             return PolicyDecision.deny(
-                self._prompts.render('policy.deny_source', source=request.source_platform),
+                'Policy prohibits entry source {source}.'.format(source=request.source_platform),
                 rule="override.deny_source",
             )
         if request.tool_name and request.tool_name in rules.deny_tools:
             return PolicyDecision.deny(
-                self._prompts.render('policy.deny_tool', tool_name=request.tool_name),
+                'Policy prohibits calling tool {tool_name}.'.format(tool_name=request.tool_name),
                 rule="override.deny_tool",
             )
         if request.permission_scope and request.permission_scope in rules.deny_scopes:
             return PolicyDecision.deny(
-                self._prompts.render('policy.deny_scope', scope=request.permission_scope),
+                'Policy prohibits permission scope {scope}.'.format(scope=request.permission_scope),
                 rule="override.deny_scope",
             )
         return None
@@ -119,15 +119,15 @@ class PolicyEngine:
         if request.confirmed:
             return PolicyDecision.allow(rule=f"{kind}.high_risk_confirmed")
         if kind == "tool":
-            reason = self._prompts.render("policy.tool_confirmation", tool_name=request.tool_name)
+            reason = 'Deployment policy requires your approval before running {tool_name}.'.format(tool_name=request.tool_name)
         else:
-            reason = self._prompts.render("policy.agent_confirmation", agent_id=request.tool_name)
+            reason = POLICY_AGENT_CONFIRMATION_TEXT.format(agent_id=request.tool_name)
         return PolicyDecision.confirm(reason, rule=f"{kind}.high_risk_confirmation")
 
     def _evaluate_react_guard(self, request: PolicyInput) -> PolicyDecision | None:
         if request.tool_name and request.tool_name not in request.react_allowed_tools:
             return PolicyDecision.deny(
-                self._prompts.render('policy.react_not_allowed', tool_name=request.tool_name),
+                'Tool {tool_name} is not in the current ReAct allowlist.'.format(tool_name=request.tool_name),
                 rule="react.not_allowed",
             )
         if react_autonomy_blocked(
@@ -136,7 +136,7 @@ class PolicyEngine:
             side_effects=request.side_effects,
         ):
             return PolicyDecision.deny(
-                self._prompts.render('policy.react_blocked', tool_name=request.tool_name),
+                'Tool {tool_name} cannot be called during autonomous ReAct execution.'.format(tool_name=request.tool_name),
                 rule="react.blocked_side_effect",
             )
         return None
@@ -148,12 +148,12 @@ class PolicyEngine:
         rules = self._rules
         if rules.allow_sources and request.source_platform not in rules.allow_sources:
             return PolicyDecision.deny(
-                self._prompts.render('policy.source_not_allowed', source=request.source_platform),
+                'Entry source {source} is not in the allowlist.'.format(source=request.source_platform),
                 rule="entry.source_not_allowed",
             )
         if rules.allow_users and request.principal_id not in rules.allow_users:
             return PolicyDecision.deny(
-                self._prompts.render('policy.user_not_allowed', user_id=request.principal_id),
+                'User {user_id} is not in the allowlist.'.format(user_id=request.principal_id),
                 rule="entry.user_not_allowed",
             )
         return PolicyDecision.allow(rule="entry.default")

@@ -1,6 +1,6 @@
 # 环境变量
 
-`PERSONAL_AGENT_CONVERSATION_TOOLS` 选择部署开放的 [Conversation 工具组](context/local-tools.md#conversation-工具组配置)。
+首次启动见[本地开发与部署](deploy.md)。切换模型见[提供方配置](#provider-选择与参数绑定)。调整能力时，先用[运行时插件](#运行时插件)选择实现和角色，再用 `PERSONAL_AGENT_CONVERSATION_TOOLS` 限制部署开放的[工具组](context/local-tools.md#conversation-工具组配置)。
 
 `PERSONAL_AGENT_SKILL_ROOT` 指向部署打包技能的只读根目录，适用于该服务实例。仓库内置技能目录为 `src/personal_agent/bundled_skills`。显式配置 `PERSONAL_AGENT_CONVERSATION_TOOLS` 时通过 `skills` 组启用加载。Web 使用运行账号的主目录发现个人技能。可选 `PERSONAL_AGENT_SKILL_SCOPES` 用 `projects` 将 `session_id` 绑定到绝对工程路径 `root`。目录内部按 `.dsh/skills`、`.agents/skills` 发现技能，进程启动时读取。[技能发现和加载](context/skill.md)
 
@@ -40,19 +40,25 @@ PERSONAL_AGENT_POSTGRES_URL=postgresql://postgres:postgres@127.0.0.1:15432/perso
 `PERSONAL_AGENT_PROFILE` 接收一个 JSON 对象。[Profile](../src/personal_agent/kernel/config_models.py) 决定可安装哪些插件以及允许选择哪些角色。宿主按 [CORE_PLUGINS](../src/personal_agent/kernel/config_models.py) 的顺序各装配一次[核心插件](adr/0094-core-runtime-plugins.md)。显式列出核心插件也不会重复装配或增加授权。Preset 按声明顺序装配插件、配置、服务和工具上限。下例让同一 Web 实例同时提供附件助手和工作区助手。
 
 ```dotenv
-PERSONAL_AGENT_PROFILE={"plugins":["budget","files","tool-fs-search","tool-todo","plan-mode","tool-ask-user"],"roots":["reader","editor"],"presets":[{"id":"reader","plugins":[{"name":"budget","config":{"max_model_turns":4}},{"name":"files","config":{"include_workspace":false}},"tool-fs-search","tool-ask-user"]},{"id":"editor","plugins":["files","tool-todo","plan-mode"]}]}
+PERSONAL_AGENT_PROFILE={"plugins":["budget","tool-fs","tool-fs-search","tool-todo","plan-mode","tool-ask-user"],"roots":["reader","editor"],"presets":[{"id":"reader","plugins":[{"name":"budget","config":{"max_model_turns":4}},{"name":"tool-fs","config":{"include_workspace":false}},{"name":"tool-fs-search","config":{"include_workspace":false}},"tool-ask-user"]},{"id":"editor","plugins":["tool-fs","tool-todo","plan-mode"]}]}
 ```
 
-- 程序化调用在 `tool_plugins` 中用 `tool-registry-ptc`、`ptc-runtime-node` 替换 `tool-registry-native`，保留 `tool-result-spill`。需要 Linux 进程沙箱、Bubblewrap 和 Node.js 24。参数和恢复边界见 [ADR 0125](adr/0125-ptc.md)。
 - `tool_plugins` 选择[工具基础插件](adr/0097-tool-runtime.md)。默认装入 `tool-registry-native`、`tool-timeout-policy`、`tool-retry`、`tool-rate-limit`、`tool-result-spill`。显式清单整组替换，每个预设必须获得唯一的 `ToolRegistry`。基础插件与角色授权分开，不能在 `plugins` 中重复选择。只保留原生注册表时，使用 `{"tool_plugins":["tool-registry-native"]}`。这会关闭网关附加超时、自动重试、按主体限流及原文保存。调用方截止时间、审批、审计和内联结果上限仍有效。
-- `session_persistence` 选择唯一的部署级会话存储插件，默认 `session-persistence-jsonl`。独立于角色、模型和工具插件，重建 Runtime 后生效。替换后端须实现[会话存储契约](adr/0110-session-events.md)。
+
+- [程序化工具调用](adr/0125-ptc.md)需要 Linux 进程沙箱、Bubblewrap 和 Node.js 24。下面是保留默认超时、重试、限流和大结果保存策略的完整 `tool_plugins` 示例。已有 `PERSONAL_AGENT_PROFILE` 时只替换其中的 `tool_plugins` 字段，保留其他配置。
+
+  ```json
+  {"tool_plugins":["tool-registry-ptc","ptc-runtime-node","tool-timeout-policy","tool-retry","tool-rate-limit","tool-result-spill"]}
+  ```
+
+- `session_persistence` 选择唯一的部署级会话存储插件，默认 `session-persistence-jsonl`。独立于角色、模型和工具插件，重建 Runtime 后生效。替换后端须实现[会话存储契约](adr/0118-session-transactions.md)。
 - `model_plugins` 选择部署级模型插件。省略时启用 `llm-retry`、`llm-openai-compatible`、`llm-deepseek`、`llm-minimax` 和 `llm-mimo`。显式提供时整组替换，不能同时写入 `plugins` 或角色预设。主会话、子会话和历史摘要共享部署选择。示例见[提供方选择](#provider-选择与参数绑定)。
 - `plugins` 列出[内置名称](../src/personal_agent/plugins/catalog.py)或已安装包的入口名。省略用默认清单，显式提供时整份替换。省略全部角色配置时，清单按顺序组成唯一的主预设 `profile`。
 - 声明 `presets` 后，用 `roots` 发布主预设。其余预设必须至少被一个主预设选作成员，同一成员可供多组使用。[创建 Web 会话](api.md#post-apisessions)时可用 `"preset":"editor"` 选择主预设，省略使用 `roots` 第一项。后续输入复用原绑定。配置或授权变化导致绑定不一致时，恢复原配置或新建会话。
 - 部署安装 `delegation` 后自动装配 `subagent` 服务。`Profile.subagent_plugins` 默认包含 `subagent-spawn` 和 `subagent-external`。前者需要开启 `deferred_work.local_agents` 才提供本地成员，后者使用 AgentGateway 已安装的外部成员。自定义 Provider 通过部署级工厂返回一个 `SubagentProvider`，不能把执行插件放入角色权限列表。参考[子智能体插件](architecture/code-map.md#子智能体插件)。
 - 在启用 `delegation` 的主预设内用 `children` 指定本地委派可选的[成员预设](context/local-tools.md#本地子会话工具预设)。省略时 `local` 继承实际父预设。空数组关闭本地派工。`external_agents` 单独限制外部派工，省略时允许选择全部启用的提供方，空数组关闭，显式名单只能引用已启用且不重复的身份。例如 `"external_agents":["gpt_researcher"]`。成员不得继续指定下级。主预设的工具上限与 `PERSONAL_AGENT_CONVERSATION_TOOLS` 取交集。成员另须通过父任务限制和本次激活授权。`tools.allow` 为空数组时只保留文本答复。
 - 本地团队按需选择插件。纯通信部署用 `["agent-communication","delegation"]`。使用任务板的部署用 `["agent-communication","agent-team","tool-agent-team","delegation"]`。`agent-team` 提供部署级服务，显式角色只需选择其余三个插件。开启 `deferred_work.local_agents`，若指定工具组则包含 `conversation_control`、`delegation` 和 `agent_teams`。[父子预设示例](context/local-tools.md#本地子会话工具预设)
-- 预设中 `"files"` 等价于 `{"name":"files","config":{}}`。`include_workspace` 默认开启，仍须满足工作区部署和访问条件。关闭只移除 files 贡献的工作区操作。插件自己的 Pydantic 模型校验配置，未知字段会阻止启动。MCP 地址和凭据由[连接器](#mcp-工具接入)管理。
+- 预设中 `"tool-fs"` 等价于 `{"name":"tool-fs","config":{}}`。`tool-fs` 和 `tool-fs-search` 各自的 `include_workspace` 默认开启，仍须满足工作区部署和访问条件。只允许访问原件时，须对所选的每个插件分别关闭工作区。插件自己的 Pydantic 模型校验配置，未知字段会阻止启动。MCP 地址和凭据由[连接器](#mcp-工具接入)管理。
 - 入口执行受信任的进程内 Python 代码，具有宿主权限。部署方审核包，固定配置后重启。依赖缺失、覆盖共享服务、同预设内重名工具均会阻止启动。旧配置与旧数据不迁移。
 
 **默认不安装预算插件。** 需要限制累计用量时，在顶层和需要限制的预设中选择 `budget`。省略预设时只需在顶层选择。上例中 `reader` 最多决策 4 轮，`editor` 没有累计额度限制。可分别配置 `max_model_turns`、`max_total_tokens`、`max_concurrency`（正整数）和 `max_tool_calls`、`max_agent_calls`（非负整数）。未配置时继承[部署上限](#对话运行预算)，显式值超过上限会阻止启动。主、子预设分别限制各自运行的 token、步数、工具次数与并发。父任务按已接纳激活次数限制委派。若使用受信任的替代插件，通过 `Plugin.services` 提供唯一的 [`ResourcePolicy`](../src/personal_agent/application/conversation/resource_policy.py)。同一预设重复提供会拒绝启动。[预算运行规则](budge/README.md)
@@ -69,7 +75,7 @@ PERSONAL_AGENT_PROFILE={"plugins":["budget","files","tool-fs-search","tool-todo"
 | 计划审阅、限制执行 | `plan-mode` 提供审阅出口。使用 `/plan` 或规划入口还要允许 `exit_plan_mode`。`tool-restrict-execution` 提供只读、暂停，审阅可用时增加 `plan_review`。 |
 | 会话目标 | `tool-goal` 提供模型工具和轮次服务。`command-goal` 复用前者，开放 Web 的 `/goal` 命令及查询。仍需启用会话 Goal。 |
 | 技能 | `tool-skill` 加载所选目录。加 `skill-bundled` 读取部署包，加 `skill-filesystem` 读取 Web 账号与项目目录。也可单独接入第三方来源。[选择规则](context/skill.md) |
-| 文件与检索 | `files` 提供附件读取和可选工作区操作。启用可写工作区后，[原生 write](adr/0076-session-workspace-sandbox.md#原生工作区写入) 会自动补建父目录。[`tool-fs-search`](adr/0024-plain-source-tools-and-inline-citations.md#文件搜索插件与引擎交付) 可检索授权 Artifact 和已开放的工作区文本文件。运行环境随产品安装 `ripgrep-bin`，无需配置系统 PATH。插件参数 `timeout_ms` 和 `raw_output_max_bytes` 分别限制搜索时间和原始输出字节数。创建与编辑文稿使用 `artifacts`。 |
+| 文件与检索 | `tool-fs` 提供附件读取和可选工作区操作。启用可写工作区后，[原生 write](adr/0076-session-workspace-sandbox.md#原生工作区写入) 会自动补建父目录。[`tool-fs-search`](adr/0024-plain-source-tools-and-inline-citations.md#文件搜索插件与引擎交付) 可检索授权 Artifact 和已开放的工作区文本文件。运行环境随产品安装 `ripgrep-bin`，无需配置系统 PATH。搜索插件参数 `timeout_ms` 和 `raw_output_max_bytes` 分别限制搜索时间和原始输出字节数。创建与编辑文稿使用 `artifacts`。 |
 | 后台命令 | `bash` 单独选择时只提供前台参数。加 `tool-jobs` 才能查询、读取和停止后台作业。提交还需部署允许后台，工具上限允许 `bash`、`job_output`、`job_kill`。 |
 | 历史压缩 | `history` 提供摘要和超窗恢复。`compaction-tool-result-pruner` 依赖它，达压或超窗时按 `thresholdChars`、`headChars`、`tailChars` 裁剪可见工具结果，默认分别为 8192、4096、1024 个 Unicode 码点。省略两项时正常对话，超窗保留原失败。 |
 
@@ -99,13 +105,11 @@ from pydantic import BaseModel
 
 from personal_agent.plugins.core.agent.events import Activation, AgentCreated
 from personal_agent.plugins.core.system_prompt.sections import PromptProvider, PromptSection
-from personal_agent.kernel.prompt_registry import PromptSpec
+from personal_agent.kernel.contracts.prompt import PromptSpec
 from personal_agent.orchestration.plugin_api import Plugin, PluginContribution
-
 
 class AuditConfig(BaseModel, frozen=True):
     label: str
-
 
 class Audit:
     def __init__(self, config: AuditConfig):
@@ -115,14 +119,12 @@ class Audit:
         logging.info("%s 驱动开始 %s", self.label, event.activation_id)
         return lambda: logging.info("驱动结束 %s", event.activation_id)
 
-
 def contribute(audit: Audit) -> PluginContribution:
-    sources = PromptSpec("audit.sources", "v1", "回答时注明所依据的文件。")
+    sources = PromptSpec("audit.sources", "v1", "Cite the source files in your answer.")
     return PluginContribution(
         hooks=(Activation(audit.enter),),
         prompt_providers=(PromptProvider((PromptSection(sources),)),),
     )
-
 
 plugin = Plugin(contribute, services=(Audit,), config=AuditConfig)
 ```
@@ -238,7 +240,6 @@ STRUCTURED_PROVIDER=minimax
 STRUCTURED_MODEL=MiniMax-M3.1-Flash
 STRUCTURED_OUTPUT_TRANSPORT=json_object
 STRUCTURED_EXTRA_BODY={"thinking":{"type":"adaptive"},"reasoning_effort":"medium"}
-PERSONAL_AGENT_PROMPT_LANGUAGE=zh
 PERSONAL_AGENT_STRUCTURED_TIMEOUT_SECONDS=480
 PERSONAL_AGENT_STRUCTURED_STREAM_IDLE_TIMEOUT_SECONDS=300
 PERSONAL_AGENT_STRUCTURED_MAX_RETRIES=2
@@ -262,7 +263,7 @@ PERSONAL_AGENT_STRUCTURED_MAX_RETRIES=2
 
 ### Prompt 语言与独立 LongDS 评分
 
-`PERSONAL_AGENT_PROMPT_LANGUAGE=zh` 为默认，`en` 选择完整英文资源；Root 显式装配不可变 Catalog，重建 Runtime 后生效。新增语言只扩展资源注册，业务调用方不按语言分支。本工程自有资源失配或英文元数据缺失时拒绝。用户题面、历史回答、执行事实和 [MCP 服务提供的工具说明及参数](adr/0120-tool-declarations.md#td-4-外部工具原文)保留原文。
+生产模型指令采用单套英文正文。回答语言由用户要求和请求语言决定。用户题面、历史回答、执行事实和 [MCP 服务提供的工具说明及参数](adr/0120-tool-declarations.md#td-4-外部工具原文)保留原文。
 
 LongDS 通过 `LONGDS_JUDGE_*` 独立装配评分器。默认使用中国区 MiniMax 接口的 `MiniMax-M3.1-Flash`，思考档位为 `adaptive + medium`，凭据引用 `MINIMAX_API_KEY`。输出额度、超时和容量见 [.env.example](../.env.example)。
 
@@ -318,6 +319,8 @@ PERSONAL_AGENT_URL_CAPTURE_PROVIDER=builtin
 ## MCP 工具接入
 
 服务启动时连接已启用的 MCP 来源，发现工具后按部署名单发布。宿主关闭时回收连接。首次发现失败的处理取决于 `required`。运行中断线后按来源有界重连，写操作已派发但结果未知时保留原执行记录。[来源与重连决定](adr/0060-tool-binding-and-mcp-source.md)
+
+默认预设安装 [`user-approval`](adr/0126-user-approval.md)。自定义预设需要审批时，在 `plugins` 清单安装该插件，并在对应预设中选择它。默认策略 `ask` 使用已认证的 Web 应答入口。无人值守预设可用 `{"name":"user-approval","config":{"policy":"never"}}` 自动拒绝所有需批准操作。移除插件或没有应答入口时也不会派发需审批操作。PTC 程序内的每个此类调用均单独询问，等待占用程序时限。
 
 需要人工审批的普通 MCP 操作，在工具映射上声明 `requires_confirmation` 和 `approval_visible_arguments`。后者列出允许在卡片上展示完整值的参数名。举例，采购映射可配置 `{"remote_name":"place_order","business_effect":"write","requires_confirmation":true,"approval_visible_arguments":["item","quantity","total_usd"]}`。部署方应选择适合用户查看的业务字段。实际调用含未列出的参数或当前渠道无法受理决定时，工具预检拒绝派发。批准后 Runtime 使用原命令及其摘要复核绑定，再执行。[会话审批契约](adr/0077-conversation-user-interactions.md)
 

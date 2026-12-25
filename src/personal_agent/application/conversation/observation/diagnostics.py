@@ -6,7 +6,6 @@ from typing import Protocol
 
 from personal_agent.capabilities.contracts.model import ModelAttemptRecord
 from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal, SessionId
-from personal_agent.kernel.prompt_registry import PromptCatalog
 
 from ..errors import ConversationOperationNotFound
 from .invocation_history import InvocationHistory, InvocationHistoryView
@@ -26,8 +25,7 @@ class ConversationDiagnostics:
     def __init__(
         self, *, authorize: Callable[[AuthenticatedPrincipal], None], read_turn: Callable[[str], InteractionTrace | None],
         read_revision: RevisionReader, session_runs: SessionRunsReader, load_request: ModelRequestReader,
-        load_response: ModelResponseReader, load_audit: TurnAuditReader, prompts: PromptCatalog,
-        load_wire: Callable[[str, str, ModelAttemptRecord], str],
+        load_response: ModelResponseReader, load_audit: TurnAuditReader, load_wire: Callable[[str, str, ModelAttemptRecord], str],
     ) -> None:
         self._authorize = authorize
         self._read_turn = read_turn
@@ -37,7 +35,7 @@ class ConversationDiagnostics:
         self._load_wire = load_wire
         self._read_metrics = partial(read_metrics_snapshot, load_model_request=load_request,
                                      load_model_response=load_response, load_revision=read_revision)
-        self._history = InvocationHistory(read_revision, load_request, prompts)
+        self._history = InvocationHistory(read_revision, load_request)
 
     def _turn(self, principal: AuthenticatedPrincipal, turn_id: str, revision: int | None = None) -> InteractionTrace:
         self._authorize(principal)

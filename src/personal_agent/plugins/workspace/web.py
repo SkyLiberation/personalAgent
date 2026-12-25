@@ -10,23 +10,22 @@ from personal_agent.infra.web.firecrawl import FirecrawlUrlCaptureProvider
 from personal_agent.infra.web.serpapi import SerpApiWebSearchProvider
 from personal_agent.infra.web.tavily import TavilyWebSearchProvider
 from personal_agent.kernel.config import Settings
-from personal_agent.kernel.prompt_registry import PromptCatalog
 from personal_agent.tools.web_read import build_web_read_tool
 from personal_agent.tools.web_search import build_web_search_tool
 
 
-def web_reader(settings: Settings, prompts: PromptCatalog) -> BaseTool:
+def web_reader(settings: Settings) -> BaseTool:
     provider: UrlCaptureProvider
     if settings.url_capture_provider == "firecrawl":
-        provider = FirecrawlUrlCaptureProvider(settings.firecrawl, prompts=prompts)
+        provider = FirecrawlUrlCaptureProvider(settings.firecrawl)
     else:
-        provider = BuiltinUrlCaptureProvider(prompts=prompts)
+        provider = BuiltinUrlCaptureProvider()
     return build_web_read_tool(
-        CaptureService(provider), allowed_domains=settings.web_search.allowed_domains, prompts=prompts,
+        CaptureService(provider), allowed_domains=settings.web_search.allowed_domains,
     )
 
 
-def web_search(settings: Settings, prompts: PromptCatalog) -> BaseTool | None:
+def web_search(settings: Settings) -> BaseTool | None:
     if not settings.web_search_available:
         return None
     config = settings.web_search
@@ -37,4 +36,4 @@ def web_search(settings: Settings, prompts: PromptCatalog) -> BaseTool | None:
     factory = providers.get(config.provider.strip().lower())
     if factory is None:
         raise ValueError(f"Unsupported web search provider: {config.provider}")
-    return build_web_search_tool(factory(config), allowed_domains=config.allowed_domains, prompts=prompts)
+    return build_web_search_tool(factory(config), allowed_domains=config.allowed_domains)

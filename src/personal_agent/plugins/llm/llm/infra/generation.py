@@ -50,7 +50,7 @@ class ModelGeneration:
     ) -> ModelGeneration:
         config = binding.config
         protocol = ChatProtocol(
-            binding.prompts, binding.provider_host, config.model, binding.transport_id,
+            binding.provider_host, config.model, binding.transport_id,
             json_object=config.output_transport == "json_object", include_repair_payload=binding.route is None,
             conflicts_with_json_prompt=bool({"tools", "tool_choice", "response_format"}.intersection(config.extra_body or {})),
         )

@@ -18,7 +18,6 @@ from personal_agent.governance.tool_registry import ToolRegistry
 from personal_agent.kernel.config import Settings
 from personal_agent.kernel.config_models import CORE_PLUGINS, PluginSpec, Preset
 from personal_agent.kernel.contracts.tool import AgentPreset
-from personal_agent.kernel.prompt_registry import PromptCatalog
 from personal_agent.application.bash_execution.models import BashExecutionAuthorization
 from personal_agent.plugins.catalog import CORE, EXTENSIONS, SANDBOX_HOST, WEB_HOST
 from personal_agent.plugins.subagent.subagent.provider import SubagentProvider
@@ -185,6 +184,6 @@ def install_preset(provider: Provider, preset: Preset, binding: AgentPreset, pac
 
 
 def execution_resources(settings: Settings, journal: ReadonlySessionData, deliveries: DeferredConversationJournal,
-                        prompts: PromptCatalog, bash_authorization: BashExecutionAuthorization | None) -> ResourcePolicy:
+                        bash_authorization: BashExecutionAuthorization | None) -> ResourcePolicy:
     return ExecutionResources(parallelism=settings.interaction_loop.max_concurrency, config=settings.deferred_work,
-                              journal=journal, deliveries=deliveries, prompts=prompts, bash_authorization=bash_authorization)
+                              journal=journal, deliveries=deliveries, bash_authorization=bash_authorization)

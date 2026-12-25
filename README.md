@@ -1,60 +1,63 @@
 # personalAgent
 
-personalAgent 是一个 Python 智能体运行时。工程从 `evals/` 下的公开任务出发，主要参照 DeepSeek Harness 的会话、工具和协作机制，接入能力，再用同题的模型轨迹、工作区产物和评分检验交付。[公开数据集与运行入口](docs/evals/README.md) · [DeepSeek Harness 源码对照](docs/vsDSH/README.md)
+personalAgent 是一个插件化的 Agent 运行时。它的核心目标是**为大语言模型（LLM）构建合适的工作环境，提高模型的决策准确率**。
 
-## 从公开任务理解工程
+模型能否做对下一步，取决于它看到了什么、能做什么、做错后能否及时发现。personalAgent 用**步骤核验**帮助模型及时纠错，用**程序化工具调用（PTC）**减少上下文负担，用**多 Agent 协作**让不同角色独立取证。
 
-| 任务 | 在产品里检验什么 | 可核对的结果 |
-| --- | --- | --- |
-| LongDS Lite 多轮数据分析 | 逐轮接收新问题，读取原始数据，通过工作区和 Bash 分析后作答 | 24 题、777 个有效评分轮。报告列出五种配置的逐题得分、用量和耗时。[对照报告](docs/problems/longds/lite-24-summary.md) |
-| SwarmBench 批量下载 | 模型经原生 MCP 搜索、浏览和下载文件，再提交清单 | 50 题分别统计文件内容、路径和最终 JSON 格式。可从单题回执定位失分原因。[配对报告](docs/problems/SwarmBench/README.md) |
-| CooperBench 协作开发 | 两端各用自己的 Agent Teams 在共享工作区完成功能，等待成员收工后评分 | 测试入口记录父子会话和逐功能官方评分。[运行与验收](evals/CooperBench/README.md) |
+[快速开始](docs/deploy.md) · [架构设计](docs/architecture/architecture-overview.md) · [公开评测](docs/evals/README.md)
 
-## 从源码理解一次交付
+## 步骤核验如何减少多轮分析中的连锁错误
 
-Web、CLI 和飞书把用户输入交给会话服务。`AgentRuntime` 装配模型、工具、会话日志及按配置启用的工作区和子会话。每一步根据当前可见历史和工具构造模型请求。模型可以直接作答，也可以发起工具调用，执行后凭回执继续下一步。[工程架构](docs/architecture/README.md) · [代码地图](docs/architecture/code-map.md)
+在 LongDS 的一道医疗服务分析题里，模型第 3 轮按服务提供者的**数量**排名，第 4 轮又用这份榜单分组计数。离线复算时，只把三个数量字段换成对应的**比率**字段，两轮结果就都与参考答案一致。[原题分析](docs/problems/longds/lite-24-summary.md#整体表现)
 
-- **会话与上下文。** SQLite Journal 记录 Session、Turn、模型决策及工具结果。新一轮从已提交的前驱恢复历史，文件和大结果按引用重读。[会话与资源](docs/architecture/core-architecture-current-state.md#32-会话运行与主决策的现状)
-- **工具与权限。** Runtime 按渠道和授权提供文件、Bash 或 MCP 工具。需要用户确认的操作绑定具体请求，恢复时读取派发状态和回执。普通答复由主模型提交，绑定检索实验的轮次另行校验交付物。[工具契约](docs/topics/tools.md) · [核验与交付](docs/topics/verification-and-completion.md)
-- **规划与协作。** Plan Mode 保存送审方案及用户决定，Todo 记录进度。启用本地委派时，父会话可以启动子任务并领取结果。启用 Agent Teams 时，成员共享带依赖与版本的任务板。[Plan Mode 与 Todo](docs/adr/0075-plan-mode-and-todo.md) · [Agent Teams](docs/adr/0078-agent-teams.md)
+后续问题越依赖前面的结论，越值得在每一步检查分析是否正确。personalAgent 在 LongDS 评测中启用[数据分析核验器](docs/context/data-analysis-verifier.md)，对照用户原话、实际代码和执行结果检查每一步的计算口径。发现偏差时，具体意见紧跟工具回执进入下一次模型请求，主模型可以在沿用结果前复算。
 
-部署使用 Python 3.11+、FastAPI、Pydantic、SQLite 和 PostgreSQL。应用内知识库、图谱与 Research 订阅的退役范围分别由两份 ADR 记录。网页、附件及获准的外部 MCP 仍可为会话提供资料。[知识管理退役](docs/adr/0061-remove-local-knowledge-management.md) · [Research 退役](docs/adr/0062-remove-research-tools.md)
+**LongDS Lite 共 24 题、777 轮。启用步骤核验的配置多答对 66 轮，通过率从 44.14% 提高到 52.64%。** 单题采集时长中位数也从 24.4 分钟增加到 34.8 分钟。
 
-## 快速开始
+## PTC 如何把上下文留给关键判断
 
-完整环境变量、数据库、前端、飞书和 Docker Compose 配置分别见[环境变量](docs/env.md)与[本地开发和部署](docs/deploy.md)。最短开发路径：
+在 MS-Eval 的课程成绩汇总题里，**模型写的一段程序完成了 338 次成绩查询**。模型决定查询范围、统计口径和交付格式，程序负责遍历课程、取数和汇总。
 
-```bash
-uv sync
-docker compose up -d postgres
-# 构建前端并配置 PERSONAL_AGENT_WEB_OWNER_KEY 后
-uv run personal-agent web
-```
+[程序化工具调用（PTC）](docs/adr/0125-ptc.md)通过 `run_code` 把当前角色获准调用的 MCP 操作交给程序。程序读取完整明细，模型只接收程序选出的结果。运行时仍然逐次检查权限、记录调用，并保留可供追查的原始证据。
 
-默认地址为 `http://127.0.0.1:8000/`。应用工厂为仅需 API 的客户端提供独立启动方式。Web 调用契约见[后端接口](docs/api.md#web-鉴权与登录)。
+**MS-Eval 复验的 4 道超时题全部在单题 30 分钟的时限内交付，3 题通过。** 这四题的已知 Token 总量减少了 **97.5%**，单次请求的输入中位数下降了 **75.9%**。未通过的一题要求统计迟交次数。模型按学生 ID 计数，评分参考按姓名合并了多个 ID，两者得到的前十名不同。
 
-常用 CLI：
+这两组结果说明了设计 Agent 时的一项关键取舍。**值得花 Token 检查会影响后续结论的判断，也值得省去模型逐条处理明细的开销。**
 
-```bash
-uv run personal-agent entry "什么是服务降级？请给一个例子"
-```
+<details>
+<summary>查看两组评测的原始数字与适用范围</summary>
 
-基础检查：
+两组历史评测均使用 MiniMax-M3.1-Flash。各组的代码版本、运行环境或预算存在差异，数据反映整套配置的表现。
 
-```bash
-uv run python scripts/check_dev_spec.py
-uv run python scripts/check_layers.py
-uv run ruff check --select F401,F811,F821 src scripts
-```
+| [LongDS Lite](docs/problems/longds/lite-24-summary.md#统计口径与测试条件) · 同一技能，24 题 | 通过轮次 | 已知生成 Token | 单题采集时长中位数 |
+| --- | ---: | ---: | ---: |
+| 无步骤核验 | 343/777 | 410.16 M | 24.4 分钟 |
+| 步骤核验与反馈 | 409/777 | 545.17 M | 34.8 分钟 |
 
-## 文档导航
+16 题得分提高，8 题下降。评分器按每轮最终答复计分，未单独测量每个计算步骤的准确率。步骤核验是[评测扩展](evals/data_analysis_loop_hook.py)，需要显式启用。
 
-- [面试材料与能力地图](docs/interview/INDEX.md)
-- [项目故事与两分钟讲稿](docs/interview/01-project-story.md)
-- [请求路径走查](docs/interview/02-request-walkthroughs.md)
-- [运行外壳与关键能力](docs/interview/03-capability-axes.md)
-- [会话历史与上下文](docs/topics/context-engineering.md)
-- [证据、指标与发布资格](docs/interview/06-evidence-and-release.md)
-- [工程架构与开发入口](docs/architecture/README.md)
-- [接口说明](docs/api.md)
-- [文档总索引](docs/README.md)
+| MS-Eval · 同一组 4 道超时题 | 模型请求数 | 单次输入 Token 中位数 | 已知输入与输出 Token 合计 | 结果 |
+| --- | ---: | ---: | ---: | --- |
+| [原生工具](docs/problems/MS-Eval/README.md#personalagent-jsonl-会话存储八题复验) | 1,326 | 162,381 | 229,558,949 | 4 题超时缺分 |
+| [启用 PTC](docs/problems/MS-Eval/README.md#personalagent-ptc-四题复验) | 144 | 39,118 | 5,832,079 | 3 题通过，1 题零分 |
+
+用量包含主、子会话和缓存输入。中位数按归档中有用量记录的 1,306 次和 144 次请求分别计算并取整。原生工具在[全量 166 题](docs/problems/MS-Eval/README.md#整体表现)中通过 129 题，31 题零分，6 题缺分。PTC 只复验了其中 4 道超时题。
+
+</details>
+
+## 插件化架构如何组合这些能力
+
+**插件决定有哪些能力，角色预设决定谁能用，会话保留下一步需要的证据。** 同一套[会话主循环](docs/architecture/code-map.md#八个核心插件的源码入口)可以组合出不同的工作方式。
+
+以数据分析为例，模型先看到可用的 [Skill](docs/context/skill.md) 摘要，按需加载分析方法，再用工作区和 Bash 处理数据。步骤核验和 PTC 分别改变了这个循环的两个环节。
+
+- **改变模型能采取的行动。** 将原生工具注册插件换成 PTC，模型就能用一段程序表达整批查询。每个子调用仍受原有权限约束。
+- **改变模型能获得的反馈。** 在工具执行后接入评测核验器，模型就能同时看到计算结果和针对本步的纠错意见，自行决定是否重算。
+
+### 多 Agent 协作，让不同角色独立取证
+
+以开头的排名问题为例，负责人可以把复核拆成两个独立任务。一名成员只看题目和字段定义，回答“应该按什么排名”。另一名成员检查脚本和结果，回答“实际按什么排名”。负责人比对两份证据，就能直接定位口径冲突。这是一种[分工示例](docs/architecture/agent-decisions.md)，上述 LongDS 评测未测试这种分工。
+
+[动态角色](docs/adr/0089-dynamic-role.md)允许负责人为子 Agent 指定职责，在授权范围内分配工具。成员各自维护上下文，带回结论和可复核的材料。需要共同修改一份交付物时，[Agent Teams](docs/adr/0078-agent-teams.md)用共享任务板协调依赖和交接。在 [CooperBench 协作开发评测](docs/problems/CooperBench/README.md)的双倍团队预算下，personalAgent 完整通过了 50 题中的 26 题。
+
+[插件配置](docs/env.md#运行时插件) · [新增插件](docs/architecture/code-map.md#新增插件放在哪里) · [代码地图](docs/architecture/code-map.md) · [文档索引](docs/README.md)

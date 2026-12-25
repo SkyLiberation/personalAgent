@@ -31,7 +31,7 @@ Application 从部署绑定、会话修订及目录身份解析 `EffectiveSandbo
 
 采用 DSH 9e7a0955 的 [write 参数和提示](https://github.com/deepseek-ai/deepseek-harness/blob/9e7a0955611d0ce6ad198b8b750cbb90ee1d120b/packages/fs/tool-fs/src/write.ts#L64)、[按观察版本选择新建或替换](https://github.com/deepseek-ai/deepseek-harness/blob/9e7a0955611d0ce6ad198b8b750cbb90ee1d120b/packages/fs/fs-observation-policy/src/index.ts#L62)及[递归建目录与原子发布](https://github.com/deepseek-ai/deepseek-harness/blob/9e7a0955611d0ce6ad198b8b750cbb90ee1d120b/packages/util/file-operations/src/index.ts#L474)。本地沿用 Linux 目录描述符与单写者边界，多写者目录只允许原子新建。模型提交目标和完整 UTF-8 正文，Runtime 确定访问范围、版本与执行身份。
 
-- [files 插件](../../src/personal_agent/plugins/workspace/content.py)按预设装配 `write`，模型调用 `tool_write(file_path, content)`。工作区关闭、只读或需逐项审批时不开放对应根。只在工具可用时提供指引。动态角色按 `write` 授权，本地子级限获准的普通共享目录新建，不能借此修改父级已有文件、代替受控工作区的唯一写者或继承审批。
+- [tool-fs 插件](../../src/personal_agent/plugins/workspace/tool_fs/plugin.py)按预设装配 `write`，模型调用 `tool_write(file_path, content)`。工作区关闭、只读或需逐项审批时不开放对应根。只在工具可用时提供指引。动态角色按 `write` 授权，本地子级限获准的普通共享目录新建，不能借此修改父级已有文件、代替受控工作区的唯一写者或继承审批。
 - [会话策略](../../src/personal_agent/application/conversation/tools/workspace.py)与[写入记录](../../src/personal_agent/application/conversation/workspace_records.py)复用同一受理、命令与回执协议，绑定调用身份、目标、沙箱策略、参数和观察版本。任务盘和单写者目录可凭当前观察版本替换。未观察时只尝试新建。命令已开始却没有可核实回执时按未知结算，恢复不重写。
 - [本地适配器](../../src/personal_agent/infra/workspace/files.py)逐段检查路径，按需补建父目录，拒绝路径穿越、符号链接与非目录父级。完整内容在目标目录内暂存，新建时排他发布，替换前复核目录身份和文件版本。失败后保留已建的空父目录，避免误删其他执行者的内容。回执给出操作、文件路径和内容摘要，不回显正文。
 

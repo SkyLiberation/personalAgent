@@ -15,7 +15,7 @@ class OffloadedSource(BaseModel):
 
 
 class FilePathArguments(BaseModel, frozen=True, extra="forbid"):
-    file_path: str = Field(min_length=1, max_length=256, description="使用工具回执或材料提供的完整文件路径。")
+    file_path: str = Field(min_length=1, max_length=256, description="Use the complete file path from the material or tool receipt.")
 
 
 class ReturnedSourceLine(BaseModel):

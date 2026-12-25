@@ -24,7 +24,6 @@ from personal_agent.infra.retrieval_experiment.deployment import (
     load_retrieval_deployment,
 )
 from personal_agent.kernel.config import Settings
-from personal_agent.kernel.prompt_registry import PromptCatalog
 from personal_agent.orchestration.plugin_api import PluginContribution, ToolGroup
 from personal_agent.application.bash_execution.models import BashExecutionAuthorization
 from personal_agent.tools import build_retrieval_experiment_tool
@@ -45,7 +44,6 @@ def experiment(
     bash_authorization: BashExecutionAuthorization | None,
     artifacts: ArtifactService,
     journal: ConversationRevisionStore,
-    prompts: PromptCatalog,
 ) -> Experiment:
     path = settings.retrieval_experiment_config_path
     if path is None or "experiment" not in settings.root_plugins:
@@ -56,23 +54,21 @@ def experiment(
     service = RetrievalExperimentService(
         artifacts=artifacts,
         journal=ExperimentExecutionRecords(journal),
-        execution=DockerExperimentBackend(deployment=deployment, environment=environment, prompts=prompts),
+        execution=DockerExperimentBackend(deployment=deployment, environment=environment),
         deployment=deployment,
-        prompts=prompts,
     )
-    completion = RetrievalExperimentCompletionService(experiments=service, prompts=prompts)
+    completion = RetrievalExperimentCompletionService(experiments=service)
     return Experiment(service, ExperimentDeployment(
-        deployment=deployment, experiments=completion, artifacts=artifacts, prompts=prompts,
+        deployment=deployment, experiments=completion, artifacts=artifacts,
     ))
 
 
-def experiment_tools(experiment: Experiment, journal: ConversationRevisionStore,
-                     prompts: PromptCatalog) -> PluginContribution:
+def experiment_tools(experiment: Experiment, journal: ConversationRevisionStore) -> PluginContribution:
     if experiment.service is None:
         return PluginContribution()
     if experiment.profile is None:
         raise ValueError("实验工具必须绑定部署和交付检查")
     return PluginContribution((ToolGroup(
-        (build_retrieval_experiment_tool(experiment.service, prompts=prompts),),
-        durable=ExperimentPolicy(journal, prompts),
+        (build_retrieval_experiment_tool(experiment.service),),
+        durable=ExperimentPolicy(journal),
     ),), parent=ParentServices(deployment=experiment.profile))

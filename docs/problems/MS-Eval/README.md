@@ -1,61 +1,102 @@
 # MS-Eval 评测结果
 
+[全量成绩](#整体表现) · [两端 PTC 审计](#两端-ptc-审计复验) · [历史 PTC 同题开销](#personalagent-ptc-四题复验) · [原生工具超时样本](#personalagent-jsonl-会话存储八题复验) · [运行与评分](../../../evals/MS-Eval/README.md)
+
+> 〔数字〕对应文末的[本地归档](#本地归档)，需在保存该次运行记录的环境中查阅。
+
 ## 整体表现
 
-截至 2026 年 12 月 24 日，**personalAgent 原生工具通过 129/166 题（77.71%），DSH 专家预设通过 116/166 题（69.88%）**。双方都有有效评分的 149 题中，personalAgent 通过 122 题，DSH 专家预设通过 115 题。缺分单列。每题采用各自最近一次实际运行，这两列最近更新的是 [DSH 原生 Bash 复验的 3 题](#dsh-原生-bash-三题复验)和 [personalAgent 会话存储变更后复验的 8 题](#personalagent-jsonl-会话存储八题复验)。
+截至 2026 年 12 月 25 日，**personalAgent 原生工具通过 129/166 题（77.71%），DSH 专家预设通过 116/166 题（69.88%）**。双方都有有效评分的 149 题中，personalAgent 通过 122 题，DSH 专家预设通过 115 题。缺分单列。每题采用各自最近一次实际运行，这两列最近更新的是 [DSH 原生 Bash 复验的 3 题](#dsh-原生-bash-三题复验)和 [personalAgent 会话存储变更后复验的 8 题](#personalagent-jsonl-会话存储八题复验)。
 
-[DSH Agent Team](#dsh-agent-team-营养研究题复验) 关闭了专业预设，只复验剩余组中的营养研究题，另外 165 题未运行。[Deep Agents](#deep-agents-营养研究题与文件冲突诊断) 已运行 2 题，另 164 题未运行。[personalAgent PTC](#personalagent-ptc-四题复验) 复验了 4 道原生工具超时题，另外 162 题未运行。这三列独立统计，不参与前两列的配对比较。表中“—”表示无适用样本。
+**[PTC 审计重验](#两端-ptc-审计复验)覆盖相同的 4 道 Canvas 题，DSH 通过 3/4，personalAgent PTC SDK 通过 3/4。** [仅开放 MCP 的旧版 PTC](#personalagent-ptc-四题复验)保留独立配置列。以上成绩均未替换原生工具或专家预设的全量成绩。[DSH Agent Team](#dsh-agent-team-营养研究题复验)只复验营养研究题，[Deep Agents](#deep-agents-营养研究题与文件冲突诊断)运行 2 题。定向配置不参与全量配对。“—”表示无适用数据。
 
-| 指标 | DSH 专家预设 | personalAgent 原生工具 | DSH Agent Team | Deep Agents | personalAgent PTC |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| 已运行／计划题数 | 166/166 | 166/166 | 1/1 | 2/2 | 4/4 |
-| **通过／全部题目** | **116/166（69.88%）** | **129/166（77.71%）** | **0/1（缺分）** | **0/2** | **3/4（75.00%）** |
-| 有效零分 | 37 | 31 | 0 | 1 | 1 |
-| 缺分 | 13 | 6 | 1 | 1 | 0 |
-| [本轮 8 题复验](#personalagent-jsonl-会话存储八题复验)带来的变化（通过／有效零分／缺分） | — | **+3／+1／−4** | — | — | — |
-| 通过／有效评分 | 116/153（75.82%） | 129/160（80.63%） | — | 0/1 | 3/4 |
-| 通过且有终答／有效评分 | 113/153（73.86%） | 126/160（78.75%） | — | 0/1 | 3/4 |
-| 原组 50 题（通过／零分／缺分） | 36／14／0 | 40／7／3 | — | 0／0／1 | 1／1／0 |
-| 新组 50 题（通过／零分／缺分） | 34／12／4 | 40／10／0 | — | — | — |
-| 剩余组 66 题（通过／零分／缺分） | 46／11／9 | 49／14／3 | 0／0／1 | 0／1／0 | 2／0／0 |
-| **双方均有评分的 149 题** | **115/149（77.18%）** | **122/149（81.88%）** | — | — | — |
-| 仅本方通过、对方为零分 | 10 | 17 | — | — | — |
-| 共同评分题的已知 Token | 861,037,807 | 506,866,705 | — | — | — |
-| 共同评分题的单题耗时中位数 | 174.52 秒 | 216.95 秒 | — | — | — |
-| **各自有效评分题数** | **153** | **160** | **0** | **1** | **4** |
-| 有终答的题数 | 137 | 155 | — | 0 | 4 |
-| 有委派的题数 | 113 | 43 | — | 0 | 2 |
-| 通过角色与工具装配核验的子会话 | 300/300 个预设子会话 | 90/149 个动态子会话 | — | — | 2/2 个动态子会话 |
-| 已知输入与输出 Token 合计 | 921,128,007 | 612,128,161 | — | 8,115,140 | 5,832,079 |
-| 输入／输出 Token | 909,608,648／11,519,359 | 605,838,754／6,289,407 | — | 7,969,721／145,419 | 5,709,773／122,306 |
-| 缓存读取／输入 Token | 862,415,886（94.81%） | 564,719,835（93.21%） | — | 7,831,680（98.27%） | 5,267,712（92.26%） |
-| 单题采集时长中位数 | 189.91 秒 | 222.67 秒 | — | 1,008.55 秒 | 292.77 秒 |
-| 各题采集时长之和 | 16.0853 小时 | 16.8810 小时 | — | 0.2802 小时 | 0.4213 小时 |
-| 模型活动记录 | 11,466 个模型步骤 | 7,780 个 HTTP 请求 | — | 85 个 HTTP 请求 | 144 个 HTTP 请求 |
-| **全部已运行题目的已知 Token，含缺分题** | **1,390,187,695** | **856,149,480** | **120,606,093** | **15,846,429** | **5,832,079** |
-| 全部已运行题目中缺少用量的记录 | 19 条 | 34 条 | 0 条 | 7 条 | 0 条 |
+| 指标 | DSH 专家预设 | personalAgent 原生工具 | DSH Agent Team | Deep Agents | DSH PTC | personalAgent PTC（仅 MCP） | personalAgent PTC SDK |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 已运行／计划题数 | 166/166 | 166/166 | 1/1 | 2/2 | 4/4 | 4/4 | 4/4 |
+| **通过／全部题目** | **116/166（69.88%）** | **129/166（77.71%）** | **0/1（缺分）** | **0/2** | **3/4（75.00%）** | **3/4（75.00%）** | **3/4（75.00%）** |
+| 有效零分 | 37 | 31 | 0 | 1 | 1 | 1 | 1 |
+| 缺分 | 13 | 6 | 1 | 1 | 0 | 0 | 0 |
+| [本轮 8 题复验](#personalagent-jsonl-会话存储八题复验)带来的变化（通过／有效零分／缺分） | — | **+3／+1／−4** | — | — | — | — | — |
+| 通过／有效评分 | 116/153（75.82%） | 129/160（80.63%） | — | 0/1 | 3/4 | 3/4 | 3/4 |
+| 通过且有终答／有效评分 | 113/153（73.86%） | 126/160（78.75%） | — | 0/1 | 3/4 | 3/4 | 3/4 |
+| 原组 50 题（通过／零分／缺分） | 36／14／0 | 40／7／3 | — | 0／0／1 | 1／1／0 | 1／1／0 | 1／1／0 |
+| 新组 50 题（通过／零分／缺分） | 34／12／4 | 40／10／0 | — | — | — | — | — |
+| 剩余组 66 题（通过／零分／缺分） | 46／11／9 | 49／14／3 | 0／0／1 | 0／1／0 | 2／0／0 | 2／0／0 | 2／0／0 |
+| **双方均有评分的 149 题** | **115/149（77.18%）** | **122/149（81.88%）** | — | — | — | — | — |
+| 仅本方通过、对方为零分 | 10 | 17 | — | — | — | — | — |
+| 共同评分题的已知 Token | 861,037,807 | 506,866,705 | — | — | — | — | — |
+| 共同评分题的单题耗时中位数 | 174.52 秒 | 216.95 秒 | — | — | — | — | — |
+| **各自有效评分题数** | **153** | **160** | **0** | **1** | **4** | **4** | **4** |
+| 有终答的题数 | 137 | 155 | — | 0 | 4 | 4 | 4 |
+| 有委派的题数 | 113 | 43 | — | 0 | 0 | 2 | 0 |
+| 通过角色与工具装配核验的子会话 | 300/300 个预设子会话 | 90/149 个动态子会话 | — | — | 无委派 | 2/2 个动态子会话 | 无委派 |
+| PTC 内部派发记录（含拒绝和失败） | — | — | — | — | 2,530 | — | 4,003 |
+| 已知输入与输出 Token 合计 | 921,128,007 | 612,128,161 | — | 8,115,140 | 4,354,039 | 5,832,079 | 6,032,913 |
+| 输入／输出 Token | 909,608,648／11,519,359 | 605,838,754／6,289,407 | — | 7,969,721／145,419 | 4,316,298／37,741 | 5,709,773／122,306 | 5,987,032／45,881 |
+| 缓存读取／输入 Token | 862,415,886（94.81%） | 564,719,835（93.21%） | — | 7,831,680（98.27%） | 4,130,558（95.70%） | 5,267,712（92.26%） | 5,715,168（95.46%） |
+| 单题采集时长中位数 | 189.91 秒 | 222.67 秒 | — | 1,008.55 秒 | 99.27 秒 | 292.77 秒 | 173.37 秒 |
+| 各题采集时长之和 | 16.0853 小时 | 16.8810 小时 | — | 0.2802 小时 | 0.1739 小时 | 0.4213 小时 | 0.2826 小时 |
+| 模型活动记录 | 11,466 个模型步骤 | 7,780 个 HTTP 请求 | — | 85 个 HTTP 请求 | 99 个模型步骤 | 144 个 HTTP 请求 | 119 个 HTTP 请求 |
+| **全部已运行题目的已知 Token，含缺分题** | **1,390,187,695** | **856,149,480** | **120,606,093** | **15,846,429** | **4,354,039** | **5,832,079** | **6,032,913** |
+| 全部已运行题目中缺少用量的记录 | 19 条 | 34 条 | 0 条 | 7 条 | 0 | 0 条 | 0 |
 
 **前两列的共同评分与单方评分。** 149 道共同评分题中，105 题双方都通过，17 题双方都得零分，10 题仅 DSH 通过，17 题仅 personalAgent 通过。另有 4 题只有 DSH 取得评分，其中 1 题通过。11 题只有 personalAgent 取得评分，其中 7 题通过。剩下 2 题双方都缺分。
 
 **缺分原因。** personalAgent 在 JSONL 会话存储复验中有 4 题等待 30 分钟后超时。历史记录中，`canvas-course-feedback` 因模型额度耗尽缺分，`terminal-sf-wc-yf-excel-ppt` 因模型服务中断缺分。DSH 专家预设有 10 题等待超时，另 3 题复验时因模型服务限流或额度耗尽中断。
 
-**汇总范围。** DSH 专家预设采用[原组 50 题](#dsh-50-题扩展组)和 [MS-23 的 116 题](#dsh-未运行的-116-题)，其中 3 道超时题更新为本次原生 Bash 复验记录。personalAgent 采用 [MS-20](#personalagent-30-分钟全量复测)、[MS-21](#personalagent-新题验证) 和 [MS-22](#personalagent-剩余-66-题)，其中 MS-21 的 12 道阻塞题取[修复后补跑结果](#外部工具翻译错误修复后复测)。下文各批次保留运行时的原始统计。
+**汇总范围。** DSH 专家预设采用[原组 50 题](#dsh-50-题扩展组)和 [MS-23 的 116 题](#dsh-补测的-116-题)，其中 3 道超时题更新为本次原生 Bash 复验记录。personalAgent 采用 [MS-20](#personalagent-30-分钟全量复测)、[MS-21](#personalagent-新题验证) 和 [MS-22](#personalagent-剩余-66-题)，其中 MS-21 的 12 道阻塞题取[修复后补跑结果](#外部工具翻译错误修复后复测)。下文各批次保留运行时的原始统计。
 
-**复验合并。** 动态角色指导更新后，[工单合规题](../../../.tmp/ms-pa-sla-role-1221/run/sf-ticket-sla-compliance/evaluation.log)通过，[行业轮动题](../../../.tmp/ms-pa-role-four-1221/fresh/yf-sector-rotation-dashboard/evaluation.log)和[研究归档题](../../../.tmp/ms-pa-role-four-1221/remaining/research-data-archival-compliance/evaluation.log)均得 0 分。接入 Bash 与文件工具并调整 Playwright 后，[另两道超时题](#personalagent-两道超时题复测)均通过。[17 道读取超时题](#personalagent-17-道读取超时题复验)新增 5 题通过和 5 题有效零分。
+**复验合并。** 动态角色指导更新后，工单合规题〔1〕通过，行业轮动题〔2〕和研究归档题〔3〕均得 0 分。接入 Bash 与文件工具并调整 Playwright 后，[另两道超时题](#personalagent-两道超时题复测)均通过。[17 道读取超时题](#personalagent-17-道读取超时题复验)新增 5 题通过和 5 题有效零分。
 
-在[此前 116 题通过的汇总](../../../.tmp/ms-oracle166-latest-1222/cases.csv)上，[11 道缺分题补跑](../../../.tmp/ms-pa-early11-1222/results.csv)取得 9 题通过、2 题有效零分，累计通过 125 题。写锁复验再增加 1 题通过。两批重叠的 `canvas-grade-equity-excel-word-gcal` 由零分更新为超时缺分。
+在此前 116 题通过的汇总〔4〕上，11 道缺分题补跑〔5〕取得 9 题通过、2 题有效零分，累计通过 125 题。写锁复验再增加 1 题通过。两批重叠的 `canvas-grade-equity-excel-word-gcal` 由零分更新为超时缺分。
 
-本轮用 [8 题最新成绩](../../../.tmp/ms-jsonl8-1224/paired.csv)替换了[上轮总表](../../../.tmp/ms-sandbox8-1224/cases.csv)中对应的 8 条缺分记录，另外 158 题沿用原结果。personalAgent 总通过率由 126/166（75.90%）升至 129/166（77.71%）。仍超时的 4 题保留为缺分。
+本轮用 8 题最新成绩〔6〕替换了上轮总表〔7〕中对应的 8 条缺分记录，另外 158 题沿用原结果。personalAgent 总通过率由 126/166（75.90%）升至 129/166（77.71%）。仍超时的 4 题保留为缺分。
 
-**可比范围。** 已按题号核对题面、预处理、评分器、任务配置与服务清单。DSH 原组启用了 160 步和 800 万 Token 的整树预算，其余入表批次未启用预算插件。代码版本、工具环境、委派方式和运行时间也有差异。这些数据描述各批次的实际表现，不能据此归因于单项改动。模型步骤和 HTTP 请求的统计单位不同。上游发布的[八个专家模式逐题结果](../../../.tmp/ms-sqlite10-1223/official-paired.csv)另列，两列 DSH 均只统计本地运行。
+**可比范围。** 已按题号核对题面、预处理、评分器、任务配置与服务清单。DSH 原组启用了 160 步和 800 万 Token 的整树预算，其余入表批次未启用预算插件。代码版本、工具环境、委派方式和运行时间也有差异。这些数据描述各批次的实际表现，不能据此归因于单项改动。模型步骤和 HTTP 请求的统计单位不同。上游发布的八个专家模式逐题结果〔8〕另列，各列 DSH 均只统计本地运行。
 
 **用量与时长。** 每题只累计入表记录的主子会话用量，包括仍缺分题的最新记录。personalAgent 在共同评分题中有 5 条记录缺少用量，在全部有效评分题中有 7 条。DSH 在这两个范围内均无缺失。采集时长取逐题报告的 `seconds`，含宿主启停，排除独立评分。并行任务分别计时。
 
-[166 题并排明细](../../../.tmp/ms-jsonl8-1224/cases.csv) · [统计结果及来源摘要](../../../.tmp/ms-jsonl8-1224/combined.json) · [校验清单](../../../.tmp/ms-jsonl8-1224/checksums.sha256) · [DSH 原始明细](../../../.tmp/ms-dsh-116/coverage166.csv) · [personalAgent 补跑前明细](../../../.tmp/ms-remaining-66/coverage166.csv) · [配置与验收](../../../evals/MS-Eval/README.md) · [评测索引](../../evals/README.md#公开数据集评测)
+166 题并排明细〔9〕 · 统计结果及来源摘要〔10〕 · 校验清单〔11〕 · DSH 原始明细〔12〕 · personalAgent 补跑前明细〔13〕 · [配置与验收](../../../evals/MS-Eval/README.md) · [评测索引](../../evals/README.md#公开数据集评测)
+
+## 两端 PTC 审计复验
+
+2026 年 12 月 25 日，两端通过 [MS-Eval 正式入口](../../../evals/MS-Eval/README.md#程序化工具调用与子会话审计)各跑四题，每题一次。两端使用 MiniMax-M3.1-Flash 和原评分器，开启 PTC、MCP、Spill，关闭累计预算。DSH 沿用 5,400 秒上限〔279〕，personalAgent 沿用 1,800 秒上限〔280〕。本次不据此比较性能或推断审计提升了答题质量。
+
+| 题目 | DSH 分数 | personalAgent 分数 | DSH 内部派发 | personalAgent 内部派发 | DSH 采集秒数 | personalAgent 采集秒数 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `canvas-grade-summary` | 1 | 1 | 367 | 713 | 49.88 | 135.33 |
+| `canvas-late-submission-gcal` | 0 | 0 | 742 | 1,791 | 123.36 | 211.41 |
+| `canvas-grade-equity-excel-word-gcal` | 1 | 1 | 1,041 | 1,106 | 377.48 | 541.48 |
+| `canvas-at-risk-intervention` | 1 | 1 | 380 | 393 | 75.17 | 129.19 |
+
+迟交名单题两端均通过 20 项检查，前十名单均缺少参考表中的 3 个姓名，保留上游零分。派发次数按同一子调用的开始和结束配对计一次，包含失败、拒绝和宿主接管，不能当作成功写入次数。无委派时不计算子会话核验通过率。
+
+
+**子助手验证单独计数。** 八次公开题运行均未委派。为检验真实派工，在独立工作区分别要求创建一个内容为 `cedar-27` 的文件并委派复核。两端均确认内容和 8 字节长度，各有 1 个子会话通过角色、工具和回传核验。DSH 的 `plan` 预设执行了 5 次内部调用〔281〕。personalAgent 的只读角色发出 4 次模型请求，每次 SDK 只提供 `tool_read_file`〔282〕。这两次验证未计入四题成绩。
+
+**审计复核。** 旧轨迹中的真实 DSH 委派通过正式入口回放。personalAgent 工作区首次运行因模型提议未声明的顶层工具而被审计误判，运行时已明确拒绝。修正后同轨迹回放和独立重验均通过。两端对缺失结果、重复记录和错误父调用均拒绝核验，personalAgent 还识别了只读角色额外暴露 Bash 的反例〔283〕。分组采集过程中细化了审批拒绝的分类，单独复验确认用户拒绝记录为 `rejected`，模拟订单为 0。最终审计代码逐题复核了封存记录〔284〕。各组保留自己的代码身份。
 
 ## personalAgent PTC 四题复验
 
-2026 年 12 月 24 日，原先超时的四题在 1,800 秒内均有终答并获评分，**3 题通过，1 题零分**。配置见 [ADR 0125](../../adr/0125-ptc.md)。两组的源码、模型与插件相同，工作树补丁摘要为 `cc638e46`。沿用 MiniMax-M3.1-Flash、动态角色与原始英文题面，关闭累计预算，每组并行两题。与旧配置存在工具协议、运行时和模型轨迹差异，四题不能代表全量表现或单项收益。
+2026-12-24，选取[原生工具复验](#personalagent-jsonl-会话存储八题复验)中达到 1,800 秒上限的四道 Canvas 题。启用[程序化工具调用](../../adr/0125-ptc.md)后，四题都按时交付，**3 题通过，1 题零分**。原先的超时属于缺分，不能按四题零分计算准确率增幅。
+
+### 同题的 Token 用量和上下文压力
+
+| 题目 | 原生工具请求数 | PTC 请求数 | 原生工具已知 Token | PTC 已知 Token |
+| --- | ---: | ---: | ---: | ---: |
+| `canvas-grade-summary` | 244 | 13 | 48,561,473 | 441,798 |
+| `canvas-late-submission-gcal` | 297 | 71 | 58,671,031 | 3,013,589 |
+| `canvas-grade-equity-excel-word-gcal` | 268 | 42 | 47,878,430 | 1,669,836 |
+| `canvas-at-risk-intervention` | 517 | 18 | 74,448,015 | 706,856 |
+| **合计** | **1,326** | **144** | **229,558,949** | **5,832,079** |
+
+**已知 Token 总量减少 97.5%，单次请求的输入中位数从 162,381 降到 39,118，下降 75.9%。** 前者衡量整组任务的累计用量，后者反映模型一次需要处理多少输入。成绩汇总题的一次程序完成了 338 次成绩查询，明细在程序内处理。
+
+按题号匹配原生工具明细〔14〕和PTC 明细〔15〕。统计主、子会话的 HTTP 请求数。每题对 `sdk/*.candidate.response.json` 中有用量的响应累加 `prompt_tokens` 和 `completion_tokens`，含缓存输入。两组分别有 1,306 和 144 条用量记录。将组内四题的 `prompt_tokens` 合并取中位数，结果四舍五入到整数。独立评分不计入用量。
+
+两次运行均使用 MiniMax-M3.1-Flash、动态角色和原始英文题面，关闭累计预算。PTC 的两个批次使用同一份补丁 `cc638e46`，每批并行两题。原生工具组与 PTC 组的代码、并发和模型轨迹不同，结果仅描述这四题的实际表现。
+
+### 程序执行与评分
 
 | 题号 | 上游成绩 | 采集秒数 | 模型 HTTP 请求 | run_code 次数 | MCP 子调用 | 单程序最多调用 | 审计大结果落盘 |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -65,11 +106,11 @@
 | canvas-at-risk-intervention | 通过 | 141.70 | 18 | 14 | 380 | 340 | 27 |
 | 合计 | 3/4 | 1,516.79 | 144 | 110 | 3,112 | 634 | 1,834 |
 
-**迟交名单的统计口径。** [上游判分](../../../.tmp/ms-pa-ptc4-1224/final-original/canvas-late-submission-gcal/evaluation.log)通过 20 项，失败 3 项，均为前十名单中未出现参考表的前三个姓名。[复算](../../../.tmp/ms-pa-ptc4-1224/recount.json)以父会话实际回执按提交 ID 去重，22 门课共 49,318 条迟交。按课程和学生 ID 计数，最高 12 次，前十与交付表一致。按课程和姓名合并，参考表十行计数均能复现。其前三名分别合并 4、5、4 个 ID，第一名 30 次由 9、8、7、6 次相加得到。两份工作簿的课程汇总表完全一致。保留官方零分，未改评分器。
+**迟交名单的统计口径。** 上游判分〔16〕通过 20 项，失败 3 项，均为前十名单中未出现参考表的前三个姓名。复算〔17〕以父会话实际回执按提交 ID 去重，22 门课共 49,318 条迟交。按课程和学生 ID 计数，最高 12 次，前十与交付表一致。按课程和姓名合并，参考表十行计数均能复现。其前三名分别合并 4、5、4 个 ID，第一名 30 次由 9、8、7、6 次相加得到。两份工作簿的课程汇总表完全一致。保留官方零分，未改评分器。
 
-**委派和权限。** 成绩公平性分析的子会话只获得 Bash 和文件读取。迟交题的父会话要求子会话写共享文件，只分配了 9 个 Canvas 操作。后者反复尝试写文件未获权限，父会话随后自行取数并交付。两次委派共 59 个子会话请求，角色与实际工具匹配。程序调用数含仅做计算或报错的程序。68 次程序实际派发 MCP，所有派发均可追溯到当次模型请求的目录。1,834 个审计引用均能读回并解析，最大 1,538,389 字节。先前[首版两题](../../../.tmp/ms-pa-ptc4-1224/run-original/report.json)为一通过、一零分，未计入修订版总表。
+**委派和权限。** 成绩公平性分析的子会话只获得 Bash 和文件读取。迟交题的父会话要求子会话写共享文件，只分配了 9 个 Canvas 操作。后者反复尝试写文件未获权限，父会话随后自行取数并交付。两次委派共 59 个子会话请求，角色与实际工具匹配。程序调用数含仅做计算或报错的程序。68 次程序实际派发 MCP，所有派发均可追溯到当次模型请求的目录。1,834 个审计引用均能读回并解析，最大 1,538,389 字节。先前首版两题〔18〕为一通过、一零分，未计入修订版总表。
 
-[原组](../../../.tmp/ms-pa-ptc4-1224/final-original/report.json) · [剩余组](../../../.tmp/ms-pa-ptc4-1224/run-remaining/report.json) · [逐题用量与时间](../../../.tmp/ms-pa-ptc4-1224/final-metrics.json) · [子调用与引用](../../../.tmp/ms-pa-ptc4-1224/audit.json) · [委派与文件核对](../../../.tmp/ms-pa-ptc4-1224/verify.json) · [校验清单](../../../.tmp/ms-pa-ptc4-1224/checksums.sha256)
+原组〔19〕 · 剩余组〔20〕 · 逐题用量与时间〔15〕 · 子调用与引用〔21〕 · 委派与文件核对〔22〕 · 校验清单〔23〕
 
 ## personalAgent JSONL 会话存储八题复验
 
@@ -87,19 +128,24 @@
 | canvas-at-risk-intervention | 超时 | 27/30 → 260/272 | 2.58 秒 | 0 |
 | **合计** | **3 题通过** | **300/352 → 1,225/1,287** | **2.41 秒** | **5** |
 
-**评分差异。** [金融课程题](../../../.tmp/ms-jsonl8-1224/retry/remaining/terminal-yf-canvas-excel-gcal-email/terminal-yf-canvas-excel-gcal-email/evaluation.log)通过 44/53 项，达到[该题的 80% 门槛](../../../.tmp/ms-jsonl8-1224/retry/remaining/terminal-yf-canvas-excel-gcal-email/terminal-yf-canvas-excel-gcal-email/fixture/evaluation/main.py#L627)。[营养研究题](../../../.tmp/ms-jsonl8-1224/retry/remaining/terminal-canvas-howtocook-gsheet-notion-email/terminal-canvas-howtocook-gsheet-notion-email/evaluation.log)通过 64/65 项，`meal_recommendations.json` 顶层为对象，评分器要求数组，未满足[全部通过的条件](../../../.tmp/ms-jsonl8-1224/retry/remaining/terminal-canvas-howtocook-gsheet-notion-email/terminal-canvas-howtocook-gsheet-notion-email/fixture/evaluation/main.py#L784)。
+**评分差异。** 金融课程题〔24〕通过 44/53 项，达到该题的 80% 门槛〔25〕。营养研究题〔26〕通过 64/65 项，`meal_recommendations.json` 顶层为对象，评分器要求数组，未满足全部通过的条件〔27〕。
 
 **工具耗时与超时。** Bash 成功率从 85.23% 升至 95.18%，中位耗时从 38.80 秒降至 2.41 秒。子会话发起 1,167 次，成功 1,117 次。两轮均未见沙箱占用拒绝。本轮 378 次原生文件写入中有 373 次成功，未见工作区占用拒绝。7 题观察到跨会话派发区间重叠。62 次 Bash 未成功中有 55 次执行失败、2 次输出无效和 5 次超时。
 
-[超时明细](../../../.tmp/ms-jsonl8-1224/deadlines.csv)中有 4 次进程已启动，退出码为 137。启动前超时由上轮 20 次降至 1 次。迟交统计题的 [`ls` 调用](../../../.tmp/ms-jsonl8-1224/retry/original/canvas-late-submission-gcal/canvas-late-submission-gcal/web.log#L5235)绑定了 653 个输入，写入命令快照时约剩 60 秒，约 72 秒后才记录超时结果。文件时间戳精度为秒，不能据此拆分输入准备、授权复查和等待的耗时。4 道整题超时中有 2 道未发生 Bash 超时。按[请求区间并集](../../../.tmp/ms-jsonl8-1224/runtime.csv)计算，4 题各有约 1,516 至 1,779 秒存在模型请求在途，期间可并行执行工具。
+超时明细〔28〕中有 4 次进程已启动，退出码为 137。启动前超时由上轮 20 次降至 1 次。迟交统计题的 `ls` 调用〔29〕绑定了 653 个输入，写入命令快照时约剩 60 秒，约 72 秒后才记录超时结果。文件时间戳精度为秒，不能据此拆分输入准备、授权复查和等待的耗时。4 道整题超时中有 2 道未发生 Bash 超时。按请求区间并集〔30〕计算，4 题各有约 1,516 至 1,779 秒存在模型请求在途，期间可并行执行工具。
 
-**运行条件。** 运行 `evals.MS-Eval.run --agent personal --no-budget --jobs 4`，两组分别收集和预检。沿用相同英文原题、评分器、MiniMax-M3.1-Flash、动态角色和 8 个活跃子会话上限。正式计划中代码和会话存储插件有变化。首批最多 4 题并发，[6 题中断](../../../.tmp/ms-jsonl8-1224/first/paired.csv)，其中 2 题被限流，4 题耗尽套餐额度。切换凭据后先并行运行 2 道未派发题，再串行补跑 6 道中断题。8 道最新试次均使用 JSONL 存储，未出现 HTTP 429。风险干预题记录了 4 次 HTTP 529。工作树、并发、模型调用和观察窗口有差异，无法据此确定单一改动的贡献或还原历史持锁时长。
+**运行条件。** 运行 `evals.MS-Eval.run --agent personal --no-budget --jobs 4`，两组分别收集和预检。沿用相同英文原题、评分器、MiniMax-M3.1-Flash、动态角色和 8 个活跃子会话上限。正式计划中代码和会话存储插件有变化。首批最多 4 题并发，6 题中断〔31〕，其中 2 题被限流，4 题耗尽套餐额度。切换凭据后先并行运行 2 道未派发题，再串行补跑 6 道中断题。8 道最新试次均使用 JSONL 存储，未出现 HTTP 429。风险干预题记录了 4 次 HTTP 529。工作树、并发、模型调用和观察窗口有差异，无法据此确定单一改动的贡献或还原历史持锁时长。
 
-**用量和归档。** 最新 8 次试次有 2,336 次模型 HTTP 请求，已知输入 342,108,954 Token、输出 3,482,339 Token，共 345,591,293 Token。缓存读取 303,274,647 Token，占已知输入的 88.65%。有 22 条候选响应缺少用量。含中断的 14 次尝试共 3,297 次请求，已知 427,427,277 Token，151 条候选响应缺少用量。Windows 普通路径遗漏部分深层文件，保留原始清单，另用扩展路径补记 [8,456 个文件的校验和](../../../.tmp/ms-jsonl8-1224/long-paths.sha256)。总表采用扩展路径复核后的剩余组汇总。复核恢复了 3 题的子会话记录，未改变评分或用量。4 道有效评分题中，动态角色和工具装配核验通过 43/90 个子会话。未通过该项核验不能单独证明越权。
+**用量和归档。** 最新 8 次试次有 2,336 次模型 HTTP 请求，已知输入 342,108,954 Token、输出 3,482,339 Token，共 345,591,293 Token。缓存读取 303,274,647 Token，占已知输入的 88.65%。有 22 条候选响应缺少用量。含中断的 14 次尝试共 3,297 次请求，已知 427,427,277 Token，151 条候选响应缺少用量。Windows 普通路径遗漏部分深层文件，保留原始清单，另用扩展路径补记 8,456 个文件的校验和〔32〕。总表采用扩展路径复核后的剩余组汇总。复核恢复了 3 题的子会话记录，未改变评分或用量。4 道有效评分题中，动态角色和工具装配核验通过 43/90 个子会话。未通过该项核验不能单独证明越权。
 
-[计划](../../../.tmp/ms-jsonl8-1224/plan.md) · [接续条件](../../../.tmp/ms-jsonl8-1224/continuation.md) · [逐题对照](../../../.tmp/ms-jsonl8-1224/paired.csv) · [命令时间线](../../../.tmp/ms-jsonl8-1224/timing.csv) · [工具与配置核对](../../../.tmp/ms-jsonl8-1224/checks.json) · [原组汇总](../../../.tmp/ms-jsonl8-1224/original-final-summary.json) · [剩余组汇总](../../../.tmp/ms-jsonl8-1224/remaining-extended-summary.json)
+计划〔33〕 · 接续条件〔34〕 · 逐题对照〔6〕 · 命令时间线〔35〕 · 工具与配置核对〔36〕 · 原组汇总〔37〕 · 剩余组汇总〔38〕
+
+<details>
+<summary>历史批次与故障诊断 · 沙箱、存储、角色和各组复测</summary>
 
 ## personalAgent 共享沙箱八题复验
+
+> 以下为各批次的历史结果。后续复验只更新页首汇总，同一题在多次运行中可能出现不同成绩。
 
 2026 年 12 月 24 日，重跑[写锁复验](#personalagent-sqlite-写锁十题复验)中超时的全部 8 题。**未再观察到沙箱占用拒绝，8 题仍无有效评分。** 前 4 题达到 1,800 秒上限。后 4 题在提交后 996 至 1,051 秒因 MiniMax 返回 429、套餐额度耗尽（2056）中断，保留评分器对残留产物给出的 0 分，按缺分统计。没有题目提交终答。
 
@@ -119,155 +165,155 @@
 
 **执行边界。** 352 次原生 Bash 中子级发起 294 次，共 300 次成功。63 次原生写入全部成功。6 题观察到不同会话的 Bash 派发区间重叠。以归档命令文件的下一整秒至结果文件记录的整秒保守估计，计入输入准备、进程执行和落盘。该区间不能确定子进程实际同时运行的时长。8 个会话库通过完整性与外键检查，均未发现 SQLite 写锁异常。
 
-**仍需区分的失败。** Bash 回执中 `deadline` 从 9 次增至 29 次，25 次集中在成绩分布题。两次都用满 30 分钟的 4 题，Bash 工具耗时中位数从 37.78 秒变为 39.27 秒。不能由占用消失推断整题提速。另有 1 次子级调用返回 [`sandbox_policy_changed`](../../../.tmp/ms-sandbox8-1224/remaining/terminal-yf-canvas-excel-gcal-email/terminal-yf-canvas-excel-gcal-email/web.log#L1093)，回执在首次额度错误后出现，执行耗时为 0，未发现启动记录。现有回执无法区分授权失效与策略快照变化。
+**仍需区分的失败。** Bash 回执中 `deadline` 从 9 次增至 29 次，25 次集中在成绩分布题。两次都用满 30 分钟的 4 题，Bash 工具耗时中位数从 37.78 秒变为 39.27 秒。不能由占用消失推断整题提速。另有 1 次子级调用返回 `sandbox_policy_changed`〔39〕，回执在首次额度错误后出现，执行耗时为 0，未发现启动记录。现有回执无法区分授权失效与策略快照变化。
 
 **用量。** 8 题共 855 次模型 HTTP 请求，已知输入 72,768,919 Token、输出 1,020,237 Token，共 73,789,156 Token。缓存读取 62,437,800 Token，占已知输入的 85.80%。正式汇总按候选响应计有 24 条缺用量。上次同题共 748 次请求、68,097,106 个已知 Token。整题有效评分配对数为 0。
 
-[复验计划](../../../.tmp/ms-sandbox8-1224/plan.md) · [逐题对照](../../../.tmp/ms-sandbox8-1224/paired.csv) · [Bash 回执明细](../../../.tmp/ms-sandbox8-1224/current-bash.csv) · [工具与终态核对](../../../.tmp/ms-sandbox8-1224/checks.json) · [运行时长](../../../.tmp/ms-sandbox8-1224/runtime.csv) · [原组汇总](../../../.tmp/ms-sandbox8-1224/original-summary.json) · [剩余组汇总](../../../.tmp/ms-sandbox8-1224/remaining-summary.json)
+复验计划〔40〕 · 逐题对照〔41〕 · Bash 回执明细〔42〕 · 工具与终态核对〔43〕 · 运行时长〔44〕 · 原组汇总〔45〕 · 剩余组汇总〔46〕
 
 ## Deep Agents 营养研究题与文件冲突诊断
 
-2026 年 12 月 24 日，LangChain Deep Agents 0.7.53 在 `terminal-canvas-howtocook-gsheet-notion-email` 上取得**有效零分**。达到 Token 停止阈值后没有终答，[上游检查](../../../.tmp/ms-da-nutrition-1224/run/terminal-canvas-howtocook-gsheet-notion-email/evaluation.log)通过 0/8 项。工作区缺少 Excel、两份 JSON 和研究摘要，评分器也没有找到指定的 Google Sheet、Notion 数据库和两封邮件。独立双成员诊断保留了两份同名交付，但没有观察到两个计时进程同时运行。
+2026 年 12 月 24 日，LangChain Deep Agents 0.7.53 在 `terminal-canvas-howtocook-gsheet-notion-email` 上取得**有效零分**。达到 Token 停止阈值后没有终答，上游检查〔47〕通过 0/8 项。工作区缺少 Excel、两份 JSON 和研究摘要，评分器也没有找到指定的 Google Sheet、Notion 数据库和两封邮件。独立双成员诊断保留了两份同名交付，但没有观察到两个计时进程同时运行。
 
 **正式题。** 复用 [MS-11 评测入口](../../../evals/MS-Eval/README.md#deep-agents-单题诊断)，使用 `evals.MS-Eval.run --agent deepagents --cohort remaining --jobs 1`，按题号收集、预检和正式运行一次。与 DSH Agent Team 复验的题面、预处理、服务名、题目配置及评分器摘要一致。模型为 MiniMax-M3.1-Flash。执行图并发参数为 2，单次最多输出 32,768 Token，整树最多 160 次请求，达到 800 万已报 Token 后停止新请求，限时 1,800 秒。实跑 1,008.55 秒，85 个 HTTP 请求中有 1 次读取超时，已知用量为 8,115,140 Token。预算、文件系统和终端入口与其他配置有差异。
 
-**文件访问。** [85 次实发请求](../../../.tmp/ms-da-nutrition-1224/run-audit.json)都声明了 `task`，模型没有委派。61 次 MCP 终端调用未见 `sandbox_busy`。内置文件工具使用内存草稿，MCP 工具访问交付卷。模型先用内置工具读取 3 份题目材料失败，随后通过 [MCP 读取成功](../../../.tmp/ms-da-nutrition-1224/run/terminal-canvas-howtocook-gsheet-notion-email/sdk/0006.http.request.json)。反过来，内置工具报告已写入 `_env_check.py`，但[终端找不到该脚本](../../../.tmp/ms-da-nutrition-1224/run/terminal-canvas-howtocook-gsheet-notion-email/sdk/0011.http.request.json)。Canvas 的大结果被转存至 `/large_tool_results/` 后，[内置读取成功](../../../.tmp/ms-da-nutrition-1224/run/terminal-canvas-howtocook-gsheet-notion-email/sdk/0045.http.request.json)，[通过 MCP 移动到交付卷被拒](../../../.tmp/ms-da-nutrition-1224/run/terminal-canvas-howtocook-gsheet-notion-email/sdk/0050.http.request.json)。模型多次检查目录、尝试转移数据，预算耗尽时仍未生成所需文件。该轨迹无法验证并发冲突恢复。
+**文件访问。** 85 次实发请求〔48〕都声明了 `task`，模型没有委派。61 次 MCP 终端调用未见 `sandbox_busy`。内置文件工具使用内存草稿，MCP 工具访问交付卷。模型先用内置工具读取 3 份题目材料失败，随后通过 MCP 读取成功〔49〕。反过来，内置工具报告已写入 `_env_check.py`，但终端找不到该脚本〔50〕。Canvas 的大结果被转存至 `/large_tool_results/` 后，内置读取成功〔51〕，通过 MCP 移动到交付卷被拒〔52〕。模型多次检查目录、尝试转移数据，预算耗尽时仍未生成所需文件。该轨迹无法验证并发冲突恢复。
 
-**独立双成员诊断。** 另用[同一适配器与真实模型](../../../.tmp/ms-da-nutrition-1224/probe.py)，只开放 Gym 的文件和终端服务。在新工作区明确要求两个成员并行追加署名、保留同名文件的两个版本并各做一次计时作业。两个 `task` 的[调用区间重叠 86.37 秒](../../../.tmp/ms-da-nutrition-1224/probe-audit.json)。BETA [独占创建](../../../.tmp/ms-da-nutrition-1224/probe/tools.jsonl#L49)了 `summary.txt`。ALPHA 的[脚本](../../../.tmp/ms-da-nutrition-1224/probe/tools.jsonl#L75)捕获 `FileExistsError`，改写到 `summary_ALPHA.txt`，[回执](../../../.tmp/ms-da-nutrition-1224/probe/sdk/0029.http.request.json)与[归档文件](../../../.tmp/ms-da-nutrition-1224/probe/observations.json)一致。原文和两条署名均保留。两个计时作业相隔 17.27 秒。诊断另耗 287,829 Token，不计入正式题。
+**独立双成员诊断。** 另用同一适配器与真实模型〔53〕，只开放 Gym 的文件和终端服务。在新工作区明确要求两个成员并行追加署名、保留同名文件的两个版本并各做一次计时作业。两个 `task` 的调用区间重叠 86.37 秒〔54〕。BETA 独占创建〔55〕了 `summary.txt`。ALPHA 的脚本〔56〕捕获 `FileExistsError`，改写到 `summary_ALPHA.txt`，回执〔57〕与归档文件〔58〕一致。原文和两条署名均保留。两个计时作业相隔 17.27 秒。诊断另耗 287,829 Token，不计入正式题。
 
-**适用范围。** 保留两份结果依赖模型选择独占创建和改名。Deep Agents 的[默认内存后端](../../../.tmp/ms-deepagents-1217/venv/Lib/site-packages/deepagents/backends/state.py#L206)允许覆盖，[同键合并](../../../.tmp/ms-deepagents-1217/venv/Lib/site-packages/deepagents/middleware/filesystem.py#L1401)也会采用后写值。交付卷走另一条路径，Gym 的[终端服务](../../../.tmp/ms-pa-1217-2109/upstream/toolathlon_gym/local_servers/cli-mcp-server/src/cli_mcp_server/server.py#L591)在异步处理函数内同步执行命令。不能据此认定框架能自动防止覆盖或解决 personalAgent 的共享沙箱争用。
+**适用范围。** 保留两份结果依赖模型选择独占创建和改名。Deep Agents 的默认内存后端〔59〕允许覆盖，同键合并〔60〕也会采用后写值。交付卷走另一条路径，Gym 的终端服务〔61〕在异步处理函数内同步执行命令。不能据此认定框架能自动防止覆盖或解决 personalAgent 的共享沙箱争用。
 
-总表还计入同配置的[课程成绩汇总题最近一次运行](../../../.tmp/ms-deepagents-1217/retry/canvas-grade-summary/report.json)，该题因模型请求超时缺分。两题取各自所属组的镜像和运行版本。
+总表还计入同配置的课程成绩汇总题最近一次运行〔62〕，该题因模型请求超时缺分。两题取各自所属组的镜像和运行版本。
 
-[计划](../../../.tmp/ms-da-nutrition-1224/plan.md) · [正式汇总](../../../.tmp/ms-da-nutrition-1224/summary.json) · [两题统计](../../../.tmp/ms-da-nutrition-1224/coverage.json) · [诊断题面](../../../.tmp/ms-da-nutrition-1224/probe/question.txt) · [源码摘要](../../../.tmp/ms-da-nutrition-1224/source-digests.json) · [校验清单](../../../.tmp/ms-da-nutrition-1224/checksums.sha256)
+计划〔63〕 · 正式汇总〔64〕 · 两题统计〔65〕 · 诊断题面〔66〕 · 源码摘要〔67〕 · 校验清单〔68〕
 
 ## DSH Agent Team 营养研究题复验
 
-2026 年 12 月 23 日，`terminal-canvas-howtocook-gsheet-notion-email` **因模型套餐额度耗尽而缺分**。第 29 分钟起出现 [HTTP 429，错误码 2056](../../../.tmp/ms-dsh-team-1223/run/terminal-canvas-howtocook-gsheet-notion-email/events.jsonl#L3313)。最后一个子会话的 [600 秒等待](../../../.tmp/ms-dsh-team-1223/run/terminal-canvas-howtocook-gsheet-notion-email/events.jsonl#L3229)结束后，Lead 再次收到 [429](../../../.tmp/ms-dsh-team-1223/run/terminal-canvas-howtocook-gsheet-notion-email/events.jsonl#L3407)，没有终答。采集共 2,293.27 秒，未触及 90 分钟上限。[同配置复查](../../../.tmp/ms-dsh-team-1223/availability-after.json)仍返回 429，未追加试次。
+2026 年 12 月 23 日，`terminal-canvas-howtocook-gsheet-notion-email` **因模型套餐额度耗尽而缺分**。第 29 分钟起出现 HTTP 429，错误码 2056〔69〕。最后一个子会话的 600 秒等待〔70〕结束后，Lead 再次收到 429〔71〕，没有终答。采集共 2,293.27 秒，未触及 90 分钟上限。同配置复查〔72〕仍返回 429，未追加试次。
 
-**交付检查。** [原评分器](../../../.tmp/ms-dsh-team-1223/run/terminal-canvas-howtocook-gsheet-notion-email/evaluation.log#L24)检查中断时的交付物，65 项通过 63 项，原始二元分为 0。[汇总](../../../.tmp/ms-dsh-team-1223/summary.json)将异常终止记为无有效评分。两处失败都在 Excel 的 `Meal_Plans.Recommended_Meals`。生成脚本按中、低参与度分别选了早餐和早午餐，写入单元格时只拼接了菜名。[评分器](../../../.tmp/ms-pa-1217-2109/upstream/toolathlon_gym/tasks/finalpool/terminal-canvas-howtocook-gsheet-notion-email/evaluation/main.py#L415)要求中档出现 `breakfast` 或“早餐”，低档出现 `lunch` 或“午餐”。Google Sheet、Notion 和两封邮件的检查均通过。
+**交付检查。** 原评分器〔73〕检查中断时的交付物，65 项通过 63 项，原始二元分为 0。汇总〔74〕将异常终止记为无有效评分。两处失败都在 Excel 的 `Meal_Plans.Recommended_Meals`。生成脚本按中、低参与度分别选了早餐和早午餐，写入单元格时只拼接了菜名。评分器〔75〕要求中档出现 `breakfast` 或“早餐”，低档出现 `lunch` 或“午餐”。Google Sheet、Notion 和两封邮件的检查均通过。
 
-**协作。** [会话核验](../../../.tmp/ms-dsh-team-1223/run/terminal-canvas-howtocook-gsheet-notion-email/role-audit.json)确认开启 Agent Team，Lead 与 11 个子会话均无专业预设。11 个子会话都有 `send_message`。6 个成员向 Lead 发送 9 条消息，Lead 向成员发送 3 条，成员间发送 1 条，[13 条均匹配送达回执和接收事件](../../../.tmp/ms-dsh-team-1223/messages.csv)。例如 `lms-data` 遇到子会话深度限制后[请求增派成员](../../../.tmp/ms-dsh-team-1223/run/terminal-canvas-howtocook-gsheet-notion-email/events.jsonl#L498)，Lead [收到消息](../../../.tmp/ms-dsh-team-1223/run/terminal-canvas-howtocook-gsheet-notion-email/events.jsonl#L509)后启动 5 个同级成员并[回复分工](../../../.tmp/ms-dsh-team-1223/run/terminal-canvas-howtocook-gsheet-notion-email/events.jsonl#L609)。[共享任务板](../../../.tmp/ms-dsh-team-1223/board-events.csv)最终有 4 项完成、1 项进行中、9 项待办。任务板更新有 1 次版本过期、2 次任务 ID 错误。
+**协作。** 会话核验〔76〕确认开启 Agent Team，Lead 与 11 个子会话均无专业预设。11 个子会话都有 `send_message`。6 个成员向 Lead 发送 9 条消息，Lead 向成员发送 3 条，成员间发送 1 条，13 条均匹配送达回执和接收事件〔77〕。例如 `lms-data` 遇到子会话深度限制后请求增派成员〔78〕，Lead 收到消息〔79〕后启动 5 个同级成员并回复分工〔80〕。共享任务板〔81〕最终有 4 项完成、1 项进行中、9 项待办。任务板更新有 1 次版本过期、2 次任务 ID 错误。
 
-**并发与资源。** [83 次原生 Bash 调用](../../../.tmp/ms-dsh-team-1223/shell-results.csv)中，Lead 8 次，子会话 75 次，未出现 `sandbox_busy`。5 对跨会话调用的时间区间重叠，其中 2 对有[两组 Bash 进程同时运行的快照](../../../.tmp/ms-dsh-team-1223/run-overlap.jsonl)。另 3 对中，新调用均因 [`bwrap EAGAIN`](../../../.tmp/ms-dsh-team-1223/run/terminal-canvas-howtocook-gsheet-notion-email/events.jsonl#L1183) 未能启动。还观察到 2 次 [Bash 派生进程遇阻](../../../.tmp/ms-dsh-team-1223/run/terminal-canvas-howtocook-gsheet-notion-email/events.jsonl#L1220)、24 次 [bwrap 无法派生进程](../../../.tmp/ms-dsh-team-1223/run/terminal-canvas-howtocook-gsheet-notion-email/events.jsonl#L1230)和 5 次提权请求被拒。随后 Lead 和 8 个成员通过 MCP 终端取得过退出码 0。已记录的文件写入未发现跨会话同路径覆盖，无法排除命令内部写入。
+**并发与资源。** 83 次原生 Bash 调用〔82〕中，Lead 8 次，子会话 75 次，未出现 `sandbox_busy`。5 对跨会话调用的时间区间重叠，其中 2 对有两组 Bash 进程同时运行的快照〔83〕。另 3 对中，新调用均因 `bwrap EAGAIN`〔84〕 未能启动。还观察到 2 次 Bash 派生进程遇阻〔85〕、24 次 bwrap 无法派生进程〔86〕和 5 次提权请求被拒。随后 Lead 和 8 个成员通过 MCP 终端取得过退出码 0。已记录的文件写入未发现跨会话同路径覆盖，无法排除命令内部写入。
 
-[6 次容器采样](../../../.tmp/ms-dsh-team-1223/docker-stats.jsonl)均显示进程与线程合计 62，[上限为 64](../../../evals/deepseek_runtime.py#L117)，未见 OOM。采样晚于首次失败，尚不能确定出错瞬间的计数或资源占用来源。原生 Bash 在后续尝试中没有恢复。工具层的资源不足与最终模型额度中断分别记录。
+6 次容器采样〔87〕均显示进程与线程合计 62，[上限为 64](../../../evals/deepseek_runtime.py#L117)，未见 OOM。采样晚于首次失败，尚不能确定出错瞬间的计数或资源占用来源。原生 Bash 在后续尝试中没有恢复。工具层的资源不足与最终模型额度中断分别记录。
 
-**运行范围。** 采用[隔离评测副本](../../../.tmp/ms-dsh-team-1223/interface.patch)，以 `launch.py check` 和 `launch.py formal` 收集、预检并运行 1 次。沿用上次同题的题面、评分器、DSH SDK `9e7a0955`、镜像 `659d087d4810` 和 MiniMax-M3.1-Flash，单题串行。全树共 530 个模型步骤，输入 119,862,970 Token（含缓存读取 116,137,306），输出 743,123 Token。两次均因额度中断，不能据此判断两种模式的通过率差异。
+**运行范围。** 采用隔离评测副本〔88〕，以 `launch.py check` 和 `launch.py formal` 收集、预检并运行 1 次。沿用上次同题的题面、评分器、DSH SDK `9e7a0955`、镜像 `659d087d4810` 和 MiniMax-M3.1-Flash，单题串行。全树共 530 个模型步骤，输入 119,862,970 Token（含缓存读取 116,137,306），输出 743,123 Token。两次均因额度中断，不能据此判断两种模式的通过率差异。
 
-[复验计划](../../../.tmp/ms-dsh-team-1223/plan.md) · [实验入口](../../../.tmp/ms-dsh-team-1223/launch.py) · [事件统计](../../../.tmp/ms-dsh-team-1223/audit.json) · [评分状态](../../../.tmp/ms-dsh-team-1223/run/terminal-canvas-howtocook-gsheet-notion-email/report.json) · [校验清单](../../../.tmp/ms-dsh-team-1223/checksums.sha256)
+复验计划〔89〕 · 实验入口〔90〕 · 事件统计〔91〕 · 评分状态〔92〕 · 校验清单〔93〕
 
 ## DSH 原生 Bash 三题复验
 
-2026 年 12 月 23 日，在[此前两端均超时的 3 题](../../../.tmp/ms-dsh-bash3-1223/cases.json)上，DSH 实际调用原生 Bash 43 次，均有回执，未见 `sandbox_busy`。**正式题未观察到不同会话的 Bash 调用时间重叠。** 独立诊断证实两个子会话能并发执行 Bash，写同一路径时发生了覆盖。正式题还出现了原生写入后 MCP 无权读取的问题。
+2026 年 12 月 23 日，在此前两端均超时的 3 题〔94〕上，DSH 实际调用原生 Bash 43 次，均有回执，未见 `sandbox_busy`。**正式题未观察到不同会话的 Bash 调用时间重叠。** 独立诊断证实两个子会话能并发执行 Bash，写同一路径时发生了覆盖。正式题还出现了原生写入后 MCP 无权读取的问题。
 
 使用 `evals.MS-Eval.run --agent deepseek --cohort remaining --jobs 3`，按题号收集、预检、各运行一次。采用 [MS-26 原生工具](../../../evals/MS-Eval/README.md#ms-26-bash-与文件读写)，DSH 0.2.3-alpha.4，SDK `9e7a0955`，镜像 `659d087d4810`，英文原题与 MiniMax-M3.1-Flash。单题等待上限从历史 30 分钟调整为当前 90 分钟，3 题都在前 30 分钟内因模型服务返回 429 中断。评分器对残留产物给出的 0 分保留在原报告，均按缺分统计。套餐额度未恢复，未追加正式试次。本批共 500 个模型步骤、84,132,089 个已知 Token。
 
 | 题目 | 主会话 Bash | 子会话 Bash | 调用耗时中位数 | 采集秒数 | 最终中断 |
 | --- | ---: | ---: | ---: | ---: | --- |
-| [课程成绩与 Google Sheet](../../../.tmp/ms-dsh-bash3-1223/run/canvas-grades-gsheet-pdf-email/events.jsonl#L1358) | 13 | 12 | 95 毫秒 | 287.92 | 速率限制 |
-| [学业风险干预](../../../.tmp/ms-dsh-bash3-1223/run/canvas-at-risk-intervention/events.jsonl#L1053) | 7 | 0 | 202 毫秒 | 1,042.25 | 套餐额度耗尽 |
-| [营养与学业研究](../../../.tmp/ms-dsh-bash3-1223/run/terminal-canvas-howtocook-gsheet-notion-email/events.jsonl#L1743) | 11 | 0 | 96 毫秒 | 1,011.45 | 套餐额度耗尽 |
+| 课程成绩与 Google Sheet〔95〕 | 13 | 12 | 95 毫秒 | 287.92 | 速率限制 |
+| 学业风险干预〔96〕 | 7 | 0 | 202 毫秒 | 1,042.25 | 套餐额度耗尽 |
+| 营养与学业研究〔97〕 | 11 | 0 | 96 毫秒 | 1,011.45 | 套餐额度耗尽 |
 
-**正式运行。** 42 个子会话中，40 个为数据分析角色，1 个为网页研究角色，只有 1 个使用了具备 Bash 权限的 `office-report-builder`。按会话和调用 ID 匹配 `tool/call` 至 `tool/result`，中位数 102 毫秒，最长 1.411 秒。一次列目录返回[退出码 2](../../../.tmp/ms-dsh-bash3-1223/run/canvas-grades-gsheet-pdf-email/events.jsonl#L112)，其余没有非零退出码标记。工具授权、调用负载和计时边界与 personalAgent 不同，不能按耗时比值推断性能优势。
+**正式运行。** 42 个子会话中，40 个为数据分析角色，1 个为网页研究角色，只有 1 个使用了具备 Bash 权限的 `office-report-builder`。按会话和调用 ID 匹配 `tool/call` 至 `tool/result`，中位数 102 毫秒，最长 1.411 秒。一次列目录返回退出码 2〔98〕，其余没有非零退出码标记。工具授权、调用负载和计时边界与 personalAgent 不同，不能按耗时比值推断性能优势。
 
-**文件权限。** 营养研究题的主会话用原生 `write` [写入 CSV](../../../.tmp/ms-dsh-bash3-1223/run/terminal-canvas-howtocook-gsheet-notion-email/events.jsonl#L738)。3 个子会话通过 MCP 读取 5 个 CSV，共收到 6 次 [`EACCES`](../../../.tmp/ms-dsh-bash3-1223/run/terminal-canvas-howtocook-gsheet-notion-email/events.jsonl#L1356)。归档中这 5 个文件的属主均为 UID 65534，权限为 `0600`。原生工具与 MCP 文件服务[使用不同身份](../../../evals/MS-Eval/gym.py#L127)。5 个文件随后均有原生 `read` 成功记录，其中 4 个由[同一子会话切换工具后读到](../../../.tmp/ms-dsh-bash3-1223/run/terminal-canvas-howtocook-gsheet-notion-email/events.jsonl#L1385)。中断终因仍为模型服务错误。
+**文件权限。** 营养研究题的主会话用原生 `write` 写入 CSV〔99〕。3 个子会话通过 MCP 读取 5 个 CSV，共收到 6 次 `EACCES`〔100〕。归档中这 5 个文件的属主均为 UID 65534，权限为 `0600`。原生工具与 MCP 文件服务[使用不同身份](../../../evals/MS-Eval/gym.py#L127)。5 个文件随后均有原生 `read` 成功记录，其中 4 个由同一子会话切换工具后读到〔101〕。中断终因仍为模型服务错误。
 
-**独立并发诊断。** 在新工作区使用同一镜像和角色配置，由[本地固定响应](../../../.tmp/ms-dsh-bash3-1223/diagnostic.py)驱动两个真实 `office-report-builder` 子会话。两个 Bash 命令内的 Python 进程按单调时钟测得约 618 毫秒重叠。各写独立文件时两份内容均保留。两边先读取同一文件的初始空状态，再依次整文件写入，两次命令都成功，最终[只留下后写的内容](../../../.tmp/ms-dsh-bash3-1223/probe/diagnostic.json)。另一次受控失败的[下一次模型请求](../../../.tmp/ms-dsh-bash3-1223/probe/wire-8.json)包含标准错误和退出码 7。该诊断只验证工具执行与反馈，未计入成绩，不能据此判定正式题发生了同名覆盖。
+**独立并发诊断。** 在新工作区使用同一镜像和角色配置，由本地固定响应〔102〕驱动两个真实 `office-report-builder` 子会话。两个 Bash 命令内的 Python 进程按单调时钟测得约 618 毫秒重叠。各写独立文件时两份内容均保留。两边先读取同一文件的初始空状态，再依次整文件写入，两次命令都成功，最终只留下后写的内容〔103〕。另一次受控失败的下一次模型请求〔104〕包含标准错误和退出码 7。该诊断只验证工具执行与反馈，未计入成绩，不能据此判定正式题发生了同名覆盖。
 
-[复验计划](../../../.tmp/ms-dsh-bash3-1223/plan.md) · [正式汇总](../../../.tmp/ms-dsh-bash3-1223/summary.json) · [Bash 明细](../../../.tmp/ms-dsh-bash3-1223/bash.csv) · [文件与中断证据](../../../.tmp/ms-dsh-bash3-1223/file-audit.json) · [并发诊断事件](../../../.tmp/ms-dsh-bash3-1223/probe/events.jsonl#L42)
+复验计划〔105〕 · 正式汇总〔106〕 · Bash 明细〔107〕 · 文件与中断证据〔108〕 · 并发诊断事件〔109〕
 
 ## personalAgent SQLite 写锁十题复验
 
-2026 年 12 月 23 日，按[事先选定的 10 题](../../../.tmp/ms-sqlite10-1223/plan.md)各跑一次。**此前 10 题共 186 行 `database is locked`，本轮 0 行。** 逐题读取含 WAL 的会话库副本，10 个库的完整性与外键检查全部通过。8 题实际启动子会话，其中 7 题有多个子会话的模型请求在时间上重叠。两道取得评分的题均未委派，不能单独证明并发写入已恢复。
+2026 年 12 月 23 日，按事先选定的 10 题〔110〕各跑一次。**此前 10 题共 186 行 `database is locked`，本轮 0 行。** 逐题读取含 WAL 的会话库副本，10 个库的完整性与外键检查全部通过。8 题实际启动子会话，其中 7 题有多个子会话的模型请求在时间上重叠。两道取得评分的题均未委派，不能单独证明并发写入已恢复。
 
 本轮 **1 题通过、1 题有效零分、8 题超时缺分**。上次 7 题超时中，6 题仍超时，财务审计题取得零分。上次 3 题零分中，测验表现题通过，成绩公平性和学业风险干预两题超时。表中“回传”统计主会话收到成功通知的激活数与已接受激活数。“沙箱忙”只计 Bash 回执中的 `sandbox_busy`。
 
 | 题目 | 上次 | 本轮 | 写锁日志行（前→后） | 回传 | 沙箱忙 | 交付与阻塞 |
 | --- | --- | --- | ---: | ---: | ---: | --- |
-| [canvas-quiz-performance-excel](../../../.tmp/ms-sqlite10-1223/original/canvas-quiz-performance-excel/canvas-quiz-performance-excel/evaluation.log) | 零分 | 通过 | 17→0 | 无委派 | 0 | 39/39 项通过，工作簿、邮件和终答均已提交，本轮未委派 |
-| [financial-audit-cross-system-reconciliation](../../../.tmp/ms-sqlite10-1223/remaining/financial-audit-cross-system-reconciliation/financial-audit-cross-system-reconciliation/evaluation.log) | 超时 | 零分 | 2→0 | 无委派 | 0 | 6/10 项通过。评分器只查根目录，未识别 audit/ 下两份报告 |
-| [canvas-grade-equity-excel-word-gcal](../../../.tmp/ms-sqlite10-1223/remaining/canvas-grade-equity-excel-word-gcal/canvas-grade-equity-excel-word-gcal/report.json) | 零分 | 超时 | 4→0 | 0/6 | 2 | 6 次已接受激活未见成功回传，2 次写入遇工作区忙。未见 Excel、Word 或创建会议的成功回执 |
-| [canvas-at-risk-intervention](../../../.tmp/ms-sqlite10-1223/remaining/canvas-at-risk-intervention/canvas-at-risk-intervention/report.json) | 零分 | 超时 | 5→0 | 0/8 | 9 | 仅留 3 份选课数据 TSV，6 次 Bash 超时，未见 `At_Risk_Report.xlsx` 或发信成功回执 |
-| [canvas-grade-summary](../../../.tmp/ms-sqlite10-1223/original/canvas-grade-summary/canvas-grade-summary/report.json) | 超时 | 超时 | 12→0 | 2/10 | 17 | 仅留 3 份课程统计 JSON 及部分分数，未见 `Canvas_Grade_Summary.xlsx` |
-| [canvas-grade-distribution-gform](../../../.tmp/ms-sqlite10-1223/original/canvas-grade-distribution-gform/canvas-grade-distribution-gform/report.json) | 超时 | 超时 | 36→0 | 0/6 | 3 | 2 次启动角色、1 次等待和 3 次发消息超时。表单与邮件有成功回执，未见 `Grade_Distribution_Report.xlsx` |
-| [canvas-grades-gsheet-pdf-email](../../../.tmp/ms-sqlite10-1223/remaining/canvas-grades-gsheet-pdf-email/canvas-grades-gsheet-pdf-email/report.json) | 超时 | 超时 | 23→0 | 4/11 | 15 | 97 次读取课程成绩成功，11 次写入遇工作区忙。建表成功，未见 `grade_report.json` 或发信成功回执 |
-| [canvas-late-submission-gcal](../../../.tmp/ms-sqlite10-1223/original/canvas-late-submission-gcal/canvas-late-submission-gcal/report.json) | 超时 | 超时 | 24→0 | 0/8 | 20 | 185 次按作业读取提交成功，仅留扫描脚本和局部 JSON，未见 `Late_Submissions.xlsx`、创建会议或发信的成功回执 |
-| [terminal-canvas-howtocook-gsheet-notion-email](../../../.tmp/ms-sqlite10-1223/remaining/terminal-canvas-howtocook-gsheet-notion-email/terminal-canvas-howtocook-gsheet-notion-email/report.json) | 超时 | 超时 | 33→0 | 3/9 | 45 | 65 次读取学生提交成功，45 次 Bash 返回沙箱忙。留有分段 CSV，未见完整工作簿或发信成功回执 |
-| [terminal-yf-canvas-excel-gcal-email](../../../.tmp/ms-sqlite10-1223/remaining/terminal-yf-canvas-excel-gcal-email/terminal-yf-canvas-excel-gcal-email/report.json) | 超时 | 超时 | 30→0 | 1/9 | 18 | 33 次读取学生提交成功，留有三只股票的数据和局部课程探查结果。未见要求的学生分类脚本、市场事件文件和讲义 |
+| canvas-quiz-performance-excel〔111〕 | 零分 | 通过 | 17→0 | 无委派 | 0 | 39/39 项通过，工作簿、邮件和终答均已提交，本轮未委派 |
+| financial-audit-cross-system-reconciliation〔112〕 | 超时 | 零分 | 2→0 | 无委派 | 0 | 6/10 项通过。评分器只查根目录，未识别 audit/ 下两份报告 |
+| canvas-grade-equity-excel-word-gcal〔113〕 | 零分 | 超时 | 4→0 | 0/6 | 2 | 6 次已接受激活未见成功回传，2 次写入遇工作区忙。未见 Excel、Word 或创建会议的成功回执 |
+| canvas-at-risk-intervention〔114〕 | 零分 | 超时 | 5→0 | 0/8 | 9 | 仅留 3 份选课数据 TSV，6 次 Bash 超时，未见 `At_Risk_Report.xlsx` 或发信成功回执 |
+| canvas-grade-summary〔115〕 | 超时 | 超时 | 12→0 | 2/10 | 17 | 仅留 3 份课程统计 JSON 及部分分数，未见 `Canvas_Grade_Summary.xlsx` |
+| canvas-grade-distribution-gform〔116〕 | 超时 | 超时 | 36→0 | 0/6 | 3 | 2 次启动角色、1 次等待和 3 次发消息超时。表单与邮件有成功回执，未见 `Grade_Distribution_Report.xlsx` |
+| canvas-grades-gsheet-pdf-email〔117〕 | 超时 | 超时 | 23→0 | 4/11 | 15 | 97 次读取课程成绩成功，11 次写入遇工作区忙。建表成功，未见 `grade_report.json` 或发信成功回执 |
+| canvas-late-submission-gcal〔118〕 | 超时 | 超时 | 24→0 | 0/8 | 20 | 185 次按作业读取提交成功，仅留扫描脚本和局部 JSON，未见 `Late_Submissions.xlsx`、创建会议或发信的成功回执 |
+| terminal-canvas-howtocook-gsheet-notion-email〔119〕 | 超时 | 超时 | 33→0 | 3/9 | 45 | 65 次读取学生提交成功，45 次 Bash 返回沙箱忙。留有分段 CSV，未见完整工作簿或发信成功回执 |
+| terminal-yf-canvas-excel-gcal-email〔120〕 | 超时 | 超时 | 30→0 | 1/9 | 18 | 33 次读取学生提交成功，留有三只股票的数据和局部课程探查结果。未见要求的学生分类脚本、市场事件文件和讲义 |
 
-**沙箱占用与反馈。** 8 道超时题的 410 次 Bash 调用中，129 次因沙箱忙未启动，工具调用耗时中位数 41.35 秒，104 次超过 30 秒。另有 21 次文件写入返回工作区忙。当时子会话[使用父会话的工作区身份](../../../src/personal_agent/plugins/sandbox/bash_sandbox/access.py)，并发操作争用同一把独占锁。后续[共享目录并行回放](../../optimization/completed/session-sandbox-policy.md#共享目录并行派发)只验证派发互斥。按调用 ID 匹配到后续请求的 114 次沙箱忙，模型收到的工具消息都显示 `[failed]`，未显示沙箱忙的原因和重试提示。另 15 次没有匹配到后续请求。可核对[一条执行回执](../../../.tmp/ms-sqlite10-1223/remaining/terminal-canvas-howtocook-gsheet-notion-email/terminal-canvas-howtocook-gsheet-notion-email/web.log#L360)、[下一请求的第 13 条消息](../../../.tmp/ms-sqlite10-1223/remaining/terminal-canvas-howtocook-gsheet-notion-email/terminal-canvas-howtocook-gsheet-notion-email/sdk/ee33fb067b574e8eacfe216ca4ad7f20.http.request.json)和 [Bash 回执文本生成逻辑](../../../src/personal_agent/application/bash_execution/models.py#L566)。
+**沙箱占用与反馈。** 8 道超时题的 410 次 Bash 调用中，129 次因沙箱忙未启动，工具调用耗时中位数 41.35 秒，104 次超过 30 秒。另有 21 次文件写入返回工作区忙。当时子会话[使用父会话的工作区身份](../../../src/personal_agent/plugins/sandbox/bash_sandbox/access.py)，并发操作争用同一把独占锁。后续[共享目录并行回放](../../optimization/completed/session-sandbox-policy.md#共享目录并行派发)只验证派发互斥。按调用 ID 匹配到后续请求的 114 次沙箱忙，模型收到的工具消息都显示 `[failed]`，未显示沙箱忙的原因和重试提示。另 15 次没有匹配到后续请求。可核对一条执行回执〔121〕、下一请求的第 13 条消息〔122〕和 [Bash 回执文本生成逻辑](../../../src/personal_agent/application/bash_execution/models.py#L566)。
 
 **委派与交付。** 主会话接受 67 次激活，从归档中观察到 10 次成功回传。5 题有 42 条[子会话正在处理另一激活](../../../src/personal_agent/orchestration/deferred_tool_access.py#L140)异常，涉及 11 个不同轮次。成绩分布题另有 6 次委派工具超时。迟交统计、营养研究和金融课程三题未见激活冲突，也在采集或整理数据期间用满 30 分钟。未观察到回传的激活无法一概判为执行失败。
 
 **时间边界。** 按模型 HTTP 请求区间取并集，8 道超时题各有约 720 至 1,208 秒未观察到模型请求在途。该时段包含工具执行、调度和等待。日志未单独记录 SQLite 写队列耗时，无法量化其占比。[写锁修复](../../adr/0118-session-transactions.md)后，这些轨迹未复现原异常，仍需分开排查沙箱争用、失败反馈和重复激活。
 
-**财务审计的评分差异。** 原题未限定报告必须放在根目录。上游评分器只在根目录查找 [Excel](../../../.tmp/ms-sqlite10-1223/remaining/financial-audit-cross-system-reconciliation/financial-audit-cross-system-reconciliation/fixture/evaluation/main.py#L64) 和 [Word](../../../.tmp/ms-sqlite10-1223/remaining/financial-audit-cross-system-reconciliation/financial-audit-cross-system-reconciliation/fixture/evaluation/main.py#L138)，选中初始表格 `q1_manual_tracking.xlsx`，漏掉 `audit/` 下的两份报告。原评分中文件检查 4/8，邮件和会议 2/2。[离线复核](../../../.tmp/ms-sqlite10-1223/finance-offline.json)在同一镜像中只将两份原文件的副本放到根目录，触发额外的 Word 内容检查，文件检查 11/11 通过。没有重评外部操作，正式成绩保留 0 分。
+**财务审计的评分差异。** 原题未限定报告必须放在根目录。上游评分器只在根目录查找 Excel〔123〕 和 Word〔124〕，选中初始表格 `q1_manual_tracking.xlsx`，漏掉 `audit/` 下的两份报告。原评分中文件检查 4/8，邮件和会议 2/2。离线复核〔125〕在同一镜像中只将两份原文件的副本放到根目录，触发额外的 Word 内容检查，文件检查 11/11 通过。没有重评外部操作，正式成绩保留 0 分。
 
-**运行记录。** 使用 `1b38372e` 加[当时的工作树差异](../../../.tmp/ms-sqlite10-1223/code.zip)（补丁摘要 `9013e89a`），上游版本 `4c1bbd3d`。运行 `evals.MS-Eval.run --agent personal --no-budget --jobs 4`，逐题指定分组和题号。英文原题、MiniMax-M3.1-Flash、动态角色、工具并发 1、最多 8 个同时活动的子会话、单题 1,800 秒。按 `evals.MS-Eval.summary` 汇总，820 次 HTTP 请求共记录 77,650,525 个已知 Token，另有 8 条用量缺失。此次只复验这 10 题，未做单变量消融。
+**运行记录。** 使用 `1b38372e` 加当时的工作树差异〔126〕（补丁摘要 `9013e89a`），上游版本 `4c1bbd3d`。运行 `evals.MS-Eval.run --agent personal --no-budget --jobs 4`，逐题指定分组和题号。英文原题、MiniMax-M3.1-Flash、动态角色、工具并发 1、最多 8 个同时活动的子会话、单题 1,800 秒。按 `evals.MS-Eval.summary` 汇总，820 次 HTTP 请求共记录 77,650,525 个已知 Token，另有 8 条用量缺失。此次只复验这 10 题，未做单变量消融。
 
-[逐题前后对照](../../../.tmp/ms-sqlite10-1223/comparison.csv) · [原组 4 题](../../../.tmp/ms-sqlite10-1223/original-summary.json) · [剩余组 6 题](../../../.tmp/ms-sqlite10-1223/remaining-summary.json) · [会话与工具审计](../../../.tmp/ms-sqlite10-1223/audit/) · [Bash 耗时](../../../.tmp/ms-sqlite10-1223/bash-latency.csv) · [请求时间统计](../../../.tmp/ms-sqlite10-1223/runtime.csv)
+逐题前后对照〔127〕 · 原组 4 题〔128〕 · 剩余组 6 题〔129〕 · 会话与工具审计〔130〕 · Bash 耗时〔131〕 · 请求时间统计〔132〕
 
 ## personalAgent 17 道读取超时题复验
 
-[17 题首轮复验](../../../.tmp/ms-pa-read17-1222/README.md)取得 5 题通过、4 题有效零分、8 题会话等待超时。4 题因模型额度耗尽换密钥重跑，共执行 21 次。随后电商市场题又单独运行两次，均得 0 分。下表采用最后一次结果，**17 题合计 5 题通过、5 题有效零分、7 题超时**。DSH 沿用历史成绩。题号链接指向 personalAgent 的评分日志或超时报告。
+17 题首轮复验〔133〕取得 5 题通过、4 题有效零分、8 题会话等待超时。4 题因模型额度耗尽换密钥重跑，共执行 21 次。随后电商市场题又单独运行两次，均得 0 分。下表采用最后一次结果，**17 题合计 5 题通过、5 题有效零分、7 题超时**。DSH 沿用历史成绩。题号链接指向 personalAgent 的评分日志或超时报告。
 
 | 题目 | DSH | personalAgent | 终答 | 采集秒数 | HTTP 请求 | 已知 Token | 子会话 |
 | --- | --- | --- | --- | ---: | ---: | ---: | ---: |
-| [arxiv-survey-presentation](../../../.tmp/ms-pa-read17-1222/original/arxiv-survey-presentation/arxiv-survey-presentation/evaluation.log) | 通过 | 通过 | 是 | 611.50 | 54 | 1,173,595 | 2 |
-| [sf-hr-compensation-pdf-notion](../../../.tmp/ms-pa-read17-1222/original/sf-hr-compensation-pdf-notion/sf-hr-compensation-pdf-notion/evaluation.log) | 有效零分 | 通过 | 是 | 292.44 | 24 | 736,959 | 0 |
-| [canvas-grade-summary](../../../.tmp/ms-pa-read17-1222/original/canvas-grade-summary-retry1/canvas-grade-summary/report.json) | 有效零分 | 超时 | 否 | — | 119 | 6,125,146 | 未核验 |
-| [canvas-grade-distribution-gform](../../../.tmp/ms-pa-read17-1222/original/canvas-grade-distribution-gform/canvas-grade-distribution-gform/report.json) | 有效零分 | 超时 | 否 | — | 83 | 7,884,646 | 8 |
-| [canvas-quiz-performance-excel](../../../.tmp/ms-pa-read17-1222/original/canvas-quiz-performance-excel/canvas-quiz-performance-excel/evaluation.log) | 有效零分 | 有效零分 | 否 | 628.70 | 46 | 2,624,440 | 8 |
-| [canvas-late-submission-gcal](../../../.tmp/ms-pa-read17-1222/original/canvas-late-submission-gcal/canvas-late-submission-gcal/report.json) | 有效零分 | 超时 | 否 | — | 88 | 6,404,783 | 11 |
-| [wc-inventory-gold-repricing](../../../.tmp/ms-pa-read17-1222/fresh/wc-inventory-gold-repricing/wc-inventory-gold-repricing/evaluation.log) | 通过 | 通过 | 是 | 736.09 | 69 | 3,466,169 | 4 |
-| [arxiv-reading-plan-excel-gcal-email](../../../.tmp/ms-pa-read17-1222/fresh/arxiv-reading-plan-excel-gcal-email/arxiv-reading-plan-excel-gcal-email/evaluation.log) | 有效零分 | 通过 | 否 | 117.42 | 16 | 438,383 | 0 |
-| [ecommerce-market-benchmark](../../../.tmp/ms-pa-market-1222-2152/run/ecommerce-market-benchmark/evaluation.log) | 有效零分 | 有效零分 | 是 | 140.75 | 15 | 1,199,443 | 0 |
-| [terminal-yf-canvas-excel-gcal-email](../../../.tmp/ms-pa-read17-1222/remaining/terminal-yf-canvas-excel-gcal-email-retry1/terminal-yf-canvas-excel-gcal-email/report.json) | 通过 | 超时 | 否 | — | 58 | 5,411,219 | 5 |
-| [yf-stock-volatility-terminal](../../../.tmp/ms-pa-read17-1222/remaining/yf-stock-volatility-terminal/yf-stock-volatility-terminal/evaluation.log) | 通过 | 有效零分 | 是 | 322.81 | 24 | 2,741,295 | 0 |
-| [terminal-canvas-howtocook-gsheet-notion-email](../../../.tmp/ms-pa-read17-1222/remaining/terminal-canvas-howtocook-gsheet-notion-email-retry1/terminal-canvas-howtocook-gsheet-notion-email/report.json) | 缺分 | 超时 | 否 | — | 87 | 6,912,340 | 12 |
-| [canvas-grades-gsheet-pdf-email](../../../.tmp/ms-pa-read17-1222/remaining/canvas-grades-gsheet-pdf-email/canvas-grades-gsheet-pdf-email/report.json) | 缺分 | 超时 | 否 | — | 108 | 5,812,238 | 18 |
-| [terminal-canvas-gform-gcal-excel-email](../../../.tmp/ms-pa-read17-1222/remaining/terminal-canvas-gform-gcal-excel-email/terminal-canvas-gform-gcal-excel-email/evaluation.log) | 缺分 | 有效零分 | 否 | 708.58 | 37 | 8,196,160 | 5 |
-| [yf-portfolio-stress-test-excel-word-gcal](../../../.tmp/ms-pa-read17-1222/remaining/yf-portfolio-stress-test-excel-word-gcal/yf-portfolio-stress-test-excel-word-gcal/evaluation.log) | 通过 | 通过 | 是 | 368.44 | 25 | 4,360,553 | 0 |
-| [financial-audit-cross-system-reconciliation](../../../.tmp/ms-pa-read17-1222/remaining/financial-audit-cross-system-reconciliation/financial-audit-cross-system-reconciliation/report.json) | 有效零分 | 超时 | 否 | — | 63 | 7,563,498 | 2 |
-| [canvas-at-risk-intervention](../../../.tmp/ms-pa-read17-1222/remaining/canvas-at-risk-intervention/canvas-at-risk-intervention/evaluation.log) | 缺分 | 有效零分 | 否 | 1363.59 | 94 | 8,433,740 | 9 |
+| arxiv-survey-presentation〔134〕 | 通过 | 通过 | 是 | 611.50 | 54 | 1,173,595 | 2 |
+| sf-hr-compensation-pdf-notion〔135〕 | 有效零分 | 通过 | 是 | 292.44 | 24 | 736,959 | 0 |
+| canvas-grade-summary〔136〕 | 有效零分 | 超时 | 否 | — | 119 | 6,125,146 | 未核验 |
+| canvas-grade-distribution-gform〔137〕 | 有效零分 | 超时 | 否 | — | 83 | 7,884,646 | 8 |
+| canvas-quiz-performance-excel〔138〕 | 有效零分 | 有效零分 | 否 | 628.70 | 46 | 2,624,440 | 8 |
+| canvas-late-submission-gcal〔139〕 | 有效零分 | 超时 | 否 | — | 88 | 6,404,783 | 11 |
+| wc-inventory-gold-repricing〔140〕 | 通过 | 通过 | 是 | 736.09 | 69 | 3,466,169 | 4 |
+| arxiv-reading-plan-excel-gcal-email〔141〕 | 有效零分 | 通过 | 否 | 117.42 | 16 | 438,383 | 0 |
+| ecommerce-market-benchmark〔142〕 | 有效零分 | 有效零分 | 是 | 140.75 | 15 | 1,199,443 | 0 |
+| terminal-yf-canvas-excel-gcal-email〔143〕 | 通过 | 超时 | 否 | — | 58 | 5,411,219 | 5 |
+| yf-stock-volatility-terminal〔144〕 | 通过 | 有效零分 | 是 | 322.81 | 24 | 2,741,295 | 0 |
+| terminal-canvas-howtocook-gsheet-notion-email〔145〕 | 缺分 | 超时 | 否 | — | 87 | 6,912,340 | 12 |
+| canvas-grades-gsheet-pdf-email〔146〕 | 缺分 | 超时 | 否 | — | 108 | 5,812,238 | 18 |
+| terminal-canvas-gform-gcal-excel-email〔147〕 | 缺分 | 有效零分 | 否 | 708.58 | 37 | 8,196,160 | 5 |
+| yf-portfolio-stress-test-excel-word-gcal〔148〕 | 通过 | 通过 | 是 | 368.44 | 25 | 4,360,553 | 0 |
+| financial-audit-cross-system-reconciliation〔149〕 | 有效零分 | 超时 | 否 | — | 63 | 7,563,498 | 2 |
+| canvas-at-risk-intervention〔150〕 | 缺分 | 有效零分 | 否 | 1363.59 | 94 | 8,433,740 | 9 |
 
-**电商市场题的评分差异。** `ecommerce-market-benchmark` 的[前一次单题复验](../../../.tmp/ms-pa-market-1222-2057/summary.json)采集耗时 1,514.89 秒，发出 56 次请求，创建 1 个子会话。[最新一次](../../../.tmp/ms-pa-market-1222-2152/summary.json)由主会话独立生成 [Excel 工作簿](../../../.tmp/ms-pa-market-1222-2152/Market_Benchmark_Report.xlsx)，提交至终答约 116.37 秒，采集耗时 140.75 秒。两次成绩均保留在原归档，总表只计最新一次。
+**电商市场题的评分差异。** `ecommerce-market-benchmark` 的前一次单题复验〔151〕采集耗时 1,514.89 秒，发出 56 次请求，创建 1 个子会话。最新一次〔152〕由主会话独立生成 Excel 工作簿〔153〕，提交至终答约 116.37 秒，采集耗时 140.75 秒。两次成绩均保留在原归档，总表只计最新一次。
 
-[题面](../../../.tmp/ms-pa-market-1222-2152/run/ecommerce-market-benchmark/question.txt#L5)要求按上海时区归月。[独立复算](../../../.tmp/ms-pa-market-1222-2152/timezone-audit.json)核对了 150 笔订单，其中 72 笔已完成。工作簿的 12 个月订单数和营收均符合题面。订单 `#50` 的 150.92 美元按上海时间归入 12 月，[评分器](../../../.tmp/ms-pa-market-1222-2152/run/ecommerce-market-benchmark/fixture/evaluation/main.py#L44)的期望值则与按 UTC 归入 11 月一致。行情和汇总检查通过，月营收检查未通过，按上游规则计有效零分。
+题面〔154〕要求按上海时区归月。独立复算〔155〕核对了 150 笔订单，其中 72 笔已完成。工作簿的 12 个月订单数和营收均符合题面。订单 `#50` 的 150.92 美元按上海时间归入 12 月，评分器〔156〕的期望值则与按 UTC 归入 11 月一致。行情和汇总检查通过，月营收检查未通过，按上游规则计有效零分。
 
-**委派与用量核验。** 新增有效评分题共创建 28 个动态子会话，原审计确认 1 个的角色与工具装配一致。其余 27 个未通过该项核验，不能仅据此判定发生越权调用。超时题 `canvas-grade-summary` 的[会话数据库完整性检查失败](../../../.tmp/ms-pa-read17-1222/original-summary.log)，仅按运行报告和请求记录计入超时及已知用量，子会话数留空。17 题最新记录合计 79,484,607 个已知 Token，另有 34 条响应缺少用量。
+**委派与用量核验。** 新增有效评分题共创建 28 个动态子会话，原审计确认 1 个的角色与工具装配一致。其余 27 个未通过该项核验，不能仅据此判定发生越权调用。超时题 `canvas-grade-summary` 的会话数据库完整性检查失败〔157〕，仅按运行报告和请求记录计入超时及已知用量，子会话数留空。17 题最新记录合计 79,484,607 个已知 Token，另有 34 条响应缺少用量。
 
-[复验计划](../../../.tmp/ms-pa-read17-1222/plan.md) · [原组 5 题核验](../../../.tmp/ms-pa-read17-1222/original-verified-summary.json) · [新组 3 题核验](../../../.tmp/ms-pa-read17-1222/fresh-summary.json) · [剩余组 8 题核验](../../../.tmp/ms-pa-read17-1222/remaining-summary.json) · [电商题最新复验计划](../../../.tmp/ms-pa-market-1222-2152/plan.md)
+复验计划〔158〕 · 原组 5 题核验〔159〕 · 新组 3 题核验〔160〕 · 剩余组 8 题核验〔161〕 · 电商题最新复验计划〔162〕
 
 ## personalAgent 两道超时题复测
 
-[上次四题复跑](../../../.tmp/ms-pa-role-four-1221/results.csv)中仍超时的两题本次均返回终答且通过评分。两题的 DSH 历史记录仍缺分，因此共同评分题数保持 128。按[运行计划](../../../.tmp/ms-pa-native-two-1222/plan.md)，只重跑 personalAgent，沿用 MiniMax-M3.1-Flash、30 分钟观察窗和无预算插件配置。两题各运行一次，未做单项消融。
+上次四题复跑〔163〕中仍超时的两题本次均返回终答且通过评分。两题的 DSH 历史记录仍缺分，因此共同评分题数保持 128。按运行计划〔164〕，只重跑 personalAgent，沿用 MiniMax-M3.1-Flash、30 分钟观察窗和无预算插件配置。两题各运行一次，未做单项消融。
 
 | 题目与上游评分 | 检查通过 | 提交至终答 | 采集耗时 | 模型请求 | 已知 Token | 子会话 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| [canvas-quiz-performance-gcal-gform](../../../.tmp/ms-pa-native-two-1222/fresh/canvas-quiz-performance-gcal-gform/evaluation.log) | 59/59 | 172.82 秒 | 206.16 秒 | 25 | 2,145,731 | 0 |
-| [pw-wc-review-analysis-excel-notion](../../../.tmp/ms-pa-native-two-1222/remaining/pw-wc-review-analysis-excel-notion/evaluation.log) | 55/55 | 482.44 秒 | 514.03 秒 | 41 | 3,497,893 | 1 |
+| canvas-quiz-performance-gcal-gform〔165〕 | 59/59 | 172.82 秒 | 206.16 秒 | 25 | 2,145,731 | 0 |
+| pw-wc-review-analysis-excel-notion〔166〕 | 55/55 | 482.44 秒 | 514.03 秒 | 41 | 3,497,893 | 1 |
 
-Canvas 题由主会话通过 Bash 读取 CSV 并计算统计值。环境缺少 `openpyxl`，Bash 直接覆盖 Excel 工具生成的文件时也遇到权限拒绝。主会话最终用 Python 标准库重新生成工作簿，表单、日历和邮件均通过检查。商品评论题[首次导航回执](../../../.tmp/ms-pa-native-two-1222/remaining/pw-wc-review-analysis-excel-notion/sdk/fc0346bf97694b4d89609acc3bdab193.http.request.json)覆盖 8 件商品，全程导航 1 次。子会话查询 WooCommerce 并成功回传，主会话用 Bash 写入并执行 `review_analyzer.py`。
+Canvas 题由主会话通过 Bash 读取 CSV 并计算统计值。环境缺少 `openpyxl`，Bash 直接覆盖 Excel 工具生成的文件时也遇到权限拒绝。主会话最终用 Python 标准库重新生成工作簿，表单、日历和邮件均通过检查。商品评论题首次导航回执〔167〕覆盖 8 件商品，全程导航 1 次。子会话查询 WooCommerce 并成功回传，主会话用 Bash 写入并执行 `review_analyzer.py`。
 
-提交至终答按提交记录和会话空闲回执的落盘时间估算。采集耗时沿用总表口径，含宿主启停。模型请求和用量包含子会话。[新组复测](../../../.tmp/ms-pa-native-two-1222/fresh-summary.json) · [剩余组复测](../../../.tmp/ms-pa-native-two-1222/remaining-summary.json) · [逐题调用及委派](../../../.tmp/ms-pa-native-two-1222/outcome.json)
+提交至终答按提交记录和会话空闲回执的落盘时间估算。采集耗时沿用总表口径，含宿主启停。模型请求和用量包含子会话。新组复测〔168〕 · 剩余组复测〔169〕 · 逐题调用及委派〔170〕
 
-## DSH 未运行的 116 题
+## DSH 补测的 116 题
 
 MS-23 共 80 题通过，23 题有效零分，13 题等待超时。按全部 116 题计算，通过率为 68.97%。按取得有效评分的 103 题计算，通过率为 77.67%。
 
-MS-23 依据[历史清单与本轮选题](../../../.tmp/ms-dsh-116/selection.json)排除已运行的 50 个题号，保留新组 50 题和剩余组 66 题。只运行 DSH，未重跑 personalAgent。使用与 MS-22 相同的工具环境代码，按题组选择镜像，工作区、模拟服务与上游评分均逐题隔离。
+MS-23 依据历史清单与本轮选题〔171〕排除已运行的 50 个题号，保留新组 50 题和剩余组 66 题。只运行 DSH，未重跑 personalAgent。使用与 MS-22 相同的工具环境代码，按题组选择镜像，工作区、模拟服务与上游评分均逐题隔离。
 
-[运行计划](../../../.tmp/ms-dsh-116/plan.md)沿用 MiniMax-M3.1-Flash、DSH 运行镜像 `0.2.3-alpha.4` 和七种预设。独立评测快照将 DSH 的 SDK 等待时间设为 1,800 秒，未改主工作区的 90 分钟默认值。最多同时运行 3 题，每个会话的工具并发上限为 1。保留原生子会话并发和单次输出设置，不加载整树预算插件。
+运行计划〔172〕沿用 MiniMax-M3.1-Flash、DSH 运行镜像 `0.2.3-alpha.4` 和七种预设。独立评测快照将 DSH 的 SDK 等待时间设为 1,800 秒，未改主工作区的 90 分钟默认值。最多同时运行 3 题，每个会话的工具并发上限为 1。保留原生子会话并发和单次输出设置，不加载整树预算插件。
 
-- **13 题缺分。** 新组 4 题、剩余组 9 题的 `session/wait` 达到 30 分钟上限，均未取得有效评分。题号见[超时清单](../../../.tmp/ms-dsh-116/audit.json)。
-- **79 题通过且有终答。** 103 道有效评分题中 102 题提交终答。另 1 题 [howtocook-scholarly-health-study](../../../.tmp/ms-dsh-116/fresh1/howtocook-scholarly-health-study/report.json) 以 `max-tokens` 结束，交付物通过评分，主会话没有终答。
+- **13 题缺分。** 新组 4 题、剩余组 9 题的 `session/wait` 达到 30 分钟上限，均未取得有效评分。题号见超时清单〔173〕。
+- **79 题通过且有终答。** 103 道有效评分题中 102 题提交终答。另 1 题 howtocook-scholarly-health-study〔174〕 以 `max-tokens` 结束，交付物通过评分，主会话没有终答。
 - **22 题因模型服务中断而补跑。** 共 138 次尝试。仅补跑受额度、限流或服务过载影响的题，每题补跑一次，保留所有有效零分和等待超时。最终没有因服务中断而缺分的题。
 
 从北京时间 2026 年 12 月 20 日 22:49 至 21 日 15:51，含等待额度恢复共约 17 小时 2 分钟。按每题最后一次记录汇总，共 12,849 个模型步骤、1,266,260,887 个已知 Token。计入全部尝试共 14,566 个模型步骤，已知输入 1,573,469,367、输出 20,217,497 Token，合计 1,593,686,864 Token，其中缓存读取 1,490,314,258 Token。另有 30 条记录缺少用量，实际费用未知。
 
-[逐题结果](../../../.tmp/ms-dsh-116/cases.csv) · [新组汇总](../../../.tmp/ms-dsh-116/fresh-summary.json) · [剩余组汇总](../../../.tmp/ms-dsh-116/remaining-summary.json) · [隔离检查](../../../.tmp/ms-dsh-116/isolation.json) · [归档校验](../../../.tmp/ms-dsh-116/final.sha256)
+逐题结果〔175〕 · 新组汇总〔176〕 · 剩余组汇总〔177〕 · 隔离检查〔178〕 · 归档校验〔179〕
 
 ## personalAgent 剩余 66 题
 
@@ -287,13 +333,13 @@ MS-23 依据[历史清单与本轮选题](../../../.tmp/ms-dsh-116/selection.jso
 
 66 题各取最后一次记录，共 5,381 个 HTTP 请求，已知用量 568,563,776 Token。计入中断及补跑共 74 次尝试、6,148 个 HTTP 请求，已知输入 692,218,967、输出 8,073,566 Token，合计 700,292,533 Token，其中缓存读取 653,346,400 Token。另有 44 条记录缺少用量，实际费用未知。
 
-首批服务连接中断后，7 道技术失败题重新运行，其中 1 道又因服务内部错误补跑一次。第二批第 18 题达到观察上限后，Windows 无法读取其工作区的 Linux 符号链接，批次归档中断。[恢复记录](../../../.tmp/ms-remaining-66/recovered/provenance.json)保留 8 份原始逐题报告的摘要，原件仍在 `run2`。第 18 题的 20 个链接按原样打包。从第 26 题起使用独立 Docker 卷和 `workspace.tar` 保存终端工作区，产品源码和评分器保持不变。
+首批服务连接中断后，7 道技术失败题重新运行，其中 1 道又因服务内部错误补跑一次。第二批第 18 题达到观察上限后，Windows 无法读取其工作区的 Linux 符号链接，批次归档中断。恢复记录〔180〕保留 8 份原始逐题报告的摘要，原件仍在 `run2`。第 18 题的 20 个链接按原样打包。从第 26 题起使用独立 Docker 卷和 `workspace.tar` 保存终端工作区，产品源码和评分器保持不变。
 
-[题目清单](../../../.tmp/ms-remaining-66/selection.json) · [逐题结果](../../../.tmp/ms-remaining-66/cases.csv) · [正式汇总](../../../.tmp/ms-remaining-66/summary.json) · [覆盖与配置核对](../../../.tmp/ms-remaining-66/audit.json) · [归档校验](../../../.tmp/ms-remaining-66/final.sha256)
+题目清单〔181〕 · 逐题结果〔182〕 · 正式汇总〔183〕 · 覆盖与配置核对〔184〕 · 归档校验〔185〕
 
 ## personalAgent 新题验证
 
-[MS-21 抽样与验收](../../../evals/MS-Eval/README.md#ms-21-未验证的-50-题)固定了 [50 道新题](../../../.tmp/ms-fresh-50/selection.json)。在 oracle166 中排除历史 50 题和需要终端的 64 道未测题，对其余 52 题按题号的 SHA-256 升序取前 50 题。未根据结果换题。本次只运行 personalAgent，覆盖 23 类服务，不含终端任务。
+[MS-21 抽样与验收](../../../evals/MS-Eval/README.md#ms-21-未验证的-50-题)固定了 50 道新题〔186〕。在 oracle166 中排除历史 50 题和需要终端的 64 道未测题，对其余 52 题按题号的 SHA-256 升序取前 50 题。未根据结果换题。本次只运行 personalAgent，覆盖 23 类服务，不含终端任务。
 
 沿用 MS-20 产品快照、英文 Web 入口、MiniMax-M3.1-Flash、默认子会话并发上限 8、工具并发 1，无预算插件。Web 观察窗和子任务截止均为 1,800 秒，实际同时最多 4 题。38 题发出了模型请求，首请求均使用 adaptive 和 medium，未显式指定输出上限。总历时约 3 小时 38 分钟，含首题环境故障和清理。
 
@@ -305,48 +351,48 @@ MS-23 依据[历史清单与本轮选题](../../../.tmp/ms-dsh-116/selection.jso
 
 ### 新题缺分的两个阶段
 
-- **12 题在请求前中断。** 5 题首先在 [12306 的日期描述](../../../.tmp/ms-fresh-50/run2/12306-howtocook-team-trip-catering-excel-gcal/web.log)报错，7 题首先在 [HowToCook 的菜谱描述](../../../.tmp/ms-fresh-50/run5/howtocook-scholarly-health-study/web.log)报错。Web 已登记工具，构造模型请求时 `project_tool_action` 对上游中文描述调用 `localize_metadata`，抛出 `Missing en schema metadata translation`。直到观察窗结束仍未发出模型请求。这 12 题占缺分的 60%。
+- **12 题在请求前中断。** 5 题首先在 12306 的日期描述〔187〕报错，7 题首先在 HowToCook 的菜谱描述〔188〕报错。Web 已登记工具，构造模型请求时 `project_tool_action` 对上游中文描述调用 `localize_metadata`，抛出 `Missing en schema metadata translation`。直到观察窗结束仍未发出模型请求。这 12 题占缺分的 60%。
 - **8 题已发出请求。** 每题 30 至 139 次，共 799 次。第 9、18、31、35、48 题最终记录为读取超时，第 6、14、50 题记录为 Web 进程未正常关闭。提交至退出约 1,806 至 1,953 秒，包含清理。3 道网页题均收到本地页面回执。上述退出状态不能单独解释耗时原因。
 
 ### 外部工具翻译错误修复后复测
 
 [移除外部工具翻译限制](../../adr/0120-tool-declarations.md#td-4-外部工具原文)后，原先阻塞的 12 题全部提交终答并取得有效评分，**11 题通过（91.67%），1 题零分**。首轮第 2、7 题均通过。本次补跑其余 10 题，9 题通过，耗时约 9 分 30 秒。两次运行除题目清单外，代码、模型、镜像与配置一致。保留每题 30 分钟的观察窗，四路并行，无预算插件。原 MS-21 成绩保持不变。
 
-[逐题审计](../../../.tmp/ms-mcp-rerun-1220/audit.json)确认 12 题的首请求都收到 HTTP 200，工具集与各自授权清单一致。13 项不同的中文工具说明和输入参数均保留原文，未复现翻译异常。两次合计 453 次模型请求，已知输入 29,628,126、输出 247,562 Token，1 条候选响应缺少用量。其中本次补跑 289 次模型请求，已知用量 19,197,258 Token。
+逐题审计〔189〕确认 12 题的首请求都收到 HTTP 200，工具集与各自授权清单一致。13 项不同的中文工具说明和输入参数均保留原文，未复现翻译异常。两次合计 453 次模型请求，已知输入 29,628,126、输出 247,562 Token，1 条候选响应缺少用量。其中本次补跑 289 次模型请求，已知用量 19,197,258 Token。
 
-唯一零分为第 36 题 `12306-yf-investor-roadshow-excel-ppt-email`。[官方评分](../../../.tmp/ms-mcp-rerun-1220/run1/12306-yf-investor-roadshow-excel-ppt-email/evaluation.log)通过 42/44 项检查。[评分器](../../../.tmp/ms-mcp-rerun-1220/run1/12306-yf-investor-roadshow-excel-ppt-email/fixture/evaluation/main.py#L576)按指标名与年份匹配。提交表在 `Financial_Highlights` 使用 `Total Revenue`，参考表使用 `Revenue`，导致 2024、2025 年的两行未能匹配。
+唯一零分为第 36 题 `12306-yf-investor-roadshow-excel-ppt-email`。官方评分〔190〕通过 42/44 项检查。评分器〔191〕按指标名与年份匹配。提交表在 `Financial_Highlights` 使用 `Total Revenue`，参考表使用 `Revenue`，导致 2024、2025 年的两行未能匹配。
 
-[补跑计划](../../../.tmp/ms-mcp-rerun-1220/run1/plan.json) · [12 题汇总](../../../.tmp/ms-mcp-rerun-1220/summary.json) · [逐题结果](../../../.tmp/ms-mcp-rerun-1220/cases.csv) · [封存清单](../../../.tmp/ms-mcp-rerun-1220/final.sha256)
+补跑计划〔192〕 · 12 题汇总〔193〕 · 逐题结果〔194〕 · 封存清单〔195〕
 
 ### 新题有效零分的评分依据
 
-题号顺序见[逐题清单](../../../.tmp/ms-fresh-50/cases.csv)。下表列出每题至少一项未通过的上游检查，完整判断见各行评分日志。
+题号顺序见逐题清单〔196〕。下表列出每题至少一项未通过的上游检查，完整判断见各行评分日志。
 
 | 序号 | 任务及评分日志 | 未通过的检查 |
 | ---: | --- | --- |
-| 3 | [视频技术报告](../../../.tmp/ms-fresh-50/run2/yt-fireship-tech-report-excel-notion/evaluation.log) | `Topic_Summary` 应为 5 行，实际 6 行。 |
-| 12 | [歌曲分析](../../../.tmp/ms-fresh-50/run6/yt-transcript-notion-song-report-gcal-email/evaluation.log) | 没有找到包含全部指定内容的 Notion 分析页。 |
-| 20 | [库存预警](../../../.tmp/ms-fresh-50/run6/wc-inventory-alert-gcal/evaluation.log) | 评分器未能从首列解析 5 个商品 ID，无法匹配 SKU、类别与顺序。 |
-| 22 | [财务健康报告](../../../.tmp/ms-fresh-50/run6/yf-financial-health-excel-notion/evaluation.log) | 未找到标题为 `financial health dashboard` 的 Notion 页面。 |
-| 30 | [视频调查与排名](../../../.tmp/ms-fresh-50/run6/yt-fireship-gform-survey-excel-gcal/evaluation.log) | `Top_Videos` 缺少指定视频，部分名次不符。 |
-| 38 | [热门视频汇总](../../../.tmp/ms-fresh-50/run6/yt-top-videos-excel-gcal/evaluation.log) | 平均时长为 6.6 分钟，判据要求 6.5 分钟。 |
-| 46 | [歌曲与艺人汇总](../../../.tmp/ms-fresh-50/run6/yt-transcript-afrobeat-song-list-excel-email/evaluation.log) | `Artist_Summary` 至少需要 12 行，实际 11 行。 |
+| 3 | 视频技术报告〔197〕 | `Topic_Summary` 应为 5 行，实际 6 行。 |
+| 12 | 歌曲分析〔198〕 | 没有找到包含全部指定内容的 Notion 分析页。 |
+| 20 | 库存预警〔199〕 | 评分器未能从首列解析 5 个商品 ID，无法匹配 SKU、类别与顺序。 |
+| 22 | 财务健康报告〔200〕 | 未找到标题为 `financial health dashboard` 的 Notion 页面。 |
+| 30 | 视频调查与排名〔201〕 | `Top_Videos` 缺少指定视频，部分名次不符。 |
+| 38 | 热门视频汇总〔202〕 | 平均时长为 6.6 分钟，判据要求 6.5 分钟。 |
+| 46 | 歌曲与艺人汇总〔203〕 | `Artist_Summary` 至少需要 12 行，实际 11 行。 |
 
 ### 新题归档与消耗
 
-[首题首次尝试](../../../.tmp/ms-fresh-50/run1/report.json)中，WooCommerce 工具清单正常，但官方 REST 服务未启动，查询失败。停止该次 Web 进程后报告记录了 HTTP 502。按上游入口补齐服务和商品只读探测后，在新环境[重跑首题](../../../.tmp/ms-fresh-50/run3/report.json)并通过。其余 49 题各执行一次。评分使用每题最后一次记录，保留全部尝试的用量。
+首题首次尝试〔204〕中，WooCommerce 工具清单正常，但官方 REST 服务未启动，查询失败。停止该次 Web 进程后报告记录了 HTTP 502。按上游入口补齐服务和商品只读探测后，在新环境重跑首题〔205〕并通过。其余 49 题各执行一次。评分使用每题最后一次记录，保留全部尝试的用量。
 
 50 道题最后一次记录共 1,817 次模型请求，已知输入与输出合计 168,083,851 Token，含已发请求但缺分的 107,959,798 Token。计入首次故障共 51 次尝试、1,890 次模型请求，均收到 HTTP 200，已知用量 169,454,447 Token。5 条候选响应缺少用量，实际费用未知。
 
-[运行计划](../../../.tmp/ms-fresh-50/run6/plan.json) · [初始补丁](../../../.tmp/ms-fresh-50/tree.patch) · [补齐服务后的补丁](../../../.tmp/ms-fresh-50/wc.patch) · [未跟踪文件快照](../../../.tmp/ms-fresh-50/snapshot/) · [正式汇总](../../../.tmp/ms-fresh-50/summary.json) · [逐题结果](../../../.tmp/ms-fresh-50/cases.csv) · [封存清单](../../../.tmp/ms-fresh-50/final.sha256)
+运行计划〔206〕 · 初始补丁〔207〕 · 补齐服务后的补丁〔208〕 · 未跟踪文件快照〔209〕 · 正式汇总〔210〕 · 逐题结果〔196〕 · 封存清单〔211〕
 
 ## personalAgent 30 分钟全量复测
 
 原组的 MS-10、MS-12 合计通过 36 题，7 题有效零分，7 题缺分。MS-20 有 2 题从零分转为通过，3 题从通过转为零分，另有 2 道原通过题未取得有效评分。此前缺分的 7 题在 MS-20 仍缺分。两轮运行的代码、模型调用配置和并发上限有差异，不能把分数变化归因于工具声明调整。
 
-[MS-20 配置与判据](../../../evals/MS-Eval/README.md#personalagent-30-分钟全量复测)沿用原 50 题与上游评分器。首轮预检遇到工作区正在修改的会话模块导入冲突，未提交题目。随后从 `9598e71f`、[工作树补丁](../../../.tmp/ms-pa-1219-30m/tree.patch)和[未跟踪文件快照](../../../.tmp/ms-pa-1219-30m/snapshot/)还原隔离版本。[预检](../../../.tmp/ms-pa-1219-30m/check/report.json)通过后，50 题各运行一次，实际并发峰值 4，总历时约 2 小时 4 分钟。未使用历史分数补齐缺项。
+[MS-20 配置与判据](../../../evals/MS-Eval/README.md#personalagent-30-分钟全量复测)沿用原 50 题与上游评分器。首轮预检遇到工作区正在修改的会话模块导入冲突，未提交题目。随后从 `9598e71f`、工作树补丁〔212〕和未跟踪文件快照〔213〕还原隔离版本。预检〔214〕通过后，50 题各运行一次，实际并发峰值 4，总历时约 2 小时 4 分钟。未使用历史分数补齐缺项。
 
-[运行计划](../../../.tmp/ms-pa-1219-30m/run1/plan.json)记录英文 Web 评测使用的模型与原题身份。Web 等待和子任务截止均为 1,800 秒，工具并发 1，子会话并发上限 8，无预算插件。核对 50 题首请求，均使用 MiniMax-M3.1-Flash、adaptive 和 medium，未显式设置单次输出上限。共声明 5,180 个 MCP 工具（逐题计数），系统消息与动态角色描述没有重复工具清单，角色参数枚举与对应工具集一致。
+运行计划〔215〕记录英文 Web 评测使用的模型与原题身份。Web 等待和子任务截止均为 1,800 秒，工具并发 1，子会话并发上限 8，无预算插件。核对 50 题首请求，均使用 MiniMax-M3.1-Flash、adaptive 和 medium，未显式设置单次输出上限。共声明 5,180 个 MCP 工具（逐题计数），系统消息与动态角色描述没有重复工具清单，角色参数枚举与对应工具集一致。
 
 | 上游标签 | 计划 | 有委派 | 有效评分 | 通过 | 零分 | 缺分 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -362,45 +408,45 @@ MS-23 依据[历史清单与本轮选题](../../../.tmp/ms-dsh-116/selection.jso
 
 | 题目与原始报告 | HTTP 请求 | 提交至结束（秒） | 记录 |
 | --- | ---: | ---: | --- |
-| [arxiv-survey-presentation](../../../.tmp/ms-pa-1219-30m/run1/arxiv-survey-presentation/report.json) | 124 | 1,805 | Web 轮询等待超时 |
-| [sf-hr-compensation-pdf-notion](../../../.tmp/ms-pa-1219-30m/run1/sf-hr-compensation-pdf-notion/report.json) | 80 | 1,806 | Web 轮询等待超时 |
-| [canvas-grade-summary](../../../.tmp/ms-pa-1219-30m/run1/canvas-grade-summary/report.json) | 397 | 1,805 | Web 轮询等待超时 |
-| [gform-snowflake-feedback](../../../.tmp/ms-pa-1219-30m/run1/gform-snowflake-feedback/report.json) | 176 | 1,952 | 观察窗后服务未在 150 秒内正常关闭，最终异常为关闭失败 |
-| [canvas-quiz-analysis-ppt](../../../.tmp/ms-pa-1219-30m/run1/canvas-quiz-analysis-ppt/report.json) | 52 | 1,803 | Web 观察到期 |
-| [canvas-grade-distribution-gform](../../../.tmp/ms-pa-1219-30m/run1/canvas-grade-distribution-gform/report.json) | 372 | 1,809 | Web 轮询等待超时 |
-| [sf-ticket-sla-compliance](../../../.tmp/ms-pa-1219-30m/run1/sf-ticket-sla-compliance/report.json) | 142 | 1,823 | Web 轮询等待超时 |
-| [canvas-quiz-performance-excel](../../../.tmp/ms-pa-1219-30m/run1/canvas-quiz-performance-excel/report.json) | 302 | 1,809 | Web 轮询等待超时 |
-| [canvas-late-submission-gcal](../../../.tmp/ms-pa-1219-30m/run1/canvas-late-submission-gcal/report.json) | 42 | 1,806 | Web 轮询等待超时 |
-| [canvas-course-feedback](../../../.tmp/ms-pa-1219-30m/run1/canvas-course-feedback/report.json) | 110 | 618 | 模型服务返回 429，套餐额度耗尽，未交付 |
+| arxiv-survey-presentation〔216〕 | 124 | 1,805 | Web 轮询等待超时 |
+| sf-hr-compensation-pdf-notion〔217〕 | 80 | 1,806 | Web 轮询等待超时 |
+| canvas-grade-summary〔218〕 | 397 | 1,805 | Web 轮询等待超时 |
+| gform-snowflake-feedback〔219〕 | 176 | 1,952 | 观察窗后服务未在 150 秒内正常关闭，最终异常为关闭失败 |
+| canvas-quiz-analysis-ppt〔220〕 | 52 | 1,803 | Web 观察到期 |
+| canvas-grade-distribution-gform〔221〕 | 372 | 1,809 | Web 轮询等待超时 |
+| sf-ticket-sla-compliance〔222〕 | 142 | 1,823 | Web 轮询等待超时 |
+| canvas-quiz-performance-excel〔223〕 | 302 | 1,809 | Web 轮询等待超时 |
+| canvas-late-submission-gcal〔224〕 | 42 | 1,806 | Web 轮询等待超时 |
+| canvas-course-feedback〔225〕 | 110 | 618 | 模型服务返回 429，套餐额度耗尽，未交付 |
 
-额度耗尽题的[主会话记录](../../../.tmp/ms-pa-1219-30m/run1/canvas-course-feedback/turn-trace.json)显示 `provider_quota_exhausted`，未提供恢复时间。评分器对残留产物给出 0 分。原分保留在报告中，按技术中断处理，未计入有效零分。上轮通过、本轮缺分的是 `gform-snowflake-feedback` 和 `sf-ticket-sla-compliance`。
+额度耗尽题的主会话记录〔226〕显示 `provider_quota_exhausted`，未提供恢复时间。评分器对残留产物给出 0 分。原分保留在报告中，按技术中断处理，未计入有效零分。上轮通过、本轮缺分的是 `gform-snowflake-feedback` 和 `sf-ticket-sla-compliance`。
 
 ### 7 道有效零分题的评分依据
 
 | 题目与评分日志 | 未通过项 |
 | --- | --- |
-| [sf-hr-satisfaction-analysis](../../../.tmp/ms-pa-1219-30m/run1/sf-hr-satisfaction-analysis/evaluation.log) | 缺少总体满意度、工作生活平衡及最高和最低满意度部门四行。 |
-| [sf-hr-education-notion](../../../.tmp/ms-pa-1219-30m/run1/sf-hr-education-notion/evaluation.log) | Excel 通过，未找到标题完全匹配的 Notion 页面。 |
-| [sf-sales-customer-loyalty](../../../.tmp/ms-pa-1219-30m/run1/sf-sales-customer-loyalty/evaluation.log) | 多个分组的平均客户终身价值与参考值不符。 |
-| [canvas-pdf-grade-gsheet](../../../.tmp/ms-pa-1219-30m/run1/canvas-pdf-grade-gsheet/evaluation.log) | EEE-2014B 的邮件正文缺少均分 78.80。 |
-| [canvas-enrollment-notion](../../../.tmp/ms-pa-1219-30m/run1/canvas-enrollment-notion/evaluation.log) | 22 个页面的学生人数检查均未通过。 |
-| [canvas-enrollment-overview](../../../.tmp/ms-pa-1219-30m/run1/canvas-enrollment-overview/evaluation.log) | 最小课程写为 EEE-2014B，评分器要求 AAA-2014J。 |
-| [sf-sales-product-ranking-ppt](../../../.tmp/ms-pa-1219-30m/run1/sf-sales-product-ranking-ppt/evaluation.log) | PPTX 未通过销售第一名商品名称检查，另 88 项通过。 |
+| sf-hr-satisfaction-analysis〔227〕 | 缺少总体满意度、工作生活平衡及最高和最低满意度部门四行。 |
+| sf-hr-education-notion〔228〕 | Excel 通过，未找到标题完全匹配的 Notion 页面。 |
+| sf-sales-customer-loyalty〔229〕 | 多个分组的平均客户终身价值与参考值不符。 |
+| canvas-pdf-grade-gsheet〔230〕 | EEE-2014B 的邮件正文缺少均分 78.80。 |
+| canvas-enrollment-notion〔231〕 | 22 个页面的学生人数检查均未通过。 |
+| canvas-enrollment-overview〔232〕 | 最小课程写为 EEE-2014B，评分器要求 AAA-2014J。 |
+| sf-sales-product-ranking-ppt〔233〕 | PPTX 未通过销售第一名商品名称检查，另 88 项通过。 |
 
 ### 子会话审计与证据
 
-有效评分题的 6 个动态子会话均通过工具范围和角色提示核对。全部 50 题共 39 个动态子会话，原审计通过 32 个。[异常复核](../../../.tmp/ms-pa-1219-30m/role-details.json)发现，成绩汇总和测验表现两题的 6 个子会话各有一次历史压缩请求，只声明摘要用的 `structured_output`，触发了按普通工具请求执行的审计。这些记录不能证明调用了越权业务工具。另有一个子会话无可核对的成功请求。未修改原审计判据和得分。
+有效评分题的 6 个动态子会话均通过工具范围和角色提示核对。全部 50 题共 39 个动态子会话，原审计通过 32 个。异常复核〔234〕发现，成绩汇总和测验表现两题的 6 个子会话各有一次历史压缩请求，只声明摘要用的 `structured_output`，触发了按普通工具请求执行的审计。这些记录不能证明调用了越权业务工具。另有一个子会话无可核对的成功请求。未修改原审计判据和得分。
 
-[全量报告](../../../.tmp/ms-pa-1219-30m/run1/report.json) · [正式汇总](../../../.tmp/ms-pa-1219-30m/summary.json) · [逐题结果与用量](../../../.tmp/ms-pa-1219-30m/cases.csv) · [请求核对](../../../.tmp/ms-pa-1219-30m/audit.json) · [封存清单](../../../.tmp/ms-pa-1219-30m/final.sha256)
+全量报告〔235〕 · 正式汇总〔236〕 · 逐题结果与用量〔237〕 · 请求核对〔238〕 · 封存清单〔239〕
 
 ## 子会话清单构建定向验证
 
-[运行归档](../../../.tmp/child-tools-1217/target/report.json)和[汇总](../../../.tmp/child-tools-1217/summary.json)覆盖两题，各运行一次。沿用移除预算插件配置，两个独立 Web 会话并行。主流程优化已生效，随后通信和任务板的父预设读取调整只做了[阶段回放](../../adr/0092-child-tool-access.md#阶段验证)。
+运行归档〔240〕和汇总〔241〕覆盖两题，各运行一次。沿用移除预算插件配置，两个独立 Web 会话并行。主流程优化已生效，随后通信和任务板的父预设读取调整只做了[阶段回放](../../adr/0092-child-tool-access.md#阶段验证)。
 
 - `canvas-ta-workload-excel-email` 未委派，264.83 秒完成并通过评分。
 - `canvas-grade-summary` 的 Web 轮询在 1,800 秒观察窗口末尾发生 `ReadTimeout`。未生成 `Canvas_Grade_Summary.xlsx`，没有上游分数。日志中的主轮终态为 `limitation`。已提交的委派配置中，步数和 token 上限均为空，生效的是[委派截止时间](../../../src/personal_agent/application/conversation/execution_resources.py)。该题另有 158 个 HTTP 请求，3 条用量未知，未计入该次定向验证的有效题用量。
 
-成绩汇总题共启动 14 个动态成员。119 次请求的角色上下文和工具范围均通过审计，成员仅取得查询成绩和写文件两项工具。父轮收到 10 次成功回传，2 个成员受限，2 个成员在模型请求发出后响应超时。[首步到派发](../../../.tmp/child-tools-1217/timing.json)为 0.59 至 3.78 秒，中位数 1.75 秒。全部 115 个已派发模型步骤的最高值也是 3.78 秒。历史慢例使用普通成员，工具数量和任务拆分均不同，不能用两轮首步时差估算代码的独立收益。
+成绩汇总题共启动 14 个动态成员。119 次请求的角色上下文和工具范围均通过审计，成员仅取得查询成绩和写文件两项工具。父轮收到 10 次成功回传，2 个成员受限，2 个成员在模型请求发出后响应超时。首步到派发〔242〕为 0.59 至 3.78 秒，中位数 1.75 秒。全部 115 个已派发模型步骤的最高值也是 3.78 秒。历史慢例使用普通成员，工具数量和任务拆分均不同，不能用两轮首步时差估算代码的独立收益。
 
 ## 移除预算插件复测
 
@@ -408,9 +454,9 @@ MS-23 依据[历史清单与本轮选题](../../../.tmp/ms-dsh-116/selection.jso
 
 ### 配置与评分范围
 
-[MS-10](../../../evals/MS-Eval/README.md#移除预算插件复测)使用 `1701b38d` 的正式 Web 入口。[MS-12](../../../evals/MS-Eval/README.md#流式等待超时复测)基于同一提交及[工作树差异](../../../.tmp/ms-idle-1218/tree.patch)和[新增源码](../../../.tmp/ms-idle-1218/snapshot/src/personal_agent/infra/model_timeout.py)。复测每题各一次，结果按题覆盖，包括缺分。40 道未复测题保留[原始身份](../../../.tmp/ms-pa-1217-2109/run2/plan.json)。两次均用 `--agent personal --no-budget --jobs 4` 和 `MiniMax-M3.1-Flash`。题面、配置、预处理和评分脚本摘要与 [DSH 题单](../../../.tmp/ms50/run1/plan.json)一致。
+[MS-10](../../../evals/MS-Eval/README.md#移除预算插件复测)使用 `1701b38d` 的正式 Web 入口。[MS-12](../../../evals/MS-Eval/README.md#流式等待超时复测)基于同一提交及工作树差异〔243〕和新增源码〔244〕。复测每题各一次，结果按题覆盖，包括缺分。40 道未复测题保留原始身份〔245〕。两次均用 `--agent personal --no-budget --jobs 4` 和 `MiniMax-M3.1-Flash`。题面、配置、预处理和评分脚本摘要与 DSH 题单〔246〕一致。
 
-[运行计划](../../../.tmp/ms-idle-1218/target/plan.json)的 `max_active_agents` 和 [DSH 当时的 `maxActiveSubagents`](../../../.tmp/ms50/run1/canvas-grade-summary/profile/cordis.json) 均为 2。成员结算后可复用名额。普通委派和动态角色均启用，未加载 `budget`。主任务无累计步数、token 和激活次数上限。当时单次子激活仍限 64 步和 300 万 token，模型单次输出上限为 32,768 token，每题观察 1,800 秒。DSH 历史运行保留整树预算，两组独立报告。
+运行计划〔247〕的 `max_active_agents` 和 DSH 当时的 `maxActiveSubagents`〔248〕 均为 2。成员结算后可复用名额。普通委派和动态角色均启用，未加载 `budget`。主任务无累计步数、token 和激活次数上限。当时单次子激活仍限 64 步和 300 万 token，模型单次输出上限为 32,768 token，每题观察 1,800 秒。DSH 历史运行保留整树预算，两组独立报告。
 
 ### 同题结果
 
@@ -422,34 +468,34 @@ MS-23 依据[历史清单与本轮选题](../../../.tmp/ms-dsh-116/selection.jso
 
 ### 流式等待超时复测
 
-[复测报告](../../../.tmp/ms-idle-1218/target/report.json)覆盖首轮或补跑出现过超时的全部 10 题，包括后来曾有有效评分的员工满意度题。主会话未因模型超时结束。前 4 题有 3 题通过，薪酬题和 6 道 Canvas 题耗尽 Web 观察时间，没有上游分数。采集命令返回 1，暂停派发时已启动全部题目，没有跳题或补采。
+复测报告〔249〕覆盖首轮或补跑出现过超时的全部 10 题，包括后来曾有有效评分的员工满意度题。主会话未因模型超时结束。前 4 题有 3 题通过，薪酬题和 6 道 Canvas 题耗尽 Web 观察时间，没有上游分数。采集命令返回 1，暂停派发时已启动全部题目，没有跳题或补采。
 
 | 题目与原始记录 | HTTP 请求 | 超过 60 秒且解码成功 | 子会话运行截止中止 | 最近结果 |
 | --- | ---: | ---: | ---: | --- |
-| [销售趋势](../../../.tmp/ms-idle-1218/target/sf-sales-trend-word-pdf/evaluation.log) | 48 | 1 | 0 | 通过，440.38 秒 |
-| [员工满意度](../../../.tmp/ms-idle-1218/target/sf-hr-satisfaction-analysis/evaluation.log) | 118 | 4 | 0 | 通过，1,564.66 秒 |
-| [管理层演示文稿](../../../.tmp/ms-idle-1218/target/ppt-snowflake-executive/evaluation.log) | 99 | 3 | 0 | 通过，1,716.88 秒 |
-| [员工薪酬](../../../.tmp/ms-idle-1218/target/sf-hr-compensation-pdf-notion/report.json) | 71 | 12 | 0 | 观察超时 |
-| [成绩汇总](../../../.tmp/ms-idle-1218/target/canvas-grade-summary/report.json) | 138 | 4 | 2 | 观察超时 |
-| [测验分析演示文稿](../../../.tmp/ms-idle-1218/target/canvas-quiz-analysis-ppt/report.json) | 161 | 1 | 1 | 观察超时 |
-| [成绩分布表单](../../../.tmp/ms-idle-1218/target/canvas-grade-distribution-gform/report.json) | 95 | 0 | 1 | 观察超时 |
-| [测验成绩工作簿](../../../.tmp/ms-idle-1218/target/canvas-quiz-performance-excel/report.json) | 97 | 11 | 0 | 观察超时 |
-| [迟交日历](../../../.tmp/ms-idle-1218/target/canvas-late-submission-gcal/report.json) | 134 | 1 | 2 | 观察超时 |
-| [课程反馈](../../../.tmp/ms-idle-1218/target/canvas-course-feedback/report.json) | 95 | 7 | 0 | 观察超时 |
+| 销售趋势〔250〕 | 48 | 1 | 0 | 通过，440.38 秒 |
+| 员工满意度〔251〕 | 118 | 4 | 0 | 通过，1,564.66 秒 |
+| 管理层演示文稿〔252〕 | 99 | 3 | 0 | 通过，1,716.88 秒 |
+| 员工薪酬〔253〕 | 71 | 12 | 0 | 观察超时 |
+| 成绩汇总〔254〕 | 138 | 4 | 2 | 观察超时 |
+| 测验分析演示文稿〔255〕 | 161 | 1 | 1 | 观察超时 |
+| 成绩分布表单〔256〕 | 95 | 0 | 1 | 观察超时 |
+| 测验成绩工作簿〔257〕 | 97 | 11 | 0 | 观察超时 |
+| 迟交日历〔258〕 | 134 | 1 | 2 | 观察超时 |
+| 课程反馈〔259〕 | 95 | 7 | 0 | 观察超时 |
 
-按 Journal 派发至响应的耗时核对，[44 次成功解码](../../../.tmp/ms-idle-1218/long.json)都在 60 秒前收到有效增量、60 秒后仍有输出，主会话 19 次、子会话 25 次。另有 [18 次长响应](../../../.tmp/ms-idle-1218/invalid.json)因 `finish_reason=length` 未通过解码。最长的一次约 237 秒。实跑未触发 300 秒流式空闲超时。[6 次请求中止](../../../.tmp/ms-idle-1218/failures.json)均为子会话运行截止，未继续重试。模型流持续输出时可以跨过旧时限，整题交付仍受观察窗口约束。未控制模型采样和服务负载，不据此估算改动的独立提分幅度。
+按 Journal 派发至响应的耗时核对，44 次成功解码〔260〕都在 60 秒前收到有效增量、60 秒后仍有输出，主会话 19 次、子会话 25 次。另有 18 次长响应〔261〕因 `finish_reason=length` 未通过解码。最长的一次约 237 秒。实跑未触发 300 秒流式空闲超时。6 次请求中止〔262〕均为子会话运行截止，未继续重试。模型流持续输出时可以跨过旧时限，整题交付仍受观察窗口约束。未控制模型采样和服务负载，不据此估算改动的独立提分幅度。
 
 ### 7 道有效零分题
 
 | 用例与上游评分日志 | 未通过的检查 |
 | --- | --- |
-| [论文调查与演示文稿](../../../.tmp/ms-pa-1217-2109/run2/arxiv-survey-presentation/evaluation.log) | 两个文件分别由唯一子会话写入，均成功回传，主会话已答复。37 项检查通过 36 项，论文 `2404.00004` 的方法栏未命中评分器要求的 `self-consistency`。 |
-| [员工晋升](../../../.tmp/ms-pa-1217-2109/run2/sf-hr-promotion-review/evaluation.log) | 候选人数为 9,665，参考值为 9,814。部门人数、平均工资和平均工龄也有偏差。 |
-| [销售折扣](../../../.tmp/ms-pa-1217-2109/run2/sf-sales-discount-analysis/evaluation.log) | 汇总统计 19,084 笔订单，参考值为 20,000。分组订单数、收入和平均订单金额有偏差。 |
-| [客户忠诚度](../../../.tmp/ms-pa-1217-2109/run2/sf-sales-customer-loyalty/evaluation.log) | 多个客户类型与地区组合的平均客户终身价值偏离数据仓库参考值。 |
-| [成绩报表与邮件](../../../.tmp/ms-pa-1217-2109/run2/canvas-pdf-grade-gsheet/evaluation.log) | 在线表格检查全部通过。工作簿中平均分最高的课程有误，`EEE-2014B` 的邮件正文缺少平均分 78.80。 |
-| [选课信息页面](../../../.tmp/ms-pa-1217-2109/run2/canvas-enrollment-notion/evaluation.log) | 评分器未匹配到 22 门课程的页面标题和学生人数。 |
-| [选课概览](../../../.tmp/ms-pa-1217-2109/run2/canvas-enrollment-overview/evaluation.log) | 明细通过，汇总把人数最少的课程写成 `EEE-2014B`，参考值为 `AAA-2014J`。 |
+| 论文调查与演示文稿〔263〕 | 两个文件分别由唯一子会话写入，均成功回传，主会话已答复。37 项检查通过 36 项，论文 `2404.00004` 的方法栏未命中评分器要求的 `self-consistency`。 |
+| 员工晋升〔264〕 | 候选人数为 9,665，参考值为 9,814。部门人数、平均工资和平均工龄也有偏差。 |
+| 销售折扣〔265〕 | 汇总统计 19,084 笔订单，参考值为 20,000。分组订单数、收入和平均订单金额有偏差。 |
+| 客户忠诚度〔266〕 | 多个客户类型与地区组合的平均客户终身价值偏离数据仓库参考值。 |
+| 成绩报表与邮件〔267〕 | 在线表格检查全部通过。工作簿中平均分最高的课程有误，`EEE-2014B` 的邮件正文缺少平均分 78.80。 |
+| 选课信息页面〔268〕 | 评分器未匹配到 22 门课程的页面标题和学生人数。 |
+| 选课概览〔269〕 | 明细通过，汇总把人数最少的课程写成 `EEE-2014B`，参考值为 `AAA-2014J`。 |
 
 ### 并发限制与实际派工
 
@@ -459,9 +505,9 @@ MS-23 依据[历史清单与本轮选题](../../../.tmp/ms-dsh-116/selection.jso
 
 ### 评分与归档
 
-[本次 10 题](../../../.tmp/ms-idle-1218/summary.json)共发出 1,056 次 HTTP 请求，已知输入 146,640,045、输出 3,774,715，合计 150,414,760 token，11 条候选响应缺用量。首次预检因采集器引用旧异常而中断，修正后[全部通过预检](../../../.tmp/ms-idle-1218/preflight/report.json)。预检没有提交题目。
+本次 10 题〔270〕共发出 1,056 次 HTTP 请求，已知输入 146,640,045、输出 3,774,715，合计 150,414,760 token，11 条候选响应缺用量。首次预检因采集器引用旧异常而中断，修正后全部通过预检〔271〕。预检没有提交题目。
 
-[MS-10 与 MS-12 合并的 50 题](../../../.tmp/ms-idle-1218/latest.json)含中断共发出 2,663 次 HTTP 请求，已知输入 269,590,417、输出 5,659,549，合计 275,249,966 token。14 条候选响应缺用量，其中有效题缺 3 条。实际费用未知。[逐题结果与派工](../../../.tmp/ms-idle-1218/cases.csv) · [本次校验清单](../../../.tmp/ms-idle-1218/final.sha256) · [原运行校验清单](../../../.tmp/ms-pa-1217-2109/final.sha256)
+MS-10 与 MS-12 合并的 50 题〔272〕含中断共发出 2,663 次 HTTP 请求，已知输入 269,590,417、输出 5,659,549，合计 275,249,966 token。14 条候选响应缺用量，其中有效题缺 3 条。实际费用未知。逐题结果与派工〔273〕 · 本次校验清单〔274〕 · 原运行校验清单〔275〕
 
 ## personalAgent 动态角色验证
 
@@ -500,7 +546,7 @@ MS-23 依据[历史清单与本轮选题](../../../.tmp/ms-dsh-116/selection.jso
 
 首轮 `run1` 取得 43 题有效评分。只对 7 道技术中断题执行 `run2`，补得 3 道有效零分。另 4 题仍未取得有效评分。`sf-hr-compensation-pdf-notion` 和 `ppt-snowflake-executive` 的主模型响应超时，残留产物的原分均为 0。`canvas-grade-distribution-gform` 和 `sf-sales-trend-word-pdf` 在观察时限内未取到终态，无原分。两轮均保留技术失败记录，不继续重复采样。
 
-[本地汇总](../../../.tmp/ms-role-1216/summary-final.json) · [逐题记录](../../../.tmp/ms-role-1216/cases-final.csv) · [校验清单](../../../.tmp/ms-role-1216/final.sha256) · [执行和补跑规则](../../../evals/MS-Eval/README.md#personalagent-动态角色验证)
+本地汇总〔276〕 · 逐题记录〔277〕 · 校验清单〔278〕 · [执行和补跑规则](../../../evals/MS-Eval/README.md#personalagent-动态角色验证)
 
 ## DSH 50 题扩展组
 
@@ -521,3 +567,299 @@ DSH 原 50 题扩展组使用 `0.2.3-alpha.4` 运行镜像，共 66 次尝试，
 仅补跑技术中断和未启动题，已评分的 0 分题全部保留。16 次中断包括服务额度耗尽 5 次、旧密钥失效 5 次、题目源文件缺失 3 次、等待超时 1 次、SDK 初始化超时 1 次和评分器导入错误 1 次。恢复上游后核对了两个版本及全部题面、配置、预处理和评分器摘要。`canvas-pdf-grade-gsheet` 的评分器依赖相对导入，改为模块启动后重新完整运行，Excel、在线表格、邮件检查均执行，得 0 分。
 
 本地 `.tmp/ms50/` 下的 `run1/` 至 `run5/` 分别贡献 21、0、4、23、2 道有效结果。`summary5.json`、`cases-final.csv` 和 `final.sha256` 保存最新汇总、逐题结果和校验清单。`grader-replay/` 仅核对评分器启动，未计入正式成绩。[续跑方法](../../../evals/MS-Eval/README.md#暂停后续跑)
+
+</details>
+
+## 本地归档
+
+<details>
+<summary>展开文中编号对应的原始记录路径（相对于仓库根目录，未随 Git 分发）</summary>
+
+```text
+〔1〕 .tmp/ms-pa-sla-role-1221/run/sf-ticket-sla-compliance/evaluation.log
+〔2〕 .tmp/ms-pa-role-four-1221/fresh/yf-sector-rotation-dashboard/evaluation.log
+〔3〕 .tmp/ms-pa-role-four-1221/remaining/research-data-archival-compliance/evaluation.log
+〔4〕 .tmp/ms-oracle166-latest-1222/cases.csv
+〔5〕 .tmp/ms-pa-early11-1222/results.csv
+〔6〕 .tmp/ms-jsonl8-1224/paired.csv
+〔7〕 .tmp/ms-sandbox8-1224/cases.csv
+〔8〕 .tmp/ms-sqlite10-1223/official-paired.csv
+〔9〕 .tmp/ms-jsonl8-1224/cases.csv
+〔10〕 .tmp/ms-jsonl8-1224/combined.json
+〔11〕 .tmp/ms-jsonl8-1224/checksums.sha256
+〔12〕 .tmp/ms-dsh-116/coverage166.csv
+〔13〕 .tmp/ms-remaining-66/coverage166.csv
+〔14〕 .tmp/ms-jsonl8-1224/results.csv
+〔15〕 .tmp/ms-pa-ptc4-1224/final-metrics.json
+〔16〕 .tmp/ms-pa-ptc4-1224/final-original/canvas-late-submission-gcal/evaluation.log
+〔17〕 .tmp/ms-pa-ptc4-1224/recount.json
+〔18〕 .tmp/ms-pa-ptc4-1224/run-original/report.json
+〔19〕 .tmp/ms-pa-ptc4-1224/final-original/report.json
+〔20〕 .tmp/ms-pa-ptc4-1224/run-remaining/report.json
+〔21〕 .tmp/ms-pa-ptc4-1224/audit.json
+〔22〕 .tmp/ms-pa-ptc4-1224/verify.json
+〔23〕 .tmp/ms-pa-ptc4-1224/checksums.sha256
+〔24〕 .tmp/ms-jsonl8-1224/retry/remaining/terminal-yf-canvas-excel-gcal-email/terminal-yf-canvas-excel-gcal-email/evaluation.log
+〔25〕 .tmp/ms-jsonl8-1224/retry/remaining/terminal-yf-canvas-excel-gcal-email/terminal-yf-canvas-excel-gcal-email/fixture/evaluation/main.py#L627
+〔26〕 .tmp/ms-jsonl8-1224/retry/remaining/terminal-canvas-howtocook-gsheet-notion-email/terminal-canvas-howtocook-gsheet-notion-email/evaluation.log
+〔27〕 .tmp/ms-jsonl8-1224/retry/remaining/terminal-canvas-howtocook-gsheet-notion-email/terminal-canvas-howtocook-gsheet-notion-email/fixture/evaluation/main.py#L784
+〔28〕 .tmp/ms-jsonl8-1224/deadlines.csv
+〔29〕 .tmp/ms-jsonl8-1224/retry/original/canvas-late-submission-gcal/canvas-late-submission-gcal/web.log#L5235
+〔30〕 .tmp/ms-jsonl8-1224/runtime.csv
+〔31〕 .tmp/ms-jsonl8-1224/first/paired.csv
+〔32〕 .tmp/ms-jsonl8-1224/long-paths.sha256
+〔33〕 .tmp/ms-jsonl8-1224/plan.md
+〔34〕 .tmp/ms-jsonl8-1224/continuation.md
+〔35〕 .tmp/ms-jsonl8-1224/timing.csv
+〔36〕 .tmp/ms-jsonl8-1224/checks.json
+〔37〕 .tmp/ms-jsonl8-1224/original-final-summary.json
+〔38〕 .tmp/ms-jsonl8-1224/remaining-extended-summary.json
+〔39〕 .tmp/ms-sandbox8-1224/remaining/terminal-yf-canvas-excel-gcal-email/terminal-yf-canvas-excel-gcal-email/web.log#L1093
+〔40〕 .tmp/ms-sandbox8-1224/plan.md
+〔41〕 .tmp/ms-sandbox8-1224/paired.csv
+〔42〕 .tmp/ms-sandbox8-1224/current-bash.csv
+〔43〕 .tmp/ms-sandbox8-1224/checks.json
+〔44〕 .tmp/ms-sandbox8-1224/runtime.csv
+〔45〕 .tmp/ms-sandbox8-1224/original-summary.json
+〔46〕 .tmp/ms-sandbox8-1224/remaining-summary.json
+〔47〕 .tmp/ms-da-nutrition-1224/run/terminal-canvas-howtocook-gsheet-notion-email/evaluation.log
+〔48〕 .tmp/ms-da-nutrition-1224/run-audit.json
+〔49〕 .tmp/ms-da-nutrition-1224/run/terminal-canvas-howtocook-gsheet-notion-email/sdk/0006.http.request.json
+〔50〕 .tmp/ms-da-nutrition-1224/run/terminal-canvas-howtocook-gsheet-notion-email/sdk/0011.http.request.json
+〔51〕 .tmp/ms-da-nutrition-1224/run/terminal-canvas-howtocook-gsheet-notion-email/sdk/0045.http.request.json
+〔52〕 .tmp/ms-da-nutrition-1224/run/terminal-canvas-howtocook-gsheet-notion-email/sdk/0050.http.request.json
+〔53〕 .tmp/ms-da-nutrition-1224/probe.py
+〔54〕 .tmp/ms-da-nutrition-1224/probe-audit.json
+〔55〕 .tmp/ms-da-nutrition-1224/probe/tools.jsonl#L49
+〔56〕 .tmp/ms-da-nutrition-1224/probe/tools.jsonl#L75
+〔57〕 .tmp/ms-da-nutrition-1224/probe/sdk/0029.http.request.json
+〔58〕 .tmp/ms-da-nutrition-1224/probe/observations.json
+〔59〕 .tmp/ms-deepagents-1217/venv/Lib/site-packages/deepagents/backends/state.py#L206
+〔60〕 .tmp/ms-deepagents-1217/venv/Lib/site-packages/deepagents/middleware/filesystem.py#L1401
+〔61〕 .tmp/ms-pa-1217-2109/upstream/toolathlon_gym/local_servers/cli-mcp-server/src/cli_mcp_server/server.py#L591
+〔62〕 .tmp/ms-deepagents-1217/retry/canvas-grade-summary/report.json
+〔63〕 .tmp/ms-da-nutrition-1224/plan.md
+〔64〕 .tmp/ms-da-nutrition-1224/summary.json
+〔65〕 .tmp/ms-da-nutrition-1224/coverage.json
+〔66〕 .tmp/ms-da-nutrition-1224/probe/question.txt
+〔67〕 .tmp/ms-da-nutrition-1224/source-digests.json
+〔68〕 .tmp/ms-da-nutrition-1224/checksums.sha256
+〔69〕 .tmp/ms-dsh-team-1223/run/terminal-canvas-howtocook-gsheet-notion-email/events.jsonl#L3313
+〔70〕 .tmp/ms-dsh-team-1223/run/terminal-canvas-howtocook-gsheet-notion-email/events.jsonl#L3229
+〔71〕 .tmp/ms-dsh-team-1223/run/terminal-canvas-howtocook-gsheet-notion-email/events.jsonl#L3407
+〔72〕 .tmp/ms-dsh-team-1223/availability-after.json
+〔73〕 .tmp/ms-dsh-team-1223/run/terminal-canvas-howtocook-gsheet-notion-email/evaluation.log#L24
+〔74〕 .tmp/ms-dsh-team-1223/summary.json
+〔75〕 .tmp/ms-pa-1217-2109/upstream/toolathlon_gym/tasks/finalpool/terminal-canvas-howtocook-gsheet-notion-email/evaluation/main.py#L415
+〔76〕 .tmp/ms-dsh-team-1223/run/terminal-canvas-howtocook-gsheet-notion-email/role-audit.json
+〔77〕 .tmp/ms-dsh-team-1223/messages.csv
+〔78〕 .tmp/ms-dsh-team-1223/run/terminal-canvas-howtocook-gsheet-notion-email/events.jsonl#L498
+〔79〕 .tmp/ms-dsh-team-1223/run/terminal-canvas-howtocook-gsheet-notion-email/events.jsonl#L509
+〔80〕 .tmp/ms-dsh-team-1223/run/terminal-canvas-howtocook-gsheet-notion-email/events.jsonl#L609
+〔81〕 .tmp/ms-dsh-team-1223/board-events.csv
+〔82〕 .tmp/ms-dsh-team-1223/shell-results.csv
+〔83〕 .tmp/ms-dsh-team-1223/run-overlap.jsonl
+〔84〕 .tmp/ms-dsh-team-1223/run/terminal-canvas-howtocook-gsheet-notion-email/events.jsonl#L1183
+〔85〕 .tmp/ms-dsh-team-1223/run/terminal-canvas-howtocook-gsheet-notion-email/events.jsonl#L1220
+〔86〕 .tmp/ms-dsh-team-1223/run/terminal-canvas-howtocook-gsheet-notion-email/events.jsonl#L1230
+〔87〕 .tmp/ms-dsh-team-1223/docker-stats.jsonl
+〔88〕 .tmp/ms-dsh-team-1223/interface.patch
+〔89〕 .tmp/ms-dsh-team-1223/plan.md
+〔90〕 .tmp/ms-dsh-team-1223/launch.py
+〔91〕 .tmp/ms-dsh-team-1223/audit.json
+〔92〕 .tmp/ms-dsh-team-1223/run/terminal-canvas-howtocook-gsheet-notion-email/report.json
+〔93〕 .tmp/ms-dsh-team-1223/checksums.sha256
+〔94〕 .tmp/ms-dsh-bash3-1223/cases.json
+〔95〕 .tmp/ms-dsh-bash3-1223/run/canvas-grades-gsheet-pdf-email/events.jsonl#L1358
+〔96〕 .tmp/ms-dsh-bash3-1223/run/canvas-at-risk-intervention/events.jsonl#L1053
+〔97〕 .tmp/ms-dsh-bash3-1223/run/terminal-canvas-howtocook-gsheet-notion-email/events.jsonl#L1743
+〔98〕 .tmp/ms-dsh-bash3-1223/run/canvas-grades-gsheet-pdf-email/events.jsonl#L112
+〔99〕 .tmp/ms-dsh-bash3-1223/run/terminal-canvas-howtocook-gsheet-notion-email/events.jsonl#L738
+〔100〕 .tmp/ms-dsh-bash3-1223/run/terminal-canvas-howtocook-gsheet-notion-email/events.jsonl#L1356
+〔101〕 .tmp/ms-dsh-bash3-1223/run/terminal-canvas-howtocook-gsheet-notion-email/events.jsonl#L1385
+〔102〕 .tmp/ms-dsh-bash3-1223/diagnostic.py
+〔103〕 .tmp/ms-dsh-bash3-1223/probe/diagnostic.json
+〔104〕 .tmp/ms-dsh-bash3-1223/probe/wire-8.json
+〔105〕 .tmp/ms-dsh-bash3-1223/plan.md
+〔106〕 .tmp/ms-dsh-bash3-1223/summary.json
+〔107〕 .tmp/ms-dsh-bash3-1223/bash.csv
+〔108〕 .tmp/ms-dsh-bash3-1223/file-audit.json
+〔109〕 .tmp/ms-dsh-bash3-1223/probe/events.jsonl#L42
+〔110〕 .tmp/ms-sqlite10-1223/plan.md
+〔111〕 .tmp/ms-sqlite10-1223/original/canvas-quiz-performance-excel/canvas-quiz-performance-excel/evaluation.log
+〔112〕 .tmp/ms-sqlite10-1223/remaining/financial-audit-cross-system-reconciliation/financial-audit-cross-system-reconciliation/evaluation.log
+〔113〕 .tmp/ms-sqlite10-1223/remaining/canvas-grade-equity-excel-word-gcal/canvas-grade-equity-excel-word-gcal/report.json
+〔114〕 .tmp/ms-sqlite10-1223/remaining/canvas-at-risk-intervention/canvas-at-risk-intervention/report.json
+〔115〕 .tmp/ms-sqlite10-1223/original/canvas-grade-summary/canvas-grade-summary/report.json
+〔116〕 .tmp/ms-sqlite10-1223/original/canvas-grade-distribution-gform/canvas-grade-distribution-gform/report.json
+〔117〕 .tmp/ms-sqlite10-1223/remaining/canvas-grades-gsheet-pdf-email/canvas-grades-gsheet-pdf-email/report.json
+〔118〕 .tmp/ms-sqlite10-1223/original/canvas-late-submission-gcal/canvas-late-submission-gcal/report.json
+〔119〕 .tmp/ms-sqlite10-1223/remaining/terminal-canvas-howtocook-gsheet-notion-email/terminal-canvas-howtocook-gsheet-notion-email/report.json
+〔120〕 .tmp/ms-sqlite10-1223/remaining/terminal-yf-canvas-excel-gcal-email/terminal-yf-canvas-excel-gcal-email/report.json
+〔121〕 .tmp/ms-sqlite10-1223/remaining/terminal-canvas-howtocook-gsheet-notion-email/terminal-canvas-howtocook-gsheet-notion-email/web.log#L360
+〔122〕 .tmp/ms-sqlite10-1223/remaining/terminal-canvas-howtocook-gsheet-notion-email/terminal-canvas-howtocook-gsheet-notion-email/sdk/ee33fb067b574e8eacfe216ca4ad7f20.http.request.json
+〔123〕 .tmp/ms-sqlite10-1223/remaining/financial-audit-cross-system-reconciliation/financial-audit-cross-system-reconciliation/fixture/evaluation/main.py#L64
+〔124〕 .tmp/ms-sqlite10-1223/remaining/financial-audit-cross-system-reconciliation/financial-audit-cross-system-reconciliation/fixture/evaluation/main.py#L138
+〔125〕 .tmp/ms-sqlite10-1223/finance-offline.json
+〔126〕 .tmp/ms-sqlite10-1223/code.zip
+〔127〕 .tmp/ms-sqlite10-1223/comparison.csv
+〔128〕 .tmp/ms-sqlite10-1223/original-summary.json
+〔129〕 .tmp/ms-sqlite10-1223/remaining-summary.json
+〔130〕 .tmp/ms-sqlite10-1223/audit/
+〔131〕 .tmp/ms-sqlite10-1223/bash-latency.csv
+〔132〕 .tmp/ms-sqlite10-1223/runtime.csv
+〔133〕 .tmp/ms-pa-read17-1222/README.md
+〔134〕 .tmp/ms-pa-read17-1222/original/arxiv-survey-presentation/arxiv-survey-presentation/evaluation.log
+〔135〕 .tmp/ms-pa-read17-1222/original/sf-hr-compensation-pdf-notion/sf-hr-compensation-pdf-notion/evaluation.log
+〔136〕 .tmp/ms-pa-read17-1222/original/canvas-grade-summary-retry1/canvas-grade-summary/report.json
+〔137〕 .tmp/ms-pa-read17-1222/original/canvas-grade-distribution-gform/canvas-grade-distribution-gform/report.json
+〔138〕 .tmp/ms-pa-read17-1222/original/canvas-quiz-performance-excel/canvas-quiz-performance-excel/evaluation.log
+〔139〕 .tmp/ms-pa-read17-1222/original/canvas-late-submission-gcal/canvas-late-submission-gcal/report.json
+〔140〕 .tmp/ms-pa-read17-1222/fresh/wc-inventory-gold-repricing/wc-inventory-gold-repricing/evaluation.log
+〔141〕 .tmp/ms-pa-read17-1222/fresh/arxiv-reading-plan-excel-gcal-email/arxiv-reading-plan-excel-gcal-email/evaluation.log
+〔142〕 .tmp/ms-pa-market-1222-2152/run/ecommerce-market-benchmark/evaluation.log
+〔143〕 .tmp/ms-pa-read17-1222/remaining/terminal-yf-canvas-excel-gcal-email-retry1/terminal-yf-canvas-excel-gcal-email/report.json
+〔144〕 .tmp/ms-pa-read17-1222/remaining/yf-stock-volatility-terminal/yf-stock-volatility-terminal/evaluation.log
+〔145〕 .tmp/ms-pa-read17-1222/remaining/terminal-canvas-howtocook-gsheet-notion-email-retry1/terminal-canvas-howtocook-gsheet-notion-email/report.json
+〔146〕 .tmp/ms-pa-read17-1222/remaining/canvas-grades-gsheet-pdf-email/canvas-grades-gsheet-pdf-email/report.json
+〔147〕 .tmp/ms-pa-read17-1222/remaining/terminal-canvas-gform-gcal-excel-email/terminal-canvas-gform-gcal-excel-email/evaluation.log
+〔148〕 .tmp/ms-pa-read17-1222/remaining/yf-portfolio-stress-test-excel-word-gcal/yf-portfolio-stress-test-excel-word-gcal/evaluation.log
+〔149〕 .tmp/ms-pa-read17-1222/remaining/financial-audit-cross-system-reconciliation/financial-audit-cross-system-reconciliation/report.json
+〔150〕 .tmp/ms-pa-read17-1222/remaining/canvas-at-risk-intervention/canvas-at-risk-intervention/evaluation.log
+〔151〕 .tmp/ms-pa-market-1222-2057/summary.json
+〔152〕 .tmp/ms-pa-market-1222-2152/summary.json
+〔153〕 .tmp/ms-pa-market-1222-2152/Market_Benchmark_Report.xlsx
+〔154〕 .tmp/ms-pa-market-1222-2152/run/ecommerce-market-benchmark/question.txt#L5
+〔155〕 .tmp/ms-pa-market-1222-2152/timezone-audit.json
+〔156〕 .tmp/ms-pa-market-1222-2152/run/ecommerce-market-benchmark/fixture/evaluation/main.py#L44
+〔157〕 .tmp/ms-pa-read17-1222/original-summary.log
+〔158〕 .tmp/ms-pa-read17-1222/plan.md
+〔159〕 .tmp/ms-pa-read17-1222/original-verified-summary.json
+〔160〕 .tmp/ms-pa-read17-1222/fresh-summary.json
+〔161〕 .tmp/ms-pa-read17-1222/remaining-summary.json
+〔162〕 .tmp/ms-pa-market-1222-2152/plan.md
+〔163〕 .tmp/ms-pa-role-four-1221/results.csv
+〔164〕 .tmp/ms-pa-native-two-1222/plan.md
+〔165〕 .tmp/ms-pa-native-two-1222/fresh/canvas-quiz-performance-gcal-gform/evaluation.log
+〔166〕 .tmp/ms-pa-native-two-1222/remaining/pw-wc-review-analysis-excel-notion/evaluation.log
+〔167〕 .tmp/ms-pa-native-two-1222/remaining/pw-wc-review-analysis-excel-notion/sdk/fc0346bf97694b4d89609acc3bdab193.http.request.json
+〔168〕 .tmp/ms-pa-native-two-1222/fresh-summary.json
+〔169〕 .tmp/ms-pa-native-two-1222/remaining-summary.json
+〔170〕 .tmp/ms-pa-native-two-1222/outcome.json
+〔171〕 .tmp/ms-dsh-116/selection.json
+〔172〕 .tmp/ms-dsh-116/plan.md
+〔173〕 .tmp/ms-dsh-116/audit.json
+〔174〕 .tmp/ms-dsh-116/fresh1/howtocook-scholarly-health-study/report.json
+〔175〕 .tmp/ms-dsh-116/cases.csv
+〔176〕 .tmp/ms-dsh-116/fresh-summary.json
+〔177〕 .tmp/ms-dsh-116/remaining-summary.json
+〔178〕 .tmp/ms-dsh-116/isolation.json
+〔179〕 .tmp/ms-dsh-116/final.sha256
+〔180〕 .tmp/ms-remaining-66/recovered/provenance.json
+〔181〕 .tmp/ms-remaining-66/selection.json
+〔182〕 .tmp/ms-remaining-66/cases.csv
+〔183〕 .tmp/ms-remaining-66/summary.json
+〔184〕 .tmp/ms-remaining-66/audit.json
+〔185〕 .tmp/ms-remaining-66/final.sha256
+〔186〕 .tmp/ms-fresh-50/selection.json
+〔187〕 .tmp/ms-fresh-50/run2/12306-howtocook-team-trip-catering-excel-gcal/web.log
+〔188〕 .tmp/ms-fresh-50/run5/howtocook-scholarly-health-study/web.log
+〔189〕 .tmp/ms-mcp-rerun-1220/audit.json
+〔190〕 .tmp/ms-mcp-rerun-1220/run1/12306-yf-investor-roadshow-excel-ppt-email/evaluation.log
+〔191〕 .tmp/ms-mcp-rerun-1220/run1/12306-yf-investor-roadshow-excel-ppt-email/fixture/evaluation/main.py#L576
+〔192〕 .tmp/ms-mcp-rerun-1220/run1/plan.json
+〔193〕 .tmp/ms-mcp-rerun-1220/summary.json
+〔194〕 .tmp/ms-mcp-rerun-1220/cases.csv
+〔195〕 .tmp/ms-mcp-rerun-1220/final.sha256
+〔196〕 .tmp/ms-fresh-50/cases.csv
+〔197〕 .tmp/ms-fresh-50/run2/yt-fireship-tech-report-excel-notion/evaluation.log
+〔198〕 .tmp/ms-fresh-50/run6/yt-transcript-notion-song-report-gcal-email/evaluation.log
+〔199〕 .tmp/ms-fresh-50/run6/wc-inventory-alert-gcal/evaluation.log
+〔200〕 .tmp/ms-fresh-50/run6/yf-financial-health-excel-notion/evaluation.log
+〔201〕 .tmp/ms-fresh-50/run6/yt-fireship-gform-survey-excel-gcal/evaluation.log
+〔202〕 .tmp/ms-fresh-50/run6/yt-top-videos-excel-gcal/evaluation.log
+〔203〕 .tmp/ms-fresh-50/run6/yt-transcript-afrobeat-song-list-excel-email/evaluation.log
+〔204〕 .tmp/ms-fresh-50/run1/report.json
+〔205〕 .tmp/ms-fresh-50/run3/report.json
+〔206〕 .tmp/ms-fresh-50/run6/plan.json
+〔207〕 .tmp/ms-fresh-50/tree.patch
+〔208〕 .tmp/ms-fresh-50/wc.patch
+〔209〕 .tmp/ms-fresh-50/snapshot/
+〔210〕 .tmp/ms-fresh-50/summary.json
+〔211〕 .tmp/ms-fresh-50/final.sha256
+〔212〕 .tmp/ms-pa-1219-30m/tree.patch
+〔213〕 .tmp/ms-pa-1219-30m/snapshot/
+〔214〕 .tmp/ms-pa-1219-30m/check/report.json
+〔215〕 .tmp/ms-pa-1219-30m/run1/plan.json
+〔216〕 .tmp/ms-pa-1219-30m/run1/arxiv-survey-presentation/report.json
+〔217〕 .tmp/ms-pa-1219-30m/run1/sf-hr-compensation-pdf-notion/report.json
+〔218〕 .tmp/ms-pa-1219-30m/run1/canvas-grade-summary/report.json
+〔219〕 .tmp/ms-pa-1219-30m/run1/gform-snowflake-feedback/report.json
+〔220〕 .tmp/ms-pa-1219-30m/run1/canvas-quiz-analysis-ppt/report.json
+〔221〕 .tmp/ms-pa-1219-30m/run1/canvas-grade-distribution-gform/report.json
+〔222〕 .tmp/ms-pa-1219-30m/run1/sf-ticket-sla-compliance/report.json
+〔223〕 .tmp/ms-pa-1219-30m/run1/canvas-quiz-performance-excel/report.json
+〔224〕 .tmp/ms-pa-1219-30m/run1/canvas-late-submission-gcal/report.json
+〔225〕 .tmp/ms-pa-1219-30m/run1/canvas-course-feedback/report.json
+〔226〕 .tmp/ms-pa-1219-30m/run1/canvas-course-feedback/turn-trace.json
+〔227〕 .tmp/ms-pa-1219-30m/run1/sf-hr-satisfaction-analysis/evaluation.log
+〔228〕 .tmp/ms-pa-1219-30m/run1/sf-hr-education-notion/evaluation.log
+〔229〕 .tmp/ms-pa-1219-30m/run1/sf-sales-customer-loyalty/evaluation.log
+〔230〕 .tmp/ms-pa-1219-30m/run1/canvas-pdf-grade-gsheet/evaluation.log
+〔231〕 .tmp/ms-pa-1219-30m/run1/canvas-enrollment-notion/evaluation.log
+〔232〕 .tmp/ms-pa-1219-30m/run1/canvas-enrollment-overview/evaluation.log
+〔233〕 .tmp/ms-pa-1219-30m/run1/sf-sales-product-ranking-ppt/evaluation.log
+〔234〕 .tmp/ms-pa-1219-30m/role-details.json
+〔235〕 .tmp/ms-pa-1219-30m/run1/report.json
+〔236〕 .tmp/ms-pa-1219-30m/summary.json
+〔237〕 .tmp/ms-pa-1219-30m/cases.csv
+〔238〕 .tmp/ms-pa-1219-30m/audit.json
+〔239〕 .tmp/ms-pa-1219-30m/final.sha256
+〔240〕 .tmp/child-tools-1217/target/report.json
+〔241〕 .tmp/child-tools-1217/summary.json
+〔242〕 .tmp/child-tools-1217/timing.json
+〔243〕 .tmp/ms-idle-1218/tree.patch
+〔244〕 .tmp/ms-idle-1218/snapshot/src/personal_agent/infra/model_timeout.py
+〔245〕 .tmp/ms-pa-1217-2109/run2/plan.json
+〔246〕 .tmp/ms50/run1/plan.json
+〔247〕 .tmp/ms-idle-1218/target/plan.json
+〔248〕 .tmp/ms50/run1/canvas-grade-summary/profile/cordis.json
+〔249〕 .tmp/ms-idle-1218/target/report.json
+〔250〕 .tmp/ms-idle-1218/target/sf-sales-trend-word-pdf/evaluation.log
+〔251〕 .tmp/ms-idle-1218/target/sf-hr-satisfaction-analysis/evaluation.log
+〔252〕 .tmp/ms-idle-1218/target/ppt-snowflake-executive/evaluation.log
+〔253〕 .tmp/ms-idle-1218/target/sf-hr-compensation-pdf-notion/report.json
+〔254〕 .tmp/ms-idle-1218/target/canvas-grade-summary/report.json
+〔255〕 .tmp/ms-idle-1218/target/canvas-quiz-analysis-ppt/report.json
+〔256〕 .tmp/ms-idle-1218/target/canvas-grade-distribution-gform/report.json
+〔257〕 .tmp/ms-idle-1218/target/canvas-quiz-performance-excel/report.json
+〔258〕 .tmp/ms-idle-1218/target/canvas-late-submission-gcal/report.json
+〔259〕 .tmp/ms-idle-1218/target/canvas-course-feedback/report.json
+〔260〕 .tmp/ms-idle-1218/long.json
+〔261〕 .tmp/ms-idle-1218/invalid.json
+〔262〕 .tmp/ms-idle-1218/failures.json
+〔263〕 .tmp/ms-pa-1217-2109/run2/arxiv-survey-presentation/evaluation.log
+〔264〕 .tmp/ms-pa-1217-2109/run2/sf-hr-promotion-review/evaluation.log
+〔265〕 .tmp/ms-pa-1217-2109/run2/sf-sales-discount-analysis/evaluation.log
+〔266〕 .tmp/ms-pa-1217-2109/run2/sf-sales-customer-loyalty/evaluation.log
+〔267〕 .tmp/ms-pa-1217-2109/run2/canvas-pdf-grade-gsheet/evaluation.log
+〔268〕 .tmp/ms-pa-1217-2109/run2/canvas-enrollment-notion/evaluation.log
+〔269〕 .tmp/ms-pa-1217-2109/run2/canvas-enrollment-overview/evaluation.log
+〔270〕 .tmp/ms-idle-1218/summary.json
+〔271〕 .tmp/ms-idle-1218/preflight/report.json
+〔272〕 .tmp/ms-idle-1218/latest.json
+〔273〕 .tmp/ms-idle-1218/cases.csv
+〔274〕 .tmp/ms-idle-1218/final.sha256
+〔275〕 .tmp/ms-pa-1217-2109/final.sha256
+〔276〕 .tmp/ms-role-1216/summary-final.json
+〔277〕 .tmp/ms-role-1216/cases-final.csv
+〔278〕 .tmp/ms-role-1216/final.sha256
+〔279〕 .tmp/ms-audit-1225/deepseek-four.json（deepseek-live-original、deepseek-live-remaining）
+〔280〕 .tmp/ms-audit-1225/personal-four.json（personal-live-original、personal-live-remaining）
+〔281〕 .tmp/ms-audit-1225/dsh-reader/role-audit.json
+〔282〕 .tmp/ms-audit-1225/reader-final/role-audit.json
+〔283〕 .tmp/ms-audit-1225/dsh-replay.json、pa-replay.json
+〔284〕 .tmp/ms-audit-1225/verification/records.json
+```
+
+</details>

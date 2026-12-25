@@ -18,31 +18,30 @@ from personal_agent.capabilities.contracts.model import (
 )
 from personal_agent.kernel.contracts.derivation import canonical_digest
 from personal_agent.kernel.contracts.tool import ToolBindingIdentity
-from personal_agent.kernel.llm_schemas import model_tool_wire_name, strictify_schema
-from personal_agent.kernel.prompt_registry import PromptCatalog
+from personal_agent.kernel.llm_schemas import model_tool_wire_name
 
 if TYPE_CHECKING:
     from personal_agent.application.conversation.models import EffectiveCapabilities, EffectiveToolCapability
 
 
 DIRECT_BRANCH: ToolBranchKey = "direct.v1"
-ToolRequestCompiler = Callable[[dict[str, Any], PromptCatalog], dict[str, Any]]
+ToolRequestCompiler = Callable[[dict[str, Any]], dict[str, Any]]
 
 
 @dataclass(frozen=True, slots=True, eq=False)
 class ActionProjection:
     """Groups sharing this instance contribute targets to the same model actions."""
 
-    project: Callable[[tuple[EffectiveToolCapability, ...], PromptCatalog],
+    project: Callable[[tuple[EffectiveToolCapability, ...]],
                       tuple[dict[str, ModelActionDefinition], tuple[ModelActionDefinition, ...]]]
     select: Callable[[ModelActionDefinition, dict[str, Any]], tuple[ModelToolBranch, ToolRequestCompiler]]
     binding_field: str
 
-    def checked(self, targets: tuple[EffectiveToolCapability, ...], prompts: PromptCatalog,
+    def checked(self, targets: tuple[EffectiveToolCapability, ...],
                 repeatable: frozenset[str]) -> tuple[dict[str, ModelActionDefinition], tuple[ModelActionDefinition, ...]]:
         """A projection may change the wire schema, never the target's dispatch contract."""
         visible = {tool.name: tool for tool in targets}
-        actions, extra = self.project(targets, prompts)
+        actions, extra = self.project(targets)
         if not actions.keys() <= visible.keys():
             raise ValueError("工具投影超出本步骤可见范围")
         for action in (*actions.values(), *extra):
@@ -102,38 +101,27 @@ def project_tool_action(
         kind="tool",
         target_name=capability.name,
         description=description,
-        input_schema=strictify_schema(schema) if capability.strict else schema,
+        input_schema=schema,
         strict=capability.strict,
         model_integer_string_fields=capability.model_integer_string_fields,
         tool_branches=branches,
     )
 
 
-def _localize_action(action: ModelActionDefinition, prompts: PromptCatalog) -> ModelActionDefinition:
-    """Remote descriptions and nested schemas belong to the server, even in an English session."""
-    branches = action.tool_branches
-    if len(branches) == 1 and branches[0].binding.remote_name is not None:
-        return action
-    return action.model_copy(update={
-        "description": prompts.localize_metadata(action.description),
-        "input_schema": prompts.localize_schema(action.input_schema),
-    })
-
-
 def _with_tool_guidance(
-    action: ModelActionDefinition, tools: Mapping[str, EffectiveToolCapability], prompts: PromptCatalog,
+    action: ModelActionDefinition, tools: Mapping[str, EffectiveToolCapability],
 ) -> ModelActionDefinition:
     """Only advertise guarantees that hold across the entire exposed operation."""
     targets = tuple(tools[branch.target_name] for branch in action.tool_branches)
     if not targets:
         raise ValueError("业务工具声明缺少执行分支")
     notes = [
-        prompts.get(f"conversation.context.policy.{key}").template
-        for key, applies in (
-            ("read_only", all(t.read_only for t in targets)),
-            ("planning_safe", all(t.planning_safe for t in targets)),
-            ("safe_retry", all(t.safely_retryable for t in targets)),
-            ("verified_artifact", all(t.emits_verified_artifact for t in targets)),
+        description
+        for description, applies in (
+            ("Read-only", all(t.read_only for t in targets)),
+            ("May be called before settling a plan", all(t.planning_safe for t in targets)),
+            ("Safe to retry", all(t.safely_retryable for t in targets)),
+            ("Can return an artifact with verification information", all(t.emits_verified_artifact for t in targets)),
         ) if applies
     ]
     if not notes:
@@ -156,7 +144,6 @@ def build_model_action_definitions(
     projections: Mapping[str, ActionProjection],
     control_actions: tuple[ModelActionDefinition, ...] = (),
     answer_actions: tuple[ModelActionDefinition, ...] = (),
-    prompts: PromptCatalog,
     repeatable_tools: frozenset[str] = frozenset(),
 ) -> tuple[ModelActionDefinition, ...]:
     """Project visible business operations and typed control actions."""
@@ -167,7 +154,7 @@ def build_model_action_definitions(
         targets = tuple(tool for tool in capabilities.tools if projections.get(tool.name) is owner)
         if not targets:
             continue
-        actions, extra = owner.checked(targets, prompts, repeatable_tools)
+        actions, extra = owner.checked(targets, repeatable_tools)
         replacements.update(actions)
         additional.extend(extra)
     for capability in capabilities.tools:
@@ -183,10 +170,10 @@ def build_model_action_definitions(
         )
     definitions.extend(additional)
     tools = {tool.name: tool for tool in capabilities.tools}
-    definitions = [_with_tool_guidance(_localize_action(action, prompts), tools, prompts)
+    definitions = [_with_tool_guidance(action, tools)
                    for action in definitions]
-    definitions.extend(_localize_action(action, prompts) for action in control_actions)
-    definitions.extend(_localize_action(action, prompts) for action in answer_actions)
+    definitions.extend(control_actions)
+    definitions.extend(answer_actions)
     names = [definition.name for definition in definitions]
     if len(names) != len(set(names)):
         raise ValueError("model action wire-name collision")

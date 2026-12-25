@@ -15,7 +15,6 @@ from personal_agent.kernel.contracts.tool import (
 )
 from personal_agent.kernel.contracts.tool_result import model_result_contract
 from personal_agent.kernel.contracts.tool_runtime import ToolGatewayContext
-from personal_agent.kernel.prompt_registry import PromptCatalog
 
 from .context_materialization import READ_FILE_CAPABILITY
 from .file_reading import ArtifactReadResult, ReadFileArguments, read_file_text
@@ -35,7 +34,6 @@ _ARTIFACT_READING = ToolGovernance(
 
 def artifact_text_tool(
     artifacts: InteractionArtifactPort,
-    prompts: PromptCatalog,
     name: str,
     args: type[Args],
     result: type[Result],
@@ -45,7 +43,7 @@ def artifact_text_tool(
 ) -> ToolDefinition[Args, Result]:
     group = "files_and_artifacts"
     schema = args.model_json_schema()
-    result_contract = model_result_contract(result.model_validate, definition_ref=f"{name}-result.v1")
+    result_contract = model_result_contract(result, definition_ref=f"{name}-result.v1")
     binding = ToolBindingIdentity(
         operation_id=name, branch_id="conversation",
         definition_digest=canonical_digest({
@@ -57,7 +55,7 @@ def artifact_text_tool(
     def invoke(arguments: Args, context: ToolGatewayContext) -> ToolArtifact:
         principal = context.execution_scope.principal
         ref = resolve_artifact_file(
-            arguments.file_path, context.allowed_resource_refs, principal=principal, prompts=prompts,
+            arguments.file_path, context.allowed_resource_refs, principal=principal,
         )
         snapshot = artifacts.read_snapshot(ref, principal=principal, owner=principal)
         return ToolArtifact(ok=True, data=execute(snapshot, arguments).model_dump(mode="json"))
@@ -69,11 +67,11 @@ def artifact_text_tool(
     )
 
 
-def artifact_reader(artifacts: InteractionArtifactPort, prompts: PromptCatalog) -> ToolDefinition:
+def artifact_reader(artifacts: InteractionArtifactPort, description: str) -> ToolDefinition:
     def read(snapshot: ArtifactTextSnapshot, arguments: ReadFileArguments) -> ArtifactReadResult:
-        return read_file_text(snapshot, arguments=arguments, prompts=prompts)
+        return read_file_text(snapshot, arguments=arguments)
 
     return artifact_text_tool(
-        artifacts, prompts, READ_FILE_CAPABILITY, ReadFileArguments, ArtifactReadResult, read,
-        description=prompts.get("conversation.read_file.description").template,
+        artifacts, READ_FILE_CAPABILITY, ReadFileArguments, ArtifactReadResult, read,
+        description=description,
     )

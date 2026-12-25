@@ -208,7 +208,7 @@ def _configuration(settings: Settings) -> dict[str, object]:
             "bundled_skills": [path.parent.name for path in sorted(settings.skill_root.glob("*/SKILL.md"))]
             if settings.skill_root is not None else [],
             "deny_scopes": list(settings.policy.deny_scopes),
-            "prompt_language": settings.prompt_language,
+            "prompt_language": "en",
             "web_search_available": settings.web_search_available}
 
 

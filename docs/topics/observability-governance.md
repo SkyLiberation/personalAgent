@@ -53,6 +53,10 @@
 
 用 `python scripts/read_conversation_metrics.py --snapshot <metrics.json>` 可从封存的 Web 响应离线重算。用 `--trace <turn.json> --originals <conversation_journal> --revisions <revision.json> ...` 可以从已授权的轮次修订和原件重新解释历史，用 `--step` 选择主步骤，用 `--audit-from <metrics.json>` 复用同主体、会话、轮次、修订和步骤的封存审计。[离线读取](../../scripts/read_conversation_metrics.py)
 
+**AUD-DISPATCH-1**　[工具网关](../../src/personal_agent/governance/gateway.py)在结果校验后把同一次派发的 [Dispatch](../../src/personal_agent/governance/tool_pipeline.py) 交给 `_record_invocation`。审计从中读取原始回执、超时标志、调用方超时记录和限流标志。即使调用方收到 `invalid_result`，审计仍保留原始回执并单独记录校验错误。网关另行传入审批确认状态。
+
+网关原先将四个字段分开传入，超时和限流标志还各有默认值。合并后，唯一调用点的实参从 12 个减到 9 个。将实参代入私有方法并消除局部别名后，两版模块的语法树一致。用 `.tmp/tools-split-1217` 下 `web/web.log`、`scopes-deploy.log` 和 `retry-read.log` 中的 6 条 `stock_lookup` 记录复核审计组装，涵盖成功、限流、调用方超时和瞬时失败。改动前后生成的事件与归档逐字段一致。此次回放未重新派发工具或写入 PostgreSQL。
+
 ### 1.4 会话、步骤与尝试的统计口径
 
 在对话页展开「运行指标」，范围可选整段会话、整轮或主步骤。会话查询按主体读取完整 Journal 时间线，返回参与统计的轮次、修订号及各轮网关审计状态。离线用 `python scripts/read_conversation_metrics.py --session turn-1.json turn-2.json` 重算同一会话从第一轮起连续提供的整轮快照。跨轮先汇总适用样本，再求比率。历史轨迹中的核验、压缩及付费重试进入模型总用量，原生主步骤另有独立口径。[API](../api.md#turn-查询与恢复) · [组合查询](../../src/personal_agent/application/conversation/observation/runtime_metrics.py)

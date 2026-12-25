@@ -2,7 +2,7 @@
 
 Conversation 主模型的首条 `system` 消息由主决策模板、当前任务的工作规则和按配置启用的提示组成。工具名称和参数定义位于请求的 `tools`，用户消息、系统续轮指令和执行回执沿各自的消息路径进入请求。本文说明主决策请求 `agent_interaction_turn` 的组成。其他模型任务见[上下文索引](README.md)。
 
-[动态角色](local-tools.md#按需创建本地角色)在父会话本步可调用 `start_role_agent` 时提供同一步委派、并发上限、等待与写入协调指导。上限来自 `deferred_work.max_active_agents`，不代表空闲名额。动态角色的模型文案在中英文部署共用[同一份英文正文](../../src/personal_agent/kernel/prompt_templates/supplemental.py)，配置变化会改变首条系统消息。子会话不继承这段指导。运行时只在该子会话每步的 `user` 上下文中标明来源和职责。父模型给出的角色文字按 JSON 字符串传入，不参与首条系统指令拼装。受信任的 `persona` 插件仍独立提供系统指令。工具列表由运行时逐步过滤，工具声明与实际授权不依赖角色文字。
+[动态角色](local-tools.md#按需创建本地角色)在父会话本步可调用 `start_role_agent` 时提供同一步委派、并发上限、等待与写入协调指导。上限来自 `deferred_work.max_active_agents`，不代表空闲名额。[动态角色插件](../../src/personal_agent/plugins/subagent/dynamic_role/instructions.py)维护角色声明和协作指令，配置变化会改变首条系统消息。子会话不继承这段指导。运行时只在该子会话每步的 `user` 上下文中标明来源和职责。父模型给出的角色文字按 JSON 字符串传入，不参与首条系统指令拼装。受信任的 `persona` 插件仍独立提供系统指令。工具列表由运行时逐步过滤，工具声明与实际授权不依赖角色文字。
 
 ## 从预设到模型请求
 
@@ -32,7 +32,7 @@ Conversation 主模型的首条 `system` 消息由主决策模板、当前任务
 | 5 | 本地团队协作 | 本步开放 `list_agents` 时提供通信指引。任务板和两种等待操作都可用时采用完整协作指引。 |
 | 6 | 无人值守提示 | 测试模式追加 `conversation.test_mode`，说明何时继续取证，以及如何在普通答复正文交付结果和局限。 |
 
-中英文共享区块名称和构造顺序。Runtime 按部署语言从 Prompt Catalog 选取正文，各模板独立版本化。[中文 Conversation 模板](../../src/personal_agent/kernel/prompt_templates/conversation.py) · [英文 Conversation 模板](../../src/personal_agent/kernel/prompt_templates/en/conversation.py) · [测试模式模板](../../src/personal_agent/kernel/prompt_templates/result_feedback.py)
+生产模型指令只保留一套英文正文。用户指定回答语言时优先遵从，否则跟随用户请求的语言。主决策、原生协议和收尾区块见[系统指令](../../src/personal_agent/plugins/core/system_prompt/instructions.py)，程序化调用的协议与 SDK 区块见 [PTC 指令](../../src/personal_agent/plugins/execution/ptc/instructions.py)。单工具参数说明随 Schema 发送，插件按本步可见操作贡献[文件与 Bash 选择规则](tool.md#文件和-bash-的选择)。
 
 ### 主决策模板内部顺序
 

@@ -11,8 +11,6 @@ from personal_agent.kernel.contracts.background import ParentTaskBinding
 from personal_agent.kernel.contracts.resource import ResourceRef
 from personal_agent.kernel.contracts.scope import ExecutionScope
 from personal_agent.kernel.contracts.tool_runtime import accepted_tool_request_digest
-from personal_agent.kernel.prompt_registry import PromptCatalog
-from personal_agent.kernel.prompts import DEFAULT_PROMPTS
 
 from .models import (
     BASH_STREAM_PREVIEW_BYTES,
@@ -37,6 +35,40 @@ from .ports import (
     BashJournalPort,
 )
 
+BASH_EXECUTION_BACKGROUND_UNAVAILABLE_TEXT = 'The current execution configuration does not support background Bash.'
+
+BASH_EXECUTION_ACCEPTED_DEPLOYMENT_TEXT = 'This run did not accept the Bash request under the current deployment.'
+
+BASH_EXECUTION_SANDBOX_UNAVAILABLE_TEXT = 'The required Linux sandbox is unavailable. The Bash program did not start.'
+
+BASH_EXECUTION_INPUT_BUDGET_EXHAUSTED_TEXT = 'This run reached its deadline or exhausted its allowance while preparing Bash inputs.'
+
+BASH_EXECUTION_STDOUT_LIMIT_TEXT = 'stdout reached the capture limit; the original contains only the bytes actually captured.'
+
+BASH_EXECUTION_STDERR_LIMIT_TEXT = 'stderr reached the capture limit; the original contains only the bytes actually captured.'
+
+BASH_EXECUTION_OUTPUT_UNAVAILABLE_TEXT = (
+    'The original job output cannot be recovered. The program was not rerun; do not interpret '
+    'this as empty output.'
+)
+
+BASH_EXECUTION_INVALID_UTF8_TEXT = (
+    '{stream} contains invalid UTF-8; captured original bytes are preserved and no text preview '
+    'is provided.'
+)
+
+BASH_EXECUTION_TASK_WORKSPACE_UNAVAILABLE_TEXT = (
+    "This command could not use the task's sandbox workspace and did not run. Resume the "
+    'original task or create a workspace in a new authorized conversation.'
+)
+
+BASH_EXECUTION_SANDBOX_BUSY_TEXT = 'A sandbox operation is still running. Bash did not start. Submit a new request once it finishes.'
+
+BASH_EXECUTION_SANDBOX_POLICY_CHANGED_TEXT = (
+    'The sandbox permissions changed. Bash did not start. Submit a new request under the current '
+    'permissions.'
+)
+
 
 class BashExecutionService:
     def __init__(
@@ -46,10 +78,8 @@ class BashExecutionService:
         journal: BashJournalPort,
         execution: BashExecutionPort,
         profile: BashExecutionProfile,
-        prompts: PromptCatalog = DEFAULT_PROMPTS,
         clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
     ) -> None:
-        self._prompts = prompts
         self.artifacts = artifacts
         self.journal = journal
         self.execution = execution
@@ -66,7 +96,7 @@ class BashExecutionService:
         jobs: BashJobSubmission | None,
     ) -> BashToolResult | BashJobAccepted:
         if execution_scope.principal != self.profile.authorized_principal:
-            raise PermissionError(self._prompts.render('bash_execution.authorization'))
+            raise PermissionError('The current principal is not authorized for this Bash execution deployment.')
         expected = accepted_tool_request_digest(
             execution_scope=execution_scope,
             action_id=action_id,
@@ -74,9 +104,9 @@ class BashExecutionService:
             arguments=arguments,
         )
         if request_digest != expected:
-            raise PermissionError(self._prompts.render('bash_execution.request_digest'))
+            raise PermissionError('The Bash request differs from its accepted digest.')
         if arguments.run_in_background and (jobs is None or not self.profile.allow_background):
-            raise PermissionError(self._prompts.render("bash_execution.background.unavailable"))
+            raise PermissionError(BASH_EXECUTION_BACKGROUND_UNAVAILABLE_TEXT)
         view = self.journal.load_bash_execution(
             execution_scope=execution_scope,
             action_id=action_id,
@@ -90,19 +120,19 @@ class BashExecutionService:
             or view.request_digest != request_digest
             or view.deployment_digest != self.profile.deployment_digest
         ):
-            raise PermissionError(self._prompts.render('bash_execution.accepted_deployment'))
+            raise PermissionError(BASH_EXECUTION_ACCEPTED_DEPLOYMENT_TEXT)
         if view.command is not None:
             self._validate_command(view.command, view)
         if view.receipt is not None and view.receipt.status != "unknown":
             if view.command is None:
-                raise ValueError(self._prompts.render('bash_execution.receipt_command'))
+                raise ValueError('The Bash receipt is missing its frozen Command.')
             return self._response(view.receipt, execution_scope)
         if view.execution is None and not self.execution.available:
-            raise PermissionError(self._prompts.render("bash_execution.sandbox_unavailable"))
+            raise PermissionError(BASH_EXECUTION_SANDBOX_UNAVAILABLE_TEXT)
         command = view.command
         if command is None:
             if view.execution is not None or view.receipt is not None:
-                raise ValueError(self._prompts.render('bash_execution.execution_command'))
+                raise ValueError('The Bash execution record is missing its frozen Command.')
             parent = jobs.parent_for(execution_scope) if arguments.run_in_background and jobs is not None else None
             deadline = jobs.deadline_for(parent) if parent is not None and jobs is not None else view.run_deadline_at
             command = self._command(view, background_parent=parent, deadline=deadline)
@@ -113,7 +143,7 @@ class BashExecutionService:
             )
         if command.background_parent is not None:
             if jobs is None:
-                raise PermissionError(self._prompts.render("bash_execution.background.unavailable"))
+                raise PermissionError(BASH_EXECUTION_BACKGROUND_UNAVAILABLE_TEXT)
             return jobs.register(command)
         if view.command is not None and view.execution is None:
             self._validate_input_identities(command)
@@ -125,7 +155,7 @@ class BashExecutionService:
                 original = view.execution
                 if outcome.execution.output_available:
                     if outcome.execution != original:
-                        raise ValueError(self._prompts.render('bash_execution.recovery_fact'))
+                        raise ValueError('The recovered Bash result differs from the saved process facts.')
                 else:
                     # Reconciliation may lose a capture, but cannot erase an
                     # already committed exit code, OOM fact or actual runtime.
@@ -170,7 +200,7 @@ class BashExecutionService:
         command = view.command
         if (command is None or command.background_parent is None or BashJobSource.from_command(command) != source
                 or command.deployment_digest != self.profile.deployment_digest):
-            raise PermissionError(self._prompts.render('bash_execution.accepted_deployment'))
+            raise PermissionError(BASH_EXECUTION_ACCEPTED_DEPLOYMENT_TEXT)
         self._validate_command(command, view)
         return command
 
@@ -178,18 +208,18 @@ class BashExecutionService:
         self, name: str, ref: ResourceRef, scope: ExecutionScope, *, max_bytes: int | None = None
     ) -> BashInputIdentity:
         if ref.resource_type != "artifact" or ref.owner != scope.principal:
-            raise PermissionError(self._prompts.render('bash_execution.input_owner'))
+            raise PermissionError('Bash can read only exact Artifacts owned by the current principal.')
         metadata = self.artifacts.describe_upload(
             ref,
             principal=scope.principal,
             owner=scope.principal,
         )
         if metadata.resource_ref != ref or (max_bytes is not None and metadata.size_bytes > max_bytes):
-            raise ValueError(self._prompts.render('bash_execution.input_boundary'))
+            raise ValueError('The Bash input identity or byte length exceeds the boundary.')
         return BashInputIdentity.model_validate({
             "name": name, "resource_ref": ref,
             "content_digest": metadata.content_digest, "size_bytes": metadata.size_bytes,
-        }, context=self._prompts)
+        })
 
     def locate_input(self, identity: BashInputIdentity, scope: ExecutionScope) -> Path:
         stored, path = self.artifacts.locate_upload(
@@ -199,7 +229,7 @@ class BashExecutionService:
         )
         if (stored.resource_ref != identity.resource_ref or stored.size_bytes != identity.size_bytes
                 or stored.content_digest != identity.content_digest):
-            raise ValueError(self._prompts.render('bash_execution.input_changed'))
+            raise ValueError('The Artifact identity changed while Bash input was being read.')
         return path
 
     def _publish(
@@ -233,7 +263,7 @@ class BashExecutionService:
             view.remaining_execution_seconds <= 0
             or self.clock() >= run_deadline
         ):
-            raise TimeoutError(self._prompts.render('bash_execution.budget_exhausted'))
+            raise TimeoutError('This run has exhausted its execution allowance or absolute deadline.')
         scope = view.execution_scope
         content = view.arguments.command.encode("utf-8")
         program_ref = self._publish(
@@ -254,14 +284,14 @@ class BashExecutionService:
             (run_deadline - now).total_seconds(),
         )
         if reserved <= 0:
-            raise TimeoutError(self._prompts.render('bash_execution.input_budget_exhausted'))
+            raise TimeoutError(BASH_EXECUTION_INPUT_BUDGET_EXHAUSTED_TEXT)
         deadline = min(
             run_deadline,
             now + timedelta(microseconds=int(reserved * 1_000_000)),
         )
         reserved = (deadline - now).total_seconds()
         if reserved <= 0:
-            raise TimeoutError(self._prompts.render('bash_execution.timer_resolution'))
+            raise TimeoutError('The remaining Bash allowance is below execution timer resolution.')
         limits = self.profile.limits.model_copy(update={"timeout_seconds": reserved})
         fields = dict(
             execution_scope=scope,
@@ -285,7 +315,7 @@ class BashExecutionService:
             **fields, command_digest="0" * 64
         )
         return BashExecutionCommand.model_validate(
-            {**fields, "command_digest": provisional.bound_digest()}, context=self._prompts,
+            {**fields, "command_digest": provisional.bound_digest()},
         )
 
     def _validate_command(
@@ -305,12 +335,12 @@ class BashExecutionService:
             or command.task_workspace != view.task_workspace
             or (command.background_parent is not None) != view.arguments.run_in_background
         ):
-            raise PermissionError(self._prompts.render('bash_execution.command_request'))
+            raise PermissionError('The frozen Bash Command differs from the accepted request or deployment.')
         expected = view.arguments.command.encode("utf-8")
         if command.program.content_digest != hashlib.sha256(
             expected
         ).hexdigest() or command.program.size_bytes != len(expected):
-            raise ValueError(self._prompts.render('bash_execution.program_bytes'))
+            raise ValueError('The frozen Bash program differs from the accepted original bytes.')
 
     def _validate_input_identities(self, command: BashExecutionCommand) -> None:
         for item in (command.program, *command.inputs):
@@ -318,19 +348,19 @@ class BashExecutionService:
                 item.name, item.resource_ref, command.execution_scope, max_bytes=item.size_bytes,
             )
             if current != item:
-                raise ValueError(self._prompts.render('bash_execution.original_command'))
+                raise ValueError('The original Bash artifact differs from the frozen Command.')
 
     def publish_outcome(
         self, command: BashExecutionCommand, outcome: BashBackendOutcome
     ) -> BashExecutionReceipt:
         fact = outcome.execution
         if fact.status == "dispatching":
-            raise ValueError(self._prompts.render('bash_execution.dispatching_result'))
+            raise ValueError('The executor cannot return dispatching as an execution result.')
         if (
             len(outcome.stdout) > command.limits.stdout_bytes
             or len(outcome.stderr) > command.limits.stderr_bytes
         ):
-            raise ValueError(self._prompts.render('bash_execution.capture_budget'))
+            raise ValueError('The executor returned more bytes than the frozen capture allowance.')
         sources = (
             command.program.resource_ref,
             *(item.resource_ref for item in command.inputs),
@@ -353,9 +383,9 @@ class BashExecutionService:
         status = fact.status
         error = fact.error_code
         if fact.stdout_truncated:
-            limitations.append(self._prompts.render('bash_execution.stdout_limit'))
+            limitations.append(BASH_EXECUTION_STDOUT_LIMIT_TEXT)
         if fact.stderr_truncated:
-            limitations.append(self._prompts.render('bash_execution.stderr_limit'))
+            limitations.append(BASH_EXECUTION_STDERR_LIMIT_TEXT)
         stdout_ref = stderr_ref = None
         if fact.output_available:
             for stream, content in (
@@ -368,7 +398,7 @@ class BashExecutionService:
                 except UnicodeDecodeError:
                     mime = "application/octet-stream"
                     limitations.append(
-                        self._prompts.render('bash_execution.invalid_utf8', stream=stream)
+                        BASH_EXECUTION_INVALID_UTF8_TEXT.format(stream=stream)
                     )
                     if stream == "stdout" and status == "succeeded":
                         status, error = "invalid_output", "invalid_output"
@@ -386,13 +416,13 @@ class BashExecutionService:
                 else:
                     stderr_ref = ref
         elif fact.elapsed_seconds != 0 or status not in {"cancelled", "timed_out"}:
-            prompt = {
-                "workspace_unavailable": "bash_execution.task_workspace_unavailable",
-                "sandbox_unavailable": "bash_execution.sandbox_unavailable",
-                "sandbox_busy": "bash_execution.sandbox_busy",
-                "sandbox_policy_changed": "bash_execution.sandbox_policy_changed",
-            }.get(error, "bash_execution.output_unavailable")
-            limitations.append(self._prompts.render(prompt))
+            limitation = {
+                "workspace_unavailable": BASH_EXECUTION_TASK_WORKSPACE_UNAVAILABLE_TEXT,
+                "sandbox_unavailable": BASH_EXECUTION_SANDBOX_UNAVAILABLE_TEXT,
+                "sandbox_busy": BASH_EXECUTION_SANDBOX_BUSY_TEXT,
+                "sandbox_policy_changed": BASH_EXECUTION_SANDBOX_POLICY_CHANGED_TEXT,
+            }.get(error, BASH_EXECUTION_OUTPUT_UNAVAILABLE_TEXT)
+            limitations.append(limitation)
             if status == "succeeded":
                 status, error = "failed", "output_unavailable"
         return BashExecutionReceipt(

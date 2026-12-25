@@ -30,7 +30,6 @@ from personal_agent.kernel.model_provider import (
     ModelProviderPolicy,
     resolve_model_provider,
 )
-from personal_agent.kernel.prompt_registry import PromptCatalog
 
 from .failure import ProviderFailureRule
 
@@ -66,7 +65,6 @@ class AdapterBinding:
     adapter: ModelAdapter
     config: StructuredConfig = field(repr=False)
     policy: ModelProviderPolicy
-    prompts: PromptCatalog
     route: ModelDispatchRoute | None
     authorize: Callable[[ModelCallIntent], None] | None
     trust_environment: bool

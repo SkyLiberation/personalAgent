@@ -11,7 +11,6 @@ from personal_agent.application.bash_execution.models import (
 from personal_agent.application.bash_execution.ports import BashBackgroundJobPort
 from personal_agent.plugins.sandbox.bash_sandbox.access import BashSandbox
 from personal_agent.kernel.contracts.scope import ExecutionScope
-from personal_agent.kernel.prompt_registry import PromptCatalog
 
 from ..bash_authorization import delegated_bash_parent, require_bash_authorization
 from ..execution_time import execution_available, execution_budget
@@ -33,18 +32,21 @@ from ..records.bash import job_charges
 from ..resource_projection import bash_workspace_files
 from ..todo import TodoItemRef
 from personal_agent.plugins.core.tools.step import ToolStepCall, ToolStepHandler
+from personal_agent.application.bash_execution.background import BASH_EXECUTION_BACKGROUND_DENIED_TEXT
+from personal_agent.application.bash_execution.service import BASH_EXECUTION_SANDBOX_UNAVAILABLE_TEXT
 
 
 def bash_step_handler(
-    sandbox: BashSandbox, prompts: PromptCatalog, schema: type[BashShellArgs],
+    sandbox: BashSandbox, schema: type[BashShellArgs],
 ) -> ToolStepHandler:
     def project(tool: EffectiveToolCapability, trace: InteractionTrace, _platform: str) -> EffectiveToolCapability:
         scope = ExecutionScope(principal=trace.principal, session_id=trace.session_id, turn_id=trace.turn_id)
         policy = sandbox.resolve(scope)
         writable = ", ".join(root.logical_root for root in policy.roots if root.writable) or "—"
         readonly = ", ".join(root.logical_root for root in policy.roots if not root.writable)
-        hint = prompts.render(
-            "bash_execution.sandbox_policy", mode=policy.mode, writable=writable, readonly=readonly,
+        hint = (
+            f"Sandbox mode: {policy.mode}. Writable roots: {writable}. Read-only roots: {readonly}. "
+            "Changing directories cannot expand access."
         )
         return tool.model_copy(update={
             "description": f"{tool.description}\n\n{hint}", "input_schema": schema.model_json_schema(),
@@ -57,9 +59,9 @@ class BashPolicy(DurableToolPolicy):
     name = "bash"
 
     def __init__(self, journal: ConversationRevisionStore,
-                 prompts: PromptCatalog, profile: BashExecutionProfile, authorization: BashExecutionAuthorization | None,
+                 profile: BashExecutionProfile, authorization: BashExecutionAuthorization | None,
                  jobs: BashBackgroundJobPort | None, sandbox: BashSandbox, *, available: bool) -> None:
-        super().__init__(journal, prompts)
+        super().__init__(journal)
         self._available = available
         self._profile = profile
         self._authorization = authorization
@@ -87,15 +89,15 @@ class BashPolicy(DurableToolPolicy):
     def dispatch_rejection(self, trace: InteractionTrace, action_id: str) -> dict[str, object] | None:
         if not self._available and not self.can_read_existing_execution(trace, action_id):
             return {"ok": False, "error_kind": "permission", "data": None, "evidence": [],
-                    "error": self._prompts.render("bash_execution.sandbox_unavailable")}
+                    "error": BASH_EXECUTION_SANDBOX_UNAVAILABLE_TEXT}
         return super().dispatch_rejection(trace, action_id)
 
     def prepare(self, call: ToolStepCall, todo_item: TodoItemRef | None) -> AcceptedBashToolRequest:
         if not self._available:
-            raise PermissionError(self._prompts.render("bash_execution.sandbox_unavailable"))
-        args = BashArgs.model_validate(call.action.arguments, context=self._prompts)
+            raise PermissionError(BASH_EXECUTION_SANDBOX_UNAVAILABLE_TEXT)
+        args = BashArgs.model_validate(call.action.arguments)
         if args.run_in_background and self._jobs is None:
-            raise PermissionError(self._prompts.render("bash_execution.background.denied"))
+            raise PermissionError(BASH_EXECUTION_BACKGROUND_DENIED_TEXT)
         trace = self._journal.get(call.scope.turn_id)
         if trace is None:
             raise ConversationOperationConflict("Bash action requires a current conversation run")
@@ -129,6 +131,6 @@ class BashPolicy(DurableToolPolicy):
             raise ConversationTurnBlocked(trace.turn_id)
         accepted = job.admission == "accepted"
         payload = ({"ok": True, "data": BashJobAccepted(job_ref=request.command.job_ref).model_dump(mode="json")}
-                   if accepted else {"ok": False, "error": self._prompts.render("bash_execution.background.denied")})
+                   if accepted else {"ok": False, "error": BASH_EXECUTION_BACKGROUND_DENIED_TEXT})
         return ActionObservation(kind="tool_result", action_id=request.action_id, capability_id=request.tool_name,
                                  todo_item=request.todo_item, status="succeeded" if accepted else "failed", payload=payload)

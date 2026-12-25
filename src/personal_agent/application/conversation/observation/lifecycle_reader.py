@@ -9,7 +9,6 @@ from personal_agent.kernel.contracts.scope import (
     ExecutionScope,
     SessionId,
 )
-from personal_agent.kernel.prompt_registry import PromptCatalog
 from personal_agent.kernel.subscriptions import EventSelection, notify
 
 from ..errors import ConversationOperationConflict
@@ -50,8 +49,7 @@ class LifecycleReader:
     """A single subscriber group with a private cursor per authorized session."""
 
     def __init__(self, source: LifecycleSource, principal: AuthenticatedPrincipal, *,
-                 authorize: Callable[[], None], consumers: tuple[SessionConsumer, ...], prompts: PromptCatalog,
-                 select: SelectLifecycle, selection: EventSelection = EventSelection()):
+                 authorize: Callable[[], None], consumers: tuple[SessionConsumer, ...], select: SelectLifecycle, selection: EventSelection = EventSelection()):
         self._select = select
         if not consumers or not all(callable(item) for item in consumers):
             raise TypeError("会话观察需要可调用的消费者")
@@ -62,7 +60,6 @@ class LifecycleReader:
         self._principal = principal
         self._authorize = authorize
         self._consumers = consumers
-        self._prompts = prompts
         self._sessions: dict[SessionId, _SessionPosition] = {}
 
     def _publish(self, event: SessionEvent) -> None:
@@ -107,7 +104,7 @@ class LifecycleReader:
                     continue
                 turn = position.active.setdefault(scope, TurnLifecycle())
                 terminal = revision.facts.terminal
-                turn.advance(trace, self._publish, self._prompts, terminal=terminal)
+                turn.advance(trace, self._publish, terminal=terminal)
                 if terminal is not None:
                     del position.active[scope]
                     position.closed_through = max(position.closed_through, revision.number)

@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from personal_agent.kernel.prompt_registry import PromptCatalog
-from personal_agent.kernel.prompts import DEFAULT_PROMPTS
 
 from typing import Annotated, Literal
 import re
@@ -15,6 +13,9 @@ from personal_agent.application.text_edit import LiteralTextEdit
 from personal_agent.kernel.contracts.resource import ResourceRef
 from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal, ExecutionScope
 from personal_agent.kernel.decimal_integer import POSITIVE_DECIMAL_PATTERN, read_decimal_integer
+
+ARTIFACTS_REF_UNAVAILABLE_TEXT = 'The file ID is outside the currently readable set or resolves to multiple distinct exact references.'
+
 
 DRAFT_MAX_BYTES = 65_536
 ArtifactPurpose = Literal["upload", "draft", "machine", "generated"]
@@ -58,14 +59,13 @@ def resolve_artifact_file(
     allowed_refs: tuple[ResourceRef, ...],
     *,
     principal: AuthenticatedPrincipal,
-    prompts: PromptCatalog = DEFAULT_PROMPTS,
 ) -> ResourceRef:
     matches = tuple(dict.fromkeys(ref for ref in allowed_refs if artifact_file_path(ref) == file_path))
     if len(matches) != 1:
-        raise PermissionError(prompts.render('artifacts.ref_unavailable'))
+        raise PermissionError(ARTIFACTS_REF_UNAVAILABLE_TEXT)
     ref = matches[0]
     if ref.resource_type != "artifact" or ref.owner != principal:
-        raise PermissionError(prompts.render('artifacts.ref_owner_mismatch'))
+        raise PermissionError('The file ID does not identify an Artifact owned by the current principal.')
     return ref
 
 
@@ -98,8 +98,8 @@ def validate_content_type(content_type: str | None) -> str | None:
 
 
 class TextPosition(_ArtifactModel):
-    line: int = Field(ge=1, strict=True, description="一基行号。从工具返回的范围取值，优先传正整数，也可传不带前导零的十进制数字字符串。")
-    column: int = Field(ge=1, strict=True, description="一基 Unicode 字符列。从工具返回的范围取值，优先传正整数，也可传不带前导零的十进制数字字符串。")
+    line: int = Field(ge=1, strict=True, description='One-based line number from a returned range. Prefer a positive integer. A decimal digit string without leading zeros is also accepted.')
+    column: int = Field(ge=1, strict=True, description='One-based Unicode character column from a returned range. Prefer a positive integer. A decimal digit string without leading zeros is also accepted.')
 
     @field_validator("line", "column", mode="before", json_schema_input_type=TextPositionInput)
     @classmethod
@@ -110,9 +110,9 @@ class TextPosition(_ArtifactModel):
 
 class CreateArtifact(_ArtifactModel):
     operation: Literal["create"]
-    filename: str = Field(description="新草稿的显示文件名。后缀须与 content_type 对应。")
-    content_type: DraftContentType = Field(description="草稿正文的媒体类型，选择 Python、JSON 或 Markdown 对应的值。")
-    content: str = Field(description="新草稿的完整正文。")
+    filename: str = Field(description='The display filename of the new draft. Its suffix must match content_type.')
+    content_type: DraftContentType = Field(description='The media type of the draft content. Choose the value for Python, JSON, or Markdown.')
+    content: str = Field(description='The complete content of the new draft.')
 
     _filename = field_validator("filename")(validate_display_filename)
 

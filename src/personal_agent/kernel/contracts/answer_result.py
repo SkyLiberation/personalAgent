@@ -7,7 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, SerializerFunctionWrapHandler
 
 class ConversationAnswerSegment(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
-    text: str = Field(min_length=1, description="本段直接交付给用户的正文。")
+    text: str = Field(min_length=1, description="The body text delivered directly to the user.")
 
 
 class AnswerProtocolVersion(StrEnum):

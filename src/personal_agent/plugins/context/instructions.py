@@ -6,7 +6,7 @@ from pathlib import Path
 
 from pydantic import BaseModel, Field
 
-from personal_agent.kernel.prompt_registry import PromptCatalog, PromptSpec
+from personal_agent.kernel.contracts.prompt import PromptSpec
 from personal_agent.orchestration.plugin_api import PluginContribution
 from personal_agent.plugins.core.system_prompt.sections import (
     PromptContext,
@@ -31,7 +31,7 @@ class TimeConfig(BaseModel, frozen=True, extra="forbid"):
 
 def _instructions(source: str, text: str) -> PluginContribution:
     digest = sha256(text.encode("utf-8")).hexdigest()
-    block = PromptSpec(name=source, version=f"{source}.{digest}", template=text, owner="deployment")
+    block = PromptSpec(name=source, version=f"{source}.{digest}", template=text)
     return PluginContribution(prompt_providers=(PromptProvider((PromptSection(block),)),))
 
 
@@ -50,9 +50,9 @@ def agent_instructions(config: InstructionsConfig) -> PluginContribution:
     return _instructions("agent-instructions", data.decode("utf-8-sig"))
 
 
-def time_context(config: TimeConfig, prompts: PromptCatalog) -> PluginContribution:
+def time_context(config: TimeConfig) -> PluginContribution:
     zone = timezone(timedelta(minutes=config.utc_offset_minutes))
-    spec = prompts.get("conversation.context.step_time")
+    spec = PromptSpec('conversation.context.step_time', 'v1-step-time-en.1', 'This step started at {timestamp} (including UTC offset).')
 
     def timestamp(context: PromptContext) -> str:
         if context.reserved_at is None:

@@ -9,7 +9,6 @@ from personal_agent.application.artifacts.models import ArtifactResourceItem
 from personal_agent.kernel.contracts.answer_result import ConversationAnswerSegment
 from personal_agent.kernel.contracts.resource import ResourceRef
 from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal
-from personal_agent.kernel.prompt_registry import PromptCatalog
 
 from personal_agent.plugins.core.agent.events import AgentEvents
 from .artifact_sources import delivery_resource_items
@@ -51,7 +50,6 @@ class FinalDelivery:
     deliveries: DeferredConversationJournal
     settlement: StepSettlement
     policy: DeliveryPolicy
-    prompts: PromptCatalog
     artifact_port: InteractionArtifactPort | None
 
     def recorded_turn_view(
@@ -112,7 +110,7 @@ class FinalDelivery:
     def interaction_view(self, trace: InteractionTrace, request: PendingInteraction) -> ConversationTurnView:
         return ConversationTurnView(session_id=trace.session_id, turn_id=trace.turn_id,
             disposition=request.disposition, pending_interaction=request, todo=todo_for_turn(trace, self.journal), plan_mode=trace.plan_mode,
-            message=ConversationMessage(role="assistant", content=request.notice(self.prompts)))
+            message=ConversationMessage(role="assistant", content=request.notice()))
 
     @staticmethod
     def _answer_submission(

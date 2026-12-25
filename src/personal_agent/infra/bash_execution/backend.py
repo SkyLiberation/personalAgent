@@ -23,6 +23,8 @@ from pydantic import BaseModel, ConfigDict
 
 from personal_agent.application.workspace.sandbox import SCRATCH_ROOT
 from personal_agent.application.bash_execution.models import (
+    BASH_RECOVERY_CAPTURE_BINDING_TEXT,
+    BASH_RECOVERY_OUTPUT_INCOMPLETE_TEXT,
     BashBackendOutcome,
     BashExecSpec, canonical_digest,
     BashExecutionFact,
@@ -34,12 +36,13 @@ from personal_agent.application.bash_execution.models import (
 from personal_agent.application.workspace.sandbox import ProcessSandbox, SandboxBusy
 from personal_agent.plugins.sandbox.bash_sandbox.access import BashSandbox
 from personal_agent.infra.workspace.directories import LocalWorkspaceDirectories, WorkspaceUnavailable, write_record
-from personal_agent.kernel.prompt_registry import PromptCatalog
-from personal_agent.kernel.prompts import DEFAULT_PROMPTS
 from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal, ExecutionScope, SessionId
 
 from .persistent import PersistentBash, stop_process
 from .inputs import publish_task_inputs, stage_inputs
+
+BASH_BACKEND_DEPLOYMENT_TEXT = 'The Bash Command differs from the fixed execution deployment.'
+
 
 if TYPE_CHECKING:
     from personal_agent.application.bash_execution.ports import BashInputLocator
@@ -88,13 +91,11 @@ class NativeBashExecutionBackend:
         self, *, work_root: Path, profile: BashExecutionProfile,
         access: BashSandbox, sandbox: ProcessSandbox, directories: LocalWorkspaceDirectories,
         foreground_cancellation: Callable[[ExecutionScope], Callable[[], bool] | None],
-        prompts: PromptCatalog = DEFAULT_PROMPTS,
     ) -> None:
         bash = shutil.which("bash")
         self._bash = str(Path(bash).resolve(strict=True)) if sys.platform == "linux" and bash else ""
         self._sandbox = sandbox
         self.available = bool(self._bash) and sandbox.available
-        self._prompts = prompts
         self.work_root = work_root.resolve()
         if self.work_root.parent == Path("/"):
             raise ValueError("The Agent's private data directory must be below the host root")
@@ -122,18 +123,18 @@ class NativeBashExecutionBackend:
             or command.limits.model_dump(exclude={"timeout_seconds"})
             != self.profile.limits.model_dump(exclude={"timeout_seconds"})
         ):
-            raise PermissionError(self._prompts.render("bash_backend.deployment"))
+            raise PermissionError(BASH_BACKEND_DEPLOYMENT_TEXT)
         root = self.work_root / command.command_digest
         if root.is_symlink():
-            raise ValueError(self._prompts.render("bash_backend.directory_symlink"))
+            raise ValueError('The Bash execution directory must not contain symbolic links.')
         return root
 
     def _snapshot(self, root: Path, command: BashExecSpec) -> None:
         path = root / "command.json"
         if path.is_symlink() or ExecutionSnapshot.model_validate_json(
-            path.read_bytes(), context=self._prompts,
+            path.read_bytes(),
         ).verified(root.name) != command:
-            raise ValueError(self._prompts.render("bash_backend.job_command"))
+            raise ValueError('The original Bash job differs from the frozen Command.')
 
     def execute(
         self, command: BashExecSpec, locate_input: BashInputLocator,
@@ -193,7 +194,7 @@ class NativeBashExecutionBackend:
     ) -> BashBackendOutcome:
         root = self._root(command)
         if command.deadline_at > run_deadline_at:
-            raise ValueError(self._prompts.render("bash_backend.deployment"))
+            raise ValueError(BASH_BACKEND_DEPLOYMENT_TEXT)
         # Only persistent shells share process state. Each command claims its own output directory.
         with (self._lock if self._persistent is not None else nullcontext()):
             root.mkdir(parents=True, exist_ok=True)
@@ -355,7 +356,7 @@ class NativeBashExecutionBackend:
                 self._snapshot(root, command)
                 saved = _Result.model_validate_json(record.read_bytes())
                 if saved.command_digest != command.command_digest:
-                    raise ValueError(self._prompts.render("bash_recovery.capture_binding"))
+                    raise ValueError(BASH_RECOVERY_CAPTURE_BINDING_TEXT)
             except (OSError, ValueError):
                 if not background:
                     raise
@@ -367,7 +368,7 @@ class NativeBashExecutionBackend:
                     if (len(stdout) > command.limits.stdout_bytes or len(stderr) > command.limits.stderr_bytes
                             or sha256(stdout).hexdigest() != saved.stdout_digest
                             or sha256(stderr).hexdigest() != saved.stderr_digest):
-                        raise ValueError(self._prompts.render("bash_recovery.output_incomplete"))
+                        raise ValueError(BASH_RECOVERY_OUTPUT_INCOMPLETE_TEXT)
                 except (OSError, ValueError):
                     if not background:
                         raise
@@ -384,7 +385,7 @@ class NativeBashExecutionBackend:
             try:
                 if record.is_symlink() or record.parent.is_symlink():
                     return True
-                command = ExecutionSnapshot.model_validate_json(record.read_bytes(), context=self._prompts).verified(record.parent.name)
+                command = ExecutionSnapshot.model_validate_json(record.read_bytes()).verified(record.parent.name)
             except (OSError, ValueError):
                 return True
             try:

@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from personal_agent.kernel.prompt_registry import PromptCatalog
-from personal_agent.kernel.prompts import DEFAULT_PROMPTS
 
 import hashlib
 import json
@@ -44,6 +42,8 @@ from .rules import (
     validate_final_result,
 )
 from .service import RetrievalExperimentService
+
+EXPERIMENT_DELIVERY_UNSETTLED_TEXT = 'The experiment still has unconfirmed executions and cannot be delivered as complete.'
 
 
 class DeliveryGap(StrictModel):
@@ -234,8 +234,7 @@ def _same_run(left: ExecutionScope, right: ExecutionScope) -> bool:
 
 
 class RetrievalExperimentCompletionService:
-    def __init__(self, *, experiments: RetrievalExperimentService, prompts: PromptCatalog = DEFAULT_PROMPTS) -> None:
-        self._prompts = prompts
+    def __init__(self, *, experiments: RetrievalExperimentService) -> None:
         self.experiments = experiments
         self.artifacts = experiments.artifacts
         self.deployment = experiments.deployment
@@ -271,7 +270,7 @@ class RetrievalExperimentCompletionService:
                     "unknown",
                 }:
                     raise _incomplete(
-                        "execution_unsettled", self._prompts.render('experiment_delivery.unsettled')
+                        "execution_unsettled", EXPERIMENT_DELIVERY_UNSETTLED_TEXT
                     )
             if not record.receipt or record.receipt.status != "succeeded":
                 continue
@@ -280,7 +279,7 @@ class RetrievalExperimentCompletionService:
                 or record.execution is None
                 or record.execution.status != "succeeded"
             ):
-                raise _incomplete("fact_missing", self._prompts.render('experiment_delivery.successful_execution'))
+                raise _incomplete("fact_missing", 'The successful receipt has no corresponding actual successful execution.')
             for ref in record.receipt.result_refs:
                 if ref in successful and successful[ref][1] != record:
                     raise ValueError("同一实验结果出现互相冲突的记录")
@@ -288,14 +287,14 @@ class RetrievalExperimentCompletionService:
             if record.command and isinstance(record.command.workload, FinalWorkload):
                 finals.append((index, record))
         if not finals:
-            raise _incomplete("final_missing", self._prompts.render('experiment_delivery.final_missing'))
+            raise _incomplete("final_missing", 'No complete final evaluation has executed successfully.')
         final_keys = {
             (record.command.workload.frozen_ref, record.receipt.result_refs)
             for _, record in finals
         }
         if len(final_keys) != 1:
             raise _incomplete(
-                "final_ambiguous", self._prompts.render('experiment_delivery.final_ambiguous')
+                "final_ambiguous", 'Distinct final plans exist; the delivery component cannot choose one.'
             )
         final_index, final_record = finals[0]
         workload = final_record.command.workload
@@ -311,13 +310,13 @@ class RetrievalExperimentCompletionService:
         )
         if not freeze_indices:
             raise _incomplete(
-                "freeze_missing", self._prompts.render('experiment_delivery.freeze_missing'), frozen_ref
+                "freeze_missing", 'No valid freeze from this run preceded final evaluation.', frozen_ref
             )
         try:
             frozen = self.experiments.read_frozen(frozen_ref, execution_scope=scope)
         except FileNotFoundError as error:
             raise _incomplete(
-                "artifact_missing", self._prompts.render('experiment_delivery.frozen_file_missing'), frozen_ref
+                "artifact_missing", 'The original frozen file does not exist.', frozen_ref
             ) from error
         if frozen != workload.frozen:
             raise ValueError("最终执行绑定与原冻结文件不一致")
@@ -339,7 +338,7 @@ class RetrievalExperimentCompletionService:
                 )
             except FileNotFoundError as error:
                 raise _incomplete(
-                    "artifact_missing", self._prompts.render('experiment_delivery.artifact_missing'), ref
+                    "artifact_missing", 'An original file required for delivery does not exist.', ref
                 ) from error
             record_scope = snapshot.record.execution_scope
             if record_scope is None or not _same_run(record_scope, scope):
@@ -347,7 +346,7 @@ class RetrievalExperimentCompletionService:
             if snapshot.record.purpose not in {"machine", "draft"}:
                 raise PermissionError("交付原件必须来自当前实验或正式草稿写入口")
             content = snapshot.content.encode("utf-8")
-            bound = BoundArtifact.model_validate({'resource_ref': ref, 'content_digest': snapshot.content_digest, 'content': content}, context=self._prompts)
+            bound = BoundArtifact.model_validate({'resource_ref': ref, 'content_digest': snapshot.content_digest, 'content': content})
             contents[ref] = bound
             return bound
 
@@ -358,14 +357,14 @@ class RetrievalExperimentCompletionService:
                 raise ValueError("实验结果存在循环输入引用")
             reading.add(ref)
             if ref not in successful:
-                raise _incomplete("fact_missing", self._prompts.render('experiment_delivery.result_fact_missing'), ref)
+                raise _incomplete("fact_missing", 'The result has no actual successful record in this run.', ref)
             try:
                 publication, actual, files = self.experiments.read_result(
                     ref, execution_scope=scope
                 )
             except FileNotFoundError as error:
                 raise _incomplete(
-                    "artifact_missing", self._prompts.render('experiment_delivery.result_artifact_missing'), ref
+                    "artifact_missing", 'An original file required by the result does not exist.', ref
                 ) from error
             manifest = (
                 self.deployment.development
@@ -405,7 +404,7 @@ class RetrievalExperimentCompletionService:
                 raise ValueError("非候选结果不能绑定候选源码或配置")
             if actual.candidate:
                 if publication.program_ref is None:
-                    raise _incomplete("fact_missing", self._prompts.render('experiment_delivery.candidate_source_missing'), ref)
+                    raise _incomplete("fact_missing", 'The actual candidate is missing its source-code reference.', ref)
                 source = contents[publication.program_ref]
                 config_digest = (
                     contents[publication.config_ref].content_digest
@@ -434,7 +433,7 @@ class RetrievalExperimentCompletionService:
                     development_baselines.add(actual.config.method)
         if development_baselines != {"bm25", "dense"}:
             raise _incomplete(
-                "development_missing", self._prompts.render('experiment_delivery.development_missing')
+                "development_missing", 'Complete successful BM25 and dense development experiments are required.'
             )
         selected_publication, selected_result, selected_files = result(
             frozen.selected_result_ref
@@ -444,7 +443,7 @@ class RetrievalExperimentCompletionService:
             selected_index >= min(freeze_indices)
             or selected_result.dataset.split != "train"
         ):
-            raise _incomplete("identity_mismatch", self._prompts.render('experiment_delivery.selected_identity'))
+            raise _incomplete("identity_mismatch", 'The frozen selection is not a development result preceding the freeze.')
         if (
             selected_publication.input_result_refs != frozen.input_result_refs
             or selected_publication.program_ref != frozen.program_ref
@@ -465,11 +464,10 @@ class RetrievalExperimentCompletionService:
             config_digest=contents[frozen.config_ref].content_digest
             if frozen.config_ref
             else hashlib.sha256(b"").hexdigest(),
-            prompts=self._prompts,
         )
         if rebuilt != frozen.frozen:
             raise ValueError("冻结文件与原开发结果、配置或源码不一致")
-        validate_final_dataset(frozen.frozen, self.deployment.final, prompts=self._prompts)
+        validate_final_dataset(frozen.frozen, self.deployment.final)
         actual_finals = tuple(
             result(ref)[1] for ref in final_record.receipt.result_refs
         )
@@ -477,15 +475,15 @@ class RetrievalExperimentCompletionService:
             item.dataset != dataset_binding(self.deployment.final)
             for item in actual_finals
         ):
-            raise _incomplete("identity_mismatch", self._prompts.render('experiment_delivery.final_split'))
+            raise _incomplete("identity_mismatch", 'The final receipt contains experiment results from another split.')
         if not any(item.config.method == "bm25" for item in actual_finals):
-            raise _incomplete("final_missing", self._prompts.render('experiment_delivery.final_baseline'))
+            raise _incomplete("final_missing", 'The final evaluation is missing an actual BM25 baseline.')
         selected_finals = [
             item for item in actual_finals if recipe(item) == frozen.frozen.recipe
         ]
         if len(selected_finals) != 1:
-            raise _incomplete("final_missing", self._prompts.render('experiment_delivery.final_selected'))
-        validate_final_result(frozen.frozen, selected_finals[0], prompts=self._prompts)
+            raise _incomplete("final_missing", 'The final evaluation is missing a unique result for the frozen selection.')
+        validate_final_result(frozen.frozen, selected_finals[0])
         add(frozen_ref)
 
     def _validate_result(
@@ -497,10 +495,10 @@ class RetrievalExperimentCompletionService:
             actual.dataset != dataset_binding(manifest)
             or actual.metrics.query_count != manifest.query_count
         ):
-            raise _incomplete("coverage_incomplete", self._prompts.render('experiment_delivery.coverage'))
+            raise _incomplete("coverage_incomplete", 'The experiment result does not cover the current complete dataset.')
         coverage = Coverage.model_validate_json(files[3].content)
         rankings = validate_rankings(
-            json.loads(files[2].content), manifest, actual.config.retrieve_k, prompts=self._prompts,
+            json.loads(files[2].content), manifest, actual.config.retrieve_k,
         )
         if (
             coverage.dataset_id != manifest.dataset_id
@@ -515,11 +513,10 @@ class RetrievalExperimentCompletionService:
             )
         ):
             raise _incomplete(
-                "coverage_incomplete", self._prompts.render('experiment_delivery.query_facts')
+                "coverage_incomplete", 'Query execution facts are incomplete or differ from the actual rankings.'
             )
         if Metrics.model_validate_json(files[4].content) != actual.metrics:
             raise ValueError("原指标文件与 result 不一致")
         per_query = TypeAdapter(dict[str, QueryMetrics]).validate_json(files[5].content)
         if set(per_query) != set(manifest.query_ids):
-            raise _incomplete("coverage_incomplete", self._prompts.render('experiment_delivery.per_query'))
-
+            raise _incomplete("coverage_incomplete", 'Per-query metrics do not cover the complete query set.')

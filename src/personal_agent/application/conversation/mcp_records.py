@@ -6,6 +6,8 @@ from .errors import ConversationOperationConflict
 from .models import InteractionTrace, MCPWriteDispatch
 from .ports import ConversationRevisionStore
 
+MCP_WRITE_UNKNOWN_TEXT = 'This write reached dispatch and its remote outcome is unknown. Check the remote state first.'
+
 
 def begin_mcp_write_dispatch(
     journal: ConversationRevisionStore, scope: ExecutionScope, dispatch: MCPWriteDispatch,

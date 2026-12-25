@@ -20,9 +20,6 @@ CASES = SPEC_DIR / "recognition-cases.json"
 MODULE_OVERLAYS = {
     ".agents/skills": ".agents/skills/AGENTS.md",
     "docs": "docs/AGENTS.md",
-    "src/personal_agent/kernel/prompt_templates": (
-        "src/personal_agent/kernel/prompt_templates/AGENTS.md"
-    ),
 }
 MODULE_INSTRUCTIONS = [ROOT / path for path in MODULE_OVERLAYS.values()]
 MAX_INSTRUCTION_BYTES = 32 * 1024

@@ -63,6 +63,13 @@ class MCPApprovalOperation(BaseModel):
     decision: ApprovalDecision | None = None
     closed_reason: ApprovalClosure | None = None
 
+    def decide(self, decision: ApprovalDecision) -> MCPApprovalOperation:
+        return self.model_copy(update={"decision": decision})
+
+    @property
+    def origin(self) -> ModelToolOrigin:
+        return self.command.origin
+
     @property
     def pending_approval(self) -> bool:
         return self.decision is None and self.closed_reason is None

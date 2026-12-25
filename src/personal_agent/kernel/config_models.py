@@ -39,8 +39,8 @@ DEFAULT_MODEL_PLUGINS = (
 DEFAULT_PLUGINS = (
     "web-read", "artifacts", "web-search", "tool-goal", "command-goal", "experiment",
     "bash", "tool-jobs", "skill-bundled", "skill-filesystem", "tool-skill",
-    "workspace", "files", "tool-fs-search",
-    "tool-todo", "plan-mode", "tool-ask-user", "tool-restrict-execution",
+    "workspace", "tool-fs", "tool-fs-search",
+    "user-approval", "tool-todo", "plan-mode", "tool-ask-user", "tool-restrict-execution",
     "agent-communication", "agent-team", "tool-agent-team", "delegation", "gpt-researcher", "mcp",
     "history", "compaction-tool-result-pruner",
 )

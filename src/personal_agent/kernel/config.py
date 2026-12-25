@@ -31,7 +31,6 @@ from personal_agent.kernel.config_models import (
 class Settings(_StrictBase):
     data_dir: Path = Path("./data")
     log_level: str = "INFO"
-    prompt_language: str = "zh"
     default_user: UnqualifiedUserId = "default"
     postgres_url: str | None = None
     url_capture_provider: Literal["firecrawl", "builtin"] = "builtin"

@@ -76,6 +76,9 @@ def validate_turn_ref(run_ref: str | None) -> None:
 def model_work_ready_at(trace: InteractionTrace) -> float | None:
     if trace.final_message is not None or trace.source_platform != "web" or trace.session_id.startswith("child_"):
         return None
+    if trace.pending_approval and trace.pending_approval.origin.parent_call_id:
+        # The live owner holds the session lease. A new owner must close an orphaned program.
+        return 0.0
     if trace.pending_question is not None or trace.awaiting_approval or trace.pending_plan_review is not None:
         return trace.run_deadline_at.timestamp() if trace.run_deadline_at is not None else None
     plan = trace.pending_model_retry

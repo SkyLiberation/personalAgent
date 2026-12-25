@@ -26,7 +26,6 @@ from personal_agent.infra.workspace.directories import LocalWorkspaceDirectories
 from personal_agent.infra.workspace.files import LocalWorkspaceFiles
 from personal_agent.kernel.config import Settings
 from personal_agent.kernel.contracts.scope import ExecutionScope
-from personal_agent.kernel.prompt_registry import PromptCatalog
 from personal_agent.orchestration.plugin_api import Plugin
 from personal_agent.plugins.sandbox.sandbox_policy.policy import SandboxPolicyService
 
@@ -60,11 +59,10 @@ class WorkspaceFileRoots:
                                   physical_identity=directory.physical)
 
 
-def workspace_files(settings: Settings, journal: ConversationRevisionStore, prompts: PromptCatalog,
-                    policies: SandboxPolicyService, directories: LocalWorkspaceDirectories,
+def workspace_files(settings: Settings, journal: ConversationRevisionStore, policies: SandboxPolicyService, directories: LocalWorkspaceDirectories,
                     deployment: WorkspaceDeployment, events: CapabilityEvents,
                     lifecycle: BashLifecycle) -> WorkspaceFileContribution | None:
-    if "files" not in settings.root_plugins or not deployment.bindings:
+    if not deployment.bindings or settings.root_plugins.isdisjoint(("tool-fs", "tool-fs-search")):
         return None
 
     def before_mutation(owner: ExecutionScope) -> None:
@@ -76,7 +74,7 @@ def workspace_files(settings: Settings, journal: ConversationRevisionStore, prom
     return WorkspaceFileContribution(
         files=WorkspaceFiles(LocalWorkspaceFiles(settings.data_dir / "workspace_observations.sqlite3"), events),
         policies=policies, journal=journal, directory=WorkspaceFileRoots(policies, directories, journal).resolve,
-        prompts=prompts, before_mutation=before_mutation,
+        before_mutation=before_mutation,
         allow_child_write=settings.deferred_work.workspace_dir is None and settings.deferred_work.child_read_tools is None,
     )
 

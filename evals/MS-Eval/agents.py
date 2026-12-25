@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from importlib import import_module
 import json
 from pathlib import Path
@@ -25,8 +26,9 @@ from personal_agent.application.conversation.models import InteractionTrace
 from personal_agent.kernel.config_models import DeferredWorkConfig, InteractionLoopConfig, MCPServerConfig, Profile
 from personal_agent.kernel.mcp_names import mcp_tool_name
 
-from .gateway import WORKSPACE
+from . import personal_audit
 from .evidence import audit, model_steps
+from .gateway import WORKSPACE
 from .presets import VERSION, Role, write_profile
 
 comparison = import_module("evals.BrowseComp-Plus.agents")
@@ -76,7 +78,6 @@ def personal(prompt: str | None, out: Path, config: MCPServerConfig, model_env: 
         auth = env["PERSONAL_AGENT_WEB_OWNER_KEY"]
         env.pop("PERSONAL_AGENT_INTERACTION_MAX_AGENT_CALLS", None)
         env.update(
-            PERSONAL_AGENT_PROMPT_LANGUAGE="en",
             PERSONAL_AGENT_PROFILE=profile.model_dump_json(),
             PERSONAL_AGENT_DEFERRED_WORK=DEFERRED.model_dump_json(exclude_unset=True),
             PERSONAL_AGENT_ANSWER_RESULT="{}",
@@ -139,26 +140,27 @@ def personal(prompt: str | None, out: Path, config: MCPServerConfig, model_env: 
                 if (trace.session_id, trace.turn_id) != (session, idle.turn_id):
                     raise ValueError("Web 轨迹与空闲回执的会话或轮次不匹配")
                 (out / "turn-trace.json").write_bytes(response.content)
-    requests = sorted((out / "sdk").glob("*.http.request.json"), key=lambda p: p.stat().st_mtime_ns)
+    steps = sum(1 for _ in (out / "sdk").glob("*.http.request.json"))
     expected = {mcp_tool_name(config.server_id, tool.remote_name) for tool in config.tools}
-    expected.update(f"tool_{name}" for name in required)
-    expected.add("run_code")
-    expected.add("tool_bash")
-    aligned = bool(requests)
-    for index, path in enumerate(requests):
-        functions = [item["function"] for item in json.loads(path.read_bytes()).get("tools", [])]
-        names = {fn["name"] for fn in functions}
-        for fn in functions:
-            if fn["name"] == "run_code":
-                catalog = json.loads(fn["description"].rsplit("\n", 1)[-1])
-                if names.intersection(catalog):
-                    raise ValueError("Duplicate native and program bindings")
-                names.update(catalog)
-        if "tool_start_agent" in names or (index == 0 and not expected <= names):
-            aligned = False
-            break
-    return Delivery(reason=idle.disposition, session_id=session, answer=idle.answer, model_steps=len(requests),
-                    aligned_tools=aligned)
+    expected.update(f"tool_{name}" for name in required | {"bash"})
+    return _audited_delivery(
+        out, Delivery(reason=idle.disposition, session_id=session, answer=idle.answer, model_steps=steps),
+        lambda: personal_audit.audit(out, required=expected),
+    )
+
+
+def _audited_delivery(out: Path, delivery: Delivery, inspect: Callable[[], dict]) -> Delivery:
+    try:
+        report = inspect()
+    except (KeyError, ValueError, OSError, TypeError) as error:
+        delivery.error = f"Role audit failed: {error}"
+        delivery.delegation_verified = False
+        return delivery
+    write_json(out / "role-audit.json", report)
+    delivery.aligned_tools = report["aligned_tools"]
+    delivery.preset_selection_verified = report["preset_selection_verified"]
+    delivery.delegation_verified = report["delegation_verified"]
+    return delivery
 
 
 def deepseek(prompt: str | None, out: Path, config: MCPServerConfig, model: ModelSettings,
@@ -176,6 +178,9 @@ def deepseek(prompt: str | None, out: Path, config: MCPServerConfig, model: Mode
                             expected_version=VERSION) as (driver, _):
             # File tools can read the runtime config. Remove the gateway token before the first turn.
             redact_gateway_token(profile)
+            observed = json.loads((records / "ptc-runtime.json").read_bytes())
+            if observed["entries"] != ["run_code"] or not observed["runtime"] or not observed["spill"]:
+                raise ValueError("DSH PTC runtime or spill storage missing")
             registered = json.loads((records / "registry.json").read_bytes())
             if {r["id"] for r in registered if not r.get("broken")} != {r.name for r in roster}:
                 raise ValueError("DSH failed to load the full MS-Eval roster")
@@ -189,19 +194,11 @@ def deepseek(prompt: str | None, out: Path, config: MCPServerConfig, model: Mode
     finally:
         redact_gateway_token(profile)
 
-    steps = model_steps(out)
-    try:
-        audit_result = audit(out, root, config, roster)
-    except (KeyError, ValueError, OSError, TypeError) as error:
-        return Delivery(reason=result["finish_reason"] or "no_terminal", session_id=root,
-                        answer=result["answer"], model_steps=steps, delegation_verified=False,
-                        error=f"Role audit failed: {error}")
-    write_json(out / "role-audit.json", audit_result)
-    return Delivery(reason=result["finish_reason"] or "no_terminal",
-                    session_id=root, answer=result["answer"], model_steps=steps,
-                    aligned_tools=audit_result["aligned_tools"],
-                    preset_selection_verified=audit_result["preset_selection_verified"],
-                    delegation_verified=audit_result["delegation_verified"])
+    return _audited_delivery(
+        out, Delivery(reason=result["finish_reason"] or "no_terminal", session_id=root,
+                      answer=result["answer"], model_steps=model_steps(out)),
+        lambda: audit(out, root, config, roster),
+    )
 
 
 def redact_gateway_token(profile: Path) -> None:

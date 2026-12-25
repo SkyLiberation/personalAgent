@@ -28,13 +28,23 @@ from personal_agent.application.conversation.models import (
 from personal_agent.capabilities.contracts.model import StructuredOutputFailure
 from personal_agent.kernel.contracts.tool_origin import ModelToolOrigin
 from personal_agent.kernel.logging_utils import log_event
-from personal_agent.kernel.prompt_registry import PromptCatalog
 from personal_agent.plugins.core.agent.events import AgentEvents
 from personal_agent.plugins.core.tools.session_tools import SessionTools
 
 from .model_calls import ModelCalls
 from .requests import LoopRequests, PreparedStep
 from .step_settlement import StepSettlement, TurnProgress
+
+SERVICE_ANSWER_RESULT_REPAIR = (
+    'Submit complete visible body text or a valid native operation according to the current '
+    'answer module. This body text was not accepted.'
+)
+
+SERVICE_FINAL_OPERATION_REPAIR = (
+    'Correct the operation using its current Schema and an allowed base-draft ID. This complete '
+    'operation was not applied.'
+)
+
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -53,7 +63,6 @@ class ModelDecisions:
     agent_events: AgentEvents
     answer_result: DirectAnswerResult
     tools: SessionTools
-    prompts: PromptCatalog
     action_diagnostics_reveal_field_names: bool
 
     def advance(
@@ -150,7 +159,7 @@ class ModelDecisions:
                     return None, response, composition, DecisionFeedback(
                         action_id="assistant_message", reason_code="answer_result_payload_invalid",
                         message=str(error), repairable_fields=("content",),
-                        required_repair=self.prompts.render('conversation.service.answer_result_repair'))
+                        required_repair=SERVICE_ANSWER_RESULT_REPAIR)
             if isinstance(decision, AnswerResultInvocation):
                 try:
                     decision = self.answer_result.decode_operation(decision)
@@ -158,7 +167,7 @@ class ModelDecisions:
                     return None, response, composition, DecisionFeedback(
                         action_id=response.action_invocations[0].call_id, reason_code="answer_result_payload_invalid",
                         message=str(error), repairable_fields=("arguments",),
-                        required_repair=self.prompts.render('conversation.service.final_operation_repair'))
+                        required_repair=SERVICE_FINAL_OPERATION_REPAIR)
         except StructuredOutputFailure as exc:
             log_event(
                 _LOGGER,
@@ -174,8 +183,7 @@ class ModelDecisions:
                 action_error_types=exc.error_types or None,
             )
             feedback = provider_action_feedback(
-                exc, response.action_invocations, prompts=self.prompts,
-                available_actions=tuple(action.name for action in bound_request.action_definitions))
+                exc, response.action_invocations, available_actions=tuple(action.name for action in bound_request.action_definitions))
             if response_record is not None and response_record.assistant is not None:
                 controls = {item.name for item in bound_request.action_definitions
                             if item.kind != "tool" or item.control is not None}

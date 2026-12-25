@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from personal_agent.kernel.prompt_registry import PromptCatalog
-from personal_agent.kernel.prompts import DEFAULT_PROMPTS
 import hashlib
 import json
 from collections.abc import Callable
@@ -53,6 +51,12 @@ from .ports import (
 from .rules import freeze_experiment
 from .results import PublishedExperimentReader
 
+RETRIEVAL_EXPERIMENT_PROGRAM_NOT_DRAFT_TEXT = 'The program or configuration must be a formal draft of the corresponding type in this run.'
+
+RETRIEVAL_EXPERIMENT_UNKNOWN_TEXT = 'The terminal execution status remains unknown; the original reserved allowance is retained.'
+
+RETRIEVAL_EXPERIMENT_DEVELOPMENT_AFTER_FINAL_TEXT = 'Development and tuning cannot continue after final evaluation has been dispatched.'
+
 
 def _json_bytes(value: BaseModel) -> bytes:
     return (
@@ -74,17 +78,15 @@ class RetrievalExperimentService:
         journal: ExperimentJournalPort,
         execution: ExperimentExecutionPort,
         deployment: RetrievalDeployment,
-        prompts: PromptCatalog = DEFAULT_PROMPTS,
         clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
     ) -> None:
-        self._prompts = prompts
         self.artifacts = artifacts
         self.journal = journal
         self.execution = execution
         self.deployment = deployment
         self.clock = clock
         self.reader = PublishedExperimentReader(
-            artifacts=artifacts, deployment=deployment, prompts=prompts,
+            artifacts=artifacts, deployment=deployment,
         )
 
     def _read(
@@ -97,7 +99,7 @@ class RetrievalExperimentService:
         metadata = self.artifacts.resource_item(
             ref, principal=principal, owner=principal
         )
-        return BoundArtifact.model_validate({'resource_ref': ref, 'content_digest': metadata.content_digest, 'content': content}, context=self._prompts)
+        return BoundArtifact.model_validate({'resource_ref': ref, 'content_digest': metadata.content_digest, 'content': content})
 
     def read_result(
         self, ref: ResourceRef, *, execution_scope: ExecutionScope
@@ -141,7 +143,7 @@ class RetrievalExperimentService:
     ) -> ExperimentToolResult:
         scope = execution_scope
         if scope.principal != self.deployment.authorized_principal:
-            raise PermissionError(self._prompts.render('retrieval_experiment.authorization'))
+            raise PermissionError('The current principal is not authorized for the experiment deployment.')
         expected = accepted_tool_request_digest(
             execution_scope=scope,
             action_id=action_id,
@@ -149,7 +151,7 @@ class RetrievalExperimentService:
             arguments=ExperimentToolArgs(action=action),
         )
         if request_digest != expected:
-            raise PermissionError(self._prompts.render('retrieval_experiment.request_digest'))
+            raise PermissionError('The experiment request does not match its accepted digest.')
         view = self.journal.load(
             execution_scope=scope, action_id=action_id, request_digest=request_digest
         )
@@ -160,7 +162,7 @@ class RetrievalExperimentService:
             or view.request_digest != request_digest
             or view.deployment_digest != self.deployment.deployment_digest
         ):
-            raise PermissionError(self._prompts.render('retrieval_experiment.accepted_deployment'))
+            raise PermissionError('This run did not accept the experiment request under the original deployment.')
         record = next(
             (item for item in view.records if item.action_id == action_id), None
         )
@@ -229,13 +231,13 @@ class RetrievalExperimentService:
             ref not in self._completed_results(view)
             or ref not in view.allowed_artifact_refs
         ):
-            raise PermissionError(self._prompts.render('retrieval_experiment.result_not_successful'))
+            raise PermissionError('Results must come from successful experiments submitted by this run.')
 
     def _draft(
         self, ref: ResourceRef, view: ExperimentJournalView, mime: str
     ) -> BoundArtifact:
         if ref not in view.allowed_artifact_refs:
-            raise PermissionError(self._prompts.render('retrieval_experiment.program_unreadable'))
+            raise PermissionError('The program or configuration is outside the currently readable set.')
         snapshot = self.artifacts.read_snapshot(
             ref,
             principal=view.execution_scope.principal,
@@ -254,7 +256,7 @@ class RetrievalExperimentService:
             )
             or snapshot.record.content_type != mime
         ):
-            raise PermissionError(self._prompts.render('retrieval_experiment.program_not_draft'))
+            raise PermissionError(RETRIEVAL_EXPERIMENT_PROGRAM_NOT_DRAFT_TEXT)
         return self._read(ref, view.execution_scope)
 
     def _command(
@@ -269,7 +271,7 @@ class RetrievalExperimentService:
                 and item.execution is not None
                 for item in view.records
             ):
-                raise ValueError(self._prompts.render('retrieval_experiment.development_after_final'))
+                raise ValueError(RETRIEVAL_EXPERIMENT_DEVELOPMENT_AFTER_FINAL_TEXT)
             request = action.request
             config = {
                 "bm25": BM25Config,
@@ -280,7 +282,7 @@ class RetrievalExperimentService:
             publications = []
             refs = getattr(request, "input_result_refs", ())
             if len(set(refs)) != len(refs):
-                raise ValueError(self._prompts.render('retrieval_experiment.duplicate_input'))
+                raise ValueError('Input results must not be duplicated.')
             for ref in refs:
                 self._require_result(ref, view)
                 pub, result, files = self.read_result(ref, execution_scope=scope)
@@ -289,7 +291,7 @@ class RetrievalExperimentService:
                     or result.dataset.split_id != self.deployment.development.split_id
                     or result.config.retrieve_k < config.retrieve_k
                 ):
-                    raise ValueError(self._prompts.render('retrieval_experiment.input_rankings'))
+                    raise ValueError('The input ranking data or depth does not meet the development configuration.')
                 publications.append(pub)
                 inputs.extend(files)
             program_ref = config_ref = None
@@ -315,7 +317,7 @@ class RetrievalExperimentService:
                 and item.receipt.frozen_ref
             )
             if not frozen_refs or action.frozen_ref != frozen_refs[-1]:
-                raise PermissionError(self._prompts.render('retrieval_experiment.freeze_not_submitted'))
+                raise PermissionError('Only a frozen plan submitted by this run may be executed.')
             frozen_bytes = self._read(action.frozen_ref, scope)
             frozen = self.read_frozen(action.frozen_ref, execution_scope=scope)
             workload = FinalWorkload(
@@ -330,12 +332,12 @@ class RetrievalExperimentService:
                 continue
             snapshot = self._read(material.resource_ref, scope)
             if snapshot.content_digest != material.content_digest:
-                raise ValueError(self._prompts.render('retrieval_experiment.deployment_changed'))
+                raise ValueError('The original deployment artifact changed.')
             inputs.append(snapshot)
         unique = {item.resource_ref: item for item in inputs}
         now = self.clock()
         if now.tzinfo is None or now.utcoffset() is None:
-            raise ValueError(self._prompts.render('retrieval_experiment.clock'))
+            raise ValueError('The experiment clock must provide timezone-aware UTC time.')
         now = now.astimezone(timezone.utc)
         remaining = min(
             view.remaining_execution_seconds,
@@ -343,7 +345,7 @@ class RetrievalExperimentService:
             self.deployment.limits.worker_timeout_seconds,
         )
         if remaining <= 0:
-            raise ValueError(self._prompts.render('retrieval_experiment.deadline'))
+            raise ValueError('The experiment time allowance is exhausted.')
         payload = dict(
             execution_scope=scope,
             action_id=view.action_id,
@@ -364,7 +366,7 @@ class RetrievalExperimentService:
         from pydantic import TypeAdapter
 
         raw = TypeAdapter(dict).dump_python(payload, mode="json")
-        command = ExperimentCommand.model_validate({**payload, 'command_digest': canonical_digest(raw)}, context=self._prompts)
+        command = ExperimentCommand.model_validate({**payload, 'command_digest': canonical_digest(raw)})
         return command, self._inputs(command, scope)
 
     def _inputs(
@@ -374,7 +376,7 @@ class RetrievalExperimentService:
         for binding in command.bound_inputs:
             content = self._read(binding.resource_ref, scope)
             if content.content_digest != binding.content_digest:
-                raise ValueError(self._prompts.render('retrieval_experiment.snapshot_changed'))
+                raise ValueError('The accepted input snapshot changed.')
             items.append(content)
         if isinstance(command.workload, FinalWorkload):
             private = next(
@@ -382,7 +384,7 @@ class RetrievalExperimentService:
             )
             content = self._read(private.resource_ref, scope, private=True)
             if content.content_digest != private.content_digest:
-                raise ValueError(self._prompts.render('retrieval_experiment.private_digest'))
+                raise ValueError('The private scoring artifact digest does not match.')
             items.append(content)
         return tuple(items)
 
@@ -410,7 +412,7 @@ class RetrievalExperimentService:
                     and r.execution
                     for r in view.records
                 ):
-                    raise ValueError(self._prompts.render('retrieval_experiment.freeze_after_final'))
+                    raise ValueError('The frozen plan cannot be replaced after final evaluation has been dispatched.')
         pub, result, files = self.read_result(
             action.selected_result_ref, execution_scope=scope
         )
@@ -432,7 +434,6 @@ class RetrievalExperimentService:
             config_digest=config.content_digest
             if config
             else hashlib.sha256(b"").hexdigest(),
-            prompts=self._prompts,
         )
         published = PublishedFrozenExperiment(
             frozen=frozen,
@@ -475,7 +476,7 @@ class RetrievalExperimentService:
             ):
                 digest = hashlib.sha256(content).hexdigest()
                 if digest != manifest.artifact_sha256[f"{role}.json"]:
-                    raise ValueError(self._prompts.render('retrieval_experiment.projection_digest'))
+                    raise ValueError('The public text projection differs from the deployment manifest digest.')
                 original = next(
                     item for item in self.deployment.materials if item.role == role
                 )
@@ -585,7 +586,7 @@ class RetrievalExperimentService:
             )
         fact = record.execution if record else None
         limitations = (
-            [self._prompts.render('retrieval_experiment.unknown')] if receipt.status == "unknown" else []
+            [RETRIEVAL_EXPERIMENT_UNKNOWN_TEXT] if receipt.status == "unknown" else []
         )
         for ref in receipt.diagnostic_refs:
             limitations.extend(

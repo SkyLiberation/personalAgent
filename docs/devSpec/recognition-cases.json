@@ -38,9 +38,9 @@
       "expected": null
     },
     {
-      "id": "production_prompt_overlay",
-      "path": "src/personal_agent/kernel/prompt_templates/runtime.py",
-      "expected": "src/personal_agent/kernel/prompt_templates/AGENTS.md"
+      "id": "plugin_prompt_no_overlay",
+      "path": "src/personal_agent/plugins/core/system_prompt/instructions.py",
+      "expected": null
     },
     {
       "id": "root_test_no_overlay",

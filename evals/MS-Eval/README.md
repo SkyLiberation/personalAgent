@@ -270,6 +270,12 @@ personalAgent 的正式 Web 能力清单确认，启用委派后只注册 `gpt_r
 
 本地归档位于 `.tmp/ms-delegation-20261201/`。`deepseek-01` 和 `deepseek-02` 保存父子会话、工作区与上游评分，`ownership-01-final` 和 `ownership-02` 保存写入归属审计，`personal-01` 保存正式 Web 能力清单。采集和审计各有独立校验清单。
 
-## personalAgent 程序化工具调用
+## 程序化工具调用与子会话审计
 
-[ADR 0125](../../docs/adr/0125-ptc.md) 覆盖本入口。所有组别、单题和重跑统一使用 `tool-registry-ptc`、`ptc-runtime-node` 和 `tool-result-spill`。原始 MCP 盘点保持完整，实发请求按程序目录与原生声明的并集核对，不把目录中的函数重复注册为顶层操作。其余模型、权限、观察时限和上游评分不变。
+[ADR 0125](../../docs/adr/0125-ptc.md) 覆盖 personalAgent 入口。所有组别、单题和重跑统一使用 `tool-registry-ptc`、`ptc-runtime-node` 和 `tool-result-spill`。原始 MCP 盘点保持完整，从实发系统消息的 TypeScript SDK 核对授权工具和唯一的 `run_code` 入口。其余模型、权限、观察时限和上游评分不变。
+
+DSH 在同一正式入口加载 Node PTC、MCP、本地 Spill（12,500 Token），关闭 Node API，程序内部串行调用，保留角色守卫和沙箱。单题、批量、重跑都使用相同装配。评测从父程序、派发开始和结束事件还原内部调用，核对 SDK 目录、预设绑定和完成通知。personalAgent 以程序内受理回执关联动态角色和激活，逐次核对实发请求的 SDK 工具与角色指令。没有委派时不记作委派通过。文件作者取内部调用，不解析程序文本。
+
+2026-12-25 定向重验。两端分别运行原组成绩汇总、迟交名单和剩余组成绩公平性、风险干预，每题一次，先收集和预检。沿用 MiniMax-M3.1-Flash、上游评分器、两题并发、无累计预算，DSH 观察 5,400 秒，personalAgent 观察 1,800 秒。历史同组约 427 万与 583 万 Token，耗时合计约 567 与 1,517 秒。分组检查认证、权限、耗时与审计完整性，异常暂停新增派发。按各自配置更新[结果总表](../../docs/problems/MS-Eval/README.md#整体表现)，不比较不同时限下的性能。原始评分、无效运行、未观察到委派分别记录。用真实阶段副本核对缺少结束事件、目录越权和归属错误。
+
+工作区实测中，模型首次提议顶层 `todo_write`，运行时按 `provider_action_unknown` 拒绝，后续按 SDK 正常委派。审计只在同轮同 ID 和名称匹配明确的拒绝反馈时排除未执行提议，保留反馈原件。仍要求实发目录只有 `run_code`，未知父程序和无拒绝依据的其他调用不得通过。

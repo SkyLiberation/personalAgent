@@ -19,7 +19,6 @@ from personal_agent.capabilities.contracts.model import (
 from personal_agent.capabilities.contracts.model_failure import RequestRecovery
 from personal_agent.infra.model_providers import AdapterBinding
 from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal
-from personal_agent.kernel.prompt_registry import PromptCatalog
 
 from .catalog import ModelRoutes, RouteVersion
 from .chat_protocol import ChatProtocol
@@ -32,7 +31,6 @@ from .prepared_call import PreparedCall
 @dataclass(frozen=True, slots=True)
 class LlmRuntime:
     _routes: ModelRoutes
-    _prompts: PromptCatalog
     _recovery: RequestRecovery
     _trace_policy: TracePayloadPolicy | None
 
@@ -61,8 +59,7 @@ class LlmRuntime:
         def bind(version: RouteVersion, current: ModelInfo) -> AdapterBinding:
             return AdapterBinding(
                 adapter=version.adapter, config=version.config.model_copy(deep=True),
-                policy=version.policy, prompts=self._prompts,
-                route=None if current.fixed else current.route,
+                policy=version.policy, route=None if current.fixed else current.route,
                 authorize=partial(self._routes.authorize_dispatch, version, selection, principal),
                 trust_environment=version.destination.trust != "local",
             )
@@ -83,7 +80,7 @@ class LlmRuntime:
         if request.kind != "tool_calling":
             raise ValueError("session model recovery requires a native action request")
         record = continuation.response_records[0]
-        protocol = ChatProtocol(self._prompts, record.provider_host, record.requested_model, record.transport_id)
+        protocol = ChatProtocol(record.provider_host, record.requested_model, record.transport_id)
 
         def missing(_request: StructuredModelRequest[Any], _repair: int) -> Never:
             replay_terminal_provider_failure(continuation)

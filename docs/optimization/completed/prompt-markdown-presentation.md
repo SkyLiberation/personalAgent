@@ -16,7 +16,7 @@
 
 工具参数、JSON数据、Schema、来源、代码、原始输出及历史消息保留原协议和原文。模型阅读正文是既有事实的只读投影，权限、执行、恢复、预算及完成仍由原责任主体决定。第三方库独立提示由其原契约拥有，不在最终请求上递归替换文字；不能用Catalog数量宣称全部第三方内容已改写。
 
-当前装配见[架构正文](../../architecture/cross-cutting.md#2-模型调用的实际组合)，后续维护遵守[Prompt规范](../../../src/personal_agent/kernel/prompt_templates/AGENTS.md)。task2原轨迹使用原冻结源码，新排版不混入其历史或成绩。
+当前装配见[架构正文](../../architecture/cross-cutting.md#2-模型调用的实际组合)，后续维护遵守[Prompt规范](../../devSpec/code-structure.md#6-生产-prompt-是版本化代码契约)。task2原轨迹使用原冻结源码，新排版不混入其历史或成绩。
 
 ## 验证与经验
 

@@ -22,7 +22,7 @@ from personal_agent.kernel.contracts.mcp import (
 )
 from personal_agent.kernel.contracts.tool import ToolBindingIdentity
 from personal_agent.kernel.mcp_names import mcp_loader_name
-from personal_agent.kernel.prompt_registry import PromptCatalog
+from personal_agent.kernel.contracts.prompt import PromptSpec
 from personal_agent.plugins.core.system_prompt.sections import (
     PromptContext,
     PromptProvider,
@@ -34,6 +34,15 @@ from personal_agent.plugins.core.tools.step import ToolStepCall, ToolStepHandler
 MCP_LOAD_BRANCH = "conversation_mcp_load"
 MCP_LOAD_HANDLER = "mcp_load.v1"
 MCP_DIRECTORY_DESCRIPTION_CHARS = 160
+
+
+LOAD_DESCRIPTION = 'Select the tools needed for this task by exact name from the current directory. Successful selections are callable starting on the next step.'
+UNAVAILABLE = 'This selection is unavailable. Use the current directory and its loader to submit unique, exact tool names.'
+TOOL_DIRECTORY = PromptSpec('mcp.load.catalog', 'v1-en.1', """## MCP tools available to load this step
+Select needed tools with their listed loader. The service supplies the descriptions to identify its tools.
+<mcp_tools>
+{catalog}
+</mcp_tools>""")
 
 
 class MCPLoadArguments(BaseModel):
@@ -54,7 +63,7 @@ def _directory_description(description: str) -> str:
 
 def project_on_demand_tools(
     tools: Iterable[EffectiveToolCapability], observations: Iterable[ActionObservation],
-    *, prompts: PromptCatalog, allows: Callable[[str], bool],
+    *, allows: Callable[[str], bool],
 ) -> tuple[tuple[EffectiveToolCapability, ...], tuple[MCPToolDirectory, ...]]:
 
     loaded = {
@@ -93,7 +102,7 @@ def project_on_demand_tools(
         ), selectable_bindings=selectable)
         directories.append(directory)
         available.append(EffectiveToolCapability(
-            name=name, description=prompts.get("mcp.load.description").template,
+            name=name, description=LOAD_DESCRIPTION,
             input_schema=MCPLoadArguments.model_json_schema(), strict=False,
             read_only=True, planning_safe=True, safely_retryable=True,
             handler_key=MCP_LOAD_HANDLER,
@@ -120,9 +129,6 @@ def select_mcp_tools(
 
 
 class MCPToolLoading:
-    def __init__(self, prompts: PromptCatalog) -> None:
-        self._prompts = prompts
-
     def handler(self, current: Callable[[ToolStepCall], EffectiveCapabilities]) -> ToolStepHandler:
 
         def admit(call: ToolStepCall) -> DecisionFeedback | None:
@@ -143,7 +149,7 @@ class MCPToolLoading:
     def project(self, tools: Iterable[EffectiveToolCapability], observations: Iterable[ActionObservation],
                 allows: Callable[[str], bool]) -> EffectiveCapabilities:
 
-        exposed, directories = project_on_demand_tools(tools, observations, prompts=self._prompts, allows=allows)
+        exposed, directories = project_on_demand_tools(tools, observations, allows=allows)
         return EffectiveCapabilities(tools=exposed, mcp_directories=directories)
 
     def guidance(self) -> PromptProvider:
@@ -151,7 +157,7 @@ class MCPToolLoading:
             return "[" + ",".join(context.notes_for(MCP_LOAD_HANDLER)) + "]"
 
         section = PromptSection(
-            self._prompts.get("mcp.load.catalog"), "context",
+            TOOL_DIRECTORY, "context",
             variables=(PromptVariable("catalog", catalog),),
             when=lambda context: bool(context.notes_for(MCP_LOAD_HANDLER)),
         )
@@ -176,6 +182,6 @@ class MCPToolLoading:
 
         return DecisionFeedback(
             action_id=call.action.action_id, action_name=call.action.tool_name,
-            reason_code="mcp_load_selection_unavailable", message=self._prompts.get("mcp.load.rejected").template,
+            reason_code="mcp_load_selection_unavailable", message=UNAVAILABLE,
             repairable_fields=("arguments",), immutable_fields=("action_id", "tool_name"),
         )

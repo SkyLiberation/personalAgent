@@ -53,8 +53,6 @@ from personal_agent.kernel.contracts.scope import (
 )
 from personal_agent.kernel.langsmith_tracing import configure_langsmith_environment
 from personal_agent.kernel.observability import PolicyDecisionRecorder
-from personal_agent.kernel.prompt_registry import PromptCatalog
-from personal_agent.kernel.prompts import create_prompt_catalog
 from personal_agent.kernel.subscriptions import EventSelection
 from personal_agent.orchestration.capability_inventory import (
     build_runtime_capability_inventory,
@@ -103,25 +101,22 @@ class AgentRuntime:
     def __init__(
         self,
         settings: Settings,
-        *, prompts: PromptCatalog | None = None,
-        web_account: "WebAccount | None" = None,
+        *, web_account: "WebAccount | None" = None,
         host_web_sessions: bool = False,
     ) -> None:
         with ExitStack() as resources:
-            self._compose(resources, settings, prompts, web_account, host_web_sessions)
+            self._compose(resources, settings, web_account, host_web_sessions)
             self._resources = resources.pop_all()
         self._close_lock = Lock()
 
     def _compose(
-        self, resources: ExitStack, settings: Settings, prompts: PromptCatalog | None,
-        web_account: WebAccount | None, host_web_sessions: bool,
+        self, resources: ExitStack, settings: Settings, web_account: WebAccount | None, host_web_sessions: bool,
     ) -> None:
         if not settings.postgres_url:
             raise ValueError(
                 "PERSONAL_AGENT_POSTGRES_URL is required for business persistence."
             )
         self.settings = settings
-        self._prompts = prompts if prompts is not None else create_prompt_catalog(settings.prompt_language)
         configure_langsmith_environment(settings.langsmith)
 
         def entry_allowed(principal: AuthenticatedPrincipal, platform: str) -> bool:
@@ -134,7 +129,7 @@ class AgentRuntime:
         deployment = Deployment(host_web_sessions, web_account, host)
         # A plugin can be resolved after a worker that will use it. Stop dispatch before DI teardown.
         workers = ExitStack()
-        container = build_container(settings, self._prompts, deployment, workers)
+        container = build_container(settings, deployment, workers)
         resources.callback(container.close)
         resources.enter_context(workers)
         get = container.get
@@ -162,7 +157,7 @@ class AgentRuntime:
             read_revision=self._history.get_revision, session_runs=self._history.session_runs,
             load_request=partial(read_model_request, originals), load_response=partial(read_model_response, originals),
             load_wire=partial(read_model_attempt_wire, originals),
-            load_audit=self._tool_governance_store.load_turn_tool_audit, prompts=self._prompts,
+            load_audit=self._tool_governance_store.load_turn_tool_audit,
         )
         self.system_prompt = get(SystemPrompt)
         self.sessions = get(SessionStore)

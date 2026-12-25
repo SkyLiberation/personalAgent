@@ -34,10 +34,9 @@ from personal_agent.kernel.llm_schemas import (
     structured_response_format,
 )
 from personal_agent.kernel.logging_utils import log_event
-from personal_agent.kernel.prompt_registry import PromptCatalog
-from personal_agent.kernel.prompts import DEFAULT_PROMPTS
 from personal_agent.kernel.structured_parse import parse_structured
 
+from .instructions import ACTION_REPAIR, NATIVE_REPAIR, RAW_OUTPUT, SCHEMA_REPAIR, STRUCTURED
 from .observation import observe_attempt
 from .response import (
     _extract_action_invocations,
@@ -121,7 +120,6 @@ class _Responses:
 class ChatProtocol:
     """Build and decode request-bounded exchanges. No credentials or live transport are needed for replay."""
 
-    prompts: PromptCatalog
     provider_host: str
     model: str
     transport_id: str | None
@@ -132,7 +130,7 @@ class ChatProtocol:
     def initial_request(self, request: StructuredModelRequest[Any]) -> StructuredModelRequest[Any]:
         if request.kind != "structured":
             return request
-        schema = self.prompts.localize_schema(request.output_type.model_json_schema())
+        schema = request.output_type.model_json_schema()
         return self._initial_structured_request(request, schema)
 
     def complete(
@@ -214,8 +212,8 @@ class ChatProtocol:
     def _native_output_request(self, request: StructuredModelRequest[Any]) -> StructuredModelRequest[Any]:
         output = ModelActionDefinition(
             name="structured_output", kind="tool", target_name=request.operation,
-            description=self.prompts.get("structured.native_output.description").template,
-            input_schema=self.prompts.localize_schema(native_output_parameters(request.output_type)), strict=False,
+            description='Return the complete structured result required by the current task.',
+            input_schema=native_output_parameters(request.output_type), strict=False,
         )
         return replace(request, kind="tool_calling", output_transport=None,
                        action_choice="required", action_definitions=(output,))
@@ -226,14 +224,14 @@ class ChatProtocol:
         if request.output_transport == "native_tool":
             return self._native_output_request(request)
         if request.output_transport == "prompted_json":
-            instruction, prompt_metadata = _schema_instruction(schema, parse_error=None, prompts=self.prompts)
+            instruction, prompt_metadata = _schema_instruction(schema, parse_error=None)
             return replace(
                 request, kind="text", output_transport=None, response_format=None,
                 messages=[instruction, *request.messages],
                 metadata={**request.metadata, **prompt_metadata},
             )
         if self.json_object:
-            instruction, metadata = _schema_instruction(schema, parse_error=None, prompts=self.prompts)
+            instruction, metadata = _schema_instruction(schema, parse_error=None)
             return replace(
                 request, messages=[instruction, *request.messages], metadata={**request.metadata, **metadata},
                 kind="text", response_format={"type": "json_object"},
@@ -243,7 +241,7 @@ class ChatProtocol:
     def _generate_structured(
         self, request: StructuredModelRequest[StructuredOutputT], log: _Responses,
     ) -> StructuredModelResponse[StructuredOutputT]:
-        schema = self.prompts.localize_schema(request.output_type.model_json_schema())
+        schema = request.output_type.model_json_schema()
         native = request.output_transport == "native_tool"
         chat_request = self._initial_structured_request(request, schema)
         output_definition = chat_request.action_definitions[0] if native else None
@@ -301,10 +299,10 @@ class ChatProtocol:
             if request.action_definitions != (output_definition,):
                 raise ValueError("native output repair declaration mismatch")
             instruction, prompt_metadata = _native_output_repair_instruction(
-                output_definition, parse_error, prompts=self.prompts
+                output_definition, parse_error
             )
         else:
-            instruction, prompt_metadata = _schema_repair_instruction(schema, parse_error, prompts=self.prompts)
+            instruction, prompt_metadata = _schema_repair_instruction(schema, parse_error)
         assistant = record.assistant_message
         exchange = None
         messages = list(request.messages)
@@ -324,8 +322,7 @@ class ChatProtocol:
             else:
                 messages.append({
                     "role": "user",
-                    "content": self.prompts.render(
-                        "structured.repair.raw_output",
+                    "content": RAW_OUTPUT.render(
                         raw_output=json.dumps(record.raw_response, ensure_ascii=False, separators=(",", ":")),
                     ),
                 })
@@ -348,7 +345,7 @@ class ChatProtocol:
                     request.operation, "provider must return the single declared output tool"
                 )
             content = json.dumps(calls[0].arguments, ensure_ascii=False)
-            return content, request.output_type.model_validate(calls[0].arguments, context=self.prompts), None
+            return content, request.output_type.model_validate(calls[0].arguments), None
         except (StructuredOutputFailure, ValidationError, AttributeError, RuntimeError) as exc:
             return "", None, str(exc)
 
@@ -395,7 +392,6 @@ class ChatProtocol:
             model_name=getattr(response, "model", None) or self.model,
             latency_ms=latency_ms,
             allow_json_repair=not prompted_json,
-            prompts=self.prompts,
         )
         if not parse_result.ok:
             return content, None, parse_result.error or "invalid structured response"
@@ -436,7 +432,7 @@ class ChatProtocol:
                     ):
                         raise
                     log.errors.append(exc.reason_code)
-                    repair_prompt = self.prompts.get("action.repair.system")
+                    repair_prompt = ACTION_REPAIR
                     repair_content = repair_prompt.render(validation_feedback=json.dumps(
                         {"reason_code": exc.reason_code,
                          **({"rejected_output": record.raw_response} if self.include_repair_payload else {})},
@@ -475,9 +471,8 @@ class ChatProtocol:
 def _native_output_repair_instruction(
     output_definition: ModelActionDefinition,
     parse_error: str,
-    *, prompts: PromptCatalog = DEFAULT_PROMPTS,
 ) -> tuple[dict[str, str], dict[str, str]]:
-    prompt = prompts.get("structured.native_tool.repair.system")
+    prompt = NATIVE_REPAIR
     return (
         {
             "role": "system",
@@ -496,9 +491,8 @@ def _native_output_repair_instruction(
 def _schema_repair_instruction(
     schema: dict[str, Any],
     parse_error: str,
-    *, prompts: PromptCatalog = DEFAULT_PROMPTS,
 ) -> tuple[dict[str, str], dict[str, str]]:
-    prompt = prompts.get("structured.repair.system")
+    prompt = SCHEMA_REPAIR
     return (
         {
             "role": "system",
@@ -522,11 +516,10 @@ def _schema_instruction(
     schema: dict[str, Any],
     *,
     parse_error: str | None,
-    prompts: PromptCatalog = DEFAULT_PROMPTS,
 ) -> tuple[dict[str, str], dict[str, str]]:
     if parse_error is not None:
-        return _schema_repair_instruction(schema, parse_error, prompts=prompts)
-    prompt = prompts.get("structured.system")
+        return _schema_repair_instruction(schema, parse_error)
+    prompt = STRUCTURED
     return (
         {
             "role": "system",

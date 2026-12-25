@@ -8,7 +8,6 @@ from typing import Self
 from personal_agent.application.bash_execution.models import BashExecutionAuthorization
 from personal_agent.kernel.config_models import DeferredWorkConfig
 from personal_agent.kernel.contracts.background import ParentTaskBinding
-from personal_agent.kernel.prompt_registry import PromptCatalog
 
 from .bash_authorization import require_bash_authorization
 from .execution_time import execution_budget
@@ -19,6 +18,25 @@ from personal_agent.plugins.core.session_data.journal import ReadonlySessionData
 from .models import ActionObservation, CommittedUsage, DecisionFeedback, DelegatedTurnSource, InteractionTrace, ToolCallProposal
 from .resource_policy import DispatchDenied, ResultAllowance
 from personal_agent.plugins.core.agent_loop.turn_policy import StopTurn
+
+SERVICE_EXECUTION_BUDGET_LIMITATION_TEXT = (
+    'This interaction has reached its execution budget; no substitute answer was generated. '
+    'Increase the budget to continue from committed results.'
+)
+
+SERVICE_RUN_DEADLINE_LIMITATION_TEXT = (
+    "This task's runtime limit has been reached. Committed artifacts are preserved; unfinished "
+    'work does not count as complete delivery.'
+)
+
+SERVICE_MODEL_DEADLINE_EXCEEDED_TEXT = "This task's runtime limit has been reached; no new work can start. Committed results are preserved."
+
+SERVICE_MODEL_BUDGET_EXHAUSTED_TEXT = (
+    "Known model usage has reached this task's allowance; no new work can start. Committed "
+    'results are preserved.'
+)
+
+SERVICE_UNSETTLED_EXECUTION_TEXT = 'This analysis task still has unsettled tool executions; restore their execution state first.'
 
 
 def tighter(first: int | None, second: int | None) -> int | None:
@@ -37,7 +55,6 @@ class ExecutionResources:
     config: DeferredWorkConfig
     journal: ReadonlySessionData
     deliveries: DeferredConversationJournal
-    prompts: PromptCatalog
     bash_authorization: BashExecutionAuthorization | None
     now: Callable[[], datetime] = lambda: datetime.now(UTC)
 
@@ -64,10 +81,10 @@ class ExecutionResources:
         self._require_bash_binding(trace)
         expired = self._expired(trace)
         if expired and not claiming:
-            return StopTurn(self.prompts.render("conversation.service.run_deadline_limitation"))
+            return StopTurn(SERVICE_RUN_DEADLINE_LIMITATION_TEXT)
         if (expired or remaining(self._step_limit(trace), usage.model_turns) == 0
                 or remaining(self._token_limit(trace), usage.total_tokens) == 0):
-            return StopTurn(self.prompts.render("conversation.service.execution_budget_limitation"))
+            return StopTurn(SERVICE_EXECUTION_BUDGET_LIMITATION_TEXT)
         return None
 
     def output_limit(self, trace: InteractionTrace, usage: CommittedUsage) -> int | None:
@@ -81,17 +98,17 @@ class ExecutionResources:
         if usage.total_tokens < trace.usage.total_tokens:
             usage = usage.model_copy(update={"total_tokens": trace.usage.total_tokens})
         if main_step and remaining(self._step_limit(trace), usage.model_turns) == 0:
-            raise ConversationFailure(self.prompts.render("conversation.service.execution_budget_limitation"),
+            raise ConversationFailure(SERVICE_EXECUTION_BUDGET_LIMITATION_TEXT,
                                       reason_code="model_step_budget_exhausted", failure_stage="application_budget")
         if self._expired(trace):
-            raise ConversationFailure(self.prompts.render("conversation.service.model_deadline_exceeded"),
+            raise ConversationFailure(SERVICE_MODEL_DEADLINE_EXCEEDED_TEXT,
                                       reason_code="run_deadline_exceeded", failure_stage="application_budget")
         if remaining(self._token_limit(trace), usage.total_tokens) == 0:
-            raise ConversationFailure(self.prompts.render("conversation.service.model_budget_exhausted"),
+            raise ConversationFailure(SERVICE_MODEL_BUDGET_EXHAUSTED_TEXT,
                                       reason_code="model_token_budget_exhausted", failure_stage="application_budget")
         self._require_bash_binding(trace)
         if trace.bash_authorization_digest is not None and execution_budget(trace, self.journal).unsettled_action_ids:
-            raise ConversationFailure(self.prompts.render("conversation.service.unsettled_execution"),
+            raise ConversationFailure(SERVICE_UNSETTLED_EXECUTION_TEXT,
                                       reason_code="dependency_unavailable", failure_stage="application_budget")
 
     def permits_dispatch(self, trace: InteractionTrace) -> bool:
@@ -105,7 +122,7 @@ class ExecutionResources:
             self.before_send(trace, usage, main_step=False)
         if self.permits_dispatch(trace):
             return None
-        message = self.prompts.render("conversation.service.execution_budget_limitation")
+        message = SERVICE_EXECUTION_BUDGET_LIMITATION_TEXT
         return DispatchDenied(message, tuple(
             DecisionFeedback(action_id=action.action_id, action_name=action.tool_name,
                              reason_code="budget_exhausted", message=message, disposition="fail_closed").before_dispatch()

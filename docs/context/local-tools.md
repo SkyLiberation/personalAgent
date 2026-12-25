@@ -70,7 +70,7 @@ LongDS Task 3 第 34 轮第 6 步的原始请求声明了仍使用 `resource_id`
 
 ### 按需创建本地角色
 
-设置 `PERSONAL_AGENT_DEFERRED_WORK={"local_agents":true}` 和 `PERSONAL_AGENT_PROFILE={"plugins":["delegation","dynamic-role","files","tool-fs-search"]}` 即可在继承模式使用。显式配置主预设时也要在主预设选择插件，若限制工具名称则开放 `start_role_agent` 和等待入口。选用该插件的预设隐藏 `start_agent`。没有本地成员或动态启动被禁用时，不能通过普通入口启动。需要普通或外部委派时使用未选择该插件的预设。
+设置 `PERSONAL_AGENT_DEFERRED_WORK={"local_agents":true}` 和 `PERSONAL_AGENT_PROFILE={"plugins":["delegation","dynamic-role","tool-fs","tool-fs-search"]}` 即可在继承模式使用。显式配置主预设时也要在主预设选择插件，若限制工具名称则开放 `start_role_agent` 和等待入口。选用该插件的预设隐藏 `start_agent`。没有本地成员或动态启动被禁用时，不能通过普通入口启动。需要普通或外部委派时使用未选择该插件的预设。
 
 `tool_start_role_agent` 一次创建并启动一个本地子会话。适合让成员在独立上下文完成调查、限定范围的实现或分析，只将结果交回。需要委派多项互不依赖的工作时，可在同一条消息提交多个启动调用。成员看不到父会话历史，`task` 应包含完成任务所需的背景与交付要求。模型按任务编写 `persona` 和 `task`，从参数枚举选择 `profile` 与工具名。`read_file` 和 `grep_file` 各自覆盖预设已允许的原件与工作区分支，不能因此获得写权限。候选集合不同时，参数说明只列出有预设限制的注册名，其他候选适用于全部预设。无工具可选时仅能提交空数组。见 [ADR 0120](../adr/0120-tool-declarations.md)。示例参数如下。
 

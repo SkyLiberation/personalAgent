@@ -6,7 +6,6 @@ from typing import Any
 
 from personal_agent.application.artifacts.models import resolve_artifact_file
 from personal_agent.kernel.contracts.resource import ResourceRef
-from personal_agent.kernel.prompt_registry import PromptCatalog
 
 from .analysis_tasks import task_traces
 from .context_materialization import FILE_READ_CAPABILITIES, GREP_FILE_CAPABILITY, READ_FILE_CAPABILITY
@@ -16,6 +15,8 @@ from .ports import ConversationRevisionStore, InteractionToolPort
 from .resource_projection import readable_file_refs
 from personal_agent.plugins.core.tools.step import HistoryResourceCheck, ToolStepCall, ToolStepHandler
 from .todo_tools import readable_todo_artifact_refs
+
+SERVICE_RESOURCE_REFERENCE_NOT_ALLOWED_TEXT = "Only exact file paths supplied by this task's inputs or committed receipts may be read."
 
 
 ARTIFACT_READ_HANDLER = "artifact_read.v1"
@@ -36,11 +37,9 @@ def offloaded_resources(inputs: Iterable[InteractionInput]) -> dict[str, tuple[s
 
 
 class ArtifactReadContribution:
-    def __init__(self, tools: InteractionToolPort, journal: ConversationRevisionStore, *,
-                 prompts: PromptCatalog) -> None:
+    def __init__(self, tools: InteractionToolPort, journal: ConversationRevisionStore) -> None:
         self._tools = tools
         self._journal = journal
-        self._prompts = prompts
 
     def read_handler(self, validate_history: HistoryResourceCheck | None) -> ToolStepHandler:
         return ToolStepHandler(ARTIFACT_READ_HANDLER, tool_names=frozenset({READ_FILE_CAPABILITY}),
@@ -55,14 +54,14 @@ class ArtifactReadContribution:
         try:
             resource_ref = resolve_artifact_file(
                 call.action.arguments["file_path"], readable_file_refs(trace, self._journal),
-                principal=trace.principal, prompts=self._prompts,
+                principal=trace.principal,
             )
         except PermissionError:
             return DecisionFeedback(
                 action_id=call.action.action_id, reason_code="artifact_reference_invalid",
-                message=self._prompts.render("conversation.service.resource_reference_not_allowed"),
+                message=SERVICE_RESOURCE_REFERENCE_NOT_ALLOWED_TEXT,
                 repairable_fields=("arguments",), immutable_fields=("action_id", "tool_name"),
-                required_repair=self._prompts.render("conversation.service.resource_reference_repair"),
+                required_repair='Use a file_path supplied by current inputs or committed receipts.',
             )
         if validate_history is not None:
             validate_history(trace, resource_ref)

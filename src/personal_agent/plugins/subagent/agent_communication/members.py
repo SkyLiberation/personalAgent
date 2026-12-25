@@ -1,6 +1,5 @@
 """Expose member discovery and bounded waiting for step input."""
 
-from functools import partial
 from time import perf_counter
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
@@ -11,7 +10,6 @@ from personal_agent.application.conversation.tools.collaboration import (
 )
 from personal_agent.kernel.contracts.tool import ToolDefinition
 from personal_agent.kernel.contracts.tool_runtime import ToolGatewayContext
-from personal_agent.kernel.prompt_registry import PromptCatalog
 
 from .channel import MemberMessaging
 
@@ -21,9 +19,8 @@ class WaitAgent(BaseModel):
     timeout_ms: int = Field(default=30_000, ge=10_000, le=3_600_000)
 
 
-def member_definitions(messaging: MemberMessaging, prompts: PromptCatalog) -> tuple[ToolDefinition, ...]:
+def member_definitions(messaging: MemberMessaging) -> tuple[ToolDefinition, ...]:
     directory = messaging.directory
-    definition = partial(collaboration_tool, prompts)
 
     def list_agents(_args: MemberQuery, context: ToolGatewayContext) -> JsonValue:
         member = directory.resolve(context)
@@ -38,6 +35,19 @@ def member_definitions(messaging: MemberMessaging, prompts: PromptCatalog) -> tu
         return {"timed_out": not received}
 
     return (
-        definition("list_agents", MemberQuery, list_agents),
-        definition("wait_agent", WaitAgent, wait_agent, waiting=True),
+        collaboration_tool(
+            "list_agents", MemberQuery, list_agents,
+            description=(
+                'List your ID, the lead and reachable local members of this task. Copy the exact '
+                'recipient ID into child_ref.'
+            ),
+        ),
+        collaboration_tool(
+            "wait_agent", WaitAgent, wait_agent, waiting=True,
+            description=(
+                'Wait for team messages, completion notifications or user steering in this turn. Defaults '
+                'to 30 seconds. Return immediately if input is pending. When timed_out is false the input '
+                'is delivered at the next model step.'
+            ),
+        ),
     )

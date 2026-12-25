@@ -19,8 +19,6 @@ The JSON-unwrap primitives (:func:`extract_json_object`, :func:`repair_truncated
 
 from __future__ import annotations
 
-from personal_agent.kernel.prompt_registry import PromptCatalog
-from personal_agent.kernel.prompts import DEFAULT_PROMPTS
 
 import json
 import logging
@@ -134,7 +132,6 @@ def parse_structured(
     model_name: str = "",
     latency_ms: float | None = None,
     allow_json_repair: bool = True,
-    prompts: PromptCatalog = DEFAULT_PROMPTS,
 ) -> StructuredParseResult[T]:
     """Parse ``content`` into a validated ``model`` instance, emitting uniform telemetry.
 
@@ -149,7 +146,7 @@ def parse_structured(
             if allow_json_repair
             else json.loads(strip_json_fence(content))
         )
-        value = model.model_validate(data, context=prompts)
+        value = model.model_validate(data)
     except (json.JSONDecodeError, ValidationError, ValueError, TypeError) as exc:
         log_llm_parse(
             prompt_name=operation,

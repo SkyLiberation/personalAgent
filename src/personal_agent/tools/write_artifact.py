@@ -10,8 +10,6 @@ from personal_agent.application.artifacts.models import ArtifactWriteReceipt, Ar
 from personal_agent.plugins.core.tools.requests import WriteArtifactArgs
 from personal_agent.kernel.contracts.tool_result import model_result_contract
 from personal_agent.kernel.contracts.tool_runtime import accepted_tool_request_digest
-from personal_agent.kernel.prompt_registry import PromptCatalog
-from personal_agent.kernel.prompts import DEFAULT_PROMPTS
 from personal_agent.tools.base import (
     governance_extras,
     require_gateway_context,
@@ -19,13 +17,18 @@ from personal_agent.tools.base import (
     tool_success,
 )
 
+ARTIFACT_WRITE_DESCRIPTION = (
+    'Save a Python program, JSON configuration, or Markdown draft for this task. Creating or '
+    'editing returns a new snapshot.'
+)
+
 
 def build_write_artifact_tool(
-    artifact_service: ArtifactService, *, prompts: PromptCatalog = DEFAULT_PROMPTS,
+    artifact_service: ArtifactService,
 ) -> BaseTool:
     @tool(
         "write_artifact",
-        description=prompts.get("artifact.write.description").template,
+        description=ARTIFACT_WRITE_DESCRIPTION,
         args_schema=WriteArtifactArgs,
         response_format="content_and_artifact",
         extras=governance_extras(
@@ -38,7 +41,7 @@ def build_write_artifact_tool(
         ),
     )
     def write_artifact(request: ArtifactWriteRequest, config: RunnableConfig):
-        context = require_gateway_context(config, prompts=prompts)
+        context = require_gateway_context(config)
         arguments = WriteArtifactArgs(request=request)
         digest = accepted_tool_request_digest(
             execution_scope=context.execution_scope,
@@ -47,7 +50,7 @@ def build_write_artifact_tool(
             arguments=arguments,
         )
         if context.accepted_request_digest != digest:
-            raise PermissionError(prompts.render('tools.artifact.acceptance_missing'))
+            raise PermissionError('The save request has no accepted record bound to this execution identity.')
         receipt = artifact_service.write_draft(
             execution_scope=context.execution_scope,
             tool_call_id=context.tool_call_id,
@@ -58,6 +61,6 @@ def build_write_artifact_tool(
 
     write_artifact.extras = {
         **(write_artifact.extras or {}),
-        "result_contract": model_result_contract(ArtifactWriteReceipt.model_validate, definition_ref="artifact-write-result.v1"),
+        "result_contract": model_result_contract(ArtifactWriteReceipt, definition_ref="artifact-write-result.v1"),
     }
     return write_artifact

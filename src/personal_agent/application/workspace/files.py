@@ -90,8 +90,9 @@ class WorkspaceReadResult(_FrozenModel):
 
 
 class WriteFileArguments(_FrozenModel):
-    file_path: str = Field(min_length=1, max_length=4096, strict=True)
-    content: str = Field(strict=True)
+    file_path: str = Field(min_length=1, max_length=4096, strict=True,
+                           description="Absolute file path under an allowed root, including the filename.")
+    content: str = Field(strict=True, description="Complete UTF-8 text. An empty string writes an empty file.")
 
     @model_validator(mode="after")
     def validate_text(self) -> WriteFileArguments:

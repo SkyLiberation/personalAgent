@@ -20,7 +20,6 @@ from personal_agent.kernel.contracts.tool import (
     ToolError,
 )
 from personal_agent.kernel.contracts.tool_runtime import ToolGatewayContext
-from personal_agent.kernel.prompt_registry import PromptCatalog
 from personal_agent.plugins.subagent.agent_communication.channel import MemberMessaging
 from personal_agent.plugins.subagent.subagent.contracts import (
     ChildAdmissionUnknown,
@@ -50,7 +49,6 @@ class CloseAgent(_Arguments):
 def wait_definition(
     parent_for: Callable[[ToolGatewayContext], ParentTaskBinding],
     deferred: DeferredConversation,
-    prompts: PromptCatalog,
 ) -> ToolDefinition:
     def wait(args: AwaitResults, context: ToolGatewayContext) -> ToolArtifact:
         parent = parent_for(context)
@@ -63,7 +61,10 @@ def wait_definition(
     return deferred_tool_definition(
         AWAIT_RESULTS,
         AwaitResults,
-        prompts.render("conversation.deferred_wait.description"),
+        (
+            'Wait for any accepted work in this task. Supply progress when the user should receive an '
+            'update.'
+        ),
         wait,
         group="conversation_control",
     )
@@ -73,7 +74,6 @@ def control_definitions(
     parent_for: Callable[[ToolGatewayContext], ParentTaskBinding],
     agents: SubagentRuntime,
     messaging: MemberMessaging | None,
-    prompts: PromptCatalog,
     *,
     can_start: bool,
 ) -> tuple[ToolDefinition, ...]:
@@ -89,7 +89,7 @@ def control_definitions(
             action_id = canonical_digest(
                 (context.execution_scope.turn_id, context.origin.invocation_id, member.session_id, action_id)
             )
-            envelope = prompts.render("conversation.team.peer_message", sender=member.session_id, message=message)
+            envelope = f"Handoff from team member {member.session_id}:\n{message}"
             delivery = TeamMessage(member, args.child_ref, activation_id(parent, action_id), envelope)
             if target := messaging.deliver(delivery):
                 return ToolArtifact(
@@ -126,7 +126,11 @@ def control_definitions(
     message = deferred_tool_definition(
         "send_to_agent",
         SendAgent,
-        prompts.render("conversation.team.peer_send")
+        (
+            'Message a teammate or the lead. A running recipient gets queued text at the next step. '
+            'An idle child starts work and returns activation_ref. Include exact task file paths when '
+            'needed. Only the lead can message a child with dedicated output paths.'
+        )
         if messaging
         else "Queue follow-up work for the same direct local child session.",
         send,

@@ -23,7 +23,6 @@ from personal_agent.capabilities.contracts.model import (
     StructuredOutputFailureCode,
 )
 from personal_agent.kernel.decimal_integer import read_decimal_integer
-from personal_agent.kernel.prompt_registry import PromptCatalog
 
 from .models import (
     ActionProtocolDiagnostic,
@@ -32,6 +31,45 @@ from .models import (
     ToolCallProposal,
 )
 from personal_agent.plugins.core.tools.control_tools import ControlToolCall
+from personal_agent.application.conversation.interaction_projection import ACTION_PROTOCOL_REPAIR
+
+ACTION_TYPE_REPAIR = (
+    'Field `{field_path}` received JSON type `{actual}`. The Schema requires `{expected}`. '
+    'Correct this field to a declared type before resubmitting.'
+)
+
+ACTION_PROTOCOL_REJECTED_TEXT = (
+    'This action set does not conform to the declared interaction protocol; none of its actions '
+    'were admitted or executed.'
+)
+
+TOOL_ARGUMENTS_REJECTED_TEXT = 'The arguments do not match the current tool declaration. This call did not run.'
+
+ACTION_EXCLUSIVE_REPAIR = (
+    'To proceed with this operation, call `{action_name}` by itself. Wait for its result before '
+    'choosing the next action.'
+)
+
+ACTION_INTEGER_LITERAL_REPAIR = (
+    'This call did not run. Field `{field_path}` received the string `{actual_value}`. To keep '
+    'the same value, submit the unquoted JSON integer `{number}`.'
+)
+
+ACTION_ARRAY_WRAPPER_REPAIR = (
+    "Use the entire array at `{array_path}` (the object's only property) as the value of "
+    '`{field_path}`, then resubmit the call. This field takes an array `[...]` directly. Keep '
+    'the array elements and their order.'
+)
+
+ACTION_EXCLUSIVE_REJECTED_TEXT = 'An operation that requires a standalone call was mixed with other calls. No calls in the batch ran.'
+
+ACTION_UNAVAILABLE_TEXT = 'Action {action_name} is absent from the current request tool list. No actions in this batch ran.'
+
+CLARIFICATION_REPAIR = (
+    'If you need the user to supply information, invoke control_request_clarification alone with '
+    'one nonempty question. If an available tool can obtain the information, invoke that tool.'
+)
+
 
 if TYPE_CHECKING:
     from personal_agent.plugins.core.tools.step import ToolStep
@@ -185,7 +223,6 @@ def _wire_type_repair(
     field_path: str,
     *,
     describe_path: Callable[[tuple[object, ...]], str],
-    prompts: PromptCatalog,
 ) -> str | None:
     if error.validator != "type":
         return None
@@ -200,18 +237,16 @@ def _wire_type_repair(
             and not {"$ref", "$dynamicRef", "allOf", "anyOf", "oneOf", "if", "not"}.intersection(error.schema)
             and Draft202012Validator(error.schema).is_valid(number)
         ):
-            return prompts.render("conversation.action_integer_literal_repair", field_path=field_path,
+            return ACTION_INTEGER_LITERAL_REPAIR.format(field_path=field_path,
                 actual_value=json.dumps(error.instance), number=number)
     if expected == "array" and isinstance(error.instance, dict) and len(error.instance) == 1:
         member, value = next(iter(error.instance.items()))
         if isinstance(value, list):
-            return prompts.render(
-                "conversation.action_array_wrapper_repair",
+            return ACTION_ARRAY_WRAPPER_REPAIR.format(
                 field_path=field_path,
                 array_path=describe_path((*error.absolute_path, member)),
             )
-    return prompts.render(
-        "conversation.action_type_repair",
+    return ACTION_TYPE_REPAIR.format(
         field_path=field_path,
         expected=expected if isinstance(expected, str) else " / ".join(expected),
         actual=actual,
@@ -244,7 +279,6 @@ def _wire_payload(
     invocation: ModelActionInvocation,
     definition: ModelActionDefinition,
     *,
-    prompts: PromptCatalog,
     reveal_invalid_action_field_names: bool,
 ) -> dict[str, Any]:
     payload, reading_errors = _read_tool_arguments(invocation.arguments, definition.model_integer_string_fields)
@@ -280,7 +314,7 @@ def _wire_payload(
                         continue
                     required_diagnostics.add(diagnostic)
                 diagnostics.append(diagnostic)
-                if hint := _wire_type_repair(error, diagnostic[0], describe_path=describe_path, prompts=prompts):
+                if hint := _wire_type_repair(error, diagnostic[0], describe_path=describe_path):
                     repair_hints.append(hint)
         raise _payload_failure(
             action_name=invocation.name,
@@ -355,7 +389,6 @@ def decode_model_action_invocations(
         raise StructuredOutputFailure(
             "agent_interaction_turn", "model returned no action invocation", reason_code="provider_action_missing",
         )
-    prompts = step.prompts
     by_name = step.by_name
     if len({call.call_id for call in invocations}) != len(invocations):
         raise StructuredOutputFailure(
@@ -393,8 +426,7 @@ def decode_model_action_invocations(
                     reason_code="provider_action_unknown", action_name=invocation.name,
                 )
             payload = _wire_payload(
-                invocation, definition, prompts=prompts,
-                reveal_invalid_action_field_names=reveal_invalid_action_field_names,
+                invocation, definition, reveal_invalid_action_field_names=reveal_invalid_action_field_names,
             )
             if definition.kind == "answer_result":
                 return AnswerResultInvocation(call_id=invocation.call_id,
@@ -411,7 +443,7 @@ def decode_model_action_invocations(
                                   and definition is not None and _independent_read_failure(step, definition, invocation, failure))
             results.append(provider_action_feedback(
                 failure, (invocation,) if isinstance(invocation, ModelActionInvocation) else (),
-                prompts=prompts, available_actions=tuple(by_name),
+                available_actions=tuple(by_name),
                 rejected_call_id=invocation.call_id,
             ))
 
@@ -478,22 +510,20 @@ def _bind_decoded_call(
 
 
 def provider_action_feedback(
-    error: StructuredOutputFailure, invocations: tuple[ModelActionInvocation, ...], *, prompts: PromptCatalog,
-    available_actions: tuple[str, ...],
+    error: StructuredOutputFailure, invocations: tuple[ModelActionInvocation, ...], *, available_actions: tuple[str, ...],
     rejected_call_id: str | None = None,
 ) -> DecisionFeedback:
-    message = prompts.get("conversation.action_protocol_rejected" if rejected_call_id is None
-                          else "conversation.tool_arguments_rejected").template
-    repair = prompts.get("conversation.action_protocol_repair").template
+    message = (ACTION_PROTOCOL_REJECTED_TEXT if rejected_call_id is None else TOOL_ARGUMENTS_REJECTED_TEXT)
+    repair = ACTION_PROTOCOL_REPAIR
     if error.reason_code == "provider_action_exclusive":
-        message = prompts.get("conversation.action_exclusive_rejected").template
-        repair = prompts.render("conversation.action_exclusive_repair", action_name=error.action_name)
+        message = ACTION_EXCLUSIVE_REJECTED_TEXT
+        repair = ACTION_EXCLUSIVE_REPAIR.format(action_name=error.action_name)
     elif error.reason_code == "provider_action_unknown" and error.action_name:
-        message = prompts.render("conversation.action_unavailable", action_name=error.action_name)
+        message = ACTION_UNAVAILABLE_TEXT.format(action_name=error.action_name)
         if available_actions:
-            repair = prompts.render("conversation.action_available_repair", actions=", ".join(available_actions))
+            repair = 'Choose the next action from the tools declared for this request: {actions}.'.format(actions=", ".join(available_actions))
     elif error.reason_code == "provider_action_clarification_payload_invalid":
-        repair = prompts.get("conversation.clarification.repair").template
+        repair = CLARIFICATION_REPAIR
     if error.repair_hints:
         remaining_repair = (repair,) if len(error.repair_hints) < len(error.field_paths) else ()
         repair = "\n".join((*error.repair_hints, *remaining_repair))

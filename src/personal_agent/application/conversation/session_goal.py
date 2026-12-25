@@ -12,8 +12,6 @@ from uuid import uuid4
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal, SessionId, TurnId
-from personal_agent.kernel.prompt_registry import PromptCatalog
-from personal_agent.kernel.prompts import DEFAULT_PROMPTS
 
 
 if TYPE_CHECKING:
@@ -147,9 +145,8 @@ class SessionGoalStore(Protocol):
 
 
 class SessionGoalService:
-    def __init__(self, store: SessionGoalStore, *, prompts: PromptCatalog = DEFAULT_PROMPTS):
+    def __init__(self, store: SessionGoalStore):
         self._store = store
-        self._prompts = prompts
         self._lock = RLock()
         # A ref ceases to confer local activation as soon as another writer changes its revision.
         self._armed: dict[GoalScope, GoalRef] = {}
@@ -207,8 +204,7 @@ class SessionGoalService:
                 return None
             if goal.rounds_started < goal.max_goal_rounds:
                 return goal.round_source(goal.rounds_started + 1)
-            reason = GoalBlockReason(code="round-limit", message=self._prompts.render(
-                "conversation.goal.round_limit", limit=goal.max_goal_rounds))
+            reason = GoalBlockReason(code="round-limit", message='The goal reached its configured limit of {limit} automatic rounds.'.format(limit=goal.max_goal_rounds))
             updated = goal.model_copy(update={"revision": goal.revision + 1, "phase": "blocked", "blocked_reason": reason})
             tx.record(SessionGoalView(goal=updated, activation="disarmed"), "round-limit", None)
             return None

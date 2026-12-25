@@ -10,34 +10,42 @@ from personal_agent.application.artifacts.models import (
     TextPosition,
 )
 from personal_agent.application.artifacts.text_coordinates import TextCoordinates
-from personal_agent.kernel.prompt_registry import PromptCatalog
-from personal_agent.kernel.prompts import DEFAULT_PROMPTS
 
 from .observation_bounds import MAX_OBSERVATION_PAYLOAD_CHARS, serialized_length
 from .source_reading import FilePathArguments, ReturnedSourceLine, SourceReadWindow
 
+READ_EXPLANATION_TEXT = (
+    'line is the body line number; only the returned text is visible. next_read provides '
+    'arguments to continue with the declared tool_read_file; reaching the end does not mean all '
+    'preceding lines have been read.'
+)
+
+READ_START_LINE_OUT_OF_BOUNDS_TEXT = 'start_line is outside the body; the body has {total_lines} lines.'
+
+READ_START_COLUMN_OUT_OF_BOUNDS_TEXT = 'start_column exceeds the body line length.'
+
 
 class ReadFileArguments(FilePathArguments):
     start_line: int = Field(
-        default=1, ge=1, description="正文起始行，1 起计，与搜索返回的 line 相同。"
+        default=1, ge=1, description='Starting body line, 1-based; uses the same coordinate as line returned by search.'
     )
     limit: int = Field(
         default=200,
         ge=1,
         le=2000,
-        description="最多读取的行数；输出容量不足时返回续读位置。",
+        description='Maximum number of lines to read; a continuation position is returned when output capacity is insufficient.',
     )
     start_column: int = Field(
         default=1,
         ge=1,
-        description="通常省略；超长行续读时原样使用 next_read 中的值，按字符 1 起计。",
+        description='Usually omitted; when continuing a very long line, use the value in next_read unchanged. Character positions are 1-based.',
     )
 
 
 class ArtifactReadResult(SourceReadWindow):
     next_read: ReadFileArguments | None
     explanation: str = Field(
-        default_factory=lambda: DEFAULT_PROMPTS.render("conversation.read.explanation")
+        default_factory=lambda: READ_EXPLANATION_TEXT
     )
 
 
@@ -46,10 +54,9 @@ def read_file_text(
     *,
     arguments: ReadFileArguments,
     max_chars: int = MAX_OBSERVATION_PAYLOAD_CHARS,
-    prompts: PromptCatalog = DEFAULT_PROMPTS,
 ) -> ArtifactReadResult:
     if artifact_file_path(snapshot.resource_ref) != arguments.file_path:
-        raise ValueError(prompts.render("conversation.read.snapshot_mismatch"))
+        raise ValueError('The read snapshot does not match the requested resource reference.')
     coordinates = TextCoordinates(snapshot.content)
     coordinates.offset(
         TextPosition(line=arguments.start_line, column=arguments.start_column)
@@ -62,7 +69,7 @@ def read_file_text(
         next_read=None,
         content_digest=snapshot.content_digest,
         eof_position=snapshot.eof_position,
-        explanation=prompts.render("conversation.read.explanation"),
+        explanation=READ_EXPLANATION_TEXT,
     )
     if (arguments.start_line, arguments.start_column) == (
         snapshot.eof_position.line,
@@ -71,8 +78,7 @@ def read_file_text(
         return result
     if arguments.start_line > len(lines) and (lines or arguments.start_line != 1):
         raise ValueError(
-            prompts.render(
-                "conversation.read.start_line_out_of_bounds", total_lines=len(lines)
+            READ_START_LINE_OUT_OF_BOUNDS_TEXT.format(total_lines=len(lines)
             )
         )
     selected: list[ReturnedSourceLine] = []
@@ -84,7 +90,7 @@ def read_file_text(
         start = arguments.start_column - 1 if number == arguments.start_line else 0
         if start > len(original):
             raise ValueError(
-                prompts.render("conversation.read.start_column_out_of_bounds")
+                READ_START_COLUMN_OUT_OF_BOUNDS_TEXT
             )
 
         def candidate(size: int) -> ArtifactReadResult:
@@ -130,6 +136,6 @@ def read_file_text(
             else:
                 high = mid - 1
         if low == 0:
-            raise ValueError(prompts.render("conversation.read.capacity_insufficient"))
+            raise ValueError('The output capacity cannot fit body text and continuation arguments.')
         return candidate(low)
     return result

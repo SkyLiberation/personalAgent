@@ -10,16 +10,23 @@ from datetime import UTC, datetime
 from personal_agent.application.conversation.models import (
     ActionObservation,
     DecisionFeedback,
+    FinalMessage,
     ToolCallInterval,
     ToolCallProposal,
 )
-from personal_agent.kernel.prompt_registry import PromptCatalog
+
+from .control_tools import ControlToolCall
+
+DISPATCH_UNSETTLED_TEXT = (
+    'A tool from the preceding group is still running. The remaining calls in this step were '
+    'stopped. Use the receipts already returned to decide how to continue.'
+)
 
 
 @dataclass(frozen=True, slots=True)
 class ActionResult:
     action_id: str
-    interaction_input: ActionObservation | DecisionFeedback
+    interaction_input: ActionObservation | DecisionFeedback | ControlToolCall | FinalMessage
     interval: ToolCallInterval | None = None
 
     @classmethod
@@ -32,8 +39,7 @@ class ActionResult:
 
 
 def dispatch_action_batches(
-    actions: list[ToolCallProposal], *, limit: int, prompts: PromptCatalog,
-    execute: Callable[[ToolCallProposal], ActionResult],
+    actions: list[ToolCallProposal], *, limit: int, execute: Callable[[ToolCallProposal], ActionResult],
     accept_group: Callable[[list[ToolCallProposal], tuple[str, ...]], dict[str, ToolCallInterval]],
     settle: Callable[[ToolCallProposal, ActionResult, ToolCallInterval], None],
     reject: Callable[[DecisionFeedback, datetime], None],
@@ -95,5 +101,5 @@ def dispatch_action_batches(
         skip_started = datetime.now(UTC)
         for item in actions[index:]:
             reject(DecisionFeedback(action_id=item.action_id, reason_code="prior_dispatch_unsettled",
-                message=prompts.get("conversation.dispatch.unsettled").template,
+                message=DISPATCH_UNSETTLED_TEXT,
                 immutable_fields=("action_id",)), skip_started)

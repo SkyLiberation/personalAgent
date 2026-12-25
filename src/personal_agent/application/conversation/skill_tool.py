@@ -5,7 +5,6 @@ from typing import Any
 
 from personal_agent.application.bash_execution.models import BashWorkspaceFile
 from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal, ExecutionScope
-from personal_agent.kernel.prompt_registry import PromptCatalog
 
 from .models import ActionObservation, EffectiveToolCapability, InteractionTrace
 from .ports import ConversationRevisionStore
@@ -13,6 +12,27 @@ from .resource_projection import loaded_skill_workspace_files
 from .skills import LOAD_SKILL_CAPABILITY, InstalledSkill, LoadedSkill, PublishedSkillScripts, SkillCatalog, render_skill_summaries
 from personal_agent.plugins.core.system_prompt.sections import PromptContext, PromptProvider, PromptSection, PromptVariable
 from personal_agent.plugins.core.tools.step import ToolPresentation, ToolStepCall, ToolStepHandler
+from personal_agent.kernel.contracts.prompt import PromptSpec
+
+SKILLS_CATALOG_TEXT = PromptSpec('skills.catalog', 'v1-en.1', """## Skills available in this session
+<available_skills>
+{catalog}
+</available_skills>""")
+
+SKILLS_REPEAT_NOTICE = PromptSpec('skills.repeat_notice', 'skill-repeat-v1-en.1', (
+    '[Runtime repeat-call reminder] You have loaded skill `{skill_name}` {count} times in a row '
+    'with identical arguments. Review the latest result first. If work remains, choose a next '
+    'action that advances the task. If you have enough information, deliver the result.'
+))
+
+SKILLS_RESOURCE_BASE_TEXT = PromptSpec('skills.resource_base', 'skill-resources-v1-en.1', """<skill_resources>
+The read-only skill resource directory in Bash is `{path}`. Resolve relative `scripts/` paths from the instructions against this directory. Call `tool_bash` when the task requires it.
+</skill_resources>""")
+
+SKILLS_SCRIPTS_UNAVAILABLE_TEXT = (
+    "The skill's packaged scripts could not be prepared for Bash. Check its installed scripts/ "
+    'paths, file types, and input size.'
+)
 
 
 SkillScriptPublisher = Callable[[InstalledSkill, ExecutionScope, tuple[BashWorkspaceFile, ...]], PublishedSkillScripts | None]
@@ -21,12 +41,10 @@ SKILL_TOOL_HANDLER = "skill_load.v1"
 
 class SkillToolContribution:
     def __init__(self, catalog: SkillCatalog, scripts: SkillScriptPublisher | None, *,
-                 journal: ConversationRevisionStore,
-                 prompts: PromptCatalog) -> None:
+                 journal: ConversationRevisionStore) -> None:
         self.catalog = catalog
         self._scripts = scripts
         self._journal = journal
-        self._prompts = prompts
 
     @property
     def handler(self) -> ToolStepHandler:
@@ -46,7 +64,7 @@ class SkillToolContribution:
             if name is not None:
                 count += 1
                 if count in (3, 5, 8):
-                    return self._prompts.render("skills.repeat_notice", skill_name=name, count=count)
+                    return SKILLS_REPEAT_NOTICE.render(skill_name=name, count=count)
             return None
 
         return read
@@ -65,13 +83,13 @@ class SkillToolContribution:
             return summary
 
         section = PromptSection(
-            self._prompts.get("skills.catalog"), "context",
+            SKILLS_CATALOG_TEXT, "context",
             variables=(PromptVariable("catalog", catalog),),
             when=lambda context: bool(context.notes_for(SKILL_TOOL_HANDLER)),
         )
-        versions = [self._prompts.get("skills.repeat_notice").version]
+        versions = [SKILLS_REPEAT_NOTICE.version]
         if self._scripts is not None:
-            versions.append(self._prompts.get("skills.resource_base").version)
+            versions.append(SKILLS_RESOURCE_BASE_TEXT.version)
         return PromptProvider((section,), related_versions=tuple(versions), when=lambda context: not context.member)
 
     def present(self, call: ToolStepCall, result: dict[str, Any]) -> ToolPresentation:
@@ -90,11 +108,11 @@ class SkillToolContribution:
                 scripts = self._scripts(skill, call.scope, loaded_skill_workspace_files(trace, self._journal))
         except (OSError, RuntimeError, ValueError):
             return ToolPresentation({
-                "ok": False, "error": self._prompts.get("skills.scripts_unavailable").template,
+                "ok": False, "error": SKILLS_SCRIPTS_UNAVAILABLE_TEXT,
                 "error_kind": "unrecoverable", "data": None, "evidence": [],
             })
         return ToolPresentation(
             result, fallback_data=loaded.model_dump(mode="json", exclude={"instructions"}),
-            text_prefix=self._prompts.render("skills.resource_base", path=scripts.resource_base) if scripts else None,
+            text_prefix=SKILLS_RESOURCE_BASE_TEXT.render(path=scripts.resource_base) if scripts else None,
             skill_scripts=scripts,
         )

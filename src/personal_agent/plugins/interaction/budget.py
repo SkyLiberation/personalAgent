@@ -13,12 +13,18 @@ from personal_agent.application.conversation.models import (
 from personal_agent.application.conversation.resource_policy import ResourcePolicy
 from personal_agent.kernel.config import Settings
 from personal_agent.kernel.config_models import InteractionLoopConfig
-from personal_agent.kernel.prompt_registry import PromptCatalog
 from personal_agent.application.bash_execution.models import BashExecutionAuthorization
 from personal_agent.plugins.core.session_data.deferred_journal import (
     DeferredConversationJournal,
 )
 from personal_agent.plugins.core.session_data.journal import ReadonlySessionData
+
+CONTEXT_TOOL_CALL_LIMIT_REJECTED_TEXT = 'This call exceeded the ordinary tool-call limit for this turn and was not executed.'
+
+CONTEXT_TOOL_CALL_LIMIT_REPAIR = (
+    'Use the available results from this batch. If no tool calls remain, answer directly and '
+    'explain gaps in the evidence.'
+)
 
 
 class BudgetConfig(BaseModel):
@@ -71,16 +77,16 @@ class BudgetPlugin(ExecutionResources):
         available = len(actions) if limit is None else max(0, limit - usage.tool_calls)
         denied = [DecisionFeedback(
             action_id=action.action_id, reason_code="budget_exhausted",
-            message=self.prompts.get("conversation.context.tool_call_limit_rejected").template,
+            message=CONTEXT_TOOL_CALL_LIMIT_REJECTED_TEXT,
             immutable_fields=("action_id",),
-            required_repair=self.prompts.get("conversation.context.tool_call_limit_repair").template,
+            required_repair=CONTEXT_TOOL_CALL_LIMIT_REPAIR,
             disposition="fail_closed",
         ) for action in actions[available:]]
         return list(actions[:available]), denied
 
 
 def budget(settings: Settings, config: BudgetConfig, journal: ReadonlySessionData, deliveries: DeferredConversationJournal,
-           prompts: PromptCatalog, bash_authorization: BashExecutionAuthorization | None) -> ResourcePolicy:
+           bash_authorization: BashExecutionAuthorization | None) -> ResourcePolicy:
     limits = config.restrict(settings.interaction_loop)
     return BudgetPlugin(limits=limits, parallelism=limits.max_concurrency, config=settings.deferred_work,
-                        journal=journal, deliveries=deliveries, prompts=prompts, bash_authorization=bash_authorization)
+                        journal=journal, deliveries=deliveries, bash_authorization=bash_authorization)

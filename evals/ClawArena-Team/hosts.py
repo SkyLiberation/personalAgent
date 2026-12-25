@@ -72,7 +72,6 @@ def personal(out, opening, port, token, args):
             PERSONAL_AGENT_CONVERSATION_TOOLS=json.dumps({
                 "enabled_groups": ["conversation_control", "delegation", "extensions", "bash"],
             }),
-            PERSONAL_AGENT_PROMPT_LANGUAGE="en",
             PERSONAL_AGENT_INTERACTION_MAX_MODEL_TURNS="64",
             PERSONAL_AGENT_INTERACTION_MAX_TOTAL_TOKENS="1600000",
             PERSONAL_AGENT_INTERACTION_MAX_TOOL_CALLS="unlimited",

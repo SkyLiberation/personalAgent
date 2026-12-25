@@ -22,7 +22,6 @@ from personal_agent.capabilities.contracts.model import StructuredModelClient
 from personal_agent.orchestration.standalone_models import build_structured_model_client
 from personal_agent.kernel.config import Settings
 from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal, ExecutionScope
-from personal_agent.kernel.prompt_registry import PromptCatalog
 from personal_agent.orchestration.plugin_api import Plugin, PluginContribution
 
 _FEEDBACK = {
@@ -63,10 +62,10 @@ class AnalysisLoopHook:
         return self._feedback.get((scope, step), ())
 
 
-def analysis_review(settings: Settings, prompts: PromptCatalog) -> AnalysisLoopHook:
+def analysis_review(settings: Settings) -> AnalysisLoopHook:
     output = Path(os.environ["PERSONAL_AGENT_EVAL_OUTPUT"])
-    language = settings.prompt_language
-    client = build_structured_model_client(settings.structured, settings.langsmith, prompts=prompts)
+    language = "en"
+    client = build_structured_model_client(settings.structured, settings.langsmith)
     if client is None:
         raise ValueError("Analysis feedback requires a structured model configuration")
     return AnalysisLoopHook(output, client, PROMPTS[language], language,

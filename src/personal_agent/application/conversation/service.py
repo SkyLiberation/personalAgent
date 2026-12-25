@@ -13,7 +13,6 @@ from personal_agent.kernel.contracts.scope import (
     ExecutionScope,
 )
 from personal_agent.kernel.observability import PolicyDecisionRecorder
-from personal_agent.kernel.prompt_registry import PromptCatalog
 
 from personal_agent.plugins.core.agent.identity import AgentStart, RunAgent
 from .answer_results import DirectAnswerResult
@@ -104,7 +103,7 @@ class ConversationService:
         inputs: SessionInputs, deliveries: DeferredConversationJournal, interactions: TurnInteractions,
         journal: SessionData, sessions: SessionStore, resources: ResourcePolicy,
         answer_result: DirectAnswerResult, artifact_port: InteractionArtifactPort,
-        policy_decisions: PolicyDecisionRecorder, prompts: PromptCatalog,
+        policy_decisions: PolicyDecisionRecorder,
     ) -> None:
         self._run_turn = run_turn
         self.channels = channels
@@ -123,7 +122,6 @@ class ConversationService:
         self._answer_result = answer_result
         self._artifact_port = artifact_port
         self._policy_decisions = policy_decisions
-        self._prompts = prompts
         self._skill_tools = services.skill_tools
         self._deferred = services.deferred
 
@@ -464,7 +462,7 @@ class ConversationService:
 
     def _require_skill_scope(self, trace: InteractionTrace, current_digest: str | None) -> None:
         if trace.skill_scope_digest != current_digest:
-            raise ConversationOperationConflict(self._prompts.render("skills.scope_changed"))
+            raise ConversationOperationConflict('The session skill scope changed. Start a new session.')
 
     def _respond_locked(self, **arguments) -> ConversationTurnView:
         while True:

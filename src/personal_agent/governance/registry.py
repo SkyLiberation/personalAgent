@@ -25,7 +25,6 @@ from personal_agent.kernel.contracts.tool_runtime import (
     ApprovedToolDispatch,
     ToolGatewayContext,
 )
-from personal_agent.kernel.prompt_registry import PromptCatalog
 from personal_agent.tools.base import tool_failure
 
 
@@ -40,10 +39,9 @@ def _browser_json_preserves_numbers(value: object) -> bool:
 class ToolExecutor:
     """Resolve operations from the selected root, then enter the governed gateway."""
 
-    def __init__(self, registry: ToolRegistry, gateway: ToolGateway, prompts: PromptCatalog) -> None:
+    def __init__(self, registry: ToolRegistry, gateway: ToolGateway) -> None:
         self._registry = registry
         self._gateway = gateway
-        self._prompts = prompts
 
     def stop_accepting(self) -> None:
         self._gateway.stop_accepting()
@@ -176,5 +174,5 @@ class ToolExecutor:
 
     def _missing_tool(self, name: str, *, error_kind: ToolErrorKind = "unrecoverable") -> dict[str, Any]:
         return tool_failure(
-            self._prompts.render("tool_gateway.not_found", tool_name=name), error_kind=error_kind,
+            'Tool not found: {tool_name}'.format(tool_name=name), error_kind=error_kind,
         ).model_dump(mode="json")

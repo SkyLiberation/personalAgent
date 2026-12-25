@@ -10,10 +10,10 @@ from .literal_replacement import replace_literal
 class LiteralTextEdit(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
 
-    file_path: str = Field(min_length=1, max_length=4096)
-    old_string: str = Field(min_length=1)
-    new_string: str
-    replace_all: bool = False
+    file_path: str = Field(min_length=1, max_length=4096, description="Exact path from a read or write result.")
+    old_string: str = Field(min_length=1, description="Exact source text including whitespace.")
+    new_string: str = Field(description="Replacement text. An empty string deletes the match.")
+    replace_all: bool = Field(default=False, description="Replace every matching occurrence.")
 
     @model_validator(mode="after")
     def validate_edit(self) -> Self:

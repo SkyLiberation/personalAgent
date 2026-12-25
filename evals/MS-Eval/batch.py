@@ -21,7 +21,7 @@ from .agents import (
 )
 from .deepagents_adapter import DEEPAGENTS_TIMEOUT_SECONDS, PACKAGES, run_graph
 from .gym import commands, environment, sample
-from .presets import ROSTER, roles
+from .presets import NODE_API, ROSTER, SPILL_INLINE_TOKENS, SUBCALL_CONCURRENCY, roles
 from .runtime import gateway
 
 
@@ -160,7 +160,10 @@ def run(args, gym: Path, versions: dict) -> int:
     profile = ({"profile": selected.model_dump(), "deferred": DEFERRED.model_dump(mode="json"),
                 "max_agent_calls": InteractionLoopConfig().max_agent_calls if limited else None,
                 "tool_concurrency": 1}
-               if selected is not None else {"presets": ROSTER})
+               if selected is not None else {
+                   "presets": ROSTER, "tool_mode": "ptc", "spill_inline_tokens": SPILL_INLINE_TOKENS,
+                   "subcall_concurrency": SUBCALL_CONCURRENCY, "node_api": NODE_API,
+               })
     timeout = PERSONAL_TIMEOUT_SECONDS if personal_run else DSH_TIMEOUT_SECONDS
     if args.agent == "deepagents":
         timeout = DEEPAGENTS_TIMEOUT_SECONDS

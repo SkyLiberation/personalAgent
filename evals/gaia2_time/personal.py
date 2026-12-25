@@ -183,7 +183,7 @@ def personal_session(output: Path, endpoint: str, model_env: Path) -> Iterator[P
             raise ValueError("模型容量低于双方约定的输出额度")
         env.update(
             STRUCTURED_MODEL_CAPACITY=capacity.model_copy(update={"max_output_tokens": OUTPUT_LIMIT}).model_dump_json(),
-            PERSONAL_AGENT_PROMPT_LANGUAGE="en", PERSONAL_AGENT_DEFERRED_WORK="{}",
+            PERSONAL_AGENT_DEFERRED_WORK="{}",
             PERSONAL_AGENT_CONVERSATION_TOOLS=json.dumps({"enabled_groups": PROFILE}),
             PERSONAL_AGENT_POLICY_DENY_SCOPES="network:read", PERSONAL_AGENT_SESSION_MODEL_ROUTES="[]",
             PERSONAL_AGENT_INTERACTION_MAX_MODEL_TURNS=str(TURN_BUDGET.max_model_steps),

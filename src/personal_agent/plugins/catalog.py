@@ -41,6 +41,7 @@ from personal_agent.plugins.execution.bash import bash_tools, job_tools
 from personal_agent.plugins.execution.ptc.plugin import PLUGIN as ptc_registry
 from personal_agent.plugins.execution.ptc_runtime_node.plugin import PLUGIN as node_runtime
 from personal_agent.plugins.execution.experiment import experiment_tools
+from personal_agent.plugins.interaction.user_approval import PLUGIN as user_approval
 from personal_agent.plugins.interaction.controls import (
     ask_user,
     plan_mode,
@@ -71,15 +72,9 @@ from personal_agent.plugins.subagent.delegation.plugin import (
 from personal_agent.plugins.subagent.agent_communication.plugin import (
     PLUGIN as communication_plugin,
 )
-from personal_agent.application.conversation.file_search import TextMatcher
 from personal_agent.plugins.workspace.changes import workspace_changes, workspace_tools
-from personal_agent.plugins.workspace.content import (
-    FileToolsConfig,
-    artifact_tools,
-    file_tools,
-    web_read_tools,
-    web_search_tools,
-)
+from personal_agent.plugins.workspace.content import artifact_tools, web_read_tools, web_search_tools
+from personal_agent.plugins.workspace.tool_fs.plugin import PLUGIN as file_plugin
 from personal_agent.plugins.workspace.tool_fs_search.plugin import PLUGIN as file_search_plugin
 
 from .api.session_controller.plugin import PLUGIN as session_controller_plugin
@@ -122,6 +117,7 @@ EXTENSIONS = {
     "tool-rate-limit": Plugin(host_services=(rate_policy,)),
     "tool-result-spill": tool_result_spill_plugin,
     "session-persistence-jsonl": jsonl_persistence_plugin,
+    "user-approval": user_approval,
     "budget": Plugin(services=(budget,), config=BudgetConfig),
     "persona": Plugin(persona, config=PersonaConfig),
     "agent-instructions": Plugin(agent_instructions, config=InstructionsConfig),
@@ -140,7 +136,7 @@ EXTENSIONS = {
     "skill-filesystem": Plugin(services=(web_skills,), requires=("tool-skill",)),
     "tool-skill": Plugin(skill_tools, services=(skill_service,), collects=(SkillProvider,)),
     "workspace": Plugin(workspace_tools, host_services=(workspace_changes,)),
-    "files": Plugin(file_tools, config=FileToolsConfig, collects=(TextMatcher,)),
+    "tool-fs": file_plugin,
     "tool-fs-search": file_search_plugin,
     "tool-todo": Plugin(todo),
     "plan-mode": Plugin(plan_mode),

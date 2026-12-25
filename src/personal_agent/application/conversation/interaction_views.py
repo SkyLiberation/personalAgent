@@ -4,7 +4,6 @@ from typing import TYPE_CHECKING, Annotated, ClassVar, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 from typing_extensions import TypeAliasType
-from personal_agent.kernel.prompt_registry import PromptCatalog
 
 from .approvals import CommandDigest
 from .plan_mode import PlanReview
@@ -25,7 +24,7 @@ class QuestionRequest(_RequestView):
     intent: Literal["question"] = "question"
     question: str
 
-    def notice(self, prompts: PromptCatalog) -> str:
+    def notice(self) -> str:
         return self.question
 
 
@@ -36,8 +35,8 @@ class PlanReviewRequest(_RequestView):
     intent: Literal["plan-review"] = "plan-review"
     plan: PlanReview
 
-    def notice(self, prompts: PromptCatalog) -> str:
-        return prompts.get("conversation.service.plan_review_ready").template
+    def notice(self) -> str:
+        return 'The plan is ready. Work will continue after you adjust or confirm it.'
 
 
 class WorkspaceApprovalDetails(_RequestView):
@@ -60,7 +59,7 @@ class ApprovalRequest(_RequestView):
     reason: str
     details: Annotated[WorkspaceApprovalDetails | MCPApprovalDetails, Field(discriminator="kind")]
 
-    def notice(self, prompts: PromptCatalog) -> str:
+    def notice(self) -> str:
         return self.reason
 
 
@@ -88,8 +87,6 @@ def pending_interaction(trace: "InteractionTrace") -> PendingInteraction | None:
         return QuestionRequest(request_id=question.request_id, question=question.question)
     if (review := trace.pending_plan_review) is not None:
         return plan_review_request(review)
-    if (approval := trace.pending_mcp_approval) is not None:
+    if (approval := trace.pending_approval) is not None:
         return approval.public_request
-    if (workspace := trace.pending_workspace_approval) is not None:
-        return workspace_approval_request(workspace)
     return None

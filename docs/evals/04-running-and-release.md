@@ -959,7 +959,7 @@ LongDS CLI从独立`LONGDS_JUDGE_*`配置构建评分器，首次替换模型／
 .\.venv\Scripts\python.exe -B -X utf8 -m evals.longDS.longds_judge score --judge-root .tmp/<同一Pro账本> --source-directory .tmp/longds-design-20261023 --materials .tmp/ls25/t01/materials --capture .tmp/<已停止封存的完整task2> --name <全新评分组> --token-limit 1000000
 ```
 
-当前输入诊断入口为`evals.provider_diagnostics.prompt_language_actual_inputs`：显式传入`--capture`、`--inventory`、`--current-capture`及新输出目录，消费完整真实SDK与当前Schema／动作工厂，零模型调用。它不验证新模型语义；双语、完整task2及同评分器比较结果见[验证记录](../optimization/to_verify/verify_results/prompt-language-mimo.md)。
+历史双语输入对照、完整 task2 及同评分器比较见[验证记录](../optimization/to_verify/verify_results/prompt-language-mimo.md)。当前生产指令只维护[一套英文正文](../context/systemPrompt.md)，历史对照不能证明当前模型表现。
 
 ## 原生工具历史的真实阶段回放
 

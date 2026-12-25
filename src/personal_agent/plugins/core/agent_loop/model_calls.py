@@ -41,12 +41,26 @@ from personal_agent.capabilities.contracts.model_failure import ModelRetryPendin
 from personal_agent.capabilities.model_resolution import ModelInvocationDenied
 from personal_agent.kernel.contracts.scope import ExecutionScope
 from personal_agent.kernel.logging_utils import log_event
-from personal_agent.kernel.prompt_registry import PromptCatalog
 from personal_agent.plugins.core.session_data.journal import ReadonlySessionData
 from personal_agent.plugins.core.session_data.model_invocations import (
     ConversationModelInvocations,
 )
 from personal_agent.plugins.llm.llm.driver_models import DriverModels
+
+SERVICE_MODEL_CAPACITY_MISSING_TEXT = (
+    'The execution configuration lacks a capacity profile matching the current model. This model '
+    'call has not started.'
+)
+
+SERVICE_MODEL_CAPACITY_REFUSED_TEXT = (
+    "The current model request exceeds its declared capacity boundary, or the deployment's "
+    'capacity information does not match the actual request. This call was stopped.'
+)
+
+SERVICE_MODEL_JOURNAL_INCOMPLETE_TEXT = 'Model-call recording or recovery did not complete. Saved originals and actual usage are preserved.'
+
+SERVICE_MODEL_RESPONSE_RECORD_INCOMPLETE_TEXT = 'The model response was not fully recorded. Saved originals and actual usage are preserved.'
+
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -58,7 +72,6 @@ class ModelCalls:
     model_invocations: ConversationModelInvocations
     runtime_checkpoint: Callable[[], None] | None
     resources: ResourcePolicy
-    prompts: PromptCatalog
 
     def begin_step(self, trace: InteractionTrace) -> InteractionTrace:
         if trace.preparing_model_step is not None:
@@ -147,7 +160,7 @@ class ModelCalls:
         self.resources.before_send(trace, trace.usage, main_step=main)
         if trace.bash_profile_digest is not None and capacity is None:
             raise ConversationFailure(
-                self.prompts.render("conversation.service.model_capacity_missing"),
+                SERVICE_MODEL_CAPACITY_MISSING_TEXT,
                 reason_code="capacity_profile_mismatch", failure_stage="model_capacity",
             )
 
@@ -156,7 +169,7 @@ class ModelCalls:
         try:
             return callback(*args, **kwargs)
         except (OSError, ConversationOperationConflict) as error:
-            raise ConversationFailure(self.prompts.render('conversation.service.model_journal_incomplete'),
+            raise ConversationFailure(SERVICE_MODEL_JOURNAL_INCOMPLETE_TEXT,
                 reason_code="runtime_failure", failure_stage="application_persistence",
                 operation=operation) from error
 
@@ -201,7 +214,7 @@ class ModelCalls:
         except ModelInvocationUnavailable as exc:
             raise self.model_failure(
                 exc,
-                message=self.prompts.render('conversation.service.model_request_failed'),
+                message='The model request did not obtain a usable response.',
                 failure_stage="provider_request",
                 component=str(request.metadata.get("component", "conversation")),
             ) from exc
@@ -210,7 +223,7 @@ class ModelCalls:
                 raise
             raise self.model_failure(
                 exc,
-                message=self.prompts.render('conversation.service.model_output_invalid'),
+                message='The model output does not satisfy the current interaction contract.',
                 failure_stage=(
                     "provider_action_decode"
                     if request.kind == "tool_calling"
@@ -220,7 +233,7 @@ class ModelCalls:
             ) from exc
         except Exception as error:
             if getattr(error, "model_response_recording_failed", False):
-                raise ConversationFailure(self.prompts.render('conversation.service.model_response_record_incomplete'),
+                raise ConversationFailure(SERVICE_MODEL_RESPONSE_RECORD_INCOMPLETE_TEXT,
                     reason_code="runtime_failure", failure_stage="application_persistence",
                     operation=request.operation) from error
             raise
@@ -233,7 +246,7 @@ class ModelCalls:
     def capacity_failure(self, error: ModelCapacityRefused) -> ConversationFailure:
         return ConversationFailure(
             str(error) if error.reason_code == "history_exchange_unsupported"
-            else self.prompts.render('conversation.service.model_capacity_refused'),
+            else SERVICE_MODEL_CAPACITY_REFUSED_TEXT,
             reason_code=error.reason_code, failure_stage="model_capacity", operation=error.operation,
             response=error.response, prior_responses=error.prior_responses,
         )

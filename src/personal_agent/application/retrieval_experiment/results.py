@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from personal_agent.kernel.prompt_registry import PromptCatalog
-from personal_agent.kernel.prompts import DEFAULT_PROMPTS
 
 from typing import Protocol
 
@@ -19,6 +17,8 @@ from .models import (
     PublishedFrozenExperiment,
     RetrievalDeployment,
 )
+
+EXPERIMENT_RESULTS_PROJECTION_PREPARED_TEXT = 'The data projection differs from the data actually prepared for the deployment.'
 
 
 class PublishedArtifactReadPort(Protocol):
@@ -45,9 +45,7 @@ class PublishedExperimentReader:
         *,
         artifacts: PublishedArtifactReadPort,
         deployment: RetrievalDeployment | None = None,
-        prompts: PromptCatalog = DEFAULT_PROMPTS,
     ) -> None:
-        self._prompts = prompts
         self.artifacts = artifacts
         self.deployment = deployment
 
@@ -63,8 +61,8 @@ class PublishedExperimentReader:
         )
         item = self.artifacts.resource_item(ref, principal=principal, owner=principal)
         if item.size_bytes != len(content):
-            raise ValueError(self._prompts.render('experiment_results.artifact_size'))
-        return BoundArtifact.model_validate({'resource_ref': ref, 'content_digest': item.content_digest, 'content': content}, context=self._prompts)
+            raise ValueError('The experiment original-byte size differs from its Artifact registration.')
+        return BoundArtifact.model_validate({'resource_ref': ref, 'content_digest': item.content_digest, 'content': content})
 
     def read_result(
         self,
@@ -88,7 +86,7 @@ class PublishedExperimentReader:
             ("rankings", "coverage", "metrics", "per_query"), files
         ):
             if getattr(result.artifacts, name).sha256 != content.content_digest:
-                raise ValueError(self._prompts.render('experiment_results.publication_identity'))
+                raise ValueError('The published experiment file does not match the original result identity.')
         projections = []
         for name in ("corpus", "queries"):
             binding = getattr(publication, name)
@@ -96,7 +94,7 @@ class PublishedExperimentReader:
                 binding.resource_ref, execution_scope=execution_scope
             )
             if bound.content_digest != binding.content_digest:
-                raise ValueError(self._prompts.render('experiment_results.projection_binding'))
+                raise ValueError('The data projection differs from its publication binding.')
             if self.deployment:
                 manifest = (
                     self.deployment.development
@@ -104,7 +102,7 @@ class PublishedExperimentReader:
                     else self.deployment.final
                 )
                 if manifest.artifact_sha256[f"{name}.json"] != bound.content_digest:
-                    raise ValueError(self._prompts.render('experiment_results.projection_prepared'))
+                    raise ValueError(EXPERIMENT_RESULTS_PROJECTION_PREPARED_TEXT)
             projections.append(bound)
         return publication, result, (wrapper, raw, *files, *projections)
 

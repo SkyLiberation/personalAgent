@@ -13,7 +13,6 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
-    ValidationInfo,
     field_validator,
     model_serializer,
     model_validator,
@@ -36,8 +35,11 @@ from personal_agent.kernel.contracts.scope import (
     ExecutionScope,
     TurnId,
 )
-from personal_agent.kernel.prompt_registry import PromptCatalog
-from personal_agent.kernel.prompts import DEFAULT_PROMPTS
+
+BASH_RECOVERY_CAPTURE_BINDING_TEXT = 'The original Python capture differs from the job identity or limits.'
+BASH_RECOVERY_OUTPUT_INCOMPLETE_TEXT = 'The original candidate output is incomplete.'
+BASH_VALIDATION_FILENAME_TEXT = 'Input must be a valid non-reserved flat ASCII filename of 1 to 64 characters.'
+
 
 PROGRAM_MAX_BYTES = 128 * 1024
 BASH_STREAM_PREVIEW_BYTES = 64_000
@@ -94,7 +96,7 @@ def canonical_digest(value: object) -> str:
     ).hexdigest()
 
 
-def validate_execution_filename(name: str, *, allow_reserved: bool = False, prompts: PromptCatalog = DEFAULT_PROMPTS) -> str:
+def validate_execution_filename(name: str, *, allow_reserved: bool = False) -> str:
     if (
         not _FILENAME.fullmatch(name)
         or name in {".", ".."}
@@ -102,46 +104,44 @@ def validate_execution_filename(name: str, *, allow_reserved: bool = False, prom
         or name.split(".", 1)[0].casefold() in _DEVICES
         or (not allow_reserved and name.casefold() in _RESERVED)
     ):
-        raise ValueError(prompts.render('bash_validation.filename'))
+        raise ValueError(BASH_VALIDATION_FILENAME_TEXT)
     return name
 
 
-def validate_workspace_path(value: str, *, prompts: PromptCatalog = DEFAULT_PROMPTS) -> str:
+def validate_workspace_path(value: str) -> str:
     for part in value.split("/"):
         if (not part or part in {".", ".."} or len(part.encode("utf-8")) > 160
                 or re.search(r'[\x00-\x1f<>:"\\|?*]', part) or part.endswith((".", " "))
                 or part.split(".", 1)[0].casefold() in _DEVICES):
-            raise ValueError(prompts.render("bash_validation.filename"))
+            raise ValueError(BASH_VALIDATION_FILENAME_TEXT)
     return value
 
 
 class BashShellArgs(BashModel):
-    command: str = Field(description=DEFAULT_PROMPTS.get("bash_execution.parameter.command").template)
+    command: str = Field(description="Bash command to execute, including multiline commands. At most 128 KiB.")
     description: str = Field(min_length=1, max_length=512,
-                             description=DEFAULT_PROMPTS.get("bash_execution.parameter.description").template)
+                             description="Brief purpose of this command.")
     workdir: str = Field(default=".", max_length=256,
-                         description=DEFAULT_PROMPTS.get("bash_execution.parameter.workdir").template)
+                         description="Working directory relative to the workspace root. When omitted, persistent Bash "
+                                     "uses its current directory and fresh shells start at the workspace root.")
 
     @field_validator("command")
     @classmethod
-    def bounded_command(cls, command: str, info: ValidationInfo) -> str:
-        prompts = info.context if isinstance(info.context, PromptCatalog) else DEFAULT_PROMPTS
+    def bounded_command(cls, command: str) -> str:
         if not command.strip() or "\x00" in command or len(command.encode("utf-8")) > PROGRAM_MAX_BYTES:
-            raise ValueError(prompts.render("bash_validation.program_size"))
+            raise ValueError('The Bash command must be nonempty, contain no NUL, and fit within 128 KiB.')
         return command
 
     @field_validator("workdir")
     @classmethod
-    def relative_workdir(cls, workdir: str, info: ValidationInfo) -> str:
+    def relative_workdir(cls, workdir: str) -> str:
         if workdir == ".":
             return workdir
-        prompts = info.context if isinstance(info.context, PromptCatalog) else DEFAULT_PROMPTS
-        return validate_workspace_path(workdir, prompts=prompts)
+        return validate_workspace_path(workdir)
 
 
 class BashBackgroundShellArgs(BashShellArgs):
-    run_in_background: bool = Field(default=False, description=DEFAULT_PROMPTS.get(
-        "bash_execution.parameter.run_in_background").template)
+    run_in_background: bool = Field(default=False, description="Return a job handle and deliver the result later.")
 
 
 class BashArgs(BashBackgroundShellArgs):
@@ -266,9 +266,8 @@ class BashInputIdentity(BashModel):
 
     @field_validator("name")
     @classmethod
-    def safe_name(cls, name: str, info: ValidationInfo) -> str:
-        prompts = info.context if isinstance(info.context, PromptCatalog) else DEFAULT_PROMPTS
-        return validate_workspace_path(name, prompts=prompts)
+    def safe_name(cls, name: str) -> str:
+        return validate_workspace_path(name)
 
 
 class _Executable(BashModel):
@@ -284,24 +283,23 @@ class _Executable(BashModel):
     task_workspace: TaskWorkspaceAccess | None = None
 
     @model_validator(mode="after")
-    def validate_inputs(self, info: ValidationInfo) -> _Executable:
-        prompts = info.context if isinstance(info.context, PromptCatalog) else DEFAULT_PROMPTS
+    def validate_inputs(self) -> _Executable:
         if (
             self.program.name != "command.sh"
             or self.program.size_bytes > PROGRAM_MAX_BYTES
         ):
-            raise ValueError(prompts.render('bash_validation.program_identity'))
+            raise ValueError('The Bash program identity or length is invalid.')
         names = [item.name.casefold() for item in (self.program, *self.inputs)]
         if self.workdir != ".":
-            validate_workspace_path(self.workdir, prompts=prompts)
+            validate_workspace_path(self.workdir)
         if len(names) != len(set(names)):
-            raise ValueError(prompts.render('bash_validation.duplicate_inputs'))
+            raise ValueError('Bash input paths must be unique.')
         if any(
             item.resource_ref.owner != self.execution_scope.principal
             or item.resource_ref.resource_type != "artifact"
             for item in (self.program, *self.inputs)
         ):
-            raise ValueError(prompts.render('bash_validation.input_owner'))
+            raise ValueError('A Bash Command may bind only Artifacts owned by its principal.')
         return self
 
 
@@ -335,23 +333,22 @@ class BashExecutionCommand(_Executable):
         return canonical_digest(payload)
 
     @model_validator(mode="after")
-    def validate_command(self, info: ValidationInfo) -> BashExecutionCommand:
-        prompts = info.context if isinstance(info.context, PromptCatalog) else DEFAULT_PROMPTS
+    def validate_command(self) -> BashExecutionCommand:
         if self.background_parent is not None and (
             self.background_parent.principal != self.execution_scope.principal
             or self.background_parent.session_id != self.execution_scope.session_id
         ):
             raise ValueError("Bash background job is outside its authorized execution scope")
         if self.deadline_at <= self.accepted_at:
-            raise ValueError(prompts.render('bash_validation.deadline'))
+            raise ValueError('The Bash deadline must be later than the acceptance time.')
         if (
             self.reserved_seconds > self.limits.timeout_seconds
             or self.reserved_seconds
             > (self.deadline_at - self.accepted_at).total_seconds()
         ):
-            raise ValueError(prompts.render('bash_validation.reservation'))
+            raise ValueError('The Bash reservation exceeds the frozen limit or deadline.')
         if self.command_digest != self.bound_digest():
-            raise ValueError(prompts.render('bash_validation.command_digest'))
+            raise ValueError('The Bash Command digest does not match.')
         return self
 
     @property

@@ -1,6 +1,12 @@
 # personalAgent 文档索引
 
-personalAgent 围绕公开任务开发智能体 Runtime。查某项能力怎样执行，从产品源码和架构进入。查为什么接入、在什么条件下有效，从公开数据集、双方运行轨迹和评分进入。主要能力参照是 DeepSeek Harness。[源码地图](architecture/code-map.md) · [公开数据集](evals/README.md) · [DeepSeek Harness 源码对照](vsDSH/README.md)
+从[整体架构](architecture/architecture-overview.md)了解模型怎样取得证据、执行操作和修正决定。查具体实现用[代码地图](architecture/code-map.md)，查能力是否改善交付用[公开评测](evals/README.md)。
+
+| 想了解的能力 | 设计与实现 | 验证结果 |
+| --- | --- | --- |
+| 多轮数据分析怎样及时纠错 | [步骤核验](context/data-analysis-verifier.md) | [LongDS Lite](problems/longds/lite-24-summary.md) |
+| 怎样减少批量查询对上下文的占用 | [程序化工具调用](adr/0125-ptc.md) | [MS-Eval 四题复验](problems/MS-Eval/README.md#personalagent-ptc-四题复验) |
+| 怎样分工、交接与复核 | [角色预设与协作](architecture/agent-decisions.md) | [CooperBench](problems/CooperBench/README.md) |
 
 工程约束见[开发规范](../AGENTS.md)，待验证方案见[候选索引](optimization/to_verify/README.md)。
 
@@ -11,13 +17,8 @@ personalAgent 围绕公开任务开发智能体 Runtime。查某项能力怎样�
 | [`AGENTS.md`](AGENTS.md) | `docs/**` 的目录级文档治理入口；继承根主规范并链接中文写作与权威索引 |
 | [`chinese-writing-spec.md`](chinese-writing-spec.md) | 所有工程文档和对用户回答的表达规范；拥有设计 Spec 结构、需求追溯、证据措辞和存量迁移门禁 |
 | [`devSpec/`](devSpec/README.md) | 开发、设计、评测、文档和发布门禁；规范与项目 skill 统一从[根任务路由](../AGENTS.md#3-任务路由按识别信号读取细则)进入 |
-| [`vsDSH/`](vsDSH/README.md) | 按日期归档 DeepSeek Harness 与本工程的模块源码对照、能力差距与验证线索 |
-| [`interviewExercise/cases/`](interviewExercise/cases/README.md) | 已复验解决的面试案例和按证据范围归档的工程排查记录 |
-| [`problems/longDS.md`](problems/longDS.md) | LongDS Task 2 的问题归因与原始证据入口 |
-| [`problems/longds/lite-24-summary.md`](problems/longds/lite-24-summary.md) | LongDS Lite 24 题整体对比、逐题评分与运行用量 |
-| [`problems/longds/nyc-restaurants.md`](problems/longds/nyc-restaurants.md) | LongDS 同题对照、最新复跑与逐轮证据 |
-| [`problems/toolathlon/agent-comparison.md`](problems/toolathlon/agent-comparison.md) | Toolathlon 配对成绩、逐题状态与阻塞 |
-| [DelegationBench 审批请求问题与验证结果](problems/DelegationBench/approval-comparison.md) | personalAgent 与 DeepSeek Harness 在业务操作前请求授权的表现、逐题回执与复跑记录 |
+| [`architecture/dsh/`](architecture/dsh/standard-preset-comparison.md) | DeepSeek Harness 的插件机制、能力清单与预设对照 |
+| `problems/` | 按数据集保存运行条件、成绩、缺分与问题归因，按[评测索引](evals/README.md)查找 |
 | [`context/`](context/README.md) | 按模型任务维护上下文模式、输入顺序、反馈修复与源码检索入口；预期要求、实现及验证状态分开记录 |
 | [`budge/`](budge/README.md) | 对话、模型请求与专项任务的预算速查，链接对应配置和执行契约 |
 | [`architecture/`](architecture/README.md) | 现行全局架构、代码地图与横切机制的权威正文；作为后续设计和开发的框架基线 |
@@ -28,7 +29,7 @@ personalAgent 围绕公开任务开发智能体 Runtime。查某项能力怎样�
 | `mermaid/` | 工具依赖图与退役前的知识库、笔记和图谱依赖记录 |
 | [`optimization/`](optimization/README.md) | 按问题维护过程与取舍；[待验证方案](optimization/to_verify/README.md)和[已解决问题](optimization/completed/README.md)各有索引 |
 | [`adr/`](adr/README.md) | 已接受的架构决策、适用边界和验证依据 |
-| `evals/` | 执行结果、测量报告、评测证据与发布限制；入口见 [评测体系](evals/README.md) |
+| `evals/` | 评测入口、运行与归档规则、发布资格 |
 | 顶层文档 | HTTP API、部署步骤、环境变量和提示词入口，见[运维与参考](#运维与参考) |
 
 ## 按主题找权威文档
@@ -52,6 +53,8 @@ personalAgent 围绕公开任务开发智能体 Runtime。查某项能力怎样�
 各专题链接相关 ADR，历史决定从正文追溯；能力结果与发布资格由评测文档拥有。
 
 ## 业务与委派链路
+
+以下 DeepSeek Harness 专题用于比较外部机制。personalAgent 的实现边界见[角色与协作](architecture/agent-decisions.md)和[工具契约](topics/tools.md)。
 
 | 阅读目标 | 文档 |
 | --- | --- |

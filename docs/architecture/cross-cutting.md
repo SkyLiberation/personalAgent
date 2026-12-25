@@ -14,7 +14,7 @@
 
 ## 2. 模型调用的实际组合
 
-[`AgentRuntime`](../../src/personal_agent/orchestration/runtime.py) 使用传入的 `PromptCatalog`，未传入时根据 `Settings.prompt_language` 创建。容器将目录注入会话、工具和模型工厂。应用层提供业务指令，适配器处理协议包装与修复。语言资源见 [Prompt 模块规范](../../src/personal_agent/kernel/prompt_templates/AGENTS.md)，模型输入顺序见[主循环上下文](../context/agent-loop.md)。
+[系统插件](../../src/personal_agent/plugins/core/system_prompt/instructions.py)和业务插件直接提供英文指令及工具声明。反馈跟随产生它的业务逻辑。多个消费者直接复用所属模块导出的常量或函数，依赖注入仅装配服务。见[正文归属](../llm-prompts.md)。发送层保留声明原文和机器字段。见[主循环上下文](../context/agent-loop.md)。
 
 ### 会话主决策和固定模型调用
 

@@ -10,7 +10,6 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 from personal_agent.application.capture.models import UrlCaptureResult
 from personal_agent.application.capture.ports import CaptureError, UrlCaptureProvider
 from personal_agent.kernel.config_models import FirecrawlConfig
-from personal_agent.kernel.prompt_registry import PromptCatalog
 
 from .response import read_response
 
@@ -28,9 +27,8 @@ class _FirecrawlResponse(BaseModel):
 class FirecrawlUrlCaptureProvider(UrlCaptureProvider):
     name = "firecrawl"
 
-    def __init__(self, config: FirecrawlConfig, *, prompts: PromptCatalog) -> None:
+    def __init__(self, config: FirecrawlConfig) -> None:
         self._config = config
-        self._prompts = prompts
         self.logger = logging.getLogger(__name__)
 
     def capture(self, url: str) -> UrlCaptureResult:
@@ -55,7 +53,7 @@ class FirecrawlUrlCaptureProvider(UrlCaptureProvider):
         self.logger.info("Firecrawl scrape requested url=%s base_url=%s", url, base_url)
         try:
             with urlopen(request, timeout=timeout_seconds) as response:
-                raw = read_response(response, prompts=self._prompts)
+                raw = read_response(response)
         except HTTPError as exc:
             detail = exc.read(240).decode("utf-8", errors="replace") if getattr(exc, "fp", None) else ""
             suffix = f" - {detail[:240]}" if detail else ""

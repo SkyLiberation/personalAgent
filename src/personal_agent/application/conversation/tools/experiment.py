@@ -19,7 +19,7 @@ class ExperimentPolicy(DurableToolPolicy):
     name = "retrieval_experiment"
 
     def prepare(self, call: ToolStepCall, todo_item: TodoItemRef | None) -> AcceptedExperimentToolRequest:
-        args = ExperimentToolArgs.model_validate(call.action.arguments, context=self._prompts)
+        args = ExperimentToolArgs.model_validate(call.action.arguments)
         return AcceptedExperimentToolRequest(**admission_fields(call, args, todo_item), arguments=args)
 
     def freeze(self, trace: InteractionTrace, request: AcceptedToolRequest) -> AcceptedToolRequest:

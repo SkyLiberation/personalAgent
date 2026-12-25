@@ -1,7 +1,7 @@
 """One conversation's tool surface, rebuilt from live capabilities at each step."""
 
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Protocol
 
 from personal_agent.application.conversation.answer_results import DirectAnswerResult
@@ -11,21 +11,35 @@ from personal_agent.application.conversation.models import (
     DecisionFeedback,
     EffectiveCapabilities,
     EffectiveToolCapability,
+    FinalMessage,
     InteractionTrace,
     ModelDecisionRecord,
     ToolCallProposal,
 )
-from personal_agent.application.conversation.ports import InteractionToolPort
+from personal_agent.application.conversation.ports import ConversationRevisionStore, InteractionToolPort
 from personal_agent.application.conversation.task_context import task_inputs, task_turns
 from personal_agent.capabilities.contracts.model import ModelActionDefinition
 from personal_agent.kernel.contracts.tool import AgentPreset
-from personal_agent.kernel.prompt_registry import PromptCatalog
+from personal_agent.kernel.llm_schemas import strictify_schema
 from personal_agent.plugins.core.session_data.journal import ReadonlySessionData
 
 from .admission import turn_allows_tool
+from .control_tools import ControlToolCall
 from .durable_tools import DurableTools
 from .requests import build_model_action_definitions, project_test_mode_tools
 from .step import ToolStep, ToolStepCall, ToolStepHandlers
+from personal_agent.application.conversation.execution_profile import EXECUTION_RESTRICTION_ACTIVE_TEXT
+
+
+class ProgramHost(Protocol):
+    @property
+    def tools(self) -> "SessionTools": ...
+
+    @property
+    def journal(self) -> ConversationRevisionStore: ...
+
+    def invoke_binding(self, call: ToolStepCall, *, deadline: float,
+                       before_write: Callable[[], None]) -> ActionObservation | DecisionFeedback: ...
 
 
 class ProgramRegistry(Protocol):
@@ -34,11 +48,9 @@ class ProgramRegistry(Protocol):
     name: str
     key: str
 
-    def project(self, capabilities: EffectiveCapabilities,
-                actions: tuple[ModelActionDefinition, ...]) -> tuple[ModelActionDefinition, ...]: ...
+    def project(self, step: ToolStep) -> ToolStep: ...
 
-    def execute(self, call: ToolStepCall, session: "SessionTools",
-                check: Callable[[InteractionTrace, ToolCallProposal], DecisionFeedback | None]) -> ActionObservation: ...
+    def execute(self, call: ToolStepCall, execution: ProgramHost) -> ActionObservation | ControlToolCall | FinalMessage: ...
 
 
 BatchGuard = Callable[[tuple[ToolCallProposal, ...]], tuple[DecisionFeedback, ...]]
@@ -55,7 +67,6 @@ class SessionTools:
     handlers: ToolStepHandlers
     port: InteractionToolPort
     durable: DurableTools
-    prompts: PromptCatalog
     capture_access: CaptureToolAccess | None
     inherits_read_only: frozenset[str]
     result_readers: frozenset[str]
@@ -120,29 +131,36 @@ class SessionTools:
             return EffectiveCapabilities(tools=tuple(tool for tool in allowed if tool.tool_loading != "on-demand"))
         return self.handlers.directory.project(allowed, observations, self.allows)
 
-    def capture(self, trace: InteractionTrace, capabilities: EffectiveCapabilities, answer: DirectAnswerResult,
-                *, wrapup: bool) -> ToolStep:
+    def declarations(self, trace: InteractionTrace, capabilities: EffectiveCapabilities,
+                     answer: DirectAnswerResult) -> ToolStep:
         self.require_binding(trace)
         definitions = build_model_action_definitions(
-            capabilities,
-            projections=self.handlers.projections, repeatable_tools=self.handlers.repeatable_tools,
+            capabilities, projections=self.handlers.projections, repeatable_tools=self.handlers.repeatable_tools,
             control_actions=tuple(action for action in self.handlers.control_definitions(trace)
                                   if self.allows(action.target_name) and self.binding.tools.allows_name(action.target_name)),
             answer_actions=tuple(action for action in answer.action_definitions()
                                  if self.binding.tools.allows_name(action.target_name)),
-            prompts=self.prompts,
         )
-        if wrapup:
-            definitions = tuple(action for action in definitions if action.kind == "answer_result")
         visible = project_test_mode_tools(definitions, enabled=answer.config.test_mode)
-        available = tuple(item for item in visible if self.handlers.supports(item))
-        if self.programs is not None and self.allows(self.programs.name) and not wrapup:
-            available = self.programs.project(capabilities, available)
-        return ToolStep(available, self.prompts, self.handlers)
+        return ToolStep(tuple(item for item in visible if self.handlers.supports(item)), self.handlers)
+
+    def capture(self, trace: InteractionTrace, capabilities: EffectiveCapabilities, answer: DirectAnswerResult,
+                *, wrapup: bool) -> ToolStep:
+        step = self.declarations(trace, capabilities, answer)
+        if wrapup:
+            return ToolStep(tuple(a for a in step.definitions if a.kind == "answer_result"), self.handlers)
+        if self.programs is not None and self.allows(self.programs.name):
+            step = self.programs.project(step)
+        # Strict mode is a provider constraint. It must not turn optional SDK
+        # parameters into required arguments inside a program.
+        return replace(step, definitions=tuple(
+            action.model_copy(update={"input_schema": strictify_schema(action.input_schema)})
+            if action.strict else action for action in step.definitions
+        ))
 
     def restore(self, definitions: tuple[ModelActionDefinition, ...], record: ModelDecisionRecord) -> ToolStep:
         """Restore exactly what was sent. Live restrictions are enforced again at dispatch."""
-        return ToolStep(definitions, self.prompts, self.handlers, frozenset(item.call_id for item in record.dispositions))
+        return ToolStep(definitions, self.handlers, frozenset(item.call_id for item in record.dispositions))
 
     def access_feedback(self, trace: InteractionTrace, action: ToolCallProposal) -> DecisionFeedback | None:
         self.require_binding(trace)
@@ -158,12 +176,11 @@ class SessionTools:
         ):
             return None
         return DecisionFeedback(action_id=action.action_id, reason_code="capability_missing",
-            message=self.prompts.get("conversation.tool.out_of_scope").template, disposition="fail_closed")
+            message='This tool or target is outside the current task authorization.', disposition="fail_closed")
 
     def dispatch_feedback(self, trace: InteractionTrace, action: ToolCallProposal) -> DecisionFeedback | None:
         if not turn_allows_tool(trace, action.tool_name, read_only=action.read_only, planning_safe=action.planning_safe,
                                 result_reader=action.tool_name in self.result_readers):
             return DecisionFeedback(action_id=action.action_id, action_name=action.tool_name,
-                reason_code="execution_restricted", message=self.prompts.render(
-                    "conversation.execution_restriction.active", mode=", ".join(sorted(trace.execution_restrictions))))
+                reason_code="execution_restricted", message=EXECUTION_RESTRICTION_ACTIVE_TEXT.render(mode=", ".join(sorted(trace.execution_restrictions))))
         return self.access_feedback(trace, action)

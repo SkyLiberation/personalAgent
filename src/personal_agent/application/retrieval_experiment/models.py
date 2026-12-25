@@ -2,13 +2,11 @@
 
 from __future__ import annotations
 
-from personal_agent.kernel.prompt_registry import PromptCatalog
-from personal_agent.kernel.prompts import DEFAULT_PROMPTS
 
 import hashlib
 from typing import Annotated, Literal
 
-from pydantic import AwareDatetime, Field, ValidationInfo, model_validator
+from pydantic import AwareDatetime, Field, model_validator
 
 from personal_agent.kernel.contracts.resource import ResourceRef
 from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal, ExecutionScope
@@ -25,6 +23,9 @@ from .contracts import (
     StrictModel,
     canonical_digest,
 )
+
+EXPERIMENT_VALIDATION_INPUT_OWNER_TEXT = 'A Command must not retain references owned by other principals or tagged private.'
+
 
 Seconds = Annotated[float, Field(ge=0, allow_inf_nan=False)]
 PositiveSeconds = Annotated[float, Field(gt=0, allow_inf_nan=False)]
@@ -209,10 +210,9 @@ class BoundArtifact(BoundInputIdentity):
     content: bytes
 
     @model_validator(mode="after")
-    def verify_digest(self, info: ValidationInfo) -> BoundArtifact:
-        prompts = info.context if isinstance(info.context, PromptCatalog) else DEFAULT_PROMPTS
+    def verify_digest(self) -> BoundArtifact:
         if hashlib.sha256(self.content).hexdigest() != self.content_digest:
-            raise ValueError(prompts.render('experiment_validation.input_digest'))
+            raise ValueError('The experiment snapshot does not match the original-byte digest.')
         return self
 
 
@@ -249,19 +249,18 @@ class ExperimentCommand(StrictModel):
     command_digest: Digest
 
     @model_validator(mode="after")
-    def validate_command(self, info: ValidationInfo) -> ExperimentCommand:
-        prompts = info.context if isinstance(info.context, PromptCatalog) else DEFAULT_PROMPTS
+    def validate_command(self) -> ExperimentCommand:
         if self.deadline_at <= self.accepted_at:
-            raise ValueError(prompts.render('experiment_validation.deadline'))
+            raise ValueError('The experiment deadline must be later than the acceptance time.')
         if self.command_digest != canonical_digest(
             self.model_dump(mode="json", exclude={"command_digest"})
         ):
-            raise ValueError(prompts.render('experiment_validation.command_digest'))
+            raise ValueError('The experiment Command digest does not match.')
         if any(
             item.resource_ref.owner != self.execution_scope.principal
             for item in self.bound_inputs
         ):
-            raise ValueError(prompts.render('experiment_validation.input_owner'))
+            raise ValueError(EXPERIMENT_VALIDATION_INPUT_OWNER_TEXT)
         return self
 
 

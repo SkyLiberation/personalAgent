@@ -11,12 +11,13 @@ from typing import Protocol
 from personal_agent.application.artifacts.models import ContentDigest
 from personal_agent.application.conversation.deferred_results import DeferredWait
 from personal_agent.application.conversation.final_delivery import FinalDelivery
-from personal_agent.application.conversation.interaction_views import ApprovalRequest
 from personal_agent.application.conversation.model_actions import DecodedToolBatch
 from personal_agent.application.conversation.models import (
     ActionObservation,
     ConversationTurnView,
     DecisionFeedback,
+    FinalMessage,
+    ModelCallDisposition,
     InteractionInput,
     InteractionTrace,
     ModelDecisionRecord,
@@ -26,15 +27,16 @@ from personal_agent.application.conversation.models import (
 from personal_agent.application.conversation.resource_policy import ResourcePolicy
 from personal_agent.application.conversation.task_context import task_inputs, task_turns
 from personal_agent.kernel.contracts.tool_origin import ModelToolOrigin
-from personal_agent.kernel.prompt_registry import PromptCatalog
 from personal_agent.plugins.core.agent_loop.step_settlement import (
     StepSettlement,
     TurnProgress,
 )
 from personal_agent.plugins.core.session_data.journal import ReadonlySessionData
 
+from .control_tools import ControlToolCall, ControlToolResult
 from .execution import ToolExecution
-from .scheduler import ActionResult
+from .scheduler import DISPATCH_UNSETTLED_TEXT, ActionResult
+
 
 
 @dataclass(frozen=True, slots=True)
@@ -63,7 +65,6 @@ class ToolBatch:
     execution: ToolExecution
     reconcile: Callable[[InteractionTrace], InteractionTrace]
     resources: ResourcePolicy
-    prompts: PromptCatalog
     deferred: BatchWait | None
 
     def recover(self, work: TurnProgress, trace: InteractionTrace) -> None:
@@ -133,6 +134,24 @@ class ToolBatch:
 
     def _persist_result(self, work: TurnProgress, result: ActionResult, interval: ToolCallInterval) -> None:
         response = result.interaction_input
+        if isinstance(response, FinalMessage):
+            effect = ControlToolResult(disposition=ModelCallDisposition(
+                call_id=result.action_id, operation="answer_result", status="accepted",
+            ))
+            self.settlement.commit(work, control=effect, consume_step=False, tool_intervals=(interval,))
+            self.delivery.submit(work, self.journal.get(work.turn_id), response)
+            return
+        if isinstance(response, ControlToolCall):
+            current = self.journal.get(work.turn_id)
+            record = current.pending_main_decision
+            effect = self.execution.settle_control_tool(
+                response, current, record.prepared_composition, step_no=record.step_no,
+                committed_call_ids=self.execution.committed_call_ids(current), has_business_calls=False,
+            )
+            if effect.feedback is not None:
+                work.inputs.append(effect.feedback.before_dispatch())
+            self.settlement.commit(work, control=effect, consume_step=False, tool_intervals=(interval,))
+            return
         work.inputs.append(response)
         if isinstance(response, ActionObservation):
             work.execution_order.append(result.action_id)
@@ -157,7 +176,7 @@ class ToolBatch:
                     status="unknown", evidence_eligible=False,
                     execution_request_digest=batch.sent.get(action.action_id),
                     payload={"ok": False, "error_kind": "unknown",
-                             "error": self.prompts.get("conversation.dispatch.unsettled").template,
+                             "error": DISPATCH_UNSETTLED_TEXT,
                              "dispatch_settled": False},
                 ))
                 work.execution_order.append(action.action_id)
@@ -172,7 +191,7 @@ class ToolBatch:
             for action in runnable:
                 inputs.append(DecisionFeedback(action_id=action.action_id, action_name=action.tool_name,
                     reason_code="prior_dispatch_unsettled",
-                    message=self.prompts.get("conversation.dispatch.unsettled").template).before_dispatch())
+                    message=DISPATCH_UNSETTLED_TEXT).before_dispatch())
             intervals.extend(ToolCallInterval.settle_batch((x.action_id for x in runnable), rejected_at,
                                                          pending=batch.pending_intervals))
             runnable.clear()
@@ -187,32 +206,20 @@ class ToolBatch:
             runnable.clear()
 
         latest = self.journal.get(run_ref)
-        if self.resources.tools_available(trace, work.usage):
-            for approval in self.execution.approvals(
-                latest, tuple(runnable), batch.origin, len(batch.decision.calls),
-                batch.committed_call_ids):
-                if isinstance(approval, ApprovalRequest):
-                    return self.delivery.interaction_view(latest, approval)
-                denied = (approval.action,) if batch.ordered_review else tuple(runnable)
-                inputs.append(approval.feedback.before_dispatch(
-                    batch=None if batch.ordered_review else tuple(item.action_id for item in denied)))
-                intervals.extend(ToolCallInterval.settle_batch((item.action_id for item in denied),
-                    approval.started_at, pending=batch.pending_intervals))
-                runnable = [item for item in runnable if item not in denied]
-                if not batch.ordered_review:
-                    break
-
         observed_ids = {item.action_id for item in inputs[batch.record.input_start:]
                         if isinstance(item, ActionObservation)}
         rejected, pending_approval = self.execution.execute_actions(
             tuple(runnable), trace=trace, origin=batch.origin, usage=work.usage,
             committed_action_ids=batch.committed_call_ids,
             committed_inputs=task_inputs(task_turns(self.journal, run_ref), inputs),
-            track_dispatch=batch.ordered_review,
+            call_count=len(batch.decision.calls), track_dispatch=batch.ordered_review,
             batch_rejections=batch.batch_rejections, pending_intervals=batch.pending_intervals, persist_result=partial(self._persist_result, work),
             earlier_requests=tuple(action for action in (*preceding, *actions) if action.action_id in observed_ids),
         )
         inputs.extend(item.interaction_input for item in rejected)
+        current = self.journal.get(run_ref)
+        if current.final_message is not None:
+            return self.delivery.recorded_turn_view(current)
         wait = (self.deferred.wait_from(inputs[batch.record.input_start:], now=datetime.now(UTC))
                 if self.deferred is not None and complete and pending_approval is None else None)
         self.settlement.commit(work, deferred_wait=wait, approval=pending_approval,

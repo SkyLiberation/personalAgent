@@ -77,6 +77,7 @@
 ## 工具、工作区与执行记录
 
 - [ADR 0125　程序化工具调用与大结果保存](0125-ptc.md)
+- [ADR 0126　工具审批插件](0126-user-approval.md)
 
 - [ADR 0051　由组合根持有 MCP 客户端](0051-mcp-client-lifecycle.md)。目录刷新与断线恢复见 0060
 - [ADR 0053　工作区变更由应用持有确认与回执](0053-workspace-change-approval.md)

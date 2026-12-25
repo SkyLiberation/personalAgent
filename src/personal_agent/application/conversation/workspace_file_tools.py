@@ -34,7 +34,6 @@ from personal_agent.kernel.contracts.scope import ExecutionScope
 from personal_agent.kernel.contracts.tool import ToolArtifact, ToolBindingIdentity, ToolDefinition, ToolGovernance
 from personal_agent.kernel.contracts.tool_result import model_result_contract
 from personal_agent.kernel.contracts.tool_runtime import ToolGatewayContext
-from personal_agent.kernel.prompt_registry import PromptCatalog
 
 from .workspace_records import WorkspaceMutationRecords
 from .file_reading import ReadFileArguments
@@ -45,6 +44,38 @@ from .models import ChildToolScope, EffectiveToolCapability, InteractionTrace
 from .ports import ConversationRevisionStore
 from personal_agent.plugins.core.tools.admission import require_unrestricted_execution
 from personal_agent.plugins.core.tools.step import ToolStepHandler
+from personal_agent.application.conversation.file_reading import (
+    READ_START_COLUMN_OUT_OF_BOUNDS_TEXT,
+    READ_START_LINE_OUT_OF_BOUNDS_TEXT,
+)
+
+WORKSPACE_FILE_PERMISSION_TEXT = 'The current session permission or directory binding does not allow this file operation.'
+
+FILE_ERRORS = {
+    'exists': (
+        'The target already exists. Read its current version if replacement is allowed, or choose a '
+        'new filename.'
+    ),
+    'parent': 'A parent component is a file or link. Choose a real directory.',
+    'write_failed': 'File write failed. Check directory permissions and free space.',
+    'invalid_path': 'Use a complete workspace file path from the tool declaration.',
+    'regular_file': 'Specify a regular text file in the workspace.',
+    'unobserved': 'FS_NOT_OBSERVED: Read the file with tool_read_file, then submit the edit.',
+    'stale': 'FS_STALE_VERSION: The file changed or disappeared. Read it again with tool_read_file before editing.',
+    'platform': 'This environment cannot verify the workspace directory identity.',
+    'directory': 'The workspace directory is unavailable.',
+    'unreadable': 'The workspace file is unreadable.',
+    'permission': WORKSPACE_FILE_PERMISSION_TEXT,
+}
+
+WORKSPACE_FILE_UNKNOWN_TEXT = (
+    'The result of this workspace mutation could not be confirmed. Read the file and check its '
+    'current content.'
+)
+
+WORKSPACE_FILE_BUSY_TEXT = 'The workspace is busy. Retry after the current operation finishes.'
+
+WORKSPACE_FILE_UTF8_TEXT = 'Choose a UTF-8 text file.'
 
 
 logger = logging.getLogger(__name__)
@@ -56,26 +87,25 @@ class WorkspaceFileContribution:
     def __init__(
         self, *, files: WorkspaceFiles, policies: SandboxPolicyService, journal: ConversationRevisionStore,
         directory: Callable[[InteractionTrace, EffectiveSandboxPolicy, WorkspaceFileTarget], WorkspaceDirectory],
-        prompts: PromptCatalog, allow_child_write: bool, before_mutation: Callable[[ExecutionScope], None],
+        allow_child_write: bool, before_mutation: Callable[[ExecutionScope], None],
     ) -> None:
         self._files = files
         self.policies = policies
         self._journal = journal
-        self._prompts = prompts
         self._directory = directory
         self._before_mutation = before_mutation
         self._allow_child_write = allow_child_write
         self.records = WorkspaceMutationRecords(journal)
         self.read_edit_definitions = (
             _definition(WORKSPACE_READ, ReadFileArguments, WorkspaceReadResult, self._read,
-                        description=prompts.get("conversation.read_file.description").template, write=False),
+                        description="Read a workspace text file.", write=False),
             _definition(WORKSPACE_EDIT, LiteralTextEdit, WorkspaceEditResult, self._mutate,
-                        description=prompts.get("artifact.edit_action.workspace_guard").template, write=True),
+                        description="Edit a previously read workspace file.", write=True),
         )
 
         self.write_definition = _definition(
             WORKSPACE_WRITE, WriteFileArguments, WorkspaceWriteResult, self._mutate,
-            description=prompts.render("workspace.write.description"), write=True,
+            description="Write a complete UTF-8 file. Missing parent directories are created automatically.", write=True,
         )
 
     @property
@@ -91,11 +121,11 @@ class WorkspaceFileContribution:
     def search_definition(self, matcher: TextMatcher) -> ToolDefinition:
         def search(arguments: GrepFileArguments, context: ToolGatewayContext) -> ToolArtifact:
             return self._inspect(arguments.file_path, context, lambda content: search_workspace_text(
-                content, arguments=arguments, matcher=matcher, prompts=self._prompts,
+                content, arguments=arguments, matcher=matcher,
             ))
 
         return _definition(WORKSPACE_GREP, GrepFileArguments, FileSearchResult, search,
-                           description=self._prompts.get("conversation.grep_file.description").template, write=False)
+                           description="Search a workspace text file.", write=False)
 
     @property
     def search_handler(self) -> ToolStepHandler:
@@ -139,8 +169,8 @@ class WorkspaceFileContribution:
                 return None
             paths = tuple(root.logical_root + "/" for root in roots)
             replaceable = [root.logical_root + "/" for root in roots if root.can_replace]
-            access = (self._prompts.render("workspace.write.replace", roots=", ".join(replaceable))
-                      if replaceable else self._prompts.render("workspace.write.create_only"))
+            access = (f"Read before replacing an existing file. Replacement is allowed only under {', '.join(replaceable)}."
+                      if replaceable else "Create only. Existing files cannot be overwritten.")
             return tool.model_copy(update={"file_roots": paths, "description": f"{tool.description} {access}"})
         roots = tuple(
             root.logical_root + "/" for root in policy.file_roots
@@ -159,10 +189,10 @@ class WorkspaceFileContribution:
 
     def _message(self, error: WorkspaceFileError) -> str:
         if error.code == "start_line":
-            return self._prompts.render("conversation.read.start_line_out_of_bounds", total_lines=error.total_lines)
+            return READ_START_LINE_OUT_OF_BOUNDS_TEXT.format(total_lines=error.total_lines)
         if error.code == "start_column":
-            return self._prompts.render("conversation.read.start_column_out_of_bounds")
-        return self._prompts.render(f"workspace.file.{error.code}")
+            return READ_START_COLUMN_OUT_OF_BOUNDS_TEXT
+        return FILE_ERRORS[error.code]
 
     def _read(self, arguments: ReadFileArguments, context: ToolGatewayContext) -> ToolArtifact:
         cursor = WorkspaceReadCursor(**arguments.model_dump())
@@ -186,13 +216,13 @@ class WorkspaceFileContribution:
             if isinstance(result, WorkspaceReadResult) and scope.turn_id == owner.turn_id:
                 self._files.observe(target, result.content_digest)
         except PermissionError:
-            return ToolArtifact(ok=False, error=self._prompts.render("workspace.file.permission"), error_kind="permission")
+            return ToolArtifact(ok=False, error=WORKSPACE_FILE_PERMISSION_TEXT, error_kind="permission")
         except BlockingIOError:
-            return ToolArtifact(ok=False, error=self._prompts.render("workspace.file.busy"), error_kind="not_executed")
+            return ToolArtifact(ok=False, error=WORKSPACE_FILE_BUSY_TEXT, error_kind="not_executed")
         except WorkspaceFileError as error:
             return ToolArtifact(ok=False, error=self._message(error), error_kind=error.kind)
         except UnicodeError:
-            return ToolArtifact(ok=False, error=self._prompts.render("workspace.file.utf8"), error_kind="invalid_param")
+            return ToolArtifact(ok=False, error=WORKSPACE_FILE_UTF8_TEXT, error_kind="invalid_param")
         except ValueError as error:
             return ToolArtifact(ok=False, error=str(error), error_kind="invalid_param")
         return ToolArtifact(ok=True, data=result.model_dump(mode="json"))
@@ -216,9 +246,9 @@ class WorkspaceFileContribution:
             with self.policies.dispatch(self._scope(owner), accepted.sandbox_policy):
                 return self._mutate_under_policy(scope, context.accepted_request_digest)
         except PermissionError:
-            return ToolArtifact(ok=False, error=self._prompts.render("workspace.file.permission"), error_kind="permission")
+            return ToolArtifact(ok=False, error=WORKSPACE_FILE_PERMISSION_TEXT, error_kind="permission")
         except BlockingIOError:
-            return ToolArtifact(ok=False, error=self._prompts.render("workspace.file.busy"), error_kind="not_executed")
+            return ToolArtifact(ok=False, error=WORKSPACE_FILE_BUSY_TEXT, error_kind="not_executed")
         except WorkspaceFileError as error:
             return ToolArtifact(ok=False, error=self._message(error), error_kind=error.kind)
         except ValueError as error:
@@ -285,7 +315,7 @@ class WorkspaceFileContribution:
         except UnicodeError:
             return WorkspaceMutationReceipt(
                 command_digest=command.digest, status="failed",
-                error=self._prompts.render("workspace.file.utf8"), error_kind="invalid_param",
+                error=WORKSPACE_FILE_UTF8_TEXT, error_kind="invalid_param",
             )
         except ValueError as error:
             return WorkspaceMutationReceipt(
@@ -308,7 +338,7 @@ class WorkspaceFileContribution:
     def _unknown_receipt(self, command: WorkspaceMutationCommand) -> WorkspaceMutationReceipt:
         return WorkspaceMutationReceipt(
             command_digest=command.digest, status="unknown",
-            error=self._prompts.render("workspace.file.unknown"), error_kind="unknown",
+            error=WORKSPACE_FILE_UNKNOWN_TEXT, error_kind="unknown",
         )
 
 
@@ -329,7 +359,7 @@ def _definition(
         permission_scope="workspace:write" if write else "workspace:read", timeout_seconds=None,
     )
     schema = arguments.model_json_schema()
-    contract = model_result_contract(result.model_validate, definition_ref=f"{name}-result.v1")
+    contract = model_result_contract(result, definition_ref=f"{name}-result.v1")
     binding = ToolBindingIdentity(
         operation_id=name, branch_id="conversation",
         definition_digest=canonical_digest({

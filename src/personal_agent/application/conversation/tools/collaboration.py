@@ -15,7 +15,7 @@ from personal_agent.kernel.contracts.tool import (
     ToolGovernance,
 )
 from personal_agent.kernel.contracts.tool_runtime import ToolGatewayContext
-from personal_agent.kernel.prompt_registry import PromptCatalog
+from personal_agent.kernel.contracts.prompt import PromptSpec
 
 
 # Both operations have the same published, parameterless JSON schema.
@@ -26,22 +26,21 @@ class MemberQuery(BaseModel):
 @dataclass(frozen=True, slots=True)
 class CollaborationPolicy:
     required: frozenset[str]
-    prompt: str
+    prompt: PromptSpec
 
 
 Args = TypeVar("Args", bound=BaseModel)
 
 
 def collaboration_tool(
-    prompts: PromptCatalog,
     name: str,
     args_type: type[Args],
     run: Callable[[Args, ToolGatewayContext], JsonValue],
     *,
+    description: str,
     write: bool = False,
     waiting: bool = False,
 ) -> ToolDefinition:
-    description = prompts.render(f"conversation.team.{name}")
     schema = args_type.model_json_schema()
 
     def invoke(args: Args, context: ToolGatewayContext) -> ToolArtifact:

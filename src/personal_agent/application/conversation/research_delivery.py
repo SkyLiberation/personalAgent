@@ -14,8 +14,7 @@ from personal_agent.application.retrieval_experiment.delivery import (
 from personal_agent.application.retrieval_experiment.models import RetrievalDeployment
 from personal_agent.kernel.contracts.resource import ResourceRef
 from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal, ExecutionScope
-from personal_agent.kernel.prompt_registry import PromptCatalog, PromptSpec
-from personal_agent.kernel.prompts import DEFAULT_PROMPTS
+from personal_agent.kernel.contracts.prompt import PromptSpec
 
 from .execution_profile import ExecutionLimits
 from .records.experiment import experiment_records
@@ -24,6 +23,24 @@ from .models import (
     SubmittedFinal,
 )
 from .ports import InteractionArtifactPort
+
+RESEARCH_ENTRY_EXPLICIT_TEXT = PromptSpec('conversation.research_entry.explicit', 'v6-experiment-delivery-en.1', """
+
+### Research delivery requirements
+For this experiment, decide from actual results whether to gather more evidence, run experiments, or submit a complete report. When ready, submit the complete report. The runtime checks actual execution, freezing, configuration, and files; continue filling gaps after feedback, then prepare to submit again. Determine scope from the original user request and real results; do not force additional experiments or reading to demonstrate exploration.""")
+
+EXPERIMENT_SUBMISSION_MISSING_TEXT = 'No complete report has been submitted, or feedback received after submission remains unresolved.'
+
+SERVICE_EXPERIMENT_COMPLETION_REPAIR = (
+    "Continue execution or complete this task's results according to the actual gaps. Existing "
+    'experiments and drafts are preserved; rewriting the report alone cannot establish '
+    'completion.'
+)
+
+EXPERIMENT_EXECUTION_UNSETTLED_TEXT = 'Bash analysis still has an unconfirmed execution and cannot be delivered as complete.'
+
+EXPERIMENT_OUTPUT_ORIGINALS_MISSING_TEXT = 'The original Bash analysis outputs cannot be restored, so the result cannot be delivered as complete.'
+
 
 def pending_experiment_submission(inputs: Sequence[InteractionInput]) -> SubmittedFinal | None:
     """A new observation or repair feedback returns control to the model."""
@@ -36,26 +53,24 @@ def pending_experiment_submission(inputs: Sequence[InteractionInput]) -> Submitt
 
 
 def experiment_submission(
-    trace: InteractionTrace, *, prompts: PromptCatalog = DEFAULT_PROMPTS
+    trace: InteractionTrace
 ) -> SubmittedFinal:
     submission = pending_experiment_submission(trace.inputs)
     if submission is None or not submission.final.message.strip():
-        raise DeliveryIncomplete(DeliveryGap(code="fact_missing", message=prompts.render("conversation.experiment.submission_missing")))
+        raise DeliveryIncomplete(DeliveryGap(code="fact_missing", message=EXPERIMENT_SUBMISSION_MISSING_TEXT))
     ref = submission.resource_ref
     if (ref.owner != trace.principal or ref.resource_type != "conversation_final"
             or ref.resource_id != f"{trace.turn_id}:final"):
-        raise DeliveryIncomplete(DeliveryGap(code="identity_mismatch", message=prompts.render("conversation.experiment.submission_identity_mismatch")))
+        raise DeliveryIncomplete(DeliveryGap(code="identity_mismatch", message='The submitted report does not belong to the current task and principal.'))
     return submission
 
 
 class ExperimentDeployment:
     def __init__(self, *, deployment: RetrievalDeployment, experiments: RetrievalExperimentCompletionService,
-                 artifacts: InteractionArtifactPort,
-                 prompts: PromptCatalog = DEFAULT_PROMPTS) -> None:
+                 artifacts: InteractionArtifactPort) -> None:
         self.deployment = deployment
         self.experiments = experiments
         self.artifacts = artifacts
-        self.prompts = prompts
 
     @property
     def digest(self) -> ContentDigest:
@@ -63,7 +78,7 @@ class ExperimentDeployment:
 
     @property
     def instruction(self) -> PromptSpec:
-        return self.prompts.get("conversation.research_entry.explicit")
+        return RESEARCH_ENTRY_EXPLICIT_TEXT
 
     def bind(self, principal: AuthenticatedPrincipal, attachments: tuple[ResourceRef, ...],
              now: datetime) -> ExecutionLimits | None:
@@ -84,7 +99,7 @@ class ExperimentDeployment:
             return DecisionFeedback(
                 action_id="experiment-delivery", reason_code="experiment_delivery_incomplete",
                 message=json.dumps([gap.model_dump(mode="json") for gap in error.gaps], ensure_ascii=False),
-                required_repair=self.prompts.render("conversation.service.experiment_completion_repair"),
+                required_repair=SERVICE_EXPERIMENT_COMPLETION_REPAIR,
             )
         return None
 
@@ -94,9 +109,9 @@ class ExperimentDeployment:
                               session_id=trace.session_id, task_id="research_delivery")
 
     def validate(self, trace: InteractionTrace) -> None:
-        submission = experiment_submission(trace, prompts=self.prompts)
+        submission = experiment_submission(trace)
         if trace.final_message is not None and trace.final_message != submission.final:
-            raise DeliveryIncomplete(DeliveryGap(code="identity_mismatch", message=self.prompts.render("conversation.experiment.final_mismatch")))
+            raise DeliveryIncomplete(DeliveryGap(code="identity_mismatch", message='The final answer is not the current report submission.'))
         self._validate_bash_results(trace)
         self.experiments.validate(execution_scope=self.scope(trace), records=experiment_records(trace.accepted_tool_requests))
 
@@ -131,7 +146,7 @@ class ExperimentDeployment:
                 or receipt.status == "unknown"
             ):
                 raise DeliveryIncomplete(DeliveryGap(
-                    code="execution_unsettled", message=self.prompts.render("conversation.experiment.execution_unsettled"),
+                    code="execution_unsettled", message=EXPERIMENT_EXECUTION_UNSETTLED_TEXT,
                 ))
             if (
                 receipt.action_id != command.action_id
@@ -148,7 +163,7 @@ class ExperimentDeployment:
                 or receipt.stderr_ref is None
             ):
                 raise DeliveryIncomplete(DeliveryGap(
-                    code="artifact_missing", message=self.prompts.render("conversation.experiment.output_originals_missing"),
+                    code="artifact_missing", message=EXPERIMENT_OUTPUT_ORIGINALS_MISSING_TEXT,
                 ))
             if (
                 receipt.status != execution.status
@@ -177,7 +192,7 @@ class ExperimentDeployment:
                     self.artifacts.resource_item(ref, principal=trace.principal, owner=trace.principal)
             except FileNotFoundError as error:
                 raise DeliveryIncomplete(DeliveryGap(
-                    code="artifact_missing", message=self.prompts.render("conversation.experiment.input_originals_missing"),
+                    code="artifact_missing", message='An original Bash program, input, or execution manifest is missing.',
                 )) from error
             if BashInputManifest.model_validate_json(snapshot.content) != manifest:
                 raise ValueError("Bash输入清单与实际冻结Command不同")

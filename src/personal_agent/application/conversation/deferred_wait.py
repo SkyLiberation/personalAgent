@@ -8,17 +8,25 @@ from personal_agent.capabilities.contracts.model import ModelActionDefinition
 from personal_agent.kernel.contracts.background import (
     DeferredWorkRef,
 )
-from personal_agent.kernel.prompt_registry import PromptCatalog
-from personal_agent.kernel.prompts import DEFAULT_PROMPTS
+
+DEFERRED_PENDING_WAIT_TEXT = (
+    'Background work or results are still pending. Review available results and use {tool} if '
+    'you need to wait.'
+)
+
+DEFERRED_PENDING_TEXT = (
+    'Background work or results are still pending. Review the required results before submitting '
+    'your final answer.'
+)
 
 
-def pending_results_feedback(actions: tuple[ModelActionDefinition, ...], prompts: PromptCatalog) -> DecisionFeedback:
+def pending_results_feedback(actions: tuple[ModelActionDefinition, ...]) -> DecisionFeedback:
     names = {action.target_name: action.name for action in actions if action.kind == "tool"}
     wait = names.get(AWAIT_RESULTS) or names.get("wait_agent")
     message = (
-        prompts.render("conversation.deferred.pending_wait", tool=wait)
+        DEFERRED_PENDING_WAIT_TEXT.format(tool=wait)
         if wait
-        else prompts.get("conversation.deferred.pending").template
+        else DEFERRED_PENDING_TEXT
     )
     return DecisionFeedback(action_id="deferred_results", reason_code="deferred_results_pending", message=message)
 
@@ -30,6 +38,9 @@ class _Arguments(BaseModel):
 class AwaitResults(_Arguments):
     refs: tuple[DeferredWorkRef, ...] = Field(min_length=1, max_length=16)
     timeout_ms: int | None = Field(
-        default=None, gt=0, description=DEFAULT_PROMPTS.get("conversation.deferred_wait.timeout_ms").template
+        default=None, gt=0, description=(
+            "Maximum duration of this wait in milliseconds. Omit or pass null to use the task's wait "
+            'deadline. On timeout the current turn resumes and background work keeps running.'
+        )
     )
     progress: str | None = Field(default=None, max_length=4000)

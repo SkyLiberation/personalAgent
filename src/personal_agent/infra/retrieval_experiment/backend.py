@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from personal_agent.kernel.prompt_registry import PromptCatalog
-from personal_agent.kernel.prompts import DEFAULT_PROMPTS
 
 from contextlib import closing
 from dataclasses import asdict
@@ -63,6 +61,31 @@ from personal_agent.infra.retrieval_experiment.sandbox import (
     _JobRecord, _SavedResult, _remove_staging,
 )
 
+EXPERIMENT_BACKEND_DIAGNOSTIC_ORIGINAL_TEXT = 'The candidate diagnostic capture was partially committed and is missing its fixed original artifact.'
+
+EXPERIMENT_BACKEND_DIAGNOSTIC_AUTHORIZATION_TEXT = 'The candidate diagnostics do not belong to a candidate job authorized by the current Command.'
+
+EXPERIMENT_BACKEND_DIAGNOSTIC_INPUT_TEXT = 'The candidate diagnostic input roles or source/configuration digests differ from the Command.'
+
+EXPERIMENT_BACKEND_DIAGNOSTIC_DIGEST_TEXT = 'The candidate diagnostic job or public input digests differ from the current Command.'
+
+EXPERIMENT_BACKEND_DIAGNOSTIC_SNAPSHOT_TEXT = 'The candidate diagnostic capture was partially committed and is missing its original result snapshot.'
+
+EXPERIMENT_BACKEND_DIAGNOSTIC_SIZE_TEXT = 'The candidate diagnostic original length differs from the saved snapshot or capture allowance.'
+
+EXPERIMENT_BACKEND_DIAGNOSTIC_UNKNOWN_NONEMPTY_TEXT = 'The prior unknown candidate capture has nonempty content but lacks a container identity.'
+
+EXPERIMENT_BACKEND_DIAGNOSTIC_UNBOUND_NONEMPTY_TEXT = 'A nonempty diagnostic capture exists before the candidate identity has been established.'
+
+EXPERIMENT_BACKEND_STDOUT_ENCODING_TEXT = (
+    'Candidate stdout preserves captured original bytes and contains non-UTF-8 content; it '
+    'cannot be read directly as UTF-8 text.'
+)
+
+EXPERIMENT_BACKEND_DIAGNOSTIC_PARENT_RECIPE_TEXT = 'The parent-generation recipe of the final candidate diagnostics differs from the freeze.'
+
+EXPERIMENT_BACKEND_STDERR_TRUNCATED_TEXT = 'it was truncated at a UTF-8 character boundary to fit the publication byte allowance.'
+
 
 class _StagedInput(TypedDict):
     resource_ref: ResourceRef
@@ -107,9 +130,7 @@ class DockerExperimentBackend:
         *,
         deployment: RetrievalDeployment,
         environment: LocalExperimentEnvironment,
-        prompts: PromptCatalog = DEFAULT_PROMPTS,
     ) -> None:
-        self._prompts = prompts
         self.deployment = deployment
         self.environment = environment
 
@@ -117,9 +138,9 @@ class DockerExperimentBackend:
         base = self.environment.workspace_root.resolve()
         root = base / command.command_digest
         if root.is_symlink() or root.resolve().parent != base:
-            raise ValueError(self._prompts.render('experiment_backend.directory_escape'))
+            raise ValueError('The experiment directory is outside its allowed boundary.')
         if command.deployment_digest != self.deployment.deployment_digest:
-            raise ValueError(self._prompts.render('experiment_backend.deployment_stale'))
+            raise ValueError('The experiment deployment identity is no longer valid.')
         return root
 
     def execute(
@@ -170,7 +191,7 @@ class DockerExperimentBackend:
             )
         saved = _read_state(root)
         if saved["command_digest"] != command.command_digest:
-            raise ValueError(self._prompts.render('experiment_backend.execution_identity'))
+            raise ValueError('The original backend execution identity conflicts with the request.')
         if saved.get("status") in {"succeeded", "failed", "timed_out", "output_limit"}:
             return self._outcome(command, root, saved)
         return self._run(command, root)
@@ -183,10 +204,10 @@ class DockerExperimentBackend:
             ref = row["resource_ref"]
             filename = row["filename"]
             if filename != canonical_digest(ref.model_dump(mode="json")) + ".bin":
-                raise ValueError(self._prompts.render('experiment_backend.filename'))
+                raise ValueError('The execution staging filename is invalid.')
             path = root / "inputs" / filename
             if sha256_file(path) != row["content_digest"]:
-                raise ValueError(self._prompts.render('experiment_backend.staging_bytes'))
+                raise ValueError('The original bytes in execution staging changed.')
             contents[ref] = path
         expected = {
             item.resource_ref: item.content_digest for item in command.bound_inputs
@@ -199,7 +220,7 @@ class DockerExperimentBackend:
         if set(contents) != set(expected) or any(
             sha256_file(contents[ref]) != digest for ref, digest in expected.items()
         ):
-            raise ValueError(self._prompts.render('experiment_backend.input_binding'))
+            raise ValueError('The actual inputs differ from the Command or deployment authorization.')
         return contents
 
     def _environment(
@@ -314,7 +335,7 @@ class DockerExperimentBackend:
                 )
             else:
                 frozen = workload.frozen.frozen
-                validate_final_dataset(frozen, manifest, prompts=self._prompts)
+                validate_final_dataset(frozen, manifest)
                 freeze_dir = root / "frozen"
                 if not freeze_dir.exists():
                     freeze_dir.mkdir()
@@ -488,16 +509,16 @@ class DockerExperimentBackend:
     def _capture_file(self, root: Path, relative: Path) -> Path | None:
         path = root / relative
         if not path.resolve().is_relative_to(root.resolve()):
-            raise ValueError(self._prompts.render('experiment_backend.diagnostic_path'))
+            raise ValueError('The candidate diagnostic file is outside the current command directory.')
         for part in (path, *path.parents):
             if part.is_symlink():
-                raise ValueError(self._prompts.render('experiment_backend.diagnostic_symlink'))
+                raise ValueError('The candidate diagnostic path must not contain symbolic links.')
             if part == root:
                 break
         if not path.exists():
             return None
         if not path.is_file():
-            raise ValueError(self._prompts.render('experiment_backend.diagnostic_file'))
+            raise ValueError('Candidate diagnostics must come from regular files.')
         return path
 
     def _candidate_diagnostics(
@@ -528,10 +549,10 @@ class DockerExperimentBackend:
         }
         if files["result.json"] is None:
             if files["stdout.json"] is not None or files["stderr.log"] is not None:
-                raise ValueError(self._prompts.render('experiment_backend.diagnostic_snapshot'))
+                raise ValueError(EXPERIMENT_BACKEND_DIAGNOSTIC_SNAPSHOT_TEXT)
             return ()
         if any(path is None for path in files.values()):
-            raise ValueError(self._prompts.render('experiment_backend.diagnostic_original'))
+            raise ValueError(EXPERIMENT_BACKEND_DIAGNOSTIC_ORIGINAL_TEXT)
         capture_files = {name: path for name, path in files.items() if path is not None}
         job = TypeAdapter(_JobRecord).validate_python(
             read_json(capture_files["job.json"])
@@ -550,7 +571,7 @@ class DockerExperimentBackend:
             or saved.stdout_file != "stdout.json"
             or saved.stderr_file != "stderr.log"
         ):
-            raise ValueError(self._prompts.render('experiment_backend.diagnostic_job'))
+            raise ValueError('The candidate diagnostic capture does not match the original job identity.')
         matching_jobs = [
             item
             for item in fact.jobs
@@ -565,12 +586,12 @@ class DockerExperimentBackend:
             or (job.image_id or None) != matching_jobs[0].image_id
             or (job.image_id and job.image_id != self.deployment.candidate_image_id)
         ):
-            raise ValueError(self._prompts.render('experiment_backend.diagnostic_authorization'))
+            raise ValueError(EXPERIMENT_BACKEND_DIAGNOSTIC_AUTHORIZATION_TEXT)
         bindings = {
             item.resource_ref: item.content_digest for item in command.bound_inputs
         }
         if program_ref is None or program_ref not in bindings:
-            raise ValueError(self._prompts.render('experiment_backend.diagnostic_source'))
+            raise ValueError('The candidate diagnostics are missing source code bound to the Command.')
         expected_roles = {
             "program.py",
             "queries.json",
@@ -588,13 +609,13 @@ class DockerExperimentBackend:
                 and hashes["config.json"] != bindings.get(config_ref)
             )
         ):
-            raise ValueError(self._prompts.render('experiment_backend.diagnostic_input'))
+            raise ValueError(EXPERIMENT_BACKEND_DIAGNOSTIC_INPUT_TEXT)
         if isinstance(workload, FinalWorkload) and (
             hashes["program.py"] != workload.frozen.frozen.program_sha256
             or hashes.get("config.json", hashlib.sha256(b"").hexdigest())
             != workload.frozen.frozen.program_config_sha256
         ):
-            raise ValueError(self._prompts.render('experiment_backend.diagnostic_freeze'))
+            raise ValueError('The candidate diagnostic source/configuration digests differ from the freeze.')
         parent_hashes = []
         expected_rankings = {}
         if isinstance(workload, DevelopmentWorkload):
@@ -607,7 +628,7 @@ class DockerExperimentBackend:
         else:
             baseline = self._capture_file(root, Path("baseline") / "result.json")
             if baseline is None:
-                raise ValueError(self._prompts.render('experiment_backend.diagnostic_baseline'))
+                raise ValueError('The final candidate diagnostics are missing an actual baseline result.')
             baseline_result = ExperimentResult.model_validate(read_json(baseline))
             for index, parent in enumerate(workload.frozen.frozen.inputs):
                 path = (
@@ -618,10 +639,10 @@ class DockerExperimentBackend:
                     )
                 )
                 if path is None:
-                    raise ValueError(self._prompts.render('experiment_backend.diagnostic_parent'))
+                    raise ValueError('The final candidate diagnostics are missing an actual parent result.')
                 result = ExperimentResult.model_validate(read_json(path))
                 if recipe(result) != parent:
-                    raise ValueError(self._prompts.render('experiment_backend.diagnostic_parent_recipe'))
+                    raise ValueError(EXPERIMENT_BACKEND_DIAGNOSTIC_PARENT_RECIPE_TEXT)
                 parent_hashes.append(sha256_file(path))
                 expected_rankings[f"rankings_{index}.json"] = (
                     result.artifacts.rankings.sha256
@@ -654,7 +675,7 @@ class DockerExperimentBackend:
         if job.job_key != expected_key or any(
             hashes[name] != digest for name, digest in expected_inputs.items()
         ):
-            raise ValueError(self._prompts.render('experiment_backend.diagnostic_digest'))
+            raise ValueError(EXPERIMENT_BACKEND_DIAGNOSTIC_DIGEST_TEXT)
         stdout_limit = min(job.limits.stdout_bytes, self.deployment.limits.stdout_bytes)
         stderr_limit = min(job.limits.stderr_bytes, self.deployment.limits.stderr_bytes)
         captures = {}
@@ -664,21 +685,21 @@ class DockerExperimentBackend:
         ):
             path = capture_files[name]
             if size < 0 or size > limit or path.stat().st_size != size:
-                raise ValueError(self._prompts.render('experiment_backend.diagnostic_size'))
+                raise ValueError(EXPERIMENT_BACKEND_DIAGNOSTIC_SIZE_TEXT)
             with path.open("rb") as stream:
                 captures[name] = stream.read(limit + 1)
             if len(captures[name]) != size:
-                raise ValueError(self._prompts.render('experiment_backend.diagnostic_changed'))
+                raise ValueError('The candidate diagnostic original length changed while being read.')
         stdout, stderr = captures["stdout.json"], captures["stderr.log"]
         if hashlib.sha256(stdout).hexdigest() != saved.stdout_sha256:
-            raise ValueError(self._prompts.render('experiment_backend.diagnostic_stdout_digest'))
+            raise ValueError('The candidate diagnostic stdout original-byte digest does not match.')
         if resolved_after_capture:
             if stdout or stderr:
-                raise ValueError(self._prompts.render('experiment_backend.diagnostic_unknown_nonempty'))
+                raise ValueError(EXPERIMENT_BACKEND_DIAGNOSTIC_UNKNOWN_NONEMPTY_TEXT)
             return ()
         if not job.container_id or not job.image_id:
             if stdout or stderr:
-                raise ValueError(self._prompts.render('experiment_backend.diagnostic_unbound_nonempty'))
+                raise ValueError(EXPERIMENT_BACKEND_DIAGNOSTIC_UNBOUND_NONEMPTY_TEXT)
             return ()
         return self._project_candidate_diagnostics(
             job.job_key, stdout, stderr, stderr_limit
@@ -694,7 +715,7 @@ class DockerExperimentBackend:
         except UnicodeDecodeError:
             stdout_type, stdout_suffix = "application/octet-stream", "bin"
             stdout_limitations = (
-                self._prompts.render('experiment_backend.stdout_encoding'),
+                EXPERIMENT_BACKEND_STDOUT_ENCODING_TEXT,
             )
         replaced = False
         try:
@@ -723,12 +744,12 @@ class DockerExperimentBackend:
                 content_type="text/plain",
                 content=stderr_projection,
                 limitations=(
-                    self._prompts.render('experiment_backend.stderr_projection')
-                    + (self._prompts.render('experiment_backend.stderr_replaced') if replaced else self._prompts.render('experiment_backend.stderr_not_replaced'))
+                    'Candidate stderr is a UTF-8 diagnostic projection rather than original bytes; '
+                    + ('invalid bytes were replaced; ' if replaced else 'no invalid bytes were replaced; ')
                     + (
-                        self._prompts.render('experiment_backend.stderr_truncated')
+                        EXPERIMENT_BACKEND_STDERR_TRUNCATED_TEXT
                         if truncated
-                        else self._prompts.render('experiment_backend.stderr_not_truncated')
+                        else 'it was not truncated by the publication byte allowance.'
                     ),
                 ),
             ),
@@ -739,15 +760,15 @@ class DockerExperimentBackend:
     ) -> BackendOutcome:
         bundles = []
         manifest = (
-            load_manifest(root / "dataset" / "manifest.json", prompts=self._prompts)
+            load_manifest(root / "dataset" / "manifest.json")
             if saved.get("result_paths")
             else None
         )
         for relative in saved.get("result_paths", []):
             path = (root / relative).resolve()
             if not path.is_relative_to(root.resolve()):
-                raise ValueError(self._prompts.render('experiment_backend.result_path'))
-            result = load_result(path, prompts=self._prompts)
+                raise ValueError('The backend result path is outside its allowed boundary.')
+            result = load_result(path)
             bundles.append(
                 ResultBundle(
                     result=result,
@@ -770,7 +791,7 @@ class DockerExperimentBackend:
                         hashlib.sha256(content).hexdigest()
                         != manifest.artifact_sha256[f"{name}.json"]
                     ):
-                        raise ValueError(self._prompts.render('experiment_backend.public_projection'))
+                        raise ValueError('The public text projection digest differs from the actual prepare artifact.')
         fact = ExperimentExecutionFact(
             status=saved["status"],
             jobs=self._jobs(root),

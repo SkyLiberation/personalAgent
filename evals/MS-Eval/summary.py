@@ -12,7 +12,7 @@ from evals.run_deepseek_harness import sha256
 from . import personal_audit
 from .batch import inputs
 from .gym import sample
-from .evidence import ARTIFACTS, _sessions, _successful, has_output, model_steps
+from .evidence import ARTIFACTS, _sessions, dispatches, successful, has_output, model_steps
 from .run import ARMS, GYM_REVISION, SUITE_REVISION, source
 from .runtime import CASE
 
@@ -25,21 +25,16 @@ def paper_writers(directory: Path, audit: dict) -> dict:
     """Recheck the original paper task's explicit one-child-per-file instruction."""
     writes = {name: [] for name in ARTIFACTS}
     for sid, (_, events) in _sessions(directory).items():
-        responses = {e["data"]["message"]["toolCallId"]: e["data"] for e in events if e["type"] == "tool/result"}
-        for event in events:
-            if event["type"] != "tool/call":
-                continue
-            call = event["data"]
+        for call in dispatches(events):
             tool = call["name"].removeprefix("mcp__mseval__")
             if tool != "pptx__save_presentation" and not (
                 tool.startswith("excel__") and not tool.startswith(("excel__read_", "excel__get_", "excel__list_"))
             ):
                 continue
-            args = json.loads(call["arguments"])
+            args = call["arguments"]
             name = PurePosixPath(args.get("filepath") or args.get("file_path") or "").name
             if name in writes:
-                response = responses.get(call["callId"])
-                writes[name].append((sid, bool(response and _successful(response))))
+                writes[name].append((sid, successful(call)))
     result = {}
     owners = set()
     for name, actions in writes.items():
@@ -87,6 +82,9 @@ def aggregate(records: list[dict]) -> dict:
         "submitted": sum(r["submitted"] for r in records),
         "passed_and_submitted": sum(r["submitted"] and r["score"] for r in valid),
         "delegated": sum(bool(r["roles"]) for r in records),
+        "children": sum(len(r["roles"]) for r in records),
+        "verified_children": sum(r["verified_children"] for r in records),
+        "ptc_dispatches": sum(r["ptc_dispatches"] for r in records),
         "routed": sum(r["routing_verified"] for r in records),
         "settled": sum(r["delegation_verified"] for r in records),
         "roles": dict(roles), "usage": dict(totals), "steps": sum(r["steps"] for r in records),
@@ -135,8 +133,8 @@ def summarize(upstream: Path, runs: list[Path]) -> dict:
             intervals += [(result["started"], 1), (result["ended"], -1)]
             audit_file = directory / "role-audit.json"
             audit = read(audit_file) if audit_file.exists() else {}
-            if personal:
-                audit = personal_audit.audit(directory.resolve(), paper=name == CASE)
+            if personal and name == CASE and audit:
+                audit["paper_files"] = personal_audit.audit(directory.resolve(), paper=True)["paper_files"]
             delivery = result.get("delivery", {})
             if plan["agent"] == "deepagents":
                 metrics_file = directory / "deepagents-metrics.json"
@@ -161,10 +159,19 @@ def summarize(upstream: Path, runs: list[Path]) -> dict:
                     raise ValueError(f"Inconsistent model step count: {name}")
             else:
                 steps = sum(1 for _ in (directory / "sdk").glob("*.http.request.json"))
+            if personal:
+                checked = sum(child["verified"] for child in audit.get("dynamic", {}).values())
+                dispatched = sum(audit.get("dispatches", {}).values())
+            else:
+                sessions = audit.get("sessions", {})
+                checked = sum(s["binding"] and s["tools"] and s["context"]
+                              for sid, s in sessions.items() if sid in audit["selected"])
+                dispatched = sum(s["dispatches"] for s in sessions.values())
             rows[name] = {
+                "verified_children": checked, "ptc_dispatches": dispatched,
                 "paper_files": (paper_writers(directory, audit) if plan["agent"] == "deepseek" and name == CASE and audit
                                 else audit.get("paper_files")),
-                **({"child_audit": audit} if personal else {}),
+                "child_audit": audit,
                 "id": name, "run": str(run), "need": name in needed, "score": result["score"],
                 "valid": result["stage"] == "finished" and result["score"] in (0, 1),
                 "terminal": delivery.get("reason", result["stage"]), "submitted": result.get("submitted", False),

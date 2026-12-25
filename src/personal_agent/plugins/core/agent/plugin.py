@@ -20,7 +20,6 @@ from personal_agent.application.conversation.errors import ConversationOperation
 from personal_agent.kernel.contracts.background import ParentTaskBinding
 from personal_agent.kernel.contracts.scope import AuthenticatedPrincipal, SessionId
 from personal_agent.kernel.contracts.tool import AgentPreset
-from personal_agent.kernel.prompt_registry import PromptCatalog
 from personal_agent.kernel.subscriptions import EventSelection
 from personal_agent.orchestration.agent_roles import AgentRoles
 from personal_agent.orchestration.plugin_api import Plugin, SessionContributions
@@ -206,9 +205,8 @@ class Agents:
 class AgentHistory:
     """Create an independently authorized lifecycle cursor for each subscriber group."""
 
-    def __init__(self, lifecycle: LifecycleSource, prompts: PromptCatalog, host: SessionHost, turns: AgentTurns) -> None:
+    def __init__(self, lifecycle: LifecycleSource, host: SessionHost, turns: AgentTurns) -> None:
         self._lifecycle = lifecycle
-        self._prompts = prompts
         self._authorize = host.preflight_web
         self._turns = turns
 
@@ -219,8 +217,7 @@ class AgentHistory:
         authorize = partial(self._authorize, principal)
         authorize()
         reader = LifecycleReader(
-            self._lifecycle, principal, consumers=consumers, prompts=self._prompts,
-            authorize=authorize, selection=selection, select=self._turns.lifecycle,
+            self._lifecycle, principal, consumers=consumers, authorize=authorize, selection=selection, select=self._turns.lifecycle,
         )
         try:
             yield reader

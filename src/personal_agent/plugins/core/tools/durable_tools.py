@@ -21,10 +21,16 @@ from personal_agent.kernel.contracts.scope import ExecutionScope
 from personal_agent.kernel.contracts.tool import ToolBindingIdentity
 from personal_agent.kernel.contracts.tool_origin import ModelToolOrigin
 from personal_agent.kernel.contracts.tool_runtime import accepted_tool_request_digest
-from personal_agent.kernel.prompt_registry import PromptCatalog
 
 from .admission import accept_tool_request, accepted_tool_request
 from .step import ToolStepCall
+
+SERVICE_EXECUTION_PERMISSION_REPAIR = (
+    'Use capabilities available to this task, or explain that an authorized execution '
+    'environment is missing.'
+)
+
+SERVICE_EXPERIMENT_MUTATION_DEADLINE_TEXT = 'The experiment runtime limit has been reached; no new mutation call can be dispatched.'
 
 
 class AdmissionFields(TypedDict):
@@ -55,9 +61,8 @@ def require_execution_budget(trace: InteractionTrace, deployment_digest: str | N
 class DurableToolPolicy(ABC):
     name: ClassVar[str]
 
-    def __init__(self, journal: ConversationRevisionStore, prompts: PromptCatalog) -> None:
+    def __init__(self, journal: ConversationRevisionStore) -> None:
         self._journal = journal
-        self._prompts = prompts
 
     def has_execution_permission(self, trace: InteractionTrace | None) -> bool:
         return True
@@ -87,7 +92,7 @@ class DurableToolPolicy(ABC):
             if record is None or record.process is None:
                 return {
                     "ok": False, "error_kind": "permission", "data": None, "evidence": [],
-                    "error": self._prompts.render("conversation.service.experiment_mutation_deadline"),
+                    "error": SERVICE_EXPERIMENT_MUTATION_DEADLINE_TEXT,
                 }
         return None
 
@@ -111,13 +116,11 @@ class DurableToolPolicy(ABC):
 class DurableTools:
     """Index only the policies installed with this session's tool definitions."""
 
-    def __init__(self, policies: tuple[DurableToolPolicy, ...], journal: ConversationRevisionStore,
-                 prompts: PromptCatalog) -> None:
+    def __init__(self, policies: tuple[DurableToolPolicy, ...], journal: ConversationRevisionStore) -> None:
         self._policies = {policy.name: policy for policy in policies}
         if len(self._policies) != len(policies):
             raise ValueError("同一操作不能绑定多个持久策略")
         self._journal = journal
-        self._prompts = prompts
 
     def policy(self, tool_name: str) -> DurableToolPolicy | None:
         return self._policies.get(tool_name)
@@ -138,8 +141,8 @@ class DurableTools:
             return None
         return DecisionFeedback(
             action_id=action.action_id, reason_code="capability_missing",
-            message=self._prompts.render("conversation.service.execution_permission_missing"),
+            message='This task has no bound execution permission for that tool.',
             immutable_fields=("action_id",),
-            required_repair=self._prompts.render("conversation.service.execution_permission_repair"),
+            required_repair=SERVICE_EXECUTION_PERMISSION_REPAIR,
             disposition="fail_closed",
         )

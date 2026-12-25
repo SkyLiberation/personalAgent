@@ -22,7 +22,7 @@ personalAgent 是 Python 3.11+ 智能体 Runtime。工程围绕公开数据集�
 - 优化依据真实 E2E 或其真实阶段产物。实现前确定用例，达到验收条件即关闭问题。只在后续真实 E2E 再现同一失败时重开。[闭环规则](docs/devSpec/change-evidence.md#14-真实用例驱动优化与验收闭环)
 - Product E2E 从目标用户的自然表达进入正式入口，经过生产 Composition Root、真实模型、正式决策与执行，以及结果契约要求的 Verification 和 Completion。脚本替代决策、直调组件或注入中间结果只证明所经边界，不具备产品 E2E、产品基线或发布证据资格。
 - E2E 自动断言用户可见结果与必要反事实。原始用户结果和局部检查点分别计分，按最早责任与因果归因。只有属于公开契约的内部路径才可作为通过条件，后续独立失败不推翻已验证机制。
-- 默认产品语言为中文。生产 Prompt 的任务逻辑及仓库编写的评测 Prompt、说明和结果报告以中文为主。公开数据集的题面、材料和标签沿用上游版本。明确的多语言产品契约按同一语义分别验证和报告，结论以实际验证的语言为限。代码、协议、命令与 URL 保留原文。
+- 默认产品语言为中文。生产模型指令只维护一套英文正文，按用户要求或请求语言回答。仓库的评测说明和结果报告以中文为主。公开数据集的题面、材料和标签沿用上游版本。明确的多语言产品契约按同一语义分别验证和报告，结论以实际验证的语言为限。代码、协议、命令与 URL 保留原文。
 - 模型语义设计或异常定位按 [CTX 输入审计](docs/devSpec/context-memory-retrieval.md#12-system-prompt-与-context-的设计及问题分析)核对实际请求、构造链和输出。可用且获准读取的同次诊断记录用于辅助定位，仍有关键歧义时按 CTX 开展有界的中立追问。模型依赖链按 [EVD 连续验证](docs/devSpec/change-evidence.md#11-模型依赖链必须连续验证)消费实际输出。
 - 局部语义判断类修复的重复次数、组级验收与停止规则，按[方案推进验证规则](.agents/skills/analyze-proposal-progress/SKILL.md#3-方案验证与重复次数)执行。
 - 核验漏放按预声明判据检查最小充分输入，保留通用核验点，每次漏放关联判据与真实轨迹。仍不满足契约时停止相应生产准入，重审任务设计。[QLT](docs/devSpec/quality-security.md#21-核验漏放先验证最小充分上下文)
@@ -115,7 +115,6 @@ personalAgent 是 Python 3.11+ 智能体 Runtime。工程围绕公开数据集�
 | `docs/**` | [文档模块规范](docs/AGENTS.md) |
 | `.agents/skills/**` | [仓库技能规范](.agents/skills/AGENTS.md) |
 | `evals/**` | [EVM](docs/devSpec/evaluation.md) |
-| `src/personal_agent/kernel/prompt_templates/**` | [Prompt 模块规范](src/personal_agent/kernel/prompt_templates/AGENTS.md) |
 
 本表列出已登记的目录，仍按第 1 节检查目标路径的实际入口。
 

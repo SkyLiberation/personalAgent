@@ -28,7 +28,35 @@ from personal_agent.capabilities.contracts.model import (
     StructuredOutputFailureCode,
     ToolStepHandlerKey,
 )
-from personal_agent.kernel.prompt_registry import PromptCatalog
+
+EXECUTION_RESTRICTION_DESCRIPTION = (
+    'When the user explicitly asks for read-only work, plan review before execution, or a pause, '
+    'call this tool alone before taking action. Use read_only for reading, plan_review for '
+    'review, and paused to stop execution.'
+)
+
+EXECUTION_RESTRICTION_BASIC_TEXT = (
+    'When the user explicitly requests read-only work or a pause, call this tool alone before '
+    'acting. Use read_only for reading and paused to pause execution.'
+)
+
+CLARIFICATION_DESCRIPTION = (
+    'Ask the user one specific question and wait for a reply before continuing. Use this only '
+    'when essential input cannot be obtained from existing information or available tools and '
+    'requires the user to supply or decide it. The question is displayed directly to the user. '
+    'Invoke this action alone.'
+)
+
+PLAN_MODE_RESTRICTION_ALONE_TEXT = (
+    'Submit a read-only or pause restriction on its own. Choose later actions using the '
+    'effective restriction.'
+)
+
+PLAN_MODE_ENTRY_REFUSED_TEXT = (
+    'This task cannot enter a pre-implementation review. Preserve the recorded execution facts '
+    'and explain the limitation.'
+)
+
 
 CLARIFICATION_TOOL = "control_request_clarification"
 
@@ -122,7 +150,7 @@ def control_definition(
     )
 
 
-def clarification_tool(prompts: PromptCatalog, can_ask: Callable[[InteractionTrace], bool]) -> ControlTool:
+def clarification_tool(can_ask: Callable[[InteractionTrace], bool]) -> ControlTool:
     def settle(call: ControlToolCall, context: ControlToolContext) -> ControlToolResult:
         arguments = cast(RequestClarificationArguments, call.arguments)
         return ControlToolResult(
@@ -131,7 +159,7 @@ def clarification_tool(prompts: PromptCatalog, can_ask: Callable[[InteractionTra
         )
 
     return ControlTool(control_definition(
-        CLARIFICATION_TOOL, "request_clarification", prompts.get("conversation.clarification.description").template,
+        CLARIFICATION_TOOL, "request_clarification", CLARIFICATION_DESCRIPTION,
         RequestClarificationArguments.model_json_schema(),
         failure="provider_action_clarification_payload_invalid", exclusive=True,
     ), RequestClarificationArguments, settle, available_when=can_ask,
@@ -139,9 +167,9 @@ def clarification_tool(prompts: PromptCatalog, can_ask: Callable[[InteractionTra
             reason_code="question_channel_unavailable", message="当前渠道无法接收该问题的答复。"))
 
 
-def restriction_tool(prompts: PromptCatalog, *, allow_plan: bool) -> ControlTool:
+def restriction_tool(*, allow_plan: bool) -> ControlTool:
     schema = RestrictExecutionArguments if allow_plan else BasicRestrictionArguments
-    description = "conversation.execution_restriction.description" if allow_plan else "conversation.execution_restriction.basic"
+    description = EXECUTION_RESTRICTION_DESCRIPTION if allow_plan else EXECUTION_RESTRICTION_BASIC_TEXT
 
     def settle(call: ControlToolCall, context: ControlToolContext) -> ControlToolResult:
         arguments = cast(RestrictExecutionArguments | BasicRestrictionArguments, call.arguments)
@@ -151,17 +179,17 @@ def restriction_tool(prompts: PromptCatalog, *, allow_plan: bool) -> ControlTool
                 plan_mode = enter_natural_plan_mode(context.trace)
             except ConversationOperationConflict:
                 return ControlToolResult(feedback=DecisionFeedback(action_id=call.call_id,
-                    reason_code="plan_entry_refused", message=prompts.get("conversation.plan_mode.entry_refused").template))
+                    reason_code="plan_entry_refused", message=PLAN_MODE_ENTRY_REFUSED_TEXT))
         elif context.has_business_calls:
             return ControlToolResult(feedback=DecisionFeedback(action_id=call.call_id,
-                reason_code="execution_restriction_exclusive", message=prompts.get("conversation.plan_mode.restriction_alone").template))
+                reason_code="execution_restriction_exclusive", message=PLAN_MODE_RESTRICTION_ALONE_TEXT))
         return ControlToolResult(disposition=ModelCallDisposition(
             call_id=call.call_id, operation="restrict_execution", status="accepted", restriction=arguments.mode,
         ), change=plan_mode)
 
     return ControlTool(control_definition(
         "control_restrict_execution", "restrict_execution",
-        prompts.get(description).template,
+        description,
         schema.model_json_schema(),
         failure="provider_action_restriction_payload_invalid",
     ), schema, settle)

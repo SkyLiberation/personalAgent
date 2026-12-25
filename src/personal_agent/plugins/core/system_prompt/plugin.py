@@ -2,14 +2,13 @@
 
 from collections.abc import Iterator
 
-from personal_agent.kernel.prompt_registry import PromptCatalog
 from personal_agent.orchestration.plugin_api import Plugin
 
 from .assembly import SystemPrompt
 
 
-def system_prompt(catalog: PromptCatalog) -> Iterator[SystemPrompt]:
-    service = SystemPrompt(catalog)
+def system_prompt() -> Iterator[SystemPrompt]:
+    service = SystemPrompt()
     try:
         yield service
     finally:

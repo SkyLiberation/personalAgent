@@ -11,7 +11,6 @@ from uuid import uuid4
 from langchain_core.tools import BaseTool
 
 from personal_agent.kernel.contracts.tool import ConversationToolGroup, ToolDefinition
-from personal_agent.kernel.prompt_registry import PromptCatalog
 from personal_agent.kernel.subscriptions import Bindings, notify
 from personal_agent.tools.base import tool_definition
 
@@ -24,8 +23,8 @@ from .tool_registry import (
 )
 
 
-def native_registry(prompts: PromptCatalog) -> ToolRegistry:
-    return NativeToolRegistry(prompts)
+def native_registry() -> ToolRegistry:
+    return NativeToolRegistry()
 
 
 @dataclass(slots=True)
@@ -51,8 +50,7 @@ class _Restriction:
 
 
 class NativeToolRegistry:
-    def __init__(self, prompts: PromptCatalog) -> None:
-        self._prompts = prompts
+    def __init__(self) -> None:
         self._lock = Lock()
         self._mounts: dict[object, _Mount] = {}
         self._by_name: dict[str, _Mount] = {}
@@ -121,7 +119,7 @@ class NativeToolRegistry:
 
     def _entry(self, tool: BaseTool | ToolDefinition, *, group: ConversationToolGroup | None = None) -> RegisteredTool:
         entry = (RegisteredTool(tool) if isinstance(tool, ToolDefinition)
-                 else RegisteredTool(tool_definition(tool, prompts=self._prompts, group=group), adapter=tool))
+                 else RegisteredTool(tool_definition(tool, group=group), adapter=tool))
         definition = entry.definition
         if (len(set(definition.aliases)) != len(definition.aliases)
                 or {definition.name, definition.binding.operation_id}.intersection(definition.aliases)):

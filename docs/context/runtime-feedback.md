@@ -45,7 +45,7 @@ Toolathlon `detect-revised-terms` 再次运行时，第 10、11 轮在原生工�
 | 多个计划混批，或澄清、状态报告、执行限制和其他动作混批 | 拒绝整批。独占拒绝会指明应单独提交的动作。 |
 | 动作定义重名、类型不受支持或原生响应无法恢复 | 有可交接响应时走协议拒绝或正文解码反馈。无可用响应或无法安全恢复时，由运行系统以输出无效或调用失败结束。定义及装配问题需要运行侧处理。 |
 
-[动作协议解码与反馈](../../src/personal_agent/application/conversation/model_actions.py) · [服务方响应解析](../../src/personal_agent/plugins/llm/llm/infra/response.py) · [修复提示](../../src/personal_agent/kernel/prompt_templates/runtime.py) · [目标和协议提示](../../src/personal_agent/kernel/prompt_templates/conversation.py) · [通用拒绝及原件提示](../../src/personal_agent/kernel/prompt_templates/supplemental.py)
+[动作协议解码与反馈](../../src/personal_agent/application/conversation/model_actions.py) · [服务方响应解析](../../src/personal_agent/plugins/llm/llm/infra/response.py) · [修复提示](../../src/personal_agent/plugins/llm/llm/infra/instructions.py) · [会话目标](../../src/personal_agent/application/conversation/session_goal_tools.py) · [拒绝说明](../../src/personal_agent/application/conversation/interaction_projection.py) · [历史与原件提示](../../src/personal_agent/application/conversation/history_text.py)
 
 ## 3. 目标、规划与进度
 
@@ -108,7 +108,7 @@ Toolathlon `detect-revised-terms` 再次运行时，第 10、11 轮在原生工�
 | 冻结或最终检索实验违反业务边界 | 反馈区分只能冻结开发结果、查询事实覆盖不足、输入排名不符、基线输入不可信、候选源码或配置身份不一致、最终数据快照变化、开发与最终查询重叠、实现或模型不符及候选身份不符。 |
 | 检索实验环境或执行状态异常 | 回传部署、输入快照、私有评分或文本投影身份变化、时钟或期限错误等具体异常。返回回执时保留实际状态和诊断入口。终态未知时说明原预留额度仍保留。交付还要检查原执行、冻结与结果事实，缺口见下节。 |
 
-[工具执行与读搜](../../src/personal_agent/plugins/core/tools/execution.py) · [读取窗口](../../src/personal_agent/application/conversation/file_reading.py) · [搜索窗口](../../src/personal_agent/application/conversation/file_search.py) · [读搜文案](../../src/personal_agent/kernel/prompt_templates/reading_feedback.py) · [文稿约束](../../src/personal_agent/application/artifacts/text_coordinates.py) · [Bash 回执](../../src/personal_agent/tools/bash.py) · [工具网关](../../src/personal_agent/governance/gateway.py) · [权限判定](../../src/personal_agent/governance/policy/engine.py)
+[工具执行与读搜](../../src/personal_agent/plugins/core/tools/execution.py) · [读取窗口](../../src/personal_agent/application/conversation/file_reading.py) · [搜索窗口](../../src/personal_agent/application/conversation/file_search.py) · [文稿约束](../../src/personal_agent/application/artifacts/text_coordinates.py) · [Bash 回执](../../src/personal_agent/tools/bash.py) · [工具网关](../../src/personal_agent/governance/gateway.py) · [权限判定](../../src/personal_agent/governance/policy/engine.py)
 
 [网页读取](../../src/personal_agent/tools/web_read.py) · [MCP 输出检查](../../src/personal_agent/plugins/mcp/client/results.py) · [Agent 执行](../../src/personal_agent/agents/gateway.py) · [实验执行](../../src/personal_agent/application/retrieval_experiment/service.py) · [实验边界](../../src/personal_agent/application/retrieval_experiment/rules.py)
 
@@ -165,7 +165,7 @@ Toolathlon `detect-revised-terms` 再次运行时，第 10、11 轮在原生工�
 
 历史验证覆盖两个真实拒绝阶段、仅声明读取和资源超出声明范围的反事实，以及三项字节限制，共 7 项。检查到 SDK 请求构造，无新模型或工具调用。现行精确编辑的字节判断见[编辑契约](../optimization/to_verify/program-artifact-contract.md#模型编辑工具)。[外置原件反馈设计](https://github.com/SkyLiberation/personalAgent/blob/904f3644d3b73c0997e332f1d63ec1f9e3cceba0/docs/optimization/completed/runtime-feedback-repair.md#L5) · 回放结果（`.tmp/runtime-feedback-declarations-20261106/final-review-regression/report.json`） · [反馈物化](../../src/personal_agent/application/conversation/context_materialization.py)
 
-重复抓取的反馈按 `offloaded_output_refetch` 区分。Admission 仍按已提交外置结果的工具名和参数摘要判定。主请求生成新反馈时使用具名中英文提示，重建旧 Journal 时也按同一契约投影。已封存请求保留原文。以 `pw-104232` 第 18 轮三条原提议和第 19 轮完整请求做离线回放，检查拒绝、调用配对、两种语言及无修复建议。离线回放通过。三个重复提议仍被拒绝，三条后继工具消息与原调用配对，其他交互内容及第 25 轮 `page_size` 类型修复保持原样。报告保存在 `.tmp/tool-feedback-brief-20261110/result.json`。
+重复抓取的反馈按 `offloaded_output_refetch` 区分。Admission 仍按已提交外置结果的工具名和参数摘要判定。主请求用具名英文提示生成新反馈。已封存请求保留原文。以 `pw-104232` 第 18 轮三条原提议和第 19 轮完整请求做离线回放，检查拒绝、调用配对、两种语言及无修复建议。离线回放通过。三个重复提议仍被拒绝，三条后继工具消息与原调用配对，其他交互内容及第 25 轮 `page_size` 类型修复保持原样。报告保存在 `.tmp/tool-feedback-brief-20261110/result.json`。
 
 ### 9.2 其余硬编码问题的修正
 

@@ -48,7 +48,6 @@ def personal(out: Path, config: MCPServerConfig, model_env: Path, model: ModelSe
                    "--tmpfs", "/var/lib/postgresql:rw,size=256m") as db:
         env = product_environment(out, postgres_url(db), [config.model_dump(mode="json")], model_env)
         env.update(
-            PERSONAL_AGENT_PROMPT_LANGUAGE="en",
             PERSONAL_AGENT_CONVERSATION_TOOLS='{"enabled_groups":["conversation_control","extensions"]}',
             PERSONAL_AGENT_ANSWER_RESULT="{}", PERSONAL_AGENT_INTERACTION_MAX_CONCURRENCY="1",
             PERSONAL_AGENT_INTERACTION_MAX_TOOL_CALLS="unlimited",

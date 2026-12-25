@@ -17,11 +17,21 @@ from personal_agent.application.artifacts.models import (
     TextPosition,
 )
 from personal_agent.application.artifacts.text_coordinates import TextCoordinates
-from personal_agent.kernel.prompt_registry import PromptCatalog
-from personal_agent.kernel.prompts import DEFAULT_PROMPTS
 
 from .observation_bounds import MAX_OBSERVATION_PAYLOAD_CHARS, serialized_length
 from .source_reading import FilePathArguments, ReturnedSourceLine
+
+SEARCH_EXPLANATION_TEXT = (
+    'Returns matching lines, with partial text and start_column and line_length for very long '
+    'lines. If tool_read_file covers this path, use the hit line as start_line. Copy the exact '
+    'source text when editing. Exhausted search results or no matches do not mean the full text '
+    'has been read or the relevant meaning is absent.'
+)
+
+SEARCH_RECORD_CAPACITY_EXCEEDED_TEXT = (
+    'One matching record exceeds the output capacity. Truncated text has not been counted as '
+    'complete evidence. Read the source if authorized.'
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -40,15 +50,15 @@ class TextMatcher(Protocol):
 
 class GrepFileArguments(FilePathArguments):
     keyword: str = Field(
-        min_length=1, max_length=400, description="搜索正文的字面词或正则表达式。"
+        min_length=1, max_length=400, description='A literal term or regular expression to search in the body.'
     )
     regex: bool = Field(
-        default=False, description="默认字面匹配；为 true 时使用 ripgrep 正则。"
+        default=False, description='Literal matching by default; uses ripgrep regular expressions when true.'
     )
     result_offset: int = Field(
         default=0,
         ge=0,
-        description="搜索结果分页偏移；续页原样使用 next_offset，不是文件行号。",
+        description='Search-result pagination offset; for subsequent pages, use next_offset unchanged. It is not a file line number.',
     )
 
 
@@ -60,7 +70,7 @@ class FileSearchResult(GrepFileArguments):
     matched_record_count: int
     next_offset: int | None
     explanation: str = Field(
-        default_factory=lambda: DEFAULT_PROMPTS.render("conversation.search.explanation")
+        default_factory=lambda: SEARCH_EXPLANATION_TEXT
     )
 
 
@@ -69,11 +79,11 @@ class SourceSearchResult(FileSearchResult):
 
 
 def search_workspace_text(
-    content: bytes, *, arguments: GrepFileArguments, matcher: TextMatcher, prompts: PromptCatalog,
+    content: bytes, *, arguments: GrepFileArguments, matcher: TextMatcher,
 ) -> FileSearchResult:
     text = content.decode("utf-8").replace("\r\n", "\n")
     return _search(text, digest=sha256(content).hexdigest(), arguments=arguments,
-                   matcher=matcher, prompts=prompts, max_chars=MAX_OBSERVATION_PAYLOAD_CHARS)
+                   matcher=matcher, max_chars=MAX_OBSERVATION_PAYLOAD_CHARS)
 
 
 def grep_file_text(
@@ -82,19 +92,18 @@ def grep_file_text(
     arguments: GrepFileArguments,
     matcher: TextMatcher,
     max_chars: int = MAX_OBSERVATION_PAYLOAD_CHARS,
-    prompts: PromptCatalog = DEFAULT_PROMPTS,
 ) -> SourceSearchResult:
     if artifact_file_path(snapshot.resource_ref) != arguments.file_path:
-        raise ValueError(prompts.render("conversation.search.snapshot_mismatch"))
+        raise ValueError('The search snapshot does not match the requested resource reference.')
     result = _search(snapshot.content, digest=snapshot.content_digest, arguments=arguments,
-                     matcher=matcher, prompts=prompts, max_chars=max_chars, ref=snapshot.resource_ref)
+                     matcher=matcher, max_chars=max_chars, ref=snapshot.resource_ref)
     assert isinstance(result, SourceSearchResult)
     return result
 
 
 def _search(
     text: str, *, digest: ContentDigest, arguments: GrepFileArguments, matcher: TextMatcher,
-    prompts: PromptCatalog, max_chars: int, ref: ResourceRef | None = None,
+    max_chars: int, ref: ResourceRef | None = None,
 ) -> FileSearchResult:
     coordinates = TextCoordinates(text)
     records = [line.text for line in coordinates.lines]
@@ -106,7 +115,7 @@ def _search(
     match_columns: dict[int, int] = {}
     for match in matcher.find(text, keyword=arguments.keyword, regex=arguments.regex):
         if not 0 <= match.start_byte <= match.end_byte <= boundaries[-1]:
-            raise ValueError(prompts.render("conversation.search.match_out_of_bounds"))
+            raise ValueError('The search match position is outside this body.')
         if match.start_byte == boundaries[-1]:
             continue
         first = bisect_right(boundaries, match.start_byte)
@@ -118,7 +127,7 @@ def _search(
                 match_columns[number] = len(prefix)
     ordered = sorted(match_columns)
     if arguments.result_offset > len(ordered):
-        raise ValueError(prompts.render("conversation.search.offset_out_of_bounds"))
+        raise ValueError('The search result offset exceeds the number of matching records.')
     selected: list[ReturnedSourceLine] = []
     result = FileSearchResult(
         **arguments.model_dump(),
@@ -128,7 +137,7 @@ def _search(
         total_lines=len(records),
         matched_record_count=len(ordered),
         next_offset=None,
-        explanation=prompts.render("conversation.search.explanation"),
+        explanation=SEARCH_EXPLANATION_TEXT,
     )
     if ref is not None:
         result = SourceSearchResult(**result.model_dump(), resource_ref=ref)
@@ -150,7 +159,7 @@ def _search(
         ):
             if not selected:
                 raise ValueError(
-                    prompts.render("conversation.search.record_capacity_exceeded")
+                    SEARCH_RECORD_CAPACITY_EXCEEDED_TEXT
                 )
             break
         selected.append(line)

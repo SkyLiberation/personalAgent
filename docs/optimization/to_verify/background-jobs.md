@@ -21,7 +21,7 @@ V2 独立于该阶段消息问题。实际原轮输入同时提供后台作业�
 | 当前依据 | 已能确认 | 此次优化针对的边界 |
 | --- | --- | --- |
 | 现行后台 Bash | `bash(run_in_background=true)` 冻结命令、登记作业并返回句柄，`job_status`、`cancel_job` 可操作原任务的作业。源 SQLite 保留结果版本及交付进度。 | 保留受治理的命令、生产者锁、Artifact 原件与按原命令对账。已受理不等于进程已启动。 |
-| 模型看到的启动条件 | 现行 Bash 工具描述和 `run_in_background` 字段说明都以“用户允许后台执行”为条件。既有 V3 原题也明确要求“用后台 Bash”。 | 用户只给工作顺序时，模型能否自行选择后台仍待验证。第 8 节 V7 通过正式入口补这一项证据。[中文模板](../../../src/personal_agent/kernel/prompt_templates/bash_execution.py) · [V3 原题](../../../.tmp/dw/v3-input.json) |
+| 模型看到的启动条件 | 现行 Bash 工具描述和 `run_in_background` 字段说明都以“用户允许后台执行”为条件。既有 V3 原题也明确要求“用后台 Bash”。 | 用户只给工作顺序时，模型能否自行选择后台仍待验证。第 8 节 V7 通过正式入口补这一项证据。[Bash 声明](../../../src/personal_agent/plugins/execution/bash.py) · [V3 原题](../../../.tmp/dw/v3-input.json) |
 | 原轮等待的真实样本 | 既有 V3 在 WSL2 Web 用 `100、200、-50` 三笔金额得到净额 250。归档是同一 Turn，8 个模型步骤、两个不同通知各领取一次。最初的进展消息没有完整解释字段。 | 证明“结束一次 HTTP 响应后自动续原轮”已可用。不能据此声称“原轮已结束后另开结果轮”也已验证。 |
 | 终答与迟到判定 | `ConversationService` 在有活跃工作或未读投递时阻挡普通终答；`DeferredTurnTransaction.check_final` 在事务内再次检查。`enqueue` 对已有最终消息的原轮标晚到，宿主 `resume_parent` 跳过已结束轮。 | 若用户要先收启动回执、稍后另行收报告，上述几处必须按同一契约修改。只新增一个通知监听器无法贯通。 |
 | 作业能否继续执行 | `BashBackgroundJobs` 通过 `is_parent_closed` 在派发前及执行中检查父任务；当前装配使用 `parent_open`，它要求 `trace.final_message is None`。后台驱动还会在扫描线程中同步推进每个命令。 | 原 Turn 正常结束要与撤销执行授权分开。耗时命令也不应独占扫描、阻塞其他已结算结果的转发。后者是源码可见的调度条件，尚无性能消融。 |
@@ -81,7 +81,7 @@ V2 对照分别使用原题和显式后台题面各一次。上游走官方 `sdk
 | “核算现在开始，先回我一声，等算完另发结果。”用户要求分两次交付。 | 选择后台以便在结果产生前回执。 | 凭 `accepted` 告知已受理并收尾，按第 6 节的策略在原会话交回结果。 |
 | 用户明确要求后台，或要求执行结束后再返回且禁止留后台进程 | 有后台能力时满足前者。后者使用前台。能力不可用或准入被拒时，如实交代受影响的安排。 | 遵循实际回执。后台未受理时不承诺稍后主动报告，也不以 Shell 的 `&` 绕过作业准入。 |
 
-**谁拥有这个判断。** 现有 `build_bash_tool` 按部署选择前台或带后台字段的 Schema，并从 PromptCatalog 拼接作业说明。若 V7 确认需要修改指引，在 `bash_execution.background.description` 写清依赖、阶段交付和主动等待的选择依据，在 `bash_execution.parameter.run_in_background` 说明参数的执行效果。同步中英文模板与版本，核对发给模型的描述和字段。收件箱根据已提交的受理、等待和终答动作路由结果。Gateway 和执行服务核实能力、权限与预算。沿用一次模型工具决策，无须另设意图分类器或按关键词强制改写调用。[工具工厂](../../../src/personal_agent/tools/bash.py) · [参数模型](../../../src/personal_agent/application/bash_execution/models.py) · [英文模板](../../../src/personal_agent/kernel/prompt_templates/en/bash_execution.py)
+**谁拥有这个判断。** [Bash 插件](../../../src/personal_agent/plugins/execution/bash.py)按照部署与可用作业能力提供执行说明，[工具工厂](../../../src/personal_agent/tools/bash.py)选择前台或后台 Schema。若 V7 确认需要修改指引，在插件中说明依赖、阶段交付和主动等待的选择依据，在[参数模型](../../../src/personal_agent/application/bash_execution/models.py)中说明执行效果。收件箱根据已提交的受理、等待和终答动作路由结果，Gateway 和执行服务核实能力、权限与预算。
 
 **如何处理估时错误。** 前台已达到命令硬截止时，以超时回执和现有产物为依据，保留原执行身份。把同一条命令再提交一遍会产生新的执行。已受理作业的 `await_results` 等待期限只影响这次等待，作业继续受冻结的硬截止约束。若后续实跑显示“已启动的命令仍有有效预算，但等待占住原轮”造成用户交付失败，再评估独立的前台软期限、同一进程交接和剩余额度。本版验收采用调用时选择的方案。
 

@@ -6,9 +6,9 @@ from copy import deepcopy
 
 from personal_agent.application.conversation.models import EffectiveToolCapability
 from personal_agent.application.workspace.files import WORKSPACE_WRITE
-from personal_agent.kernel.prompt_registry import PromptCatalog
 from personal_agent.plugins.subagent.subagent.contracts import ChildRole
 
+from .instructions import FIELDS, RESTRICTIONS, WRITE
 from ..delegation.start import ScopedStartAgent, StartAgent
 
 
@@ -23,7 +23,6 @@ class ScopedStartRoleAgent(ScopedStartAgent, StartRoleAgent):
 def project_assignment(
     tool: EffectiveToolCapability,
     candidates: Mapping[str, tuple[str, ...]],
-    prompts: PromptCatalog,
 ) -> EffectiveToolCapability:
     allowed_by_tool: dict[str, list[str]] = {}
     for profile, names in candidates.items():
@@ -32,19 +31,18 @@ def project_assignment(
 
     schema = deepcopy(tool.input_schema)
     fields = schema["properties"]
-    for field in ("profile", "persona", "task", "tools"):
-        fields[field]["description"] = prompts.render(f"conversation.role.{field}")
+    for field, description in FIELDS.items():
+        fields[field]["description"] = description
 
     selection = fields["tools"]
     if WORKSPACE_WRITE in allowed_by_tool:
-        selection["description"] += " " + prompts.render("conversation.role.write")
+        selection["description"] += " " + WRITE
     selection["uniqueItems"] = True
     if allowed_by_tool:
         selection["items"]["enum"] = sorted(allowed_by_tool)
         restricted = {name: profiles for name, profiles in allowed_by_tool.items() if len(profiles) < len(candidates)}
         if restricted:
-            selection["description"] += " " + prompts.render(
-                "conversation.role.restrictions",
+            selection["description"] += " " + RESTRICTIONS.format(
                 restrictions=json.dumps(restricted, ensure_ascii=False, sort_keys=True),
             )
     else:

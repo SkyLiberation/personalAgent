@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 
@@ -12,17 +12,19 @@ from personal_agent.application.conversation.artifact_read_tool import (
     offloaded_resources,
 )
 from personal_agent.application.conversation.errors import ConversationOperationConflict
-from personal_agent.application.conversation.interaction_views import ApprovalRequest
+from personal_agent.application.conversation.approvals import ApprovalDenial, ApprovalService
+from personal_agent.application.conversation.workspace_changes import WorkspaceChangeOperation
 from personal_agent.application.conversation.mcp_approvals import (
     MCPApprovalOperation,
     admit_mcp_approval,
 )
-from personal_agent.application.conversation.mcp_records import begin_mcp_write_dispatch
+from personal_agent.application.conversation.mcp_records import MCP_WRITE_UNKNOWN_TEXT, begin_mcp_write_dispatch
 from personal_agent.application.conversation.models import (
     OFFLOADED_OUTPUT_REFETCH,
     ActionObservation,
     CommittedUsage,
     DecisionFeedback,
+    FinalMessage,
     InteractionInput,
     InteractionTrace,
     MCPWriteDispatch,
@@ -47,7 +49,6 @@ from personal_agent.capabilities.tool_hooks import (
 from personal_agent.kernel.contracts.derivation import canonical_digest
 from personal_agent.kernel.contracts.tool_origin import ModelToolOrigin
 from personal_agent.kernel.contracts.tool_result import JSON_TOOL_RESULT
-from personal_agent.kernel.prompt_registry import PromptCatalog
 from personal_agent.plugins.core.agent_loop.step_settlement import (
     StepSettlement,
     TurnProgress,
@@ -60,16 +61,36 @@ from .control_tools import (
     ControlToolResult,
 )
 from .results import ToolResults
-from .scheduler import ActionResult, dispatch_action_batches
+from .scheduler import DISPATCH_UNSETTLED_TEXT, ActionResult, dispatch_action_batches
 from .session_tools import SessionTools
 from .step import ToolPresentation, ToolStepCall
+from personal_agent.application.conversation.context_materialization import SERVICE_ARTIFACT_REFETCH_TEXT
+from personal_agent.application.conversation.execution_profile import EXECUTION_RESTRICTION_ACTIVE_TEXT
+
+SERVICE_DUPLICATE_CALL_ID_TEXT = 'Call identity `{call_id}` is bound to an earlier committed operation. The duplicate did not execute.'
+
+SERVICE_OPERATION_REPAIR = (
+    'Explain why the operation did not start. Clarify missing business input with the user while '
+    'preserving the original goal.'
+)
+
+APPROVAL_ERRORS = {
+    'rejected': (
+        'The user rejected this operation. Do not resubmit it or try another route unless the user '
+        'changes their decision.'
+    ),
+    'never': 'Approval prompts are disabled. Operations requiring approval are rejected.',
+    'cancelled': 'Approval was cancelled or expired. This operation did not run.',
+    'unavailable': 'No approval channel is available. This operation did not run.',
+}
+
+SERVICE_DUPLICATE_CALL_REPAIR = (
+    'Use the committed result first. If a new operation is necessary, issue a new valid call. '
+    'The native tool protocol binds its identity.'
+)
 
 
-@dataclass(frozen=True, slots=True)
-class ApprovalRejection:
-    action: ToolCallProposal
-    feedback: DecisionFeedback
-    started_at: datetime
+ApprovalOperation = MCPApprovalOperation | WorkspaceChangeOperation
 
 
 @dataclass(frozen=True, slots=True)
@@ -79,8 +100,8 @@ class ToolExecution:
     tools: SessionTools
     stages: ToolStages
     resources: ResourcePolicy
-    prompts: PromptCatalog
     results: ToolResults
+    approval: ApprovalService | None
     approval_channel_open: Callable[[InteractionTrace], bool]
     policy: TurnPolicy
 
@@ -100,8 +121,7 @@ class ToolExecution:
             if handler.unavailable is not None:
                 return ControlToolResult(feedback=handler.unavailable(call))
             return ControlToolResult(feedback=DecisionFeedback(action_id=call.call_id, action_name=call.name,
-                reason_code="execution_restricted", message=self.prompts.render(
-                    "conversation.execution_restriction.active", mode=", ".join(sorted(trace.execution_restrictions)))))
+                reason_code="execution_restricted", message=EXECUTION_RESTRICTION_ACTIVE_TEXT.render(mode=", ".join(sorted(trace.execution_restrictions)))))
         context = ControlToolContext(
             trace=trace, composition=composition, step_no=step_no, has_business_calls=has_business_calls,
         )
@@ -127,6 +147,17 @@ class ToolExecution:
         }
         for accepted in trace.accepted_tool_requests:
             policy = self.tools.durable.recovery_policy(accepted)
+            if accepted.origin.parent_call_id is not None:
+                # A nested receipt belongs to the program. Never replay a program's
+                # side effect or append an orphan provider tool result on recovery.
+                if (accepted.unsettled(trace.dispatch_cancelled)
+                        and policy.recover_observation(trace, accepted) is None
+                        and accepted.can_read_existing):
+                    self._execute_one(ToolCallProposal(
+                        action_id=accepted.action_id, tool_name=accepted.tool_name, binding=accepted.binding,
+                        arguments=accepted.arguments.model_dump(mode="json"),
+                    ), run_ref, origin=accepted.origin, recovering=True)
+                continue
             was_observed = accepted.action_id in observed
             if was_observed and not accepted.unsettled(trace.dispatch_cancelled):
                 continue
@@ -187,7 +218,7 @@ class ToolExecution:
             reason_code="application_operation_rejected",
             message=str(error),
             immutable_fields=("action_id", "tool_name"),
-            required_repair=self.prompts.get("conversation.service.operation_repair").template,
+            required_repair=SERVICE_OPERATION_REPAIR,
             disposition="fail_closed",
         )
 
@@ -218,29 +249,17 @@ class ToolExecution:
     def dispatch_digests(trace: InteractionTrace, origin: ModelToolOrigin) -> dict[str, ContentDigest]:
         return {item.action_id: item.request_digest for item in trace.mcp_write_dispatches if item.origin == origin}
 
-    def approvals(
-        self, trace: InteractionTrace, actions: tuple[ToolCallProposal, ...], origin: ModelToolOrigin,
-        call_count: int, committed: frozenset[str],
-    ) -> Iterator[ApprovalRequest | ApprovalRejection]:
-        for action in actions:
-            handler = self.tools.handlers.resolve(action.handler_key)
-            if handler is None or handler.prepare_approval is None:
-                continue
-            started = datetime.now(UTC)
-            feedback = self._dispatch_boundary(trace, action)
-            if feedback is None:
-                try:
-                    if not self.approval_channel_open(trace):
-                        raise PermissionError("当前任务没有可用的审批应答入口。")
-                    request = handler.prepare_approval(
-                        ToolStepCall.bind(action, trace, origin), trace,
-                        call_count, action.action_id in committed, active_todo_item(todo_for_turn(trace, self.journal)))
-                except (ValueError, PermissionError, ConversationOperationConflict) as error:
-                    feedback = self._name_action_feedback(self._application_operation_feedback(action, error), actions)
-                else:
-                    yield request
-                    return
-            yield ApprovalRejection(action, feedback, started)
+    def _approval_denial(self, trace: InteractionTrace, action: ToolCallProposal) -> DecisionFeedback | None:
+        outcome = self.approval.policy(trace, self.approval_channel_open) if self.approval else "unavailable"
+        return self._denied(action, outcome, policy=True) if outcome else None
+
+    def _denied(self, action: ToolCallProposal, outcome: ApprovalDenial, *, policy: bool = False) -> DecisionFeedback:
+        reason = "never" if policy and outcome == "rejected" else outcome
+        return DecisionFeedback(
+            action_id=action.action_id, action_name=action.tool_name,
+            reason_code=f"approval_{outcome}", disposition="fail_closed",
+            message=APPROVAL_ERRORS[reason],
+        )
 
     def execute_actions(
         self,
@@ -253,13 +272,14 @@ class ToolExecution:
         committed_inputs: tuple[InteractionInput, ...],
         pending_intervals: dict[str, ToolCallInterval],
         persist_result: Callable[[ActionResult, ToolCallInterval], None],
+        call_count: int,
         track_dispatch: bool = False,
         batch_rejections: dict[str, DecisionFeedback],
         earlier_requests: tuple[ToolCallProposal, ...] = (),
-    ) -> tuple[list[ActionResult], MCPApprovalOperation | None]:
+    ) -> tuple[list[ActionResult], ApprovalOperation | None]:
         run_ref = trace.turn_id
         todo_item = active_todo_item(todo_for_turn(self.journal.get(run_ref), self.journal)) if actions else None
-        candidates: dict[str, MCPApprovalOperation] = {}
+        candidates: dict[str, ApprovalOperation] = {}
         denied: dict[str, ActionResult] = {}
 
         def reject(feedback: DecisionFeedback, started_at: datetime) -> None:
@@ -274,7 +294,7 @@ class ToolExecution:
                 origin=origin,
                 usage=usage,
                 committed_action_ids=committed_action_ids,
-                committed_inputs=committed_inputs, candidates=candidates,
+                committed_inputs=committed_inputs, candidates=candidates, call_count=call_count,
             )
             if feedback is not None:
                 reject(feedback, started_at)
@@ -358,6 +378,10 @@ class ToolExecution:
             return accepted
 
         def settle(action: ToolCallProposal, result: ActionResult, interval: ToolCallInterval) -> None:
+            if (self.tools.programs and action.handler_key == self.tools.programs.key
+                    and self.journal.get(run_ref).final_message is not None):
+                # Web stop already closed this program's interval in the vote transaction.
+                return
             if isinstance(result.interaction_input, ActionObservation):
                 result = replace(result, interaction_input=result.interaction_input.model_copy(update={
                     "todo_item": todo_item, "planning_safe_at_dispatch": action.planning_safe,
@@ -376,8 +400,7 @@ class ToolExecution:
             break
         dispatch_action_batches(
             [item for item in runnable if item.action_id not in denied],
-            limit=self.resources.parallelism, prompts=self.prompts,
-            execute=lambda item: self._execute_one(item, run_ref, origin=origin),
+            limit=self.resources.parallelism, execute=lambda item: self._execute_one(item, run_ref, origin=origin),
             accept_group=accept_group, settle=settle, reject=reject,
         )
         if pending is not None:
@@ -389,7 +412,7 @@ class ToolExecution:
                 pause_index = next(i for i, item in enumerate(actions) if item.action_id == pending.request_id)
                 for action in actions[pause_index:]:
                     reject(DecisionFeedback(action_id=action.action_id, reason_code="prior_dispatch_unsettled",
-                        message=self.prompts.get("conversation.dispatch.unsettled").template), datetime.now(UTC))
+                        message=DISPATCH_UNSETTLED_TEXT), datetime.now(UTC))
                 pending = None
             else:
                 pause_index = next(i for i, action in enumerate(actions) if action.action_id == pending.request_id)
@@ -409,14 +432,14 @@ class ToolExecution:
 
     def _duplicate_call_feedback(self, call_id: str, *, action_name: str = "") -> DecisionFeedback:
         return DecisionFeedback(action_id=call_id, action_name=action_name, reason_code="duplicate_action_id",
-            message=self.prompts.render("conversation.service.duplicate_call_id", call_id=call_id),
+            message=SERVICE_DUPLICATE_CALL_ID_TEXT.format(call_id=call_id),
             immutable_fields=("action_id", "kind"),
-            required_repair=self.prompts.get("conversation.service.duplicate_call_repair").template)
+            required_repair=SERVICE_DUPLICATE_CALL_REPAIR)
 
     def _admit(
         self, action: ToolCallProposal, *, run_ref: str, origin: ModelToolOrigin, usage: CommittedUsage,
         committed_action_ids: frozenset[str], committed_inputs: tuple[InteractionInput, ...],
-        candidates: dict[str, MCPApprovalOperation],
+        candidates: dict[str, ApprovalOperation], call_count: int = 1,
     ) -> DecisionFeedback | None:
         feedback = self.tools.durable.permission_feedback(action, run_ref=run_ref)
         if feedback is not None:
@@ -430,8 +453,16 @@ class ToolExecution:
         if action.handler_key is not None and handler is None:
             return self._unavailable_tool_handler(action)
         if handler is not None and handler.prepare_approval is not None:
-            _, denied = self.resources.allocate(trace, usage, (action,))
-            return denied[0] if denied else self._unavailable_tool_handler(action)
+            if (feedback := self._approval_denial(trace, action)) is not None:
+                return feedback
+            try:
+                candidates[action.action_id] = handler.prepare_approval(
+                    ToolStepCall.bind(action, trace, origin), trace, call_count,
+                    active_todo_item(todo_for_turn(trace, self.journal)),
+                )
+            except (ValueError, PermissionError, ConversationOperationConflict) as error:
+                return self._application_operation_feedback(action, error)
+            return None
         recorded_dispatch = next((item for item in trace.mcp_write_dispatches
                                   if item.action_id == action.action_id), None)
         if recorded_dispatch is not None:
@@ -457,7 +488,7 @@ class ToolExecution:
             return DecisionFeedback(
                 action_id=action.action_id,
                 reason_code=OFFLOADED_OUTPUT_REFETCH,
-                message=self.prompts.get("conversation.service.artifact_refetch").template,
+                message=SERVICE_ARTIFACT_REFETCH_TEXT,
                 immutable_fields=("action_id",),
             )
         return None
@@ -468,13 +499,16 @@ class ToolExecution:
                                 reason_code="capability_missing", message="原步骤声明的工具处理方式已不可用。",
                                 immutable_fields=("action_id",), disposition="fail_closed")
 
-    def _validate_tool_call(self, call: ToolStepCall, trace: InteractionTrace, candidates: dict[str, MCPApprovalOperation]) -> DecisionFeedback | None:
+    def _validate_tool_call(self, call: ToolStepCall, trace: InteractionTrace, candidates: dict[str, ApprovalOperation]) -> DecisionFeedback | None:
         action = call.action
         validation = self.tools.port.validate_interaction_call(call.request())
         if validation.status == "require_confirmation" or trace.mcp_approvals:
-            approval = admit_mcp_approval(call, trace, validation, can_submit=(
-                action.handler_key is None and self.tools.durable.policy(action.tool_name) is None
-                and self.approval_channel_open(trace)))
+            if validation.status == "require_confirmation" and (feedback := self._approval_denial(trace, action)):
+                return feedback
+            approval = admit_mcp_approval(
+                call, trace, validation,
+                can_submit=action.handler_key is None and self.tools.durable.policy(action.tool_name) is None,
+            )
             if isinstance(approval, MCPApprovalOperation):
                 candidates[action.action_id] = approval
                 return None
@@ -506,8 +540,51 @@ class ToolExecution:
             )
         return None
 
+    def invoke_binding(
+        self, call: ToolStepCall, *, deadline: float, before_write: Callable[[], None],
+    ) -> ActionObservation | DecisionFeedback:
+        """One program operation, with the same admission, durable policy and gateway as a native call."""
+        action, origin = call.action, call.origin
+        trace = self.journal.get(call.scope.turn_id)
+        candidates: dict[str, ApprovalOperation] = {}
+        rejected = self._dispatch_boundary(trace, action) or self.tools.batch_rejections((action,)).get(action.action_id)
+        if rejected is None:
+            rejected = self._admit(
+                action, run_ref=trace.turn_id, origin=origin, usage=trace.usage, committed_action_ids=frozenset(),
+                committed_inputs=trace.inputs, candidates=candidates,
+            )
+        if rejected is not None:
+            return rejected
+        if candidates:
+            if self.approval is None:
+                return self._denied(action, "unavailable")
+            candidate = candidates[action.action_id]
+            outcome = self.approval.wait(candidate, deadline, self.approval_channel_open)
+            trace = self.journal.get(trace.turn_id)
+            if outcome != "allowed-once":
+                return self._denied(action, outcome)
+            if (feedback := self._dispatch_boundary(trace, action)) is not None:
+                return feedback
+            if isinstance(candidate, MCPApprovalOperation):
+                # Recheck the original policy and stable tool binding after the user wait.
+                if (feedback := self._validate_tool_call(call, trace, {})) is not None:
+                    return feedback
+        policy = self.tools.durable.policy(action.tool_name)
+        if policy is not None:
+            _, denied = self.resources.allocate(trace, trace.usage, [action])
+            if denied:
+                return denied[0]
+        if candidates or not action.read_only or policy is not None:
+            before_write()
+        if policy is not None:
+            policy.accept(call, todo_item=active_todo_item(todo_for_turn(trace, self.journal)),
+                          interval=ToolCallInterval(call_id=action.action_id, started_at=datetime.now(UTC),
+                                                    accepted=True, tool_name=action.tool_name, tool_binding=action.binding))
+        return self._execute_one(action, trace.turn_id, origin=origin, deadline=deadline).interaction_input
+
     def _execute_one(
         self, action: ToolCallProposal, run_ref: str, *, origin: ModelToolOrigin, recovering: bool = False,
+        deadline: float | None = None,
     ) -> ActionResult:
         trace = self.journal.get(run_ref)
         call = ToolStepCall.bind(action, trace, origin)
@@ -527,19 +604,29 @@ class ToolExecution:
         handler = self.tools.handlers.resolve(action.handler_key)
         if action.handler_key is not None and handler is None:
             return ActionResult(action.action_id, self._unavailable_tool_handler(action).before_dispatch())
-        if handler is not None and handler.execute is not None:
+        programs = self.tools.programs
+        is_program = programs is not None and action.handler_key == programs.key and action.tool_name == programs.name
+        if is_program or (handler is not None and handler.execute is not None):
+            def execute_local():
+                if not self.tools.allows(action.tool_name):
+                    return self._unavailable_tool_handler(action).before_dispatch()
+                if is_program:
+                    return programs.execute(call, self)
+                return handler.execute(call)
+
             local = self.stages.invoke(
                 lambda: ToolInvocation(Operation(execution_scope, action.action_id, action.tool_name), "local",
                                        json.dumps(action.arguments, ensure_ascii=False), action.binding),
-                lambda: (handler.execute(call) if self.tools.allows(action.tool_name)
-                         else self._unavailable_tool_handler(action).before_dispatch()),
+                execute_local,
                 lambda reason: DecisionFeedback(action_id=action.action_id, action_name=action.tool_name,
                                                 reason_code="execution_restricted", message=reason).before_dispatch(),
                 lambda event, output: ToolCompletion(
                     event, output.status if isinstance(output, ActionObservation) else "rejected", output.model_dump_json(),
+                ) if not isinstance(output, (ControlToolCall, FinalMessage)) else ToolCompletion(
+                    event, "control",
                 ),
             )
-            if isinstance(local, ActionObservation):
+            if isinstance(local, ActionObservation) and origin.parent_call_id is None:
                 fitted, _ = self.results.prepare(
                     local.payload, capability_id=action.tool_name, execution_scope=execution_scope,
                     contract=JSON_TOOL_RESULT,
@@ -552,7 +639,7 @@ class ToolExecution:
             action.binding.remote_name is not None and not action.read_only
         )
         approval = next((item for item in trace.mcp_approvals if item.request_id == action.action_id), None)
-        if (mcp_write or approval is not None) and not begin_mcp_write_dispatch(
+        if origin.parent_call_id is None and (mcp_write or approval is not None) and not begin_mcp_write_dispatch(
             self.journal,
             execution_scope,
             MCPWriteDispatch(action_id=action.action_id, origin=origin, tool_name=action.tool_name,
@@ -562,7 +649,7 @@ class ToolExecution:
                 kind="tool_result", action_id=action.action_id, capability_id=action.tool_name,
                 status="unknown", evidence_eligible=False, execution_request_digest=request_digest,
                 payload={"ok": False, "error_kind": "unknown", "dispatch_settled": False,
-                         "error": self.prompts.get("mcp.write.unknown").template},
+                         "error": MCP_WRITE_UNKNOWN_TEXT},
             ))
         grant = approval.dispatch_grant(call) if approval is not None else None
         result_contract = JSON_TOOL_RESULT
@@ -570,7 +657,7 @@ class ToolExecution:
         if result is None:
             current = self.journal.get(run_ref)
             dispatched = self.tools.port.invoke_interaction(
-                call.request(), allowed_resource_refs=branch_resource_refs(current, self.journal),
+                replace(call.request(), deadline=deadline), allowed_resource_refs=branch_resource_refs(current, self.journal),
                 accepted_request_digest=durable.accepted_digest(current, call) if durable is not None else None,
                 approval=grant,
             )
@@ -583,11 +670,13 @@ class ToolExecution:
                         else ToolPresentation(result))
         result = presentation.payload
         succeeded = result.get("ok") is True
-        fitted, result_view = self.results.prepare(
-            result, capability_id=action.tool_name, execution_scope=execution_scope,
-            contract=result_contract,
-            fallback_data=presentation.fallback_data, text_prefix=presentation.text_prefix,
-        )
+        if origin.parent_call_id is None:
+            fitted, result_view = self.results.prepare(
+                result, capability_id=action.tool_name, execution_scope=execution_scope, contract=result_contract,
+                fallback_data=presentation.fallback_data, text_prefix=presentation.text_prefix,
+            )
+        else:
+            fitted, result_view = result, None
         status = "succeeded" if succeeded else "unknown" if result.get("error_kind") == "unknown" else "failed"
         if status == "unknown" and (mcp_write or grant is not None):
             fitted["dispatch_settled"] = False

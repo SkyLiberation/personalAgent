@@ -16,8 +16,6 @@ from personal_agent.application.artifacts.upload import (
     source_type_from_upload,
 )
 from personal_agent.kernel.config import Settings
-from personal_agent.kernel.prompt_registry import PromptCatalog
-from personal_agent.kernel.prompts import create_prompt_catalog
 from personal_agent.kernel.contracts.resource import (
     GeneratedArtifactContent,
     ResourceRef,
@@ -67,9 +65,8 @@ class _PreparedDraft:
 class ArtifactService:
     """Owns immutable Artifact bytes, metadata and accepted producer requests."""
 
-    def __init__(self, settings: Settings, *, prompts: PromptCatalog | None = None) -> None:
+    def __init__(self, settings: Settings) -> None:
         self.settings = settings
-        self._prompts = prompts if prompts is not None else create_prompt_catalog(settings.prompt_language)
 
     def save_upload(
         self,
@@ -382,7 +379,7 @@ class ArtifactService:
         else:
             base_ref = resolve_artifact_file(
                 request.file_path, allowed_resource_refs,
-                principal=execution_scope.principal, prompts=self._prompts,
+                principal=execution_scope.principal,
             )
             base = self.read_snapshot(
                 base_ref,

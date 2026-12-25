@@ -52,7 +52,6 @@ from personal_agent.kernel.contracts.policy import PolicyEvaluator
 from personal_agent.kernel.contracts.tool import AgentPreset
 from personal_agent.kernel.contracts.tool_runtime import ToolAuditSink
 from personal_agent.kernel.observability import PolicyDecisionRecorder
-from personal_agent.kernel.prompt_registry import PromptCatalog
 from personal_agent.plugins.core.agent_loop.plugin import LoopPreset
 from personal_agent.plugins.core.session_data.deferred_journal import (
     DeferredConversationJournal,
@@ -96,7 +95,6 @@ class Deployment:
 class CoreProvider(Provider):
     scope = Scope.APP
     settings = from_context(Settings)
-    prompts = from_context(PromptCatalog)
     deployment = from_context(Deployment)
     workers = from_context(ExitStack)
     roles = from_context(AgentRoles)
@@ -114,8 +112,8 @@ class CoreProvider(Provider):
         return deployment.web_account
 
     @provide
-    def policy(self, settings: Settings, prompts: PromptCatalog) -> PolicyEngine:
-        return PolicyEngine(_policy_rules_from_settings(settings), prompts=prompts)
+    def policy(self, settings: Settings) -> PolicyEngine:
+        return PolicyEngine(_policy_rules_from_settings(settings))
 
     @provide
     def audit(self, settings: Settings) -> PostgresToolGovernanceStore:
@@ -126,8 +124,8 @@ class CoreProvider(Provider):
         return PolicyDecisionRecorder(audit.record_policy_decision)
 
     @provide
-    def artifacts(self, settings: Settings, prompts: PromptCatalog) -> ArtifactService:
-        return ArtifactService(settings, prompts=prompts)
+    def artifacts(self, settings: Settings) -> ArtifactService:
+        return ArtifactService(settings)
 
     @provide
     def deferred(self, journal: DeferredConversationJournal, settings: Settings,
@@ -163,15 +161,14 @@ class CoreProvider(Provider):
                             providers=providers)
 
     @provide
-    def goal(self, settings: Settings, deployment: Deployment, open_store: Callable[[], SessionGoalStore],
-             prompts: PromptCatalog) -> InstalledGoal:
+    def goal(self, settings: Settings, deployment: Deployment, open_store: Callable[[], SessionGoalStore]) -> InstalledGoal:
         if "tool-goal" in settings.root_plugins and deployment.host_web_sessions and settings.web.session_goal == "enabled":
-            return InstalledGoal(SessionGoalService(open_store(), prompts=prompts))
+            return InstalledGoal(SessionGoalService(open_store()))
         return InstalledGoal(None)
 
     @provide
-    def answer(self, settings: Settings, prompts: PromptCatalog) -> DirectAnswerResult:
-        return DirectAnswerResult(settings.answer_result, prompts=prompts)
+    def answer(self, settings: Settings) -> DirectAnswerResult:
+        return DirectAnswerResult(settings.answer_result)
 
     @provide
     def session_host(self, deployment: Deployment) -> SessionHost:
@@ -188,7 +185,7 @@ class ConversationProvider(Provider):
     artifact_reads = provide(ArtifactReadContribution)
 
 
-def build_container(settings: Settings, prompts: PromptCatalog, deployment: Deployment,
+def build_container(settings: Settings, deployment: Deployment,
                     workers: ExitStack) -> Container:
     builtins = Provider(scope=Scope.APP)
     for source, port in (
@@ -226,6 +223,6 @@ def build_container(settings: Settings, prompts: PromptCatalog, deployment: Depl
         install_web_host(web)
     return make_container(
         *host, *components, drivers, web,
-        context={AgentRoles: roles, Settings: settings, PromptCatalog: prompts, Deployment: deployment, ExitStack: workers},
+        context={AgentRoles: roles, Settings: settings, Deployment: deployment, ExitStack: workers},
         validation_settings=ValidationSettings(implicit_override=True, nothing_overridden=True),
     )

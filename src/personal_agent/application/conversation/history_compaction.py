@@ -14,8 +14,6 @@ from personal_agent.capabilities.contracts.model import (
 )
 from personal_agent.kernel.contracts.resource import ResourceRef
 from personal_agent.kernel.contracts.scope import ExecutionScope
-from personal_agent.kernel.prompt_registry import PromptCatalog
-from personal_agent.kernel.prompts import DEFAULT_PROMPTS
 
 from personal_agent.plugins.core.session.surface import SessionSurface, step_nodes
 from personal_agent.plugins.core.session_store.surface import replay_surface
@@ -53,6 +51,63 @@ from .request_hooks import (
     RequestPreparation,
     hookimpl,
 )
+from personal_agent.application.conversation.history_text import (
+    CONTEXT_HISTORY_DELIVERED_TEXT,
+    CONTEXT_HISTORY_PARTIAL_TEXT,
+    HISTORY_RESULT_LOCATIONS_TEXT,
+    HISTORY_SOURCE_INVALID_TEXT,
+)
+from personal_agent.kernel.contracts.prompt import PromptSpec
+
+HISTORY_COMPACTION_DIRECT_TEXT = PromptSpec('conversation.history_compaction.direct', 'v1-en.1', """## History summary requirements
+
+Merge the prior summary and newly covered history in interaction order. Record applicable user requirements and changes, actual actions and results, repairs, deliveries, and unresolved issues. Preserve exact values, sources, paths for recovering originals, and applicable plan steps and their status. Follow later evidence when a result has been repaired or replaced. Use Runtime facts for permission and delivery status. Return only `HistorySummary.working_summary` in Markdown.""")
+
+CONTEXT_HISTORY_INPUT_TEXT = """## Current turn input
+
+{question}
+
+Current run status
+{delivery}
+
+Snapshot file_path is `{snapshot_id}`.
+
+## Newly covered history
+
+{history}"""
+
+HISTORY_SOURCE_CHANGED_TEXT = (
+    'The history or checkpoint changed during summarization; usage is retained and the new state '
+    'is not overwritten.'
+)
+
+CONTEXT_HISTORY_SNAPSHOT_TEXT = (
+    '- Read history snapshot `{file_path}` with {readers}, passing it as file_path. In the '
+    'snapshot, find results_and_feedback by run_ref (run ID) and decision_turn (decision '
+    "number). Each tool receipt's payload contains the tool output returned at the time."
+)
+
+HISTORY_NO_CLOSED_PROGRESS_TEXT = 'There is no newly closed history to compact; repeated compaction without progress has stopped.'
+
+HISTORY_EXPORT_INCOMPLETE_TEXT = 'The original history export is incomplete; the original history must remain in the input.'
+
+HISTORY_SUMMARY_INCOMPLETE_TEXT = 'The history summary is empty or truncated and was not activated.'
+
+CONTEXT_HISTORY_INLINE_READ_TEXT = (
+    '{source} Read this receipt from the history snapshot with `{reader}`, passing '
+    '`file_path={file_path}`, `start_line={line}`, and `start_column={column}`.{arguments}'
+)
+
+CONTEXT_HISTORY_INLINE_SEARCH_TEXT = (
+    '{source} Find this receipt in the history snapshot with `{reader}`, passing '
+    '`file_path={file_path}` and `keyword={keyword}`.{arguments}'
+)
+
+CONTEXT_HISTORY_ARTIFACT_TEXT = (
+    '- Run `{run_ref}`, decision {turn}, `{source_tool}` call `{action_id}`. Pass `{file_path}` '
+    'as file_path to {readers}.{arguments}'
+)
+
 
 # Keep source descriptions small even when a call includes a document body.
 _MAX_SOURCE_ARGUMENT_CHARS = 512
@@ -124,10 +179,10 @@ def _digest(value: object) -> str:
 
 def bind_history_context(
     *, journal: ConversationRevisionStore, artifacts: InteractionArtifactPort, generate: GenerateContextModel,
-    record_usage: RecordContextUsage, prompts: PromptCatalog, pruner: ToolResultPruner | None,
+    record_usage: RecordContextUsage, pruner: ToolResultPruner | None,
 ) -> ConversationContextHooks:
     plugin = HistoryCompactor(journal=journal, artifacts=artifacts, generate=generate,
-        record_usage=record_usage, prompts=prompts, pruner=pruner)
+        record_usage=record_usage, pruner=pruner)
     return ConversationContextHooks(
         plugins=(plugin,),
         project_summary=plugin.project_summary,
@@ -142,12 +197,10 @@ class HistoryCompactor:
                  artifacts: InteractionArtifactPort,
                  generate: GenerateContextModel,
                  record_usage: RecordContextUsage,
-                 pruner: ToolResultPruner | None,
-                 prompts: PromptCatalog = DEFAULT_PROMPTS) -> None:
+                 pruner: ToolResultPruner | None) -> None:
         self.pruner = pruner
         self.journal, self.artifacts = journal, artifacts
         self.generate, self.record_usage = generate, record_usage
-        self._prompts = prompts
 
     def _prune_tool_results(self, current: LoopDecisionProjection) -> bool:
         if self.pruner is None:
@@ -185,14 +238,14 @@ class HistoryCompactor:
                 def verify_reduction(candidate: HistoryActivation) -> None:
                     reduced, _ = self._measure_candidate(build(preview=candidate, refresh_inputs=True), measure)
                     if reduced is None or reduced.estimated_input_tokens >= baseline:
-                        raise ValueError(self._prompts.render("conversation.history.summary_incomplete"))
+                        raise ValueError(HISTORY_SUMMARY_INCOMPLETE_TEXT)
 
                 try:
                     self.compact(run_ref, verify_reduction=verify_reduction)
                 except ModelCapacityRefused:
                     raise
                 except (ValueError, OSError, ConversationOperationConflict) as failure:
-                    raise ConversationFailure(self._prompts.render('conversation.service.history_summary_inactive', failure=failure),
+                    raise ConversationFailure('The history summary was not activated: {failure}'.format(failure=failure),
                         reason_code="context_capacity_exceeded", failure_stage="model_capacity") from failure
                 refresh()
                 continue
@@ -222,7 +275,7 @@ class HistoryCompactor:
 
         def verify_reduction(activation: HistoryActivation) -> None:
             if reduced(build(preview=activation, refresh_inputs=True)) is None:
-                raise ValueError(self._prompts.render("conversation.history.summary_incomplete"))
+                raise ValueError(HISTORY_SUMMARY_INCOMPLETE_TEXT)
 
         self.compact(run_ref, verify_reduction=verify_reduction)
         return reduced(build())
@@ -264,7 +317,7 @@ class HistoryCompactor:
             if edit in current.history_activations:
                 return current
             if current.revision != trace.revision:
-                raise ConversationOperationConflict(self._prompts.render("conversation.history.activation_conflict"))
+                raise ConversationOperationConflict('The Journal revision conflicted while activating the history summary.')
             replay_surface((*branch[:-1], current), candidate=edit)
             return current.model_copy(update={
                 "revision": edit.revision, "history_activations": (*current.history_activations, edit),
@@ -290,28 +343,28 @@ class HistoryCompactor:
         by_run = {source.turn_id: source for source in sources}
         if (checkpoint.run_ref not in by_run or checkpoint.snapshot_ref.owner != trace.principal
                 or checkpoint.source_revision > by_run[checkpoint.run_ref].revision):
-            raise ConversationOperationConflict(self._prompts.render("conversation.history.source_invalid"))
+            raise ConversationOperationConflict(HISTORY_SOURCE_INVALID_TEXT)
         if len({item.run_ref for item in checkpoint.sources}) != len(checkpoint.sources):
-            raise ConversationOperationConflict(self._prompts.render("conversation.history.coverage_invalid"))
+            raise ConversationOperationConflict('The history summary covers invalid or duplicate items.')
         exported = []
         for item in checkpoint.sources:
             source = by_run.get(item.run_ref)
             if source is None or not any(record.step_no == item.through_turn for record in main_decisions(source)):
-                raise ConversationOperationConflict(self._prompts.render("conversation.history.decision_missing"))
+                raise ConversationOperationConflict('The history summary references a model decision that does not exist.')
             if item.includes_final and source.final_message is None:
-                raise ConversationOperationConflict(self._prompts.render("conversation.history.source_invalid"))
+                raise ConversationOperationConflict(HISTORY_SOURCE_INVALID_TEXT)
             content = run_source(source, item.through_turn, item.includes_final)
             if history_digest(content) != item.source_digest:
-                raise ConversationOperationConflict(self._prompts.render("conversation.history.source_changed"))
+                raise ConversationOperationConflict(HISTORY_SOURCE_CHANGED_TEXT)
             exported.append(content)
         if history_digest(exported) != checkpoint.source_digest:
-            raise ConversationOperationConflict(self._prompts.render("conversation.history.source_changed"))
+            raise ConversationOperationConflict(HISTORY_SOURCE_CHANGED_TEXT)
         snapshot = self.artifacts.read_snapshot(checkpoint.snapshot_ref,
             principal=trace.principal, owner=trace.principal)
         if (sha256(snapshot.content.encode("utf-8")).hexdigest() != checkpoint.snapshot_digest
                 or snapshot.content_digest != checkpoint.snapshot_digest
                 or json.loads(snapshot.content) != exported):
-            raise ConversationOperationConflict(self._prompts.render("conversation.history.snapshot_digest_invalid"))
+            raise ConversationOperationConflict('The history snapshot content digest does not match.')
         return _ValidatedHistory(checkpoint, exported, snapshot.content)
 
     def project_summary(self, context: LoopHistoryInput) -> HistoryProjection:
@@ -364,33 +417,33 @@ class HistoryCompactor:
                               or observation.capability_id in FILE_READ_CAPABILITIES)):
                 continue
             arguments = _source_arguments(record.assistant, observation.action_id)
-            argument_context = (self._prompts.render("conversation.context.history_arguments", arguments=arguments)
+            argument_context = ('\n  Original arguments identifying the source {arguments}'.format(arguments=arguments)
                                 if arguments is not None else "")
             source = dict(run_ref=run_ref, turn=record.step_no, action_id=observation.action_id,
                           source_tool=observation.capability_id)
             if snapshot_readers:
                 for ref in (*refs, *outputs):
-                    artifact_sources.append(self._prompts.render("conversation.context.history_artifact",
+                    artifact_sources.append(CONTEXT_HISTORY_ARTIFACT_TEXT.format(
                         **source, file_path=artifact_file_path(ref),
                         readers=", ".join(reader.name for reader in snapshot_readers), arguments=argument_context))
             if refs or position is None or observation.capability_id in FILE_READ_CAPABILITIES:
                 continue
-            label = self._prompts.render("conversation.context.history_source", **source)
+            label = '- Run `{run_ref}`, decision {turn}, `{source_tool}` call `{action_id}`.'.format(**source)
             if snapshot_reader is not None:
-                artifact_sources.append(self._prompts.render("conversation.context.history_inline_read",
+                artifact_sources.append(CONTEXT_HISTORY_INLINE_READ_TEXT.format(
                     source=label, file_path=snapshot_path, reader=snapshot_reader.name,
                     line=position.line, column=position.column, arguments=argument_context))
                 continue
             keyword = _snapshot_search_keyword(validated.content, snapshot_path, observation)
             if keyword is not None:
-                artifact_sources.append(self._prompts.render("conversation.context.history_inline_search",
+                artifact_sources.append(CONTEXT_HISTORY_INLINE_SEARCH_TEXT.format(
                     source=label, file_path=snapshot_path, reader=snapshot_readers[0].name,
                     keyword=keyword, arguments=argument_context))
 
         if snapshot_readers:
-            artifact_sources.append(self._prompts.render("conversation.context.history_snapshot",
+            artifact_sources.append(CONTEXT_HISTORY_SNAPSHOT_TEXT.format(
                 file_path=snapshot_path, readers=", ".join(reader.name for reader in snapshot_readers)))
-        recovery = (self._prompts.render("conversation.history.result_locations", locations="\n".join(artifact_sources))
+        recovery = (HISTORY_RESULT_LOCATIONS_TEXT.render(locations="\n".join(artifact_sources))
                     if artifact_sources else "")
         return HistoryProjection(inputs=tuple(result), recovery=recovery)
 
@@ -426,14 +479,14 @@ class HistoryCompactor:
         previous = self.validate(trace)
         coverage = select_coverage(sources, previous)
         if not coverage or (previous is not None and coverage == previous.sources):
-            raise ValueError(self._prompts.render("conversation.history.no_closed_progress"))
+            raise ValueError(HISTORY_NO_CLOSED_PROGRESS_TEXT)
         old = {item.run_ref: item for item in previous.sources} if previous else {}
         by_run = {source.turn_id: source for source in sources}
         surface = replay_surface(sources)
         exported = [run_source(by_run[item.run_ref], item.through_turn, item.includes_final) for item in coverage]
         new_history = "\n\n".join(render_history_run(by_run[item.run_ref], item,
             after_turn=old[item.run_ref].through_turn if item.run_ref in old else 0,
-            pruned=surface.pruned, prompts=self._prompts)
+            pruned=surface.pruned)
             for item in coverage if item != old.get(item.run_ref))
         source_digest = history_digest(exported)
         text = snapshot_json(exported)
@@ -444,18 +497,17 @@ class HistoryCompactor:
             producer_key=f"history:{run_ref}:{source_digest}", producer_ref=f"{run_ref}:history:{source_digest}",
             kind="conversation_history", content=text, content_digest=content_digest,
             source_artifact_refs=(), evidence_refs=(),
-            limitations=(self._prompts.get("conversation.history.snapshot_limitation").template,))
+            limitations=('Original run history, not external evidence.',))
         snapshot = self.artifacts.read_snapshot(snapshot_ref, principal=trace.principal, owner=trace.principal)
         if snapshot.content != text or snapshot.content_digest != content_digest:
-            raise ConversationOperationConflict(self._prompts.render("conversation.history.export_incomplete"))
-        prompt = self._prompts.get("conversation.history_compaction.direct")
-        delivery = self._prompts.get("conversation.context.history.delivered"
-            if trace.final_message is not None else "conversation.context.history.partial").template
-        contents = self._prompts.render("conversation.context.history_input",
+            raise ConversationOperationConflict(HISTORY_EXPORT_INCOMPLETE_TEXT)
+        prompt = HISTORY_COMPACTION_DIRECT_TEXT
+        delivery = (CONTEXT_HISTORY_DELIVERED_TEXT if trace.final_message is not None else CONTEXT_HISTORY_PARTIAL_TEXT)
+        contents = CONTEXT_HISTORY_INPUT_TEXT.format(
             question=trace.messages[-1].model_dump_json(),
             delivery=delivery, history=new_history, snapshot_id=artifact_file_path(snapshot_ref))
         if previous is not None:
-            contents = self._prompts.render("conversation.context.history_previous_summary",
+            contents = '## Previous working summary\n\n{summary}'.format(
                 summary=previous.working_summary) + "\n\n" + contents
         system = prompt.template
         version = f"{prompt.version}+skill-receipt-projection-v1+todo-status-projection-v1"
@@ -483,9 +535,9 @@ class HistoryCompactor:
             json.dumps(previous.working_summary if previous else "", ensure_ascii=True))
         if (not summary or len(json.dumps(summary, ensure_ascii=True)) >= original_size
                 or any(choice.get("finish_reason") == "length" for choice in choices)):
-            raise ValueError(self._prompts.render("conversation.history.summary_incomplete"))
+            raise ValueError(HISTORY_SUMMARY_INCOMPLETE_TEXT)
         if select_coverage(self._sources(paid), previous) != coverage or paid.history_compaction != trace.history_compaction:
-            raise ConversationOperationConflict(self._prompts.render("conversation.history.source_changed"))
+            raise ConversationOperationConflict(HISTORY_SOURCE_CHANGED_TEXT)
         checkpoint = HistoryCompactionCheckpoint(run_ref=run_ref, source_revision=trace.revision,
             source_digest=source_digest, sources=coverage, snapshot_ref=snapshot_ref,
             snapshot_digest=content_digest, working_summary=summary, prompt_version=version,

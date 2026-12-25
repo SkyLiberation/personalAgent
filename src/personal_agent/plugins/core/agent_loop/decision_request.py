@@ -16,12 +16,15 @@ from personal_agent.application.conversation.history_models import (
     HistoryBlockBinding,
     InvocationHistoryBinding,
 )
+from personal_agent.application.conversation.history_text import REJECTED_OUTPUT_EXCERPT_TEXT
 from personal_agent.application.conversation.interaction_projection import (
+    CONTEXT_ATTACHMENT_METADATA_TEXT,
+    CONTEXT_ATTACHMENT_TEXT,
     project_interaction_inputs,
     render_interaction_input,
     user_turn_attachments,
 )
-from personal_agent.application.conversation.job_result_turns import JobResultTurns
+from personal_agent.application.conversation.job_result_turns import JOB_RESULT_TEXT, JobResultTurns
 from personal_agent.application.conversation.model_history import (
     LoopHistoryInput,
     project_loop_history,
@@ -43,7 +46,6 @@ from personal_agent.capabilities.contracts.model import (
     StructuredModelRequest,
     sealed_context_projection_ref,
 )
-from personal_agent.kernel.prompt_registry import PromptCatalog
 from personal_agent.plugins.core.agent.events import AgentEvents
 from personal_agent.plugins.core.session_store.store import SessionStore
 from personal_agent.plugins.core.session_data.journal import ReadonlySessionData
@@ -67,7 +69,6 @@ class DecisionRequestBuilder:
         resources: ResourcePolicy,
         tools: SessionTools,
         answer_result: DirectAnswerResult,
-        prompts: PromptCatalog,
         model_invocations: ConversationModelInvocations,
         job_results: JobResultTurns | None,
         agent_events: AgentEvents,
@@ -78,7 +79,6 @@ class DecisionRequestBuilder:
         self._resources = resources
         self._tools = tools
         self._answer_result = answer_result
-        self._prompts = prompts
         self._model_invocations = model_invocations
         self._job_results = job_results
         self._agent_events = agent_events
@@ -106,7 +106,8 @@ class DecisionRequestBuilder:
         tool_step = self._tools.capture(decision_trace, capabilities, self._answer_result, wrapup=wrapup)
         action_definitions = tool_step.definitions
         assembly = prompt.assemble(
-            decision_trace, capabilities, action_definitions,
+            decision_trace, capabilities, tool_step.guidance or action_definitions,
+            tool_prompt=tool_step.tool_prompt,
             test_mode=test_mode, wrapup=wrapup, exhausted=tool_calls_exhausted,
         )
         guidance_actions = assembly.guidance_actions
@@ -116,27 +117,26 @@ class DecisionRequestBuilder:
         origin = self._job_results.source(decision_trace) if decision_trace.job_result is not None else None
         surface = session.surface(sources, candidate=preview, origin=origin)
         attachments = user_turn_attachments(
-            sources, branch_resource_refs(decision_trace, self._journal), actions=guidance_actions, prompts=self._prompts,
+            sources, branch_resource_refs(decision_trace, self._journal), actions=guidance_actions,
         ) if any(turn.input_artifact_refs for turn in sources) else {}
         if attachments:
-            prompt_version += "+" + self._prompts.get("conversation.context.attachment.text").version
-            prompt_version += "+" + self._prompts.get("conversation.context.attachment.metadata").version
+            prompt_version += "+" + CONTEXT_ATTACHMENT_TEXT.version
+            prompt_version += "+" + CONTEXT_ATTACHMENT_METADATA_TEXT.version
         if origin is not None:
-            prompt_version += "+" + self._prompts.get("conversation.job_result").version
+            prompt_version += "+" + JOB_RESULT_TEXT.version
         entries = surface.derive_messages(system=assembly.rendered.content, attachments=attachments)
         latest_submission = next((source for source, item in reversed(sourced_inputs)
                                   if isinstance(item, SubmittedFinal)), None)
         decision_inputs = tuple((source, item) for source, item in sourced_inputs
                                 if not isinstance(item, SubmittedFinal) or source == latest_submission)
         rendered = project_interaction_inputs(materialize_interaction_inputs(
-            (item for _, item in decision_inputs), actions=guidance_actions, prompts=self._prompts))
+            (item for _, item in decision_inputs), actions=guidance_actions))
         visible_inputs = tuple(item.model_copy(update={"source": source}) for (source, _), item in
                                zip(decision_inputs, rendered, strict=True))
         history = project_loop_history(
             LoopHistoryInput(
                 trace=decision_trace, previous_turns=previous_turns, messages=entries, surface=surface,
-                observations=visible_inputs, actions=guidance_actions, todo=todo, prompts=self._prompts,
-                feedback=self._agent_events.feedback, readers=tool_step.history_readers,
+                observations=visible_inputs, actions=guidance_actions, todo=todo, feedback=self._agent_events.feedback, readers=tool_step.history_readers,
             ),
             project_summary=self._agent_events.project_summary,
         )
@@ -159,8 +159,8 @@ class DecisionRequestBuilder:
                                                   sources=(node,)))
             output = rejected[1] if rejected is not None and rejected[0] == node else None
             if output is not None and output.public_json():
-                prompt_version += "+" + self._prompts.get("conversation.rejected_output_excerpt").version
-            unpaired.append(ModelRuntimeFeedback(feedback=render_interaction_input(item, prompts=self._prompts),
+                prompt_version += "+" + REJECTED_OUTPUT_EXCERPT_TEXT.version
+            unpaired.append(ModelRuntimeFeedback(feedback=render_interaction_input(item),
                                                  rejected_output=output))
         model_history = (*model_history, *unpaired)
         step_messages, step_versions, layout = prompt.step_messages(

@@ -103,7 +103,7 @@ def run_personal(out: Path, prompt: str, env_file: Path, url: str, token: str, s
             PERSONAL_AGENT_DATA_DIR=str(product_data(out)),
             STRUCTURED_MODEL_CAPACITY=capacity.model_copy(update={"max_output_tokens": OUTPUT_LIMIT}).model_dump_json(),
             COOPER_SHELL_URL=f"http://127.0.0.1:{urlsplit(url).port}/shell", COOPER_SHELL_TOKEN=token,
-            PERSONAL_AGENT_DEFERRED_WORK=config.model_dump_json(), PERSONAL_AGENT_PROMPT_LANGUAGE="zh",
+            PERSONAL_AGENT_DEFERRED_WORK=config.model_dump_json(),
             PERSONAL_AGENT_CONVERSATION_TOOLS=json.dumps({"enabled_groups": [
                 "extensions", "conversation_control", "delegation", "agent_teams"]}),
             PERSONAL_AGENT_INTERACTION_MAX_MODEL_TURNS=str(RUN_LIMITS.max_model_steps),

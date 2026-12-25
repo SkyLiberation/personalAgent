@@ -31,7 +31,6 @@ from personal_agent.application.conversation.session_events import (
     TurnSubscriptions,
 )
 from personal_agent.kernel.contracts.scope import ExecutionScope
-from personal_agent.kernel.prompt_registry import PromptCatalog
 from personal_agent.kernel.subscriptions import EventSelection
 
 from .identity import AgentHandle
@@ -133,7 +132,7 @@ class _AgentHooks:
     def stopping(self, event: AgentTurnStopping, pending: Callable[[], bool]) -> bool | None: ...
 
     @hookspec
-    def committed(self, trace: InteractionTrace, prompts: PromptCatalog) -> None: ...
+    def committed(self, trace: InteractionTrace) -> None: ...
 
     @hookspec
     def step_feedback(self, scope: ExecutionScope, step: int) -> tuple[str, ...]: ...
@@ -180,10 +179,10 @@ class DecisionExtension(_Selected):
             raise TypeError("决策准备扩展必须同时提供事件处理和反馈查询")
 
     @hookimpl(trylast=True)
-    def committed(self, trace: InteractionTrace, prompts: PromptCatalog) -> None:
+    def committed(self, trace: InteractionTrace) -> None:
         if self.selection.includes(trace.turn_scope, AgentPreStep.type):
             position = self.positions.setdefault(trace.turn_scope, TurnLifecycle())
-            position.advance(trace, self.consume, prompts)
+            position.advance(trace, self.consume)
 
     @hookimpl(trylast=True)
     def step_feedback(self, scope: ExecutionScope, step: int) -> tuple[str, ...]:
@@ -218,7 +217,7 @@ class AgentDispatch(Protocol):
 class AgentEvents:
     """Driver-local synchronous controls. Publish observations through the owning Agent scope."""
 
-    def __init__(self, prompts: PromptCatalog, subscriptions: TurnSubscriptions, *,
+    def __init__(self, subscriptions: TurnSubscriptions, *,
                  dispatch: AgentDispatch, context: ConversationContextHooks) -> None:
         self._manager = PluginManager(PROJECT)
         self._manager.add_hookspecs(_AgentHooks)
@@ -231,7 +230,6 @@ class AgentEvents:
         self._dispatch = dispatch
         self._lock = Lock()
         self._subscriptions = subscriptions
-        self._prompts = prompts
 
     @contextmanager
     def bind(self, extension: AgentExtension, *, selection: EventSelection = EventSelection()) -> Iterator[None]:
@@ -293,7 +291,7 @@ class AgentEvents:
         return self._hooks.recover_overflow(event=event)
 
     def consume_committed(self, trace: InteractionTrace) -> None:
-        self._hooks.committed(trace=trace, prompts=self._prompts)
+        self._hooks.committed(trace=trace)
 
     @property
     def feedback(self) -> StepFeedback | None:
